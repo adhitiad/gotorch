@@ -1,6 +1,6 @@
 # P6 data engine contracts
 
-This document records the implemented contract slice for phase P6. [`TASK.md`](TASK.md) remains the canonical status checklist. Only `P06-001` through `P06-013` are implemented; everything else in this phase is planned unless its checkbox is marked complete.
+This document records the implemented contract slice for phase P6. [`TASK.md`](TASK.md) remains the canonical status checklist. Only `P06-001` through `P06-013` are implemented, plus JSONL/NDJSON and CSV streaming adapters; everything else in this phase is planned unless its checkbox is marked complete.
 
 ## Implemented: `src/data` contracts
 
@@ -100,7 +100,7 @@ This document records the implemented contract slice for phase P6. [`TASK.md`](T
 - `NewByteTokenizer()` is a deterministic reference tokenizer: one ID per byte (7..262), BOS prepended and EOS appended on encode, BOS/EOS/PAD/UNK skipped on decode, and IDs outside `[0, 262]` rejected with `errs.ErrOutOfBounds`.
 - `TokenizerFunc` adapts a plain encode/decode function pair into a `Tokenizer`, validating constructor inputs (non-nil functions, positive vocab size, unique in-range special IDs).
 - `NewCharLevelBPETokenizer(vocabSize, special)` and `NewByteLevelBPETokenizer(vocabSize, special)` create BPE tokenizers. `Train(texts, vocabSize)` builds the vocabulary and merge rules deterministically. `Encode` applies merges in rank order until no more merges are possible; `Decode` concatenates token strings (validating UTF-8 for byte-level). `ID`/`Token` provide bidirectional token-ID lookup.
-- `NewWordPieceTokenizer(byteLevel, special)` implements WordPiece (mirip BERT) dengan pencocokan terpanjang terlebih dahulu dan awalan `##` untuk subkata lanjutan. `Train` membangun kosakata secara deterministik dari frekuensi pasangan. `NewBytePieceTokenizerWithVocab` memungkinkan pemasangan kosakata langsung untuk uji kompatibilitas.
+- `NewWordPieceTokenizer(byteLevel, special)` implements WordPiece (mirip BERT) dengan pencocokan terpanjang terlebih dahulu dan awalan `##` untuk subkata lanjutan. `Train` membangun kosakata secara deterministik dari frekuensi pasangan. `NewWordPieceTokenizerWithVocab` memungkinkan pemasangan kosakata langsung untuk uji kompatibilitas.
 - `NewUnigramTokenizer(byteLevel, special)` implements SentencePiece/Unigram gaya dengan model bahasa unigram (log probabilitas per potongan) dan pemotongan melalui pemrograman dinamis untuk memaksimalkan jumlah log probabilitas. Awalan `_` menandai potongan awal kata (gaya SentencePiece). `NewUnigramTokenizerWithVocab` memungkinkan pemasangan kosakata dan probabilitas langsung untuk uji kompatibilitas.
 - Invalid input wraps existing `errs` sentinels and supports `errors.Is`; cancellation is returned as `ctx.Err()`. A nil or untrained tokenizer fails with `errs.ErrInvalidState`.
 
@@ -126,6 +126,21 @@ This document records the implemented contract slice for phase P6. [`TASK.md`](T
 - `SortIndices(indices)` returns a sorted copy for deterministic comparison. `ValidateSchema(schema, sample)` checks required fields per schema.
 - Invalid input wraps existing `errs` sentinels and supports `errors.Is`; cancellation is returned as `ctx.Err()`.
 
+## Implemented streaming adapters (`JSONL/NDJSON` and `CSV`)
+
+- `JSONLSource` reads newline-delimited JSON records from a file or `io.Reader`. Each line must be a JSON object; keys become sample field names. Empty lines are skipped; malformed JSON returns `errs.ErrInvalidArgument` with the line number.
+- `CSVSource` reads CSV from a file or `io.Reader`. The first row is the header (field names); subsequent rows become samples with header-to-value mapping. Supports quoted fields and variable column counts (missing columns become empty strings).
+- `NewJSONLSource(path)` and `NewCSVSource(path)` open files; `NewJSONLSourceFromReader(r)` and `NewCSVSourceFromReader(r)` wrap any `io.Reader`. File handles are closed on `Close()`.
+- Both implement `Source` (`Next(ctx) (Sample, error)` returning `io.EOF` at end, `Close()` idempoten). Context cancellation is honored before every read.
+- Integration: `NewSourceDataset(ctx, source, maxSamples)` materializes either source into a bounded `Dataset` usable by `Batcher` and `DataLoader`.
+
+## Implemented dataset formatter and normalizer (off-task)
+
+- `DatasetFormatter` transforms a `Sample` into a structured `Sample` containing only the declared fields in a fixed order. Required fields are validated; optional missing fields are dropped. Fields can be registered as text or numeric for downstream normalization.
+- `DatasetNormalizer` computes per-column statistics (min, max, mean, std, count) from a `Dataset` and normalizes all numeric columns using `MinMax` (to [0,1]), `ZScore` (mean=0, std=1), or `None` (no change). Text columns are normalized using `LowerCase`, `TrimSpaces`, and/or `CollapseWhitespace`. All slices are defensively copied; context cancellation is honored before every read.
+- `FormatDataset(ctx, dataset, formatter)` applies a formatter to every sample in a dataset and returns a slice of formatted samples.
+- Invalid input wraps existing `errs` sentinels and supports `errors.Is`; cancellation is returned as `ctx.Err()`.
+
 ## Planned, not yet implemented
 
-The following are roadmap items and must not be assumed available because the contracts exist: JSONL/NDJSON and CSV readers. See [`TASK.md`](TASK.md) for their task IDs and acceptance gates.
+The following are roadmap items and must not be assumed available because the contracts exist: Parquet adapter, Hugging Face Hub adapter, instruction/preference file parsers beyond the in-memory schemas above. See [`TASK.md`](TASK.md) for their task IDs and acceptance gates.

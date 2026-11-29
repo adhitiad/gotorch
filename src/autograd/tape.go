@@ -17,6 +17,10 @@ type graphNode struct {
 	opName       string
 	backward     BackwardFunc
 	forward      ForwardFunc
+	recompute    RecomputeFunc
+	// checkpointed menandai node activation checkpointing: output forward
+	// tidak disimpan (value nil), dan akan di-recompute saat backward.
+	checkpointed bool
 }
 
 // Tape owns an append-only computation graph and its gradient buffers.
@@ -191,6 +195,25 @@ func (v *Variable) Grad() (*tensor.Tensor, error) {
 		return nil, errs.ErrNoGradient
 	}
 	return gradient.Copy()
+}
+
+// SetGrad replaces the accumulated gradient for this Variable. It takes
+// ownership of grad and closes any previously stored gradient. This is used
+// by gradient clipping and other post-backward gradient modifications.
+func (v *Variable) SetGrad(grad *tensor.Tensor) error {
+	if v == nil || v.tape == nil {
+		return errs.ErrInvalidArgument
+	}
+	v.tape.mu.Lock()
+	defer v.tape.mu.Unlock()
+	if err := v.tape.validateVariableLocked(v); err != nil {
+		return err
+	}
+	if v.tape.nodes[v.id].grad != nil {
+		v.tape.nodes[v.id].grad.Close()
+	}
+	v.tape.nodes[v.id].grad = grad
+	return nil
 }
 
 // RequiresGrad reports whether this Variable participates in reverse-mode AD.

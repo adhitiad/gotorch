@@ -82,10 +82,23 @@ func (t *Tape) BackwardWithGradient(ctx context.Context, target *Variable, seed 
 				return err
 			}
 		}
-		outputValue, copyErr := node.value.Copy()
-		if copyErr != nil {
-			_ = closeTensors(inputValues)
-			return copyErr
+		// Activation checkpointing: jika node ditandai checkpointed, output
+		// forward tidak diambil dari nilai yang tersimpan. Alih-alih, output
+		// di-recompute dari input menggunakan forward function operasi. Ini
+		// menghemat memori activation dengan harga komputasi tambahan.
+		var outputValue *tensor.Tensor
+		if node.checkpointed && node.recompute != nil {
+			outputValue, err = node.recompute(ctx, inputValues)
+			if err != nil {
+				_ = closeTensors(inputValues)
+				return fmt.Errorf("autograd: checkpoint recompute %s: %w", node.opName, err)
+			}
+		} else {
+			outputValue, err = node.value.Copy()
+			if err != nil {
+				_ = closeTensors(inputValues)
+				return err
+			}
 		}
 		upstreamValue, copyErr := upstream.Copy()
 		if copyErr != nil {

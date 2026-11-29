@@ -33,10 +33,23 @@ type ForwardFunc func(
 	output *tensor.Tensor,
 ) (*tensor.Tensor, error)
 
+// RecomputeFunc recomputes the forward output of one operation from its input
+// values. It is used by activation checkpointing: when a node is checkpointed,
+// its stored output value is discarded and recomputed from inputs during
+// backward. inputs are read-only snapshots owned by the caller for the
+// duration of the callback. The returned Tensor is newly owned.
+type RecomputeFunc func(
+	ctx context.Context,
+	inputs []*tensor.Tensor,
+) (*tensor.Tensor, error)
+
 // Operation defines the differentiation rules registered under a stable name.
 // Backward is required. Forward is optional until forward-mode AD is requested.
+// Recompute is optional; when set, it enables activation checkpointing for this
+// operation.
 type Operation struct {
-	Name     string
-	Backward BackwardFunc
-	Forward  ForwardFunc
+	Name      string
+	Backward  BackwardFunc
+	Forward   ForwardFunc
+	Recompute RecomputeFunc
 }

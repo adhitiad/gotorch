@@ -23,3 +23,11 @@ This file records completed work that does **not** map to a task ID in [`TASK.md
 - Files: `AGENTS.md`, `.agent/rules/07-documentation-and-roadmap.md`, `.agents/skills/implement-phase/SKILL.md`, `docs/TASK.md`, `docs/off-task.md`, `docs/README.md`.
 - Verification: documentation-only change; repository Go checks were run to confirm no source regression, and relative documentation links were reviewed.
 - Status: completed
+
+### OFF-20261128-002 — Dataset formatter and normalizer
+- Date: 2026-11-28
+- Reason off-task: no P0–P13 task ID covers dataset formatting and normalization utilities; all P6 tasks (P06-001 through P06-013) are already marked complete.
+- Scope: added `DatasetFormatter` for structuring samples into a fixed field order with required-field validation, and `DatasetNormalizer` for min-max/z-score numeric normalization and text normalization (lowercase, trim, collapse whitespace). Both are context-aware, use defensive copies, validate inputs against `errs` sentinels, and are safe for concurrent calls.
+- Files: `src/data/dataset_formatter.go`, `src/data/dataset_normalizer.go`, `src/data/dataset_formatter_test.go`, `src/data/dataset_normalizer_test.go`.
+- Verification: `gofmt -l .` empty; `go test ./... -count=1` all packages pass; `go vet ./...` clean; `go test -tags=gotorch_blas ./... -count=1` all packages pass; cross-builds for Windows AMD64, Linux AMD64, Linux ARM64 with `CGO_ENABLED=0` all pass; `git diff --check` clean. All new files under 395 lines.
+- Status: completed
