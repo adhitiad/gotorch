@@ -400,9 +400,9 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] `P10-002` Define secure transport, peer authentication and message schema.
 - [x] `P10-003` Enforce message, tensor, rank, timeout and resource limits.
 - [x] `P10-004` Implement worker registration, heartbeat and membership changes.
-- [ ] `P10-005` Implement Broadcast and AllReduce with ordering and timeout semantics.
-- [ ] `P10-006` Implement AllGather and ReduceScatter where required.
-- [ ] `P10-007` Implement initial data-parallel/DDP training.
+- [x] `P10-005` Implement Broadcast and AllReduce with ordering and timeout semantics.
+- [x] `P10-006` Implement AllGather and ReduceScatter where required.
+- [x] `P10-007` Implement initial data-parallel/DDP training.
 - [ ] `P10-008` Implement parameter/optimizer synchronization policy.
 - [ ] `P10-009` Implement consistent distributed checkpoint and restart.
 - [ ] `P10-010` Test worker crash, partial collective, timeout, duplicate message and network partition.
