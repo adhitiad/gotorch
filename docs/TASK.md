@@ -403,9 +403,9 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] `P10-005` Implement Broadcast and AllReduce with ordering and timeout semantics.
 - [x] `P10-006` Implement AllGather and ReduceScatter where required.
 - [x] `P10-007` Implement initial data-parallel/DDP training.
-- [ ] `P10-008` Implement parameter/optimizer synchronization policy.
-- [ ] `P10-009` Implement consistent distributed checkpoint and restart.
-- [ ] `P10-010` Test worker crash, partial collective, timeout, duplicate message and network partition.
+- [x] `P10-008` Implement parameter/optimizer synchronization policy.
+- [x] `P10-009` Implement consistent distributed checkpoint and restart.
+- [x] `P10-010` Test worker crash, partial collective, timeout, duplicate message and network partition.
 - [ ] `P10-011` Benchmark communication overhead and scaling efficiency separately.
 - [ ] `P10-012` Define Go-native execution topology, rank/local-rank identity, process launch configuration and environment validation.
 - [ ] `P10-013` Implement deterministic distributed sampling and data-shard assignment.
