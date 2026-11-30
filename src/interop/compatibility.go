@@ -1,6 +1,7 @@
-// Package interop mendefinisikan kontrak kompatibilitas model-format versi 1.
+// Package interop mendefinisikan kontrak kompatibilitas model-format versi 2.
 // Paket ini mendeklarasikan batas dukungan dan menyediakan pembaca/penulis
-// terikat untuk Safetensors, kontainer native, import ONNX dan ekspor ONNX.
+// terikat untuk Safetensors, kontainer native, import/ekspor ONNX dan parser
+// metadata Hugging Face yang terikat.
 package interop
 
 import (
@@ -10,7 +11,7 @@ import (
 )
 
 // CompatibilityMatrixVersion adalah versi matriks yang diterbitkan paket ini.
-const CompatibilityMatrixVersion uint32 = 1
+const CompatibilityMatrixVersion uint32 = 2
 
 // Format mengidentifikasi format model atau metadata yang dijelaskan matriks.
 type Format string
@@ -77,17 +78,19 @@ func (s SupportStatus) Validate() error {
 
 // MatrixSummary merangkum isi matriks untuk manifest atau diagnostik.
 type MatrixSummary struct {
-	Version   uint32 `json:"version"`
-	Operators int    `json:"operators"`
-	DTypes    int    `json:"dtypes"`
+	Version       uint32 `json:"version"`
+	Operators     int    `json:"operators"`
+	DTypes        int    `json:"dtypes"`
+	Architectures int    `json:"architectures"`
 }
 
 // Summary mengembalikan ringkasan matriks aktif.
 func Summary() MatrixSummary {
 	return MatrixSummary{
-		Version:   CompatibilityMatrixVersion,
-		Operators: len(operatorMatrix),
-		DTypes:    len(dtypeMatrix),
+		Version:       CompatibilityMatrixVersion,
+		Operators:     len(operatorMatrix),
+		DTypes:        len(dtypeMatrix),
+		Architectures: len(huggingFaceArchitectureMatrix),
 	}
 }
 
@@ -98,6 +101,9 @@ func ValidateMatrix() error {
 	}
 	if err := validateDTypeMatrix(); err != nil {
 		return fmt.Errorf("dtype matrix: %w", err)
+	}
+	if err := validateHuggingFaceArchitectureMatrix(); err != nil {
+		return fmt.Errorf("hugging face architecture matrix: %w", err)
 	}
 	return nil
 }

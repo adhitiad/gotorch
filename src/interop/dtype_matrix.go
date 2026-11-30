@@ -89,10 +89,10 @@ var dtypeMatrix = []DTypeMapping{
 	{Format: FormatNative, Name: "complex128", DType: dtype.Complex128, Status: StatusUnsupported, Conversion: "no interop path"},
 
 	// Hugging Face config dtype tokens. "auto" is resolved from weights, not a tensor dtype.
-	{Format: FormatHuggingFace, Name: "float16", DType: dtype.Float16, Status: StatusPlanned, Conversion: "expand to float32 for compute"},
-	{Format: FormatHuggingFace, Name: "bfloat16", DType: dtype.BFloat16, Status: StatusPlanned, Conversion: "expand to float32 for compute"},
-	{Format: FormatHuggingFace, Name: "float32", DType: dtype.Float32, Status: StatusPlanned, Conversion: "direct"},
-	{Format: FormatHuggingFace, Name: "float64", DType: dtype.Float64, Status: StatusPlanned, Conversion: "direct"},
+	{Format: FormatHuggingFace, Name: "float16", DType: dtype.Float16, Status: StatusExperimental, Conversion: "expand to float32 for compute"},
+	{Format: FormatHuggingFace, Name: "bfloat16", DType: dtype.BFloat16, Status: StatusExperimental, Conversion: "expand to float32 for compute"},
+	{Format: FormatHuggingFace, Name: "float32", DType: dtype.Float32, Status: StatusExperimental, Conversion: "direct"},
+	{Format: FormatHuggingFace, Name: "float64", DType: dtype.Float64, Status: StatusExperimental, Conversion: "direct"},
 	{Format: FormatHuggingFace, Name: "auto", Status: StatusUnsupported, Conversion: "resolve from weight dtype first"},
 }
 

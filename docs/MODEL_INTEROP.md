@@ -2,9 +2,9 @@
 
 ## Scope
 
-This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. `P11-004` adds a bounded ONNX `ModelProto` importer that produces a validated graph representation; `P11-005` adds the matching exporter. Neither executes models. The Hugging Face parser is not implemented yet.
+This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. `P11-004` adds a bounded ONNX `ModelProto` importer that produces a validated graph representation; `P11-005` adds the matching exporter. Neither executes models. `P11-008` adds bounded Hugging Face `config.json` and `generation_config.json` parsers plus a mapping to registered GoTorch architecture primitives; it does not load weights or build complete models.
 
-`CompatibilityMatrixVersion` is currently `1`. Any change to an opset range, dtype token, status or GoTorch operation mapping must be reviewed as a compatibility change and reflected in this document in the same commit.
+`CompatibilityMatrixVersion` is currently `2`. Any change to an opset range, dtype token, architecture mapping, status or GoTorch operation mapping must be reviewed as a compatibility change and reflected in this document in the same commit. The Hugging Face metadata contract has its own explicit `HuggingFaceMetadataVersion = 1`.
 
 ## Status semantics
 
@@ -15,7 +15,27 @@ This document records the executable compatibility matrix introduced by `P11-001
 | `supported` | An implementation exists and its phase acceptance tests pass. |
 | `unsupported` | Deliberately rejected. Loading must fail with an actionable error. |
 
-Hugging Face mappings remain `planned`; implemented ONNX, Safetensors and native dtypes stay `experimental` until per-operator parity fixtures land in `P11-010`. `P11-006` adds byte-level golden fixtures, cross-format round trips, malformed-file cases and limit checks. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
+Hugging Face dtype tokens and the `llama`, `mistral` and `qwen2` config mappings are `experimental`; `bert` and `gpt2` stay `planned`. Implemented ONNX, Safetensors and native dtypes stay `experimental` until per-operator parity fixtures land in `P11-010`. `P11-006` adds byte-level golden fixtures, cross-format round trips, malformed-file cases and limit checks. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
+
+## Hugging Face config and generation metadata (P11-008)
+
+`ParseHuggingFaceConfig`, `ParseHuggingFaceGeneration`, their `Read...File` variants, `HuggingFaceArchitectures`, `LookupHuggingFaceArchitecture`, `ValidateHuggingFaceArchitecture` and `ResolveHuggingFacePlan` are implemented in `src/interop`. The supported subset is a closed list; unknown `model_type`, class, field, dtype or value fails explicitly. This contract is versioned by `HuggingFaceMetadataVersion = 1`; it is not a claim that arbitrary `transformers` checkpoints are loadable.
+
+| `model_type` | Accepted classes | GoTorch target | Status | Required shape |
+|---|---|---|---|---|
+| `llama` | `LlamaModel`, `LlamaForCausalLM` | `transformer.decoder_block` | `experimental` | RMSNorm, SwiGLU, RoPE |
+| `mistral` | `MistralModel`, `MistralForCausalLM` | `transformer.decoder_block` | `experimental` | RMSNorm, SwiGLU, RoPE |
+| `qwen2` | `Qwen2Model`, `Qwen2ForCausalLM` | `transformer.decoder_block` | `experimental` | RMSNorm, SwiGLU, RoPE |
+| `bert` | `BertModel` | `transformer.encoder_stack` | `planned` | LayerNorm, GELU, learned positions |
+| `gpt2` | `GPT2Model`, `GPT2LMHeadModel` | `transformer.decoder_block` | `planned` | LayerNorm, GELU, learned positions |
+
+Only `experimental` entries pass `ValidateHuggingFaceArchitecture`; `planned` entries are present for diagnosis and fail with `errs.ErrUnsupportedOperation` when parsed. The GoTorch target names identify existing primitive constructors in `src/transformer`; they are not complete LM heads, full stacks, tokenizers or weight bindings. `hidden_size` must be divisible by `num_attention_heads`, `num_key_value_heads` must divide `num_attention_heads`, and `hidden_act` must match the declared feed-forward family.
+
+Accepted `config.json` fields are `_name_or_path`, `architectures`, `bos_token_id`, `eos_token_id`, `hidden_act`, `hidden_size`, `intermediate_size`, `layer_norm_eps`, `max_position_embeddings`, `model_type`, `num_attention_heads`, `num_hidden_layers`, `num_key_value_heads`, `pad_token_id`, `rms_norm_eps`, `rope_theta`, `tie_word_embeddings`, `torch_dtype`, `torchscript`, `transformers_version`, `use_cache` and `vocab_size`. Required fields are `model_type`, `architectures`, `torch_dtype`, `hidden_act`, `vocab_size`, `hidden_size`, `intermediate_size`, `num_hidden_layers`, `num_attention_heads` and `max_position_embeddings`. Accepted `generation_config.json` fields are `_from_model_config`, `bos_token_id`, `do_sample`, `eos_token_id`, `max_length`, `max_new_tokens`, `num_return_sequences`, `pad_token_id`, `repetition_penalty`, `temperature`, `top_k`, `top_p` and `transformers_version`.
+
+`ResolveHuggingFacePlan` maps validated config and optional generation metadata to `HuggingFacePlan`: dimensions are checked before conversion to `int`, `hidden_size / num_attention_heads` becomes `HeadDim`, and `num_key_value_heads` defaults to `num_attention_heads`. Generation metadata maps numeric fields to `generation.SamplingConfig`; `do_sample` is recorded but not silently converted into a greedy path. `StopCondition()` uses EOS tokens and `max_new_tokens`; `max_length` is recorded but not used as a stop limit because prompt length is not part of the plan. `num_return_sequences > 1` is rejected.
+
+Both parsers reject duplicate keys, unknown fields, trailing JSON, non-finite numbers, invalid UTF-8, control characters in strings and values over `HuggingFaceLimits`. `torch_dtype: "auto"` remains unsupported. No dtype is inferred from file names or weight tensor names. A parsed config or generation file does not imply weight, tokenizer or inference support.
 
 ## ONNX operator coverage
 
@@ -102,11 +122,11 @@ Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float
 
 ### Hugging Face config metadata
 
-`float16`, `bfloat16`, `float32` and `float64` are declared as planned config dtype tokens for `P11-008`. `auto` is unsupported as a dtype value because it must be resolved from weight metadata first.
+`float16`, `bfloat16`, `float32` and `float64` are implemented config dtype tokens mapped through `LookupDType(FormatHuggingFace, name)`. Their status is `experimental`. `auto` is unsupported as a dtype value because it must be resolved from weight metadata first.
 
 ## Unsupported scope (P11-007)
 
-Support is a closed list: `Operators()` and `DTypes()` are the source of truth. A capability is not supported merely because a format mentions it or because a related GoTorch operation exists locally.
+Support is a closed list: `Operators()`, `DTypes()` and `HuggingFaceArchitectures()` are the source of truth. A capability is not supported merely because a format mentions it or because a related GoTorch operation exists locally.
 
 ### ONNX
 
@@ -125,7 +145,7 @@ The importer and exporter reject these cases instead of rewriting the graph. Exp
 - ONNX: `COMPLEX64`, `COMPLEX128`, `STRING`, `FLOAT8E4M3FN`, `FLOAT8E5M2`.
 - Safetensors: `F8_E4M3`, `F8_E5M2`.
 - Native: `complex64`, `complex128`.
-- Hugging Face config: `auto` is unsupported until resolved from weight metadata; no Hugging Face parser is implemented yet.
+- Hugging Face config: `auto` is unsupported until resolved from weight metadata. Unknown `model_type`, class, generation field and architecture with `planned` status are also rejected.
 
 Unknown tokens fail as well. Callers must not infer a dtype from a file name, tensor name or nearby metadata.
 
@@ -137,10 +157,10 @@ Unknown tokens fail as well. Callers must not infer a dtype from a file name, te
 - ONNX import produces a validated graph description and ONNX export serializes one. Neither executes the graph, performs constant folding, or maps an arbitrary external graph to a GoTorch architecture.
 - A Safetensors or native weight file is weights/checkpoint data only. It does not imply support for the source architecture, tokenizer, generation configuration or inference path; that support is reported per artifact by later manifests (`P11-009` and `P11-010`).
 
-## Compatibility and versioning (P11-007)
+## Compatibility and versioning (P11-007/P11-008)
 
-- `CompatibilityMatrixVersion` is currently `1`. Changing an operator name, opset range, dtype token, status or GoTorch operation mapping is a compatibility change: bump the version and update this document, `docs/CORE_CONTRACTS.md`, tests and the checklist in the same commit.
-- Format versions are explicit. ONNX accepts IR `7..10` and default-domain opset `7..22`; the native container is version `1` with `nn.StateDict` payload version `1` and `training.Checkpoint` payload version `2`. Safetensors uses an 8-byte header length plus a bounded JSON header and explicit offsets, with no separate version field. Hugging Face support is planned and has no file contract yet.
+- `CompatibilityMatrixVersion` is currently `2`. Changing an operator name, opset range, dtype token, architecture mapping, status or GoTorch operation mapping is a compatibility change: bump the version and update this document, `docs/CORE_CONTRACTS.md`, tests and the checklist in the same commit. `HuggingFaceMetadataVersion` is currently `1`; changing the accepted field set, generation mapping or architecture table bumps that version.
+- Format versions are explicit. ONNX accepts IR `7..10` and default-domain opset `7..22`; the native container is version `1` with `nn.StateDict` payload version `1` and `training.Checkpoint` payload version `2`. Safetensors uses an 8-byte header length plus a bounded JSON header and explicit offsets, with no separate version field. The supported Hugging Face metadata subset has contract version `1`; the upstream JSON files do not carry that version field.
 - Readers reject unknown versions and malformed headers; writers emit the current versions. Existing `nn.StateDict` and `training.Checkpoint` binary payloads remain valid inside container version `1`; future versions need explicit reader support.
 - `planned` means no reader/writer exists. `experimental` means an implementation exists but per-operator parity is not proven. `supported` requires passing phase acceptance, including the manifests and parity fixtures from `P11-010`. `unsupported` is a deliberate rejection with an actionable error. A passing byte-level fixture does not promote a mapping to `supported`.
 - Errors preserve context and are matched with `errors.Is`/`errors.As`: `errs.ErrUnsupportedOperation` for unsupported operators, domains, opsets and attributes; `errs.ErrUnsupportedDType` for unsupported or disallowed dtypes; `errs.ErrUnsupportedSerializationVersion` for version/opset range failures; `errs.ErrInvalidSerialization` for malformed, duplicate, truncated or inconsistent input; `interop.ResourceLimitError`/`interop.IsResourceLimit` for limit breaches; and `interop.ErrIntegrityMismatch` for native digest mismatches. Invalid builder input returns `errs.ErrInvalidArgument` instead of panicking.
