@@ -35,7 +35,7 @@ func main {
 
 ## 制限
 
-- コアのプラットフォーム契約には GPU/CUDA/DirectML/CGo のサポートはありません。GPU、TPU、NPU は実行バックエンドではなく、`src/device` は GPU 情報を受動的に報告するだけです。アクセラレーター計画は [`the project checklist`](../../README.md) の project タスクに含まれていません。
+- コアのプラットフォーム契約には GPU/CUDA/DirectML/CGo のサポートはありません。GPU、TPU、NPU は実行バックエンドではなく、`src/device` は GPU 情報を受動的に報告するだけです。オプショナルなアクセラレーター対応は 1.0.0 の目標であり、コアプラットフォームには未実装です。
 - `Current` は `runtime.GOOS` / `runtime.GOARCH` を読み取ります。OS バージョンやマイクロアーキテクチャは確認しません。
 
 ## 関連項目

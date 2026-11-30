@@ -7,7 +7,7 @@
 - [ ] CI / tooling change
 
 ## Roadmap / issue
-<!-- Link issue and P0–P13 phase. -->
+<!-- Link issue and P0–P17 phase. -->
 
 ## Validation
 - [ ] Markdown/YAML reviewed

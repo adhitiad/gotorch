@@ -53,7 +53,7 @@ Runnable tutorials for inference, training and distributed use are in [progressi
 - **Compute:** CPU-first hybrid — Pure Go reference kernels, Go SIMD acceleration and optional BLAS/LAPACK adapters.
 - **Distributed:** first-class in architecture, without imposing network overhead on local execution.
 - **Platforms:** Windows AMD64 primary; Linux AMD64 and Linux ARM64 compatibility.
-- **Accelerators:** optional future extensions. GPU is not a core dependency.
+- **Accelerators:** optional GPU/TPU/NPU support is a 1.0.0 goal; none is a core dependency.
 
 ## Architecture
 

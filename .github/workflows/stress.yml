@@ -3,6 +3,10 @@ name: Stress and leak checks
 on:
   workflow_dispatch:
     inputs:
+      branch:
+        description: 'Branch to test (defaults to adhitiad_gpt)'
+        required: false
+        default: 'adhitiad_gpt'
       iterations:
         description: 'Value for GOTORCH_STRESS_ITERATIONS'
         required: false
@@ -31,6 +35,8 @@ jobs:
       GOTORCH_STRESS_ITERATIONS: ${{ github.event.inputs.iterations || '20000' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.branch || 'adhitiad_gpt' }}
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'

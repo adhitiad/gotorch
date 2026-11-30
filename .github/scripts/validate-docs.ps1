@@ -223,8 +223,12 @@ function Test-PhaseStatus {
         $expectedStatus = ($implemented -join '/') + " $implementedVerb implemented and none remain open."
     } else {
         $openVerb = if ($open.Count -eq 1) { 'remains' } else { 'remain' }
-        $expectedStatus = ($implemented -join '/') + " $implementedVerb implemented and " +
-                          ($open -join '/') + ' ' + $openVerb + ' open.'
+        if ($implemented.Count -eq 0) {
+            $expectedStatus = ($open -join '/') + " $openVerb open."
+        } else {
+            $expectedStatus = ($implemented -join '/') + " $implementedVerb implemented and " +
+                              ($open -join '/') + ' ' + $openVerb + ' open.'
+        }
     }
     if ($StatusLine -notlike "*$expectedStatus*") {
         Add-Problem "docs/internal/planning/TASK.md baris Current status tidak cocok dengan checklist: $expectedStatus"
@@ -235,6 +239,10 @@ function Test-PhaseStatus {
 $taskPath = Join-Path $internalRoot 'planning/TASK.md'
 $p12Ids = @()
 $p13Ids = @()
+$p14Ids = @()
+$p15Ids = @()
+$p16Ids = @()
+$p17Ids = @()
 if (Test-Path -LiteralPath $taskPath) {
     $taskText = Get-Content -LiteralPath $taskPath -Raw
     $statusLine = @($taskText -split "`r?`n" |
@@ -245,14 +253,26 @@ if (Test-Path -LiteralPath $taskPath) {
     } else {
         $p12Ids = @(Test-PhaseStatus 'P12' $taskText $statusLine[0])
         $p13Ids = @(Test-PhaseStatus 'P13' $taskText $statusLine[0])
+        $p14Ids = @(Test-PhaseStatus 'P14' $taskText $statusLine[0])
+        $p15Ids = @(Test-PhaseStatus 'P15' $taskText $statusLine[0])
+        $p16Ids = @(Test-PhaseStatus 'P16' $taskText $statusLine[0])
+        $p17Ids = @(Test-PhaseStatus 'P17' $taskText $statusLine[0])
     }
 
     $fileMapRelative = 'docs/internal/process/FILE_MAP.md'
     $fileMapPath = Join-Path $root $fileMapRelative
     if (Test-Path -LiteralPath $fileMapPath) {
         $fileMapText = Get-Content -LiteralPath $fileMapPath -Raw
-        foreach ($prefix in @('P12', 'P13')) {
-            $knownIds = if ($prefix -eq 'P12') { $p12Ids } else { $p13Ids }
+        $phaseIds = @{
+            'P12' = $p12Ids
+            'P13' = $p13Ids
+            'P14' = $p14Ids
+            'P15' = $p15Ids
+            'P16' = $p16Ids
+            'P17' = $p17Ids
+        }
+        foreach ($prefix in @('P12', 'P13', 'P14', 'P15', 'P16', 'P17')) {
+            $knownIds = $phaseIds[$prefix]
             foreach ($id in $knownIds) {
                 if ($fileMapText -notmatch [regex]::Escape($id)) {
                     Add-Problem "$fileMapRelative belum mencantumkan $id"

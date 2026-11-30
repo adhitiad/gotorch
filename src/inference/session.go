@@ -152,8 +152,9 @@ func (s *Session) worker() {
 func (s *Session) Stop() error {
 	s.mu.Lock()
 	if s.status != SessionStatusRunning {
+		status := s.status
 		s.mu.Unlock()
-		return fmt.Errorf("%w: sesi tidak sedang berjalan, status saat ini %s", errs.ErrInvalidState, s.status)
+		return fmt.Errorf("%w: sesi tidak sedang berjalan, status saat ini %s", errs.ErrInvalidState, status)
 	}
 	s.status = SessionStatusStopped
 	close(s.stopping)
@@ -202,15 +203,18 @@ func (s *Session) Submit(ctx context.Context, input any) (<-chan *Result, error)
 		return nil, err
 	}
 
-	s.mu.RLock()
+	// Statistik ditulis dengan kunci eksklusif agar penambahan dari Submit
+	// tidak bertabrakan dengan pembaruan worker maupun pembacaan Stats.
+	s.mu.Lock()
 	if s.status != SessionStatusRunning {
-		s.mu.RUnlock()
-		return nil, fmt.Errorf("%w: sesi tidak sedang berjalan, status saat ini %s", errs.ErrInvalidState, s.status)
+		status := s.status
+		s.mu.Unlock()
+		return nil, fmt.Errorf("%w: sesi tidak sedang berjalan, status saat ini %s", errs.ErrInvalidState, status)
 	}
 	id := s.nextID.Add(1)
 	s.stats.RequestsSubmitted++
 	s.stats.ActiveRequests++
-	s.mu.RUnlock()
+	s.mu.Unlock()
 
 	resultCh := make(chan *Result, 1)
 

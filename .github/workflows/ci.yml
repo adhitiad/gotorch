@@ -2,7 +2,7 @@ name: Go CI
 
 on:
   push:
-    branches: [main, adhitiad_gpt]
+    branches: [main, adhitiad_gpt, 'gpu_gtorch/**', tpu_gtorch, npu_gtorch]
   pull_request:
 
 permissions:

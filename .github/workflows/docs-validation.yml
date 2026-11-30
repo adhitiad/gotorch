@@ -8,7 +8,7 @@ on:
       - "**/*.yaml"
       - "**/*.ps1"
   push:
-    branches: [main]
+    branches: [main, adhitiad_gpt, 'gpu_gtorch/**', tpu_gtorch, npu_gtorch]
     paths:
       - "**/*.md"
       - "**/*.yml"

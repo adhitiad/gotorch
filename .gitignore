@@ -36,3 +36,6 @@ Thumbs.db
 
 # Compiler work kept local only
 /src/compiler/testdata/
+
+# Local manual CPU training tests
+/test_cpu/
