@@ -4,9 +4,9 @@ This page records limits that apply to the current module and its verification m
 
 ## Release maturity
 
-- The current version is `v0.1.0-alpha.1`, a prerelease. Exported APIs may change before `v1.0.0`; see [versioning and public API compatibility](API_STABILITY.md).
+- The current version is `v0.1.2`, a pre-1.0 release. Exported APIs may change before `v1.0.0`; see [versioning and public API compatibility](API_STABILITY.md).
 - A design note, interface, configuration entry or registered capability name is not evidence of a runtime feature. Use the published compatibility matrices and runnable examples.
-- No long-term source compatibility or service-level promise applies to prereleases. See [support policy](SUPPORT_POLICY.md).
+- No long-term source compatibility or service-level promise applies to pre-1.0 releases. See [support policy](SUPPORT_POLICY.md).
 
 ## Compute and numerical behavior
 
@@ -44,4 +44,4 @@ This page records limits that apply to the current module and its verification m
 
 ## Upgrade behavior
 
-Before the first tag there is no published version to migrate from. Future upgrades must follow [upgrade and migration notes](MIGRATION.md), read `CHANGELOG.md`, and verify release checksums described in [release engineering](RELEASE_ENGINEERING.md).
+Earlier immutable tags remain available as rollback targets. Upgrades must follow [upgrade and migration notes](MIGRATION.md), read `CHANGELOG.md`, and verify release checksums described in [release engineering](RELEASE_ENGINEERING.md).

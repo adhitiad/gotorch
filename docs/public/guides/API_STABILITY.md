@@ -8,7 +8,7 @@ GoTorch follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - `gotorch.Version` must match the release version without the leading `v`.
 - Tags are immutable. A published version must not be moved, deleted, replaced or reused.
 - The module path is `github.com/adhitiad/gotorch` and has no `/vN` suffix. A `v2.0.0` or later release therefore requires a new module path ending in `/v2`; do not tag `v2+` on the current path.
-- The current line is `v0.1.0-alpha.1`. Prerelease versions carry no backward compatibility promise; breaking changes between prereleases are allowed but must be recorded in release notes.
+- The current release is `v0.1.2`. While the module is pre-1.0, a minor release may introduce additive or breaking supported changes; prereleases carry no backward compatibility promise. Every breaking change must be recorded in release notes.
 - A release tag must point at a commit where native CI, documentation validation and the release checklist pass.
 
 ## Version change rules

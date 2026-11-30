@@ -29,7 +29,7 @@ Use the unmodified call on a release tag. `-AllowDirty` is only for local verifi
 
 ```powershell
 powershell -NoProfile -File .github/scripts/generate-changelog.ps1 `
-  -Version v0.1.0-alpha.1 -OutputPath RELEASE_NOTES.md
+  -Version v0.1.2 -OutputPath RELEASE_NOTES.md
 ```
 
 ## Artifacts and checksums
@@ -53,7 +53,7 @@ Each command under `cmd/` is built for every target with `CGO_ENABLED=0`, `-trim
 
 ```powershell
 powershell -NoProfile -File .github/scripts/build-release-artifacts.ps1 `
-  -OutputDir release-artifacts -Version v0.1.0-alpha.1 -AllowDirty
+  -OutputDir release-artifacts -Version v0.1.2 -AllowDirty
 ```
 
 Consumers can verify a downloaded artifact set on Linux or macOS:

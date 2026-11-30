@@ -16,12 +16,12 @@ GoTorch is its own framework. Projects such as [GoMLX](https://github.com/gomlx/
 
 - **Go module:** `github.com/adhitiad/gotorch`
 - **Documentation:** [pkg.go.dev/github.com/adhitiad/gotorch](https://pkg.go.dev/github.com/adhitiad/gotorch)
-- **First preview target:** `v0.1.0-alpha.1`. The first public preview is intentionally versioned before `v1.0.0`. Exported APIs may change while the framework is developed; this release does not promise backward compatibility. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
+- **Current release:** `v0.1.2`. GoTorch is versioned before `v1.0.0`. Exported APIs may change while the framework is developed; this release does not promise long-term backward compatibility. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
 
-After the first preview tag is published, install the module with:
+Install the module with:
 
 ```bash
-go get github.com/adhitiad/gotorch@v0.1.0-alpha.1
+go get github.com/adhitiad/gotorch@v0.1.2
 ```
 
 The root module provides a small compatibility facade. Reusable framework APIs are organized under `src/`:

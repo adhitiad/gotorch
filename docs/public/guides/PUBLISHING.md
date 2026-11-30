@@ -6,15 +6,15 @@ This document is the release procedure for the public Go module
 ## Release policy
 
 - The Go module root is the repository root; do not create a nested `go.mod`.
-- The first public foundation preview is `v0.1.0-alpha.1`.
-- GoTorch is pre-1.0. The alpha line makes no backward-compatibility promise; see [versioning and public API compatibility](API_STABILITY.md).
+- The current public release is `v0.1.2`.
+- GoTorch is pre-1.0; see [versioning and public API compatibility](API_STABILITY.md) for the applicable compatibility rules.
 - Publish only immutable, annotated SemVer tags. Never move, delete, or reuse a tag after publication.
 - A release tag must point at a commit whose native CI passed on Windows AMD64, Linux AMD64, and Linux ARM64.
 - The module's license, `go.mod`, package comments, README, and release notes must be present before tagging.
 - [Known limitations](KNOWN_LIMITATIONS.md), [support policy](SUPPORT_POLICY.md) and [upgrade and migration notes](MIGRATION.md) must describe the target version before tagging.
 - The recorded dependency set and license notices must pass the [supply-chain check](SUPPLY_CHAIN.md).
 
-## First publication
+## Publication
 
 From a clean checkout of the reviewed development commit:
 
@@ -30,9 +30,9 @@ go vet ./...
 pwsh -NoProfile -File .github/scripts/verify-supply-chain.ps1
 pwsh -NoProfile -File .github/scripts/validate-docs.ps1
 
-# Create and push the immutable first-preview tag.
-git tag -a v0.1.0-alpha.1 -m "GoTorch v0.1.0-alpha.1 — foundation preview"
-git push origin v0.1.0-alpha.1
+# Create and push the immutable release tag.
+git tag -a v0.1.2 -m "GoTorch v0.1.2"
+git push origin v0.1.2
 ```
 The tag is the publication event. The `Publish Go module` GitHub Actions workflow
 runs the shared release verification on every supported target and then requests
@@ -46,7 +46,7 @@ After the tag is pushed, the following command requests the version through the
 official Go module proxy and verifies that Go can resolve it:
 
 ```bash
-GOPROXY=https://proxy.golang.org go mod download -json github.com/adhitiad/gotorch@v0.1.0-alpha.1
+GOPROXY=https://proxy.golang.org go mod download -json github.com/adhitiad/gotorch@v0.1.2
 GOPROXY=https://proxy.golang.org go list -m -versions github.com/adhitiad/gotorch
 ```
 The Go module proxy can take a short time to index a new version. The publishing

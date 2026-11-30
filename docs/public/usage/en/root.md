@@ -18,7 +18,7 @@ import (
 )
 
 func main {
-	fmt.Println(gotorch.Version) // 0.1.0-alpha.1
+	fmt.Println(gotorch.Version) // 0.1.2
 }
 ```
 

@@ -4,6 +4,10 @@ All notable changes will be documented here.
 
 ## Unreleased
 
+- Synchronized the published version to `0.1.2` across source, build, documentation and CLI examples after the `v0.1.2-rc` tag.
+
+## [0.1.2] - 2026-11-30
+
 - Added initial architecture and agent-governance documentation scaffold.
 - Recorded full-framework, hybrid CPU, and first-class distributed decisions.
 - Defined the engineering roadmap and platform support policy.

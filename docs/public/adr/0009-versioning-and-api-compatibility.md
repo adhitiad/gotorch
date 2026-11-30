@@ -28,7 +28,7 @@ The public API is the documented exported surface of the root package and packag
 
 ## Compatibility and migration
 
-No source code changes are required by this decision. Existing `v0.1.0-alpha.1` consumers remain on a prerelease line with no backward compatibility promise. The first stable tag must satisfy this policy and the release checklist before it can be called `v1.0.0`.
+No source code changes are required by this decision. Existing `v0.1.2` consumers remain on a pre-1.0 line governed by the rules above. The first stable tag must satisfy this policy and the release checklist before it can be called `v1.0.0`.
 
 ## Validation
 
