@@ -5,6 +5,7 @@ package distributed
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/adhitiad/gotorch/src/autograd"
@@ -91,20 +92,20 @@ type DDPStepSample struct {
 // DDPTrainer adalah trainer data-parallel dengan sinkronisasi gradien
 // menggunakan all-reduce. Cocok untuk CPU-first multi-process training.
 type DDPTrainer struct {
-	config       *DDPConfig
-	model        nn.Module
-	optimizer    optim.Optimizer
-	tape         *autograd.Tape
-	ctx          *nn.Context
-	stepFn       DDPStepFn
-	dist         *DistributedSampler
-	callback     training.Callback
-	numBatches   int64
-	accumSteps   int
-	accumStep    int
-	rank         uint32
-	worldSize    uint32
-	engine       *CollectiveEngine
+	config     *DDPConfig
+	model      nn.Module
+	optimizer  optim.Optimizer
+	tape       *autograd.Tape
+	ctx        *nn.Context
+	stepFn     DDPStepFn
+	dist       *DistributedSampler
+	callback   training.Callback
+	numBatches int64
+	accumSteps int
+	accumStep  int
+	rank       uint32
+	worldSize  uint32
+	engine     *CollectiveEngine
 }
 
 // NewDDPTrainer membuat trainer DDP baru.
@@ -148,18 +149,18 @@ func NewDDPTrainer(
 	}
 
 	return &DDPTrainer{
-		config:      config,
-		model:       model,
-		optimizer:   optimizer,
-		tape:        tape,
-		ctx:         ctx,
-		stepFn:      stepFn,
-		dist:        dist,
-		callback:    callback,
-		accumSteps:  config.GradientAccumulationSteps,
-		rank:        uint32(dist.Rank),
-		worldSize:   uint32(dist.WorldSize),
-		engine:      engine,
+		config:     config,
+		model:      model,
+		optimizer:  optimizer,
+		tape:       tape,
+		ctx:        ctx,
+		stepFn:     stepFn,
+		dist:       dist,
+		callback:   callback,
+		accumSteps: config.GradientAccumulationSteps,
+		rank:       uint32(dist.Rank),
+		worldSize:  uint32(dist.WorldSize),
+		engine:     engine,
 	}, nil
 }
 
@@ -314,7 +315,7 @@ func (d *DDPTrainer) syncGradients(ctx context.Context) error {
 
 	// Lakukan all-reduce
 	result, err := d.engine.AllReduce(ctx, &Tensor{
-		Data: float32sToBytes(allGrads),
+		Data:  float32sToBytes(allGrads),
 		DType: "float32",
 		Shape: []int64{int64(len(allGrads))},
 	})
@@ -393,7 +394,7 @@ func (d *DDPTrainer) SyncParameters(ctx context.Context, root uint32) error {
 	}
 
 	result, err := d.engine.Broadcast(ctx, &Tensor{
-		Data: float32sToBytes(allParams),
+		Data:  float32sToBytes(allParams),
 		DType: "float32",
 		Shape: []int64{int64(len(allParams))},
 	}, root)
@@ -446,10 +447,10 @@ func (d *DDPTrainer) Sampler() *DistributedSampler {
 
 // float32ToBits mengonversi float32 ke uint32 bit representation.
 func float32ToBits(f float32) uint32 {
-	return uint32(f)
+	return math.Float32bits(f)
 }
 
 // bitsToFloat32 mengonversi uint32 bit representation kembali ke float32.
 func bitsToFloat32(b uint32) float32 {
-	return float32(b)
+	return math.Float32frombits(b)
 }

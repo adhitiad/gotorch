@@ -408,8 +408,8 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] `P10-010` Test worker crash, partial collective, timeout, duplicate message and network partition.
 - [x] `P10-011` Benchmark communication overhead and scaling efficiency separately.
 - [x] `P10-012` Define Go-native execution topology, rank/local-rank identity, process launch configuration and environment validation.
-- [ ] `P10-013` Implement deterministic distributed sampling and data-shard assignment.
-- [ ] `P10-014` Implement CPU-first multi-process data-parallel training with gradient synchronization and explicit reduction semantics.
+- [x] `P10-013` Implement deterministic distributed sampling and data-shard assignment.
+- [x] `P10-014` Implement CPU-first multi-process data-parallel training with gradient synchronization and explicit reduction semantics.
 - [ ] `P10-015` Implement an experimental sharded parameter/optimizer-state strategy with bounded gathering and documented recovery limits.
 - [ ] `P10-016` Extend checkpoint manifests for world-size, rank, sharding and resumability validation.
 
