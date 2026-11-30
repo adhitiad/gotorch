@@ -425,7 +425,7 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] `P11-002` Implement bounded, validated Safetensors reader/writer.
 - [x] `P11-003` Implement native model/checkpoint format versioning and integrity metadata.
 - [x] `P11-004` Implement ONNX importer for explicitly listed operators.
-- [ ] `P11-005` Implement ONNX export for explicitly listed operators.
+- [x] `P11-005` Implement ONNX export for explicitly listed operators.
 - [ ] `P11-006` Add parity, round-trip, malformed-file and resource-limit tests.
 - [ ] `P11-007` Document unsupported operators, conversions and compatibility.
 - [ ] `P11-008` Implement Go-native parsing of supported Hugging Face model configs and generation metadata, then map them to registered GoTorch architectures.

@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. `P11-004` adds a bounded ONNX `ModelProto` importer that produces a validated graph representation; it does not execute models. The Hugging Face parser is not implemented yet.
+This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. `P11-004` adds a bounded ONNX `ModelProto` importer that produces a validated graph representation; `P11-005` adds the matching exporter. Neither executes models. The Hugging Face parser is not implemented yet.
 
 `CompatibilityMatrixVersion` is currently `1`. Any change to an opset range, dtype token, status or GoTorch operation mapping must be reviewed as a compatibility change and reflected in this document in the same commit.
 
@@ -55,6 +55,12 @@ Operators not in this table are unsupported by declaration. This includes contro
 `ImportONNX(path, limits)` and `ParseONNX(data, limits)` decode a protobuf `ModelProto` without external dependencies. Accepted IR versions are `7..10`; the default-domain opset must be within `7..22`. Every node must use the default domain and an operator from the table above at the declared opset. `ONNXModel.NodesCopy` exposes each node's mapped `GoTorchOp` and `experimental` status. The importer validates graph value references, duplicate outputs, graph outputs, declared shapes, `MatMul`/`Gemm` rank 2, convolution/pooling rank 4, constant `axes` inputs for reductions, and rejects `Reshape allowzero`, `Gemm transA`, `AveragePool count_include_pad` and non-`none` `Gelu approximate`. Initializers are decoded from `raw_data` or typed repeated fields; float16 and bfloat16 require `raw_data`.
 
 `DefaultONNXLimits()` bounds file bytes, nested message bytes, nodes, tensors, attributes, dimensions, elements, strings, depth, inputs and outputs. A breach returns `*interop.ResourceLimitError` (`interop.IsResourceLimit`). Malformed protobuf, unknown fields in the bounded header paths, duplicate fields and length mismatches return `errs.ErrInvalidSerialization`; unknown versions return `errs.ErrUnsupportedSerializationVersion`; unsupported operators/domains/constraints return `errs.ErrUnsupportedOperation`; unsupported dtypes return `errs.ErrUnsupportedDType`. `ONNXModel.Initializer`, `InputsCopy`, `OutputsCopy`, `NodesCopy`, `ValueShape` and `ValueDType` return defensive copies. `ONNXModel.Close` releases owned initializer tensors.
+
+### ONNX exporter contract
+
+`NewONNXModel(irVersion, opset, name)` builds an empty graph with an explicit IR version and default-domain opset. `AddInput`, `AddOutput`, `AddValueInfo`, `SetInitializer` and `AddNode` copy their arguments, validate dtype/shape against `DefaultONNXLimits()` and the operator matrix, and reject duplicate value names. `AddNode` fills `GoTorchOp` from the matrix and labels the node `experimental`; a differing `GoTorchOp` is an `errs.ErrInvalidArgument`, and an operator or domain outside the matrix is `errs.ErrUnsupportedOperation`.
+
+`MarshalONNX(model)` validates the graph and emits a `ModelProto` with sorted opset imports, nodes, initializers, intermediate `value_info`, inputs and outputs. Initializers use little-endian `raw_data` so float16 and bfloat16 bit patterns are preserved. `ExportONNX(path, model)` marshals and writes the file atomically. Both enforce `ONNXLimits` on emitted messages and total file bytes; breached limits return `*interop.ResourceLimitError`. A graph without outputs returns `errs.ErrInvalidSerialization`. Imported models can be marshalled and re-imported without changing declared values or initializer contents. Exported mappings remain `experimental` until parity fixtures land in `P11-006`.
 
 ## Dtype coverage
 

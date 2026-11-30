@@ -266,3 +266,11 @@ See [`P0_IMPLEMENTATION.md`](P0_IMPLEMENTATION.md) for P0 limits and exit gates,
 - Initializers are decoded from `raw_data` or typed repeated fields with explicit range checks. Float16 and bfloat16 initializers require `raw_data` so raw bit patterns are preserved.
 - `interop.DefaultONNXLimits()` bounds file bytes, nested messages, counts, dimensions, elements, strings and nesting depth. Breaches return `*interop.ResourceLimitError`, detectable with `interop.IsResourceLimit`.
 - Malformed input returns `errs.ErrInvalidSerialization`, unsupported versions return `errs.ErrUnsupportedSerializationVersion`, unsupported operators/domains/constraints return `errs.ErrUnsupportedOperation`, and unsupported dtypes return `errs.ErrUnsupportedDType`. Accessors return defensive copies and `ONNXModel.Close` releases initializer tensors.
+
+### Model interoperability ONNX exporter (P11 initial slice)
+
+- `interop.NewONNXModel`, `AddInput`, `AddOutput`, `AddValueInfo`, `SetInitializer` and `AddNode` build a validated `ONNXModel`. Mutators copy inputs, reject duplicate value names, and accept only operators, domains and dtypes declared in the compatibility matrix at the graph's opset.
+- `interop.MarshalONNX` emits a `ModelProto` with the explicit IR version, sorted opset imports, nodes, initializers, intermediate value info, inputs and outputs. `interop.ExportONNX` writes the same bytes atomically.
+- Initializers are written as little-endian `raw_data`; float16 and bfloat16 bits are preserved. Node attributes are emitted as typed `AttributeProto` fields.
+- Emitted file and message sizes obey `ONNXLimits` and return `*interop.ResourceLimitError` on breach. A graph with no output fails with `errs.ErrInvalidSerialization`; an unknown operator or domain fails with `errs.ErrUnsupportedOperation`.
+- Validation propagates dtype and rank-preserving shapes through node outputs so multi-node graphs can be exported and re-imported with their intermediate value information intact. Exported mappings remain `experimental` until parity fixtures land in `P11-006`.

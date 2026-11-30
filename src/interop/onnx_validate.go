@@ -119,7 +119,39 @@ func validateONNXNode(node *ONNXNode, opset int64, produced map[string]struct{},
 	}
 	node.GoTorchOp = mapping.GoTorchOp
 	node.Status = StatusExperimental
+	for _, output := range node.Outputs {
+		if _, exists := model.types[output]; exists {
+			continue
+		}
+		if known {
+			model.types[output] = operationDType
+		}
+		if known && onnxPreservesShape(node.OpType) {
+			if shape, ok := onnxFirstKnownShape(node, model); ok {
+				model.shapes[output] = shape
+			}
+		}
+	}
 	return nil
+}
+
+func onnxPreservesShape(op string) bool {
+	switch op {
+	case "ReduceSum", "ReduceMean", "MatMul", "Gemm", "Reshape", "Transpose",
+		"Concat", "Conv", "MaxPool", "AveragePool", "LayerNorm":
+		return false
+	default:
+		return true
+	}
+}
+
+func onnxFirstKnownShape(node *ONNXNode, model *ONNXModel) ([]int64, bool) {
+	for _, input := range node.Inputs {
+		if shape, ok := model.shapes[input]; ok {
+			return append([]int64(nil), shape...), true
+		}
+	}
+	return nil, false
 }
 
 func nodeInputDType(node *ONNXNode, model *ONNXModel) (dtype.DType, bool) {
