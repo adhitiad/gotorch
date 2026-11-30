@@ -1,0 +1,22 @@
+# Architecture decision index
+
+This file is an index only. Each decision has a standalone record in this directory. ADR status is authoritative in those records. These decisions are architectural constraints, not proof that every related capability is implemented.
+
+| ADR | Topic | Decision | Status |
+|---|---|---|---|
+| [ADR-0001](0001-full-framework-cpu-hybrid-distributed-first.md) | Full framework, hybrid CPU, distributed-first architecture | Full framework scope; Pure Go correctness baseline; optional optimized CPU paths; distributed contracts from the foundation | Accepted |
+| [ADR-0002](0002-pure-go-reference-and-optional-optimized-backends.md) | CPU backend strategy | Pure Go reference required; SIMD and BLAS/LAPACK optional and differentially tested | Accepted |
+| [ADR-0003](0003-distributed-first-class-but-local-fast-path.md) | Distributed execution | Distributed identity and placement contracts early; local execution remains a low-overhead in-process fast path | Accepted |
+| [ADR-0004](0004-context-and-peft-boundaries.md) | Context binding and adapter boundaries | Explicit tape binding and bounded adapter lifecycle | Accepted |
+| [ADR-0005](0005-data-contract-boundaries.md) | Data contracts | Copy semantics, bounded readers and explicit ownership | Accepted |
+| [ADR-0006](0006-prefetch-cache-and-sources.md) | Prefetch, cache and sources | Bounded workers, deterministic reordering and explicit cache limits | Accepted |
+| [ADR-0007](0007-tokenizer-contract-boundaries.md) | Tokenizer contracts | Deterministic encoding, defensive copies and validated assets | Accepted |
+| [ADR-0008](0008-extension-boundary.md) | Extension boundary | Metadata-only registration; capabilities never bypass core validation | Accepted |
+
+## ADR requirements
+
+A new ADR should include: ID, title, status, date, context, constraints, decision, alternatives, consequences, security impact, compatibility and migration notes, and validation evidence.
+
+## Status vocabulary
+
+Proposed, Accepted, Rejected, Deprecated, Superseded. Change a fundamental accepted decision through a superseding ADR rather than silently rewriting its rationale.

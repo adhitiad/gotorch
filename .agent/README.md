@@ -6,6 +6,6 @@ This directory contains GoTorch-specific engineering rules, reusable workflows a
 - `workflows/`: repeatable multi-step procedures for issue-to-implementation and release readiness.
 - `templates/`: implementation-plan and review templates.
 
-Portable reusable agent skills live in the standard project location `.agents/skills/<skill>/SKILL.md`. The root `AGENTS.md` is the common entry point and `docs/TASK.md` is the canonical phase checklist.
+Portable reusable agent skills live in the standard project location `.agents/skills/<skill>/SKILL.md`. The root `AGENTS.md` is the common entry point and the local maintainer task checklist is the canonical phase checklist.
 
 Do not keep duplicate skill copies here. If a skill changes, update its one canonical file under `.agents/skills/`.

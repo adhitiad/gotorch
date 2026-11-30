@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: fmt test race vet check bench
+.PHONY: fmt test race vet check bench examples docs-check
 fmt:
 	gofmt -w .
 
@@ -17,6 +17,14 @@ check: test vet
 
 bench:
 	$(GO) test -bench=. -benchmem ./...
+
+examples:
+	$(GO) run ./cmd/examples inference
+	$(GO) run ./cmd/examples training
+	$(GO) run ./cmd/examples distributed
+
+docs-check:
+	pwsh -NoProfile -File .github/scripts/validate-docs.ps1
 
 run:
 	$(GO) run ./cmd/gotorch version

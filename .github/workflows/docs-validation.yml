@@ -6,12 +6,14 @@ on:
       - "**/*.md"
       - "**/*.yml"
       - "**/*.yaml"
+      - "**/*.ps1"
   push:
     branches: [main]
     paths:
       - "**/*.md"
       - "**/*.yml"
       - "**/*.yaml"
+      - "**/*.ps1"
 
 permissions:
   contents: read
@@ -22,18 +24,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Check trailing whitespace and conflict markers
+      - name: Validate documentation, links and API coverage
         shell: bash
-        run: |
-          set -euo pipefail
-          if git grep -nE '^(<<<<<<< |=======|>>>>>>> )' -- '*.md' '*.yml' '*.yaml'; then
-            echo "Merge conflict markers found."
-            exit 1
-          fi
-          if git grep -n '[[:blank:]]$' -- '*.md' '*.yml' '*.yaml'; then
-            echo "Trailing whitespace found."
-            exit 1
-          fi
+        run: pwsh -NoProfile -File .github/scripts/validate-docs.ps1
       - name: Validate YAML
         shell: bash
         run: |

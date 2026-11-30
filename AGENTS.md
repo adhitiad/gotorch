@@ -1,6 +1,6 @@
 # AGENTS.md — GoTorch Project Instructions
 
-These instructions are the repository-wide contract for every human or coding agent working in GoTorch. Read this file first, then read `docs/TASK.md` before selecting or implementing a task. More-specific nested `AGENTS.md` files may add rules but must not weaken these instructions.
+These instructions are the repository-wide contract for every human or coding agent working in GoTorch. Read this file first, then read the local maintainer task checklist before selecting or implementing a task. More-specific nested `AGENTS.md` files may add rules but must not weaken these instructions.
 
 ## 1. Project identity and architecture
 
@@ -10,21 +10,22 @@ These instructions are the repository-wide contract for every human or coding ag
 - **Distributed by design:** distributed contracts are first-class; ordinary local operations must not incur network overhead.
 - Platforms: **Windows AMD64 primary**; Linux AMD64 and Linux ARM64 compatibility.
 - No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core.
-- Do not claim a capability is implemented merely because an interface, package, config entry or document exists. For P0 status, use `docs/TASK.md` as the canonical checklist.
+- Do not claim a capability is implemented merely because an interface, package, config entry or document exists. For implementation status, use the local maintainer task checklist as the canonical source.
 
 ## 2. Canonical task and instruction sources
 
-For agent-specific discovery paths and first-run setup, see [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md).
+For agent-specific discovery paths and first-run setup, see the local maintainer setup notes.
 
 Read in this order:
+
 1. `AGENTS.md` (this file).
-2. `docs/TASK.md` — canonical phase checklist, task IDs, dependencies and acceptance criteria.
-3. The relevant documents under `docs/` and `docs/adr/`.
+2. The local maintainer task checklist — canonical task IDs, dependencies, checklists and acceptance criteria.
+3. The relevant published documents under `docs/public/` and `docs/README.md`.
 4. Relevant `.agent/rules/*.md`.
 5. The matching portable skill under `.agents/skills/<skill>/SKILL.md`.
 6. Related workflows/templates under `.agent/`.
 
-Do not create a competing roadmap or maintain duplicate phase statuses in other files. When scope/status changes, update `docs/TASK.md` in the same commit. `docs/off-task.md` is an event log for work that has no task ID in `docs/TASK.md`; it is not a second roadmap and never carries phase status.
+Do not create a competing roadmap or maintain duplicate task statuses in other files. When scope/status changes, update the local maintainer task checklist in the same commit. The local off-task log records work that has no task ID in that checklist; it is not a second roadmap and never carries task status.
 
 ## 3. Repository layout — mandatory
 
@@ -33,23 +34,24 @@ Do not create a competing roadmap or maintain duplicate phase statuses in other 
 - `cmd/<name>/main.go`: executable entry points and `package main` programs.
 - `app/<name>/`: application composition roots, service wiring, external adapters and app-specific orchestration.
 - Root `gotorch.go` and `gotorch_test.go`: the deliberately small public root-package facade retained for compatibility with imports of `github.com/adhitiad/gotorch`. Do not put framework internals here.
+- `docs/public/`: published API references, guides, usage guides and decisions. Maintainer records are kept locally and are not part of the published tree.
 - `go.mod`, `AGENTS.md`, documentation, community policies, CI and repository metadata stay at their current repository-level locations.
 - Do not create empty future-phase directories. Create a package when a real implementation task owns it.
 - Go test fixtures belong in the relevant package's `testdata/` directory.
 
-See [Repository Layout and Phase Plan](docs/TASK.md#2-repository-layout-and-source-code-placement).
+The repository layout and task plan are described in the local maintainer task checklist.
 
 ## 4. Task execution protocol
 
-- Select one unchecked task ID from `docs/TASK.md`; verify its dependencies first.
+- Select one unchecked task ID from the local maintainer task checklist; verify its dependencies first.
 - Check existing issues and repository state before changing files. Do not duplicate another agent's active task.
 - Do not run `git commit` or `git push` until the repository owner explicitly instructs it in the current conversation. Prepare and verify changes locally first.
 - When instructed, commit and push only to `main`. Do not commit or push to `adhitiad_gpt`, feature branches or any other branch.
 - Never force-push, rewrite history or overwrite other agent work.
 - Keep changes scoped to the selected task. State public API, numerical, memory, concurrency, portability and security impacts.
-- Update tests, docs/ADR and the checklist with implementation changes.
-- Mark the matching `docs/TASK.md` checkbox complete in the same change, and only after the relevant implementation and verification pass. An in-progress task stays unchecked.
-- If completed work does not map to any task ID in `docs/TASK.md`, record it in `docs/off-task.md` with scope, files, verification and status. Never invent a task ID or duplicate phase status there.
+- Update tests, published documentation and the checklist with implementation changes.
+- Mark the matching checkbox in the local maintainer task checklist complete in the same change, and only after the relevant implementation and verification pass. An in-progress task stays unchecked.
+- If completed work does not map to any task ID in the local maintainer task checklist, record it in the local off-task log with scope, files, verification and status. Never invent a task ID or duplicate task status there.
 - Report exact paths, commit, commands, results, limitations and next unblocked task.
 
 ### Language policy
@@ -94,4 +96,4 @@ GOOS=linux GOARCH=arm64 go build ./...
 
 ## 7. Definition of done
 
-A task is not done because code compiles once. Implementation, tests, docs, API impact, platform compatibility and exact verification evidence must be accounted for. Report checks not run. A phase is complete only when all its task checkboxes and exit gates in `docs/TASK.md` have been reviewed and satisfied.
+A task is not done because code compiles once. Implementation, tests, docs, API impact, platform compatibility and exact verification evidence must be accounted for. Report checks not run. A task is complete only when its checkboxes and exit gates in the local maintainer task checklist have been reviewed and satisfied.

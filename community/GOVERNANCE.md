@@ -14,7 +14,7 @@ This document defines how the project is maintained, how decisions are made, and
 2. Cross-package, public API, numerical contract, security, or compatibility changes require an architecture proposal and an ADR.
 3. Discussion should focus on evidence, trade-offs, maintainability, and user impact.
 4. The project lead makes the final decision after considering maintainer and community feedback.
-5. Record accepted significant decisions in docs/adr/ with status, context, decision, alternatives, and consequences.
+5. Record accepted significant decisions in docs/public/adr/ with status, context, decision, alternatives, and consequences.
 
 ## Maintainer appointment
 Maintainers are appointed by the project lead based on sustained, constructive contributions, review quality, technical judgment, and community conduct. Access is granted with least privilege and can be reviewed or revoked.

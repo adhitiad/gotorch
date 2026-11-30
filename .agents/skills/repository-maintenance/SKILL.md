@@ -18,9 +18,10 @@ Maintain GoTorch repository metadata, documentation, governance, and contributor
 1. Define a minimal change plan and acceptance criteria.
 2. Make focused edits with stable relative links.
 3. Validate Markdown structure, YAML syntax, paths, and cross-document consistency.
-4. Verify all links to files exist where possible.
-5. Commit using Conventional Commits.
-6. Report exact paths, commit SHA, branch, and checks performed.
+4. Run `pwsh -NoProfile -File .github/scripts/validate-docs.ps1` for links, usage-page coverage and status consistency.
+5. Verify all links to files exist where possible.
+6. Commit using Conventional Commits.
+7. Report exact paths, commit SHA, branch, and checks performed.
 
 ## Safety
 - Never rewrite main history or force-push.

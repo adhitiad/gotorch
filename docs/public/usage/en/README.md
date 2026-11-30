@@ -1,0 +1,65 @@
+# GoTorch usage guide - English
+
+This guide covers 29 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+
+## Root facade
+
+| Topic | Status | Import |
+| --- | --- | --- |
+| [`root`](root.md) | Implemented | `github.com/adhitiad/gotorch` |
+
+## Packages
+
+| Topic | Status | Import |
+| --- | --- | --- |
+| [`autograd`](autograd.md) | Implemented | `github.com/adhitiad/gotorch/src/autograd` |
+| [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
+| [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
+| [`compute`](compute.md) | Implemented | `github.com/adhitiad/gotorch/src/compute` |
+| [`data`](data.md) | Implemented | `github.com/adhitiad/gotorch/src/data` |
+| [`device`](device.md) | Implemented | `github.com/adhitiad/gotorch/src/device` |
+| [`distributed`](distributed.md) | Implemented | `github.com/adhitiad/gotorch/src/distributed` |
+| [`dtype`](dtype.md) | Implemented | `github.com/adhitiad/gotorch/src/dtype` |
+| [`errs`](errs.md) | Implemented | `github.com/adhitiad/gotorch/src/errs` |
+| [`extension`](extension.md) | Implemented | `github.com/adhitiad/gotorch/src/extension` |
+| [`generation`](generation.md) | Implemented | `github.com/adhitiad/gotorch/src/generation` |
+| [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
+| [`inspect`](inspect.md) | Implemented | `github.com/adhitiad/gotorch/src/inspect` |
+| [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |
+| [`memory`](memory.md) | Implemented | `github.com/adhitiad/gotorch/src/memory` |
+| [`nn`](nn.md) | Implemented | `github.com/adhitiad/gotorch/src/nn` |
+| [`optim`](optim.md) | Implemented | `github.com/adhitiad/gotorch/src/optim` |
+| [`peft`](peft.md) | Implemented | `github.com/adhitiad/gotorch/src/peft` |
+| [`platform`](platform.md) | Implemented | `github.com/adhitiad/gotorch/src/platform` |
+| [`profiler`](profiler.md) | Implemented | `github.com/adhitiad/gotorch/src/profiler` |
+| [`quantization`](quantization.md) | Implemented | `github.com/adhitiad/gotorch/src/quantization` |
+| [`registry`](registry.md) | Implemented | `github.com/adhitiad/gotorch/src/registry` |
+| [`runtime`](runtime.md) | Implemented | `github.com/adhitiad/gotorch/src/runtime` |
+| [`scheduler`](scheduler.md) | Implemented | `github.com/adhitiad/gotorch/src/scheduler` |
+| [`shape`](shape.md) | Implemented | `github.com/adhitiad/gotorch/src/shape` |
+| [`storage`](storage.md) | Implemented | `github.com/adhitiad/gotorch/src/storage` |
+| [`tensor`](tensor.md) | Implemented | `github.com/adhitiad/gotorch/src/tensor` |
+| [`training`](training.md) | Implemented | `github.com/adhitiad/gotorch/src/training` |
+| [`transformer`](transformer.md) | Implemented | `github.com/adhitiad/gotorch/src/transformer` |
+
+## Executables
+
+| Topic | Status | Command |
+| --- | --- | --- |
+| [`dpo`](cmd-dpo.md) | Implemented | `go run ./cmd/dpo` |
+| [`examples`](cmd-examples.md) | Implemented | `go run ./cmd/examples` |
+| [`gotorch`](cmd-gotorch.md) | Implemented | `go run ./cmd/gotorch` |
+| [`inference`](cmd-inference.md) | Implemented | `go run ./cmd/inference` |
+| [`lora`](cmd-lora.md) | Implemented | `go run ./cmd/lora` |
+| [`sft`](cmd-sft.md) | Implemented | `go run ./cmd/sft` |
+
+## Other languages
+
+- [Bahasa Indonesia](../id/README.md)
+- English (current)
+- [Japanese](../jp/README.md)
+- [Chinese](../zh/README.md)
+
+## Notes
+
+Before 1.0, APIs may change. Examples that are not available are not presented as current contracts. See the [public documentation index](../../README.md).

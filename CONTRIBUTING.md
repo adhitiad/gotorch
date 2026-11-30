@@ -4,10 +4,29 @@ Thank you for helping improve GoTorch. Contributions include code, tests, benchm
 
 ## Before opening a pull request
 
-1. Read [AGENTS.md](AGENTS.md) and the relevant [.agent/rules/](.agent/rules/) documents.
-2. Read the canonical [P0–P13 task plan](docs/TASK.md), [project charter](docs/PROJECT_CHARTER.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [Go AI Ecosystem Guide](docs/AI_ECOSYSTEM.md).
-3. Search existing issues and discussions. Identify the task ID (for example `P03-006`) and confirm that no other contributor is already implementing it.
-4. For public API, numerical, concurrency, storage, compiler, platform or distributed protocol changes, submit an architecture proposal and ADR before implementation when the change affects a fundamental contract.
+1. Read the [public documentation index](docs/public/README.md), [architecture](docs/public/guides/ARCHITECTURE.md) and [core contracts](docs/public/guides/CORE_CONTRACTS.md).
+2. Search existing issues and discussions. Identify the issue you are addressing and confirm that no other contributor is already implementing it.
+3. For public API, numerical, concurrency, storage, compiler, platform or distributed protocol changes, submit an architecture proposal and ADR before implementation when the change affects a fundamental contract.
+4. New work targets `main`. Do not commit or push to another branch unless the repository owner explicitly instructs it in the current conversation.
+
+## Contributor quick start
+
+1. Open the repository root in your coding agent and load the repository instructions.
+2. Read the [development and testing guide](docs/public/guides/TESTING_BENCHMARKS.md) and the [documentation index](docs/public/README.md).
+3. Pick an open issue, confirm ownership with maintainers and review the relevant [usage guide](docs/public/usage/en/README.md) before editing.
+4. Run the [progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md) to see the current inference, training and distributed APIs in use.
+
+## Documentation and API checks
+
+Documentation is part of the implementation, not an afterthought. Before opening a pull request that touches Markdown, YAML or PowerShell, run:
+
+```bash
+pwsh -NoProfile -File .github/scripts/validate-docs.ps1
+```
+
+The same command runs in the documentation validation workflow. It checks conflict markers, trailing whitespace, relative Markdown links, one usage page per `src/` package and `cmd/` executable, package doc comments, language indexes, public/private separation and the absence of planning markers in published prose.
+
+For API changes, also run `go doc ./src/<package>` and confirm that the matching page under `docs/public/usage/<language>/` still describes the shipped API. Mark planned capabilities as planned; never describe an interface or TODO as implemented.
 
 ## Repository structure
 
@@ -15,7 +34,7 @@ Thank you for helping improve GoTorch. Contributions include code, tests, benchm
 - Executables belong under `cmd/<name>/main.go`.
 - Application composition and external adapters belong under `app/<name>/`.
 - Do not add reusable framework packages at the repository root. Keep the root package facade small.
-- New phase folders should be created only when a real implementation task needs them.
+- Documentation intended for users belongs under `docs/public/`. Maintainer records are kept locally and are not part of the published tree.
 
 ## Development requirements
 
@@ -26,13 +45,9 @@ Thank you for helping improve GoTorch. Contributions include code, tests, benchm
 - Report platform coverage honestly. Do not claim performance improvements without reproducible benchmark evidence.
 - Do not commit secrets, local environment files, generated binaries or private data.
 
-## Agent collaboration
-
-All coding agents use root `AGENTS.md`, `docs/TASK.md` and the portable skills under `.agents/skills/`. Use one task ID per implementation branch/PR. Parallel work is allowed only when ownership and interfaces do not overlap. Update the checklist in the same change that completes a task.
-
 ## Pull request process
 
-Use the pull request template, link related issues, include the task ID, describe compatibility/security impact and list verification results. Do not merge with failing required checks or unresolved blocking feedback.
+Use the pull request template, link related issues, describe compatibility/security impact and list verification results. Do not merge with failing required checks or unresolved blocking feedback.
 
 ## Community standards
 

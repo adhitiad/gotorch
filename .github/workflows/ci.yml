@@ -50,6 +50,11 @@ jobs:
         run: go list ./...
       - name: Test
         run: go test ./...
+      - name: Run published examples
+        run: |
+          go run ./cmd/examples inference
+          go run ./cmd/examples training
+          go run ./cmd/examples distributed
       - name: Vet
         run: go vet ./...
       - name: Verify optional OpenBLAS build (no library required)

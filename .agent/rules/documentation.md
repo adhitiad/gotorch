@@ -8,3 +8,4 @@
 - Architecture changes require an ADR when they affect public contracts or cross-package behavior.
 - Avoid unsupported claims about speed, compatibility, completeness, or ecosystem maturity.
 - Prefer plain language and stable relative links within the repository.
+- Run the documentation/API checker before claiming documentation matches shipped APIs: `pwsh -NoProfile -File .github/scripts/validate-docs.ps1`.
