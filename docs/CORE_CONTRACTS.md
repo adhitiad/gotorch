@@ -282,3 +282,13 @@ See [`P0_IMPLEMENTATION.md`](P0_IMPLEMENTATION.md) for P0 limits and exit gates,
 - Malformed cases cover truncated payloads, corrupted native digests, duplicate opsets and values, missing value types, out-of-range dimensions and duplicate node attributes.
 - Every `ONNXLimits` field has a case that must return `*interop.ResourceLimitError`. `ONNXModel`, Safetensors and native writers keep their own existing limit and corruption tests.
 - Status values remain `experimental`: these fixtures verify byte-level format behavior, not numerical parity for every declared operator. Per-operator parity is tracked by `P11-010`.
+
+### Model interoperability compatibility boundary (P11-007)
+
+- Support is a closed list taken from `interop.Operators()` and `interop.DTypes()`. Unknown operators, domains, opsets, attributes and dtypes are rejected; no graph rewriting or implicit conversion is performed.
+- ONNX support is limited to IR `7..10`, default-domain opset `7..22`, and the mapped float32/float64 operators in `docs/MODEL_INTEROP.md`. Control flow, custom/string/quantization operators, non-2D spatial ops, batched matmul, arbitrary-axis concat and the documented attribute restrictions remain unsupported.
+- Unsupported dtype tokens are ONNX complex/string/float8, Safetensors float8, native complex and Hugging Face `auto` before resolution. Float16 and bfloat16 keep raw bits; compute conversion is explicit.
+- Compatibility versions are explicit: matrix `1`, native container `1` (`nn.StateDict` payload `1`, `training.Checkpoint` payload `2`) and the ONNX IR/opset ranges. Safetensors uses a bounded JSON header with explicit offsets and no version field; Hugging Face file contracts are not implemented.
+- Status transitions are `planned` to `experimental` to `supported`. `experimental` is not a stability promise; `supported` requires the `P11-010` manifests and parity fixtures. `unsupported` is a deliberate, actionable rejection.
+- Error mapping is part of the contract: `errs.ErrUnsupportedOperation`, `errs.ErrUnsupportedDType`, `errs.ErrUnsupportedSerializationVersion`, `errs.ErrInvalidSerialization`, `interop.ResourceLimitError`/`interop.IsResourceLimit`, `interop.ErrIntegrityMismatch` and `errs.ErrInvalidArgument` cover unsupported features, bad versions, malformed input, limit breaches, digest mismatches and invalid builder input.
+- Support is reported per architecture/config, tokenizer, weight format, dtype, inference path and tested platform. Loading a weight file alone does not claim model support. Digests detect corruption, not authenticity.

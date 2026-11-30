@@ -104,14 +104,49 @@ Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float
 
 `float16`, `bfloat16`, `float32` and `float64` are declared as planned config dtype tokens for `P11-008`. `auto` is unsupported as a dtype value because it must be resolved from weight metadata first.
 
-## Conversion and failure policy
+## Unsupported scope (P11-007)
 
-- Float16 and BFloat16 are stored as their GoTorch bit patterns and expanded to float32 for compute through the existing `src/quantization` helpers. No silent precision claim is made.
-- An unsupported format token fails with `errs.ErrUnsupportedDType`; an unsupported operator, opset, domain or intentional mapping fails with `errs.ErrUnsupportedOperation`; a native header or payload digest mismatch fails with `interop.ErrIntegrityMismatch`.
-- `LookupOperator` and `LookupDType` return copies. Callers cannot mutate the global matrix.
-- `ValidateMatrix` is a testable invariant. It rejects duplicate keys, inverted opset ranges, unknown GoTorch operation names and mappings without a valid dtype.
-- File size, tensor count, shape, offset and string limits are enforced by the Safetensors parser before payload copying. ONNX and native parsers enforce their own bounded limits; Hugging Face nesting limits remain an acceptance criterion for its parser task.
+Support is a closed list: `Operators()` and `DTypes()` are the source of truth. A capability is not supported merely because a format mentions it or because a related GoTorch operation exists locally.
+
+### ONNX
+
+Everything outside the operator table is deliberately unsupported. Operators, domains, constrained attributes and disallowed operator dtypes fail with `errs.ErrUnsupportedOperation` or `errs.ErrUnsupportedDType`; version and opset-range failures use `errs.ErrUnsupportedSerializationVersion`. This includes:
+
+- non-default domains, custom operators, and control-flow/loop operators such as `If`, `Loop` and `Scan`;
+- string, quantization/dequantization, random, dynamic-shape and indexing operators not present in the table;
+- an opset outside `7..22`, an IR version outside `7..10`, or an operator below its declared `MinOpset`;
+- graph shapes and attributes beyond the declared subset: batched `MatMul`, non-2D `Conv`/`MaxPool`/`AveragePool`, arbitrary-axis `Concat`, `Gemm transA=true`, `Reshape allowzero=true`, `AveragePool count_include_pad=true`, non-`none` `Gelu approximate`, and `ReduceSum`/`ReduceMean` without a constant `axes` input;
+- operator dtypes other than `float32` and `float64`, even when that dtype is accepted for a serialized initializer.
+
+The importer and exporter reject these cases instead of rewriting the graph. Exported mappings stay `experimental` until per-operator parity fixtures land in `P11-010`.
+
+### Dtype and metadata tokens
+
+- ONNX: `COMPLEX64`, `COMPLEX128`, `STRING`, `FLOAT8E4M3FN`, `FLOAT8E5M2`.
+- Safetensors: `F8_E4M3`, `F8_E5M2`.
+- Native: `complex64`, `complex128`.
+- Hugging Face config: `auto` is unsupported until resolved from weight metadata; no Hugging Face parser is implemented yet.
+
+Unknown tokens fail as well. Callers must not infer a dtype from a file name, tensor name or nearby metadata.
+
+## Conversion rules (P11-007)
+
+- There is no implicit dtype promotion, requantization, scaling or layout rewrite. A mismatch fails with `errs.ErrUnsupportedDType`, `errs.ErrUnsupportedOperation` or `errs.ErrInvalidArgument` depending on where it is detected.
+- Direct mapping preserves the declared GoTorch dtype and value. Integer data is range-checked; file endianness is handled by the format codec, not exposed as a conversion option.
+- Float16 and bfloat16 are stored as raw GoTorch bit patterns. ONNX requires `raw_data` and the exporter always emits `raw_data`; native stores the bits directly; Safetensors preserves the bits in storage and expands to float32 only at the compute boundary through `src/quantization`. No silent precision claim is made.
+- ONNX import produces a validated graph description and ONNX export serializes one. Neither executes the graph, performs constant folding, or maps an arbitrary external graph to a GoTorch architecture.
+- A Safetensors or native weight file is weights/checkpoint data only. It does not imply support for the source architecture, tokenizer, generation configuration or inference path; that support is reported per artifact by later manifests (`P11-009` and `P11-010`).
+
+## Compatibility and versioning (P11-007)
+
+- `CompatibilityMatrixVersion` is currently `1`. Changing an operator name, opset range, dtype token, status or GoTorch operation mapping is a compatibility change: bump the version and update this document, `docs/CORE_CONTRACTS.md`, tests and the checklist in the same commit.
+- Format versions are explicit. ONNX accepts IR `7..10` and default-domain opset `7..22`; the native container is version `1` with `nn.StateDict` payload version `1` and `training.Checkpoint` payload version `2`. Safetensors uses an 8-byte header length plus a bounded JSON header and explicit offsets, with no separate version field. Hugging Face support is planned and has no file contract yet.
+- Readers reject unknown versions and malformed headers; writers emit the current versions. Existing `nn.StateDict` and `training.Checkpoint` binary payloads remain valid inside container version `1`; future versions need explicit reader support.
+- `planned` means no reader/writer exists. `experimental` means an implementation exists but per-operator parity is not proven. `supported` requires passing phase acceptance, including the manifests and parity fixtures from `P11-010`. `unsupported` is a deliberate rejection with an actionable error. A passing byte-level fixture does not promote a mapping to `supported`.
+- Errors preserve context and are matched with `errors.Is`/`errors.As`: `errs.ErrUnsupportedOperation` for unsupported operators, domains, opsets and attributes; `errs.ErrUnsupportedDType` for unsupported or disallowed dtypes; `errs.ErrUnsupportedSerializationVersion` for version/opset range failures; `errs.ErrInvalidSerialization` for malformed, duplicate, truncated or inconsistent input; `interop.ResourceLimitError`/`interop.IsResourceLimit` for limit breaches; and `interop.ErrIntegrityMismatch` for native digest mismatches. Invalid builder input returns `errs.ErrInvalidArgument` instead of panicking.
+- `LookupOperator` and `LookupDType` return copies; callers cannot mutate the global matrix. `ValidateMatrix` rejects duplicate keys, inverted opset ranges, unknown GoTorch operation names and mappings without a valid dtype.
+- All external files are untrusted. Size, count, shape, offset, string and nesting checks happen before allocation or copying. Native digests detect corruption but are not authentication or signatures. No blanket compatibility claim is allowed: support is reported per architecture/config, tokenizer, weight format, dtype, inference path and tested platform.
 
 ## Direct Go workflow target
 
-The intended workflow is Go-native: inspect config and weight metadata, validate the matrix, load only declared dtypes, map declared operators to registered GoTorch operations, then run supported inference or training. Python export scripts are not part of the target path. `P11-011` will document the actual commands and the architectures/operators that remain unsupported.
+The intended workflow is Go-native: inspect config and weight metadata, validate the matrix, load only declared dtypes, map declared operators to registered GoTorch operations, then run supported inference or training. Python export scripts are not part of the target path. `P11-007` records the unsupported boundary; `P11-011` will document the actual commands and the architectures/operators that remain unsupported.
