@@ -429,7 +429,7 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] `P11-006` Add parity, round-trip, malformed-file and resource-limit tests.
 - [x] `P11-007` Document unsupported operators, conversions and compatibility.
 - [x] `P11-008` Implement Go-native parsing of supported Hugging Face model configs and generation metadata, then map them to registered GoTorch architectures.
-- [ ] `P11-009` Implement sharded Safetensors index/weight loading with bounded memory, missing/unexpected-key diagnostics and deterministic mapping.
+- [x] `P11-009` Implement sharded Safetensors index/weight loading with bounded memory, missing/unexpected-key diagnostics and deterministic mapping.
 - [ ] `P11-010` Add model compatibility manifests and parity fixtures covering config, tokenizer, weights, dtype and supported inference operations.
 - [ ] `P11-011` Document direct Go loading/conversion workflows and explicitly unsupported architectures/operators without requiring Python export scripts.
 
