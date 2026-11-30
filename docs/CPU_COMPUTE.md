@@ -6,6 +6,8 @@
 
 The mandatory baseline is a Pure Go scalar implementation. SIMD and BLAS are optional acceleration paths selected only after correctness tests and reproducible benchmarks.
 
+Optional GPU/TPU/NPU devices are outside this CPU dispatch path. The P14 contract requires callers to name a device explicitly and to request fallback explicitly; it never chooses a device or falls back to CPU silently. The only defined fallback is a metadata-only host-to-device receipt that keeps caller-owned host bytes on the Pure Go reference path. Vendor backends live in opt-in `gotorch_*` build-tagged packages and are never imported by core. Any accelerator output must be declared per operator/dtype and compared against this Pure Go path with explicit tolerances; operations must use explicit budgets and capped timeouts. See [Accelerator Device, Placement and Transfer API](ACCELERATOR_API.md) and [Accelerator Coverage Matrix](ACCELERATOR_COVERAGE.md).
+
 ## Backend hierarchy
 
 1. Pure Go scalar kernels: mandatory portability and reference path.

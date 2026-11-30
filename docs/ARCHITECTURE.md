@@ -10,7 +10,7 @@ GoTorch is a Go-native full deep-learning and computing framework. It provides t
 2. Hybrid CPU compute: Pure Go reference, optional SIMD, optional BLAS/LAPACK.
 3. Distributed computing is first-class in contracts and subsystem boundaries.
 4. Windows AMD64 is primary production; Linux AMD64 and Linux ARM64 are compatibility targets.
-5. GPU and vendor accelerators are optional future extensions, not core dependencies or early priorities.
+5. GPU/TPU/NPU accelerators are optional, explicitly selected extensions for the 1.0.0 goal, not core dependencies or implicit defaults.
 6. Module path: `github.com/adhitiad/gotorch`.
 
 ## Repository package boundaries
@@ -38,6 +38,9 @@ Scheduler, executor, kernel dispatcher, session lifecycle, memory management, pr
 ### Local compute
 Pure Go kernels, architecture-specific SIMD and optional BLAS/LAPACK adapters.
 
+### Optional accelerator selection, placement, discovery, coverage and bounded execution
+Explicit device/capability contracts for GPU/TPU/NPU adapters; no automatic device choice, no silent CPU fallback, and no vendor SDK in the core module. Placement and transfer descriptors define caller/adapter ownership without moving bytes. Backend registration is explicit and opt-in through `gotorch_*` build tags; discovery filters by runtime target without selecting a device. Coverage entries declare operator/dtype support and parity tolerances against the Pure Go reference. Budgets and timeouts bound operation workflows, with classified errors for programmatic handling.
+
 ### Distributed compute
 Coordinator, workers, transport, collectives, placement, distributed tensors, checkpointing and recovery.
 
@@ -60,6 +63,11 @@ These modes should share tensor semantics and operator definitions while allowin
 - Distributed transport must not leak into ordinary local tensor operations.
 - Core module must compile without CGo or vendor SDKs.
 - Optional optimized backends must have a reference fallback.
+- Accelerator devices must be selected explicitly by callers; selection must not imply execution or allocation.
+- Accelerator transfers must be explicitly directed, ownership-tagged, and receipt-validated; Pure Go fallback is opt-in for host-to-device only.
+- Vendor backends register into explicit registries behind opt-in build tags; core never imports, probes, or auto-selects them.
+- Accelerator coverage must be declared per operator and dtype; parity must be compared against Pure Go with explicit tolerances.
+- Accelerator operations must carry explicit resource budgets and capped timeouts; failures must be classifiable without string parsing.
 
 ## P0 implementation checkpoint
 

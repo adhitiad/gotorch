@@ -1,6 +1,6 @@
 # Documentation and Roadmap Rules
 
-- `docs/TASK.md` is the canonical source for P0–P13 task IDs, dependencies, status and checklists.
+- `docs/TASK.md` is the canonical source for P0–P14 task IDs, dependencies, status and checklists.
 - Update the task checklist in the same change that implements a task; only check items after verification.
 - Update architecture docs when a contract or subsystem boundary changes.
 - Mark planned, implemented, experimental and deprecated capabilities distinctly.

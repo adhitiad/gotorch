@@ -21,4 +21,6 @@ var (
 	ErrNoGradient                      = errors.New("gotorch: gradient is not available")
 	ErrGradientShapeMismatch           = errors.New("gotorch: gradient shape or dtype mismatch")
 	ErrOperationAlreadyRegistered      = errors.New("gotorch: autograd operation already registered")
+	ErrUnsupportedPlatform             = errors.New("gotorch: unsupported compute platform")
+	ErrCPUFeaturesUnavailable          = errors.New("gotorch: CPU feature snapshot unavailable")
 )

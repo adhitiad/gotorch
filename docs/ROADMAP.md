@@ -1,4 +1,4 @@
-# GoTorch Roadmap P0–P13
+# GoTorch Roadmap P0–P14
 
 This file is the compact phase overview. **The authoritative task breakdown, dependency graph, Task IDs, status and checklists live in [`TASK.md`](TASK.md).** Do not maintain a separate phase status here.
 
@@ -18,6 +18,7 @@ This file is the compact phase overview. **The authoritative task breakdown, dep
 | P11 | Model Interoperability | Hugging Face configs/weights, ONNX, Safetensors and native model format | P1, P5, P8 |
 | P12 | Ecosystem & Tooling | CLI, profiler, registry, extensions, docs and examples | P8–P11 |
 | P13 | Production | Security, stress, performance, stability and release | P0–P12 |
+| P14 | Accelerator Backend Contract | Explicit device/capability selection and optional accelerator boundary for 1.0.0 | P3, P13 |
 
 ## Go-Native AI Stack
 

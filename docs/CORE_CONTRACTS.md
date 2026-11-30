@@ -84,6 +84,12 @@ Collectives must define rank membership, ordering, shape compatibility, timeout,
 
 Public APIs document error behavior, concurrency safety, mutation, ownership, dtype conversion, and compatibility guarantees. Errors preserve context and support `errors.Is`/`errors.As`; ordinary invalid input must not panic.
 
+## Mandatory machine gate
+
+`machine.Check()` is the single enforced compute-machine gate. Every tracked GoTorch package with a test binary calls it from `TestMain` before any module test runs. `machine.Inspect()` exposes the facts used by the gate: `platform.Current()` and its support level, `compute.DetectCPUFeatures()`, and Pure Go reference backend readiness.
+
+The gate rejects an unsupported OS/architecture target with `errs.ErrUnsupportedPlatform`, an untrustworthy CPU feature snapshot with `errs.ErrCPUFeaturesUnavailable`, and a missing Pure Go reference backend with `errs.ErrUnsupportedBackend`. AVX2, ASIMD and AES are optional optimizations and are reported but never required. The gate is explicit, performs no import-time side effects, and is read-only.
+
 ## P0 implementation map
 
 - `errs`: stable sentinel errors.

@@ -46,6 +46,7 @@ gotorch/
 │   ├── tensor/
 │   ├── storage/
 │   ├── compute/
+│   ├── accelerator/             # introduced when P14 begins
 │   ├── runtime/
 │   ├── platform/
 │   ├── distributed/
@@ -456,6 +457,24 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [ ] `P13-009` Complete final architecture, dependency-license and supply-chain review.
 
 **Exit gates:** no unresolved critical/high severity release blockers; required CI passes; supported APIs and limitations are documented; releases are reproducible and artifacts verifiable.
+
+### P14 — Accelerator Backend Contract
+
+**Purpose:** define an optional accelerator boundary for the 1.0.0 goal without changing the CPU-first contract.
+
+**Dependencies:** P3 CPU compute contracts and P13 architecture/production review.
+
+**Deliverables:** device/capability contract, tensor placement semantics, backend discovery policy, dtype/operator coverage matrix, fallback and error model, hardware-free contract tests, contract-only parity fixture.
+
+- [x] `P14-001` Define an explicit accelerator device/capability selection API with no implicit device choice.
+- [x] `P14-002` Define tensor placement, transfer and ownership semantics with a documented Pure Go fallback.
+- [x] `P14-003` Define backend registration and discovery using runtime detection and opt-in build tags; keep vendor SDKs out of the core module.
+- [x] `P14-004` Publish the accelerator dtype/operator coverage matrix and numerical parity tolerances against the Pure Go reference.
+- [x] `P14-005` Define bounded allocation, timeout, cancellation and error taxonomy for accelerator operations.
+- [x] `P14-006` Add hardware-free contract tests that pass with no accelerator present and verify discovery, selection, fallback, cancellation and bounded operation behavior.
+- [x] `P14-007` Publish one contract-only `parity-verified` coverage entry backed by the P14-006 parity fixture; do not claim accelerator capability.
+
+**Exit gates:** core builds and tests without any accelerator SDK; no public API change without an ADR; every declared accelerator operation has a documented CPU reference and fallback.
 
 ---
 
