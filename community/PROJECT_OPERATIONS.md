@@ -9,10 +9,10 @@
 - Enable private vulnerability reporting and dependency/security alerts where available.
 
 ## Labels and milestones
-Use a small, consistent label taxonomy. Avoid creating overlapping labels with different meanings. Milestones should represent deliverable releases or roadmap phase checkpoints with explicit exit criteria.
+Use a small, consistent label taxonomy. Avoid creating overlapping labels with different meanings. Milestones should represent deliverable releases or roadmap checkpoints with explicit exit criteria.
 
 ## GitHub Projects
-Recommended views: Roadmap by phase, Kanban by status, Contributor queue, Quality & performance, Security (restricted), and Release readiness.
+Recommended views: Roadmap, Kanban by status, Contributor queue, Quality & performance, Security (restricted), and Release readiness.
 
 ## Automation
 Automate low-risk validation and stale metadata only when maintainers can understand and override it. Do not auto-close valid reports solely due to inactivity. Keep workflow permissions read-only by default.

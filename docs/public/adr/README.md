@@ -12,6 +12,8 @@ This file is an index only. Each decision has a standalone record in this direct
 | [ADR-0006](0006-prefetch-cache-and-sources.md) | Prefetch, cache and sources | Bounded workers, deterministic reordering and explicit cache limits | Accepted |
 | [ADR-0007](0007-tokenizer-contract-boundaries.md) | Tokenizer contracts | Deterministic encoding, defensive copies and validated assets | Accepted |
 | [ADR-0008](0008-extension-boundary.md) | Extension boundary | Metadata-only registration; capabilities never bypass core validation | Accepted |
+| [ADR-0009](0009-versioning-and-api-compatibility.md) | Versioning and public API compatibility | Semantic version tags; documented public surface; compatibility classes and change rules | Accepted |
+| [ADR-0010](0010-dependency-license-and-supply-chain-policy.md) | Dependency license and supply-chain policy | Recorded module allowlist, retained notices, hash verification and no local overrides | Accepted |
 
 ## ADR requirements
 

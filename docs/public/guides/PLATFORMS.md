@@ -6,6 +6,8 @@
 | Linux AMD64 | Compatibility | Native build and tests |
 | Linux ARM64 | Compatibility | Native ARM64 tests when runner exists; otherwise cross-build clearly marked |
 
+Release verification runs this matrix on native runners and builds checksummed command binaries for each target; see [release engineering](RELEASE_ENGINEERING.md).
+
 ## Portability rules
 
 - Core packages must not require CGo.

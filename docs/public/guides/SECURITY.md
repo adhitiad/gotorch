@@ -18,4 +18,7 @@
 - Avoid arbitrary code execution in model loading.
 - Keep secrets out of logs.
 - Fuzz parsers and graph validation.
-- Publish security reporting and dependency update policy before production release.
+- Security reporting and version maintenance are described in the [support policy](SUPPORT_POLICY.md).
+- Dependency updates and release integrity are governed by the [supply-chain policy](SUPPLY_CHAIN.md).
+
+See [Security review: model and distributed boundaries](SECURITY_REVIEW.md) for the enforced checks, fuzz coverage and residual risks.

@@ -1,5 +1,6 @@
 # Go
 *.exe
+*.test.exe
 *.test
 *.out
 coverage.out
@@ -27,3 +28,11 @@ Thumbs.db
 # Local maintainer records and indexes
 /docs/internal/
 /.codegraph/
+
+# Locally generated benchmark and release artifacts
+/benchmarks/
+/release-artifacts/
+/RELEASE_NOTES.md
+
+# Compiler work kept local only
+/src/compiler/testdata/

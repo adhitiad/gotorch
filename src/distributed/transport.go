@@ -58,13 +58,18 @@ type Transport interface {
 type NoopTransport struct {
 	mu       sync.Mutex
 	messages chan *Message
+	done     chan struct{}
 	closed   bool
 }
 
 // NewNoopTransport creates an in-memory transport for testing.
 func NewNoopTransport(bufferSize int) *NoopTransport {
+	if bufferSize < 0 {
+		bufferSize = 0
+	}
 	return &NoopTransport{
 		messages: make(chan *Message, bufferSize),
+		done:     make(chan struct{}),
 	}
 }
 
@@ -80,6 +85,8 @@ func (t *NoopTransport) Send(ctx context.Context, target WorkerID, msg *Message)
 	select {
 	case t.messages <- msg:
 		return nil
+	case <-t.done:
+		return errors.New("transport is closed")
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -97,6 +104,8 @@ func (t *NoopTransport) Recv(ctx context.Context) (*Message, error) {
 	select {
 	case msg := <-t.messages:
 		return msg, nil
+	case <-t.done:
+		return nil, errors.New("transport is closed")
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -110,7 +119,7 @@ func (t *NoopTransport) Close() error {
 		return nil
 	}
 	t.closed = true
-	close(t.messages)
+	close(t.done)
 	return nil
 }
 

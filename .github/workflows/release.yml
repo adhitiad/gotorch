@@ -1,0 +1,89 @@
+name: Rilis GoTorch
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verifikasi (${{ matrix.os }}, ${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verifikasi target rilis
+        shell: pwsh
+        run: .github/scripts/verify-release.ps1 -GOOS '${{ matrix.goos }}' -GOARCH '${{ matrix.goarch }}'
+
+  artifacts:
+    name: Bangun artifact rilis
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Bangun artifact dan checksum
+        shell: pwsh
+        run: .github/scripts/build-release-artifacts.ps1 -OutputDir release-artifacts -Version "${{ github.ref_name }}"
+      - name: Buat catatan rilis
+        shell: pwsh
+        run: .github/scripts/generate-changelog.ps1 -Version "${{ github.ref_name }}" -OutputPath release-artifacts/RELEASE_NOTES.md
+      - name: Unggah artifact rilis
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+          retention-days: 90
+          if-no-files-found: error
+
+  publish:
+    name: Publikasi rilis GitHub
+    needs: artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Unduh artifact rilis
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Buat rilis dengan checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets=()
+          while IFS= read -r -d '' file; do
+            assets+=("$file")
+          done < <(find release-artifacts/bin -type f -print0)
+          assets+=(release-artifacts/SHA256SUMS release-artifacts/SOURCE_SHA256SUMS release-artifacts/manifest.json)
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file release-artifacts/RELEASE_NOTES.md \
+            "${assets[@]}"

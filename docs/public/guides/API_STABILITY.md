@@ -1,0 +1,77 @@
+# Versioning and public API compatibility
+
+GoTorch follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html) for module tags from the first published preview onward. This document defines the public API surface and the version change required for each kind of modification. The tagging procedure is in [Publishing GoTorch on pkg.go.dev](PUBLISHING.md); release evidence is tracked in the repository release process.
+
+## Version tags
+
+- Tags use `vMAJOR.MINOR.PATCH` with an optional prerelease suffix such as `-alpha.1`, `-beta.1` or `-rc.1`.
+- `gotorch.Version` must match the release version without the leading `v`.
+- Tags are immutable. A published version must not be moved, deleted, replaced or reused.
+- The module path is `github.com/adhitiad/gotorch` and has no `/vN` suffix. A `v2.0.0` or later release therefore requires a new module path ending in `/v2`; do not tag `v2+` on the current path.
+- The current line is `v0.1.0-alpha.1`. Prerelease versions carry no backward compatibility promise; breaking changes between prereleases are allowed but must be recorded in release notes.
+- A release tag must point at a commit where native CI, documentation validation and the release checklist pass.
+
+## Version change rules
+
+| Change | Version bump |
+|---|---|
+| Prerelease iteration on the same base version | increment the prerelease suffix |
+| Backward-compatible fix on a `v0.x` patch | increment `PATCH` |
+| Additive or breaking supported API change before `v1.0.0` | increment `MINOR` and reset `PATCH` |
+| Backward-compatible fix after `v1.0.0` | increment `PATCH` |
+| Backward-compatible feature after `v1.0.0` | increment `MINOR` and reset `PATCH` |
+| Breaking supported API change after `v1.0.0` | increment `MAJOR` with the `/vN` module path rule |
+| Emergency security fix that must change a contract | use the smallest allowed bump, publish an advisory and document the migration step |
+
+A `v0.x` minor release may change supported APIs. Consumers that need long-term source stability should wait for `v1.0.0` or pin an exact version. Patch releases must remain backward compatible unless a documented security exception applies.
+
+## Public API surface
+
+The public API consists of:
+
+- exported identifiers in the root `gotorch` package and packages under `src/` when they are documented in `docs/public/api/`, `docs/public/guides/` or the published usage guides;
+- their signatures, method sets, constants, struct fields, zero values, accepted input domains and documented contracts;
+- sentinel errors and `errors.Is`/`errors.As` behavior described in the published contracts;
+- command names, global flags, JSON envelope fields, error codes and exit codes in the [CLI contract](CLI_CONTRACT.md);
+- versioned binary and text formats, manifests, checkpoint schemas and schema versions described in published documents;
+- extension descriptor fields, API versions and declared capability names in the [extension policy](EXTENSION_POLICY.md).
+
+An exported identifier that is not documented as a contract is internal for compatibility purposes, even though Go's export rules make it reachable.
+
+The following are not part of the public API: unexported identifiers, `package main` internals, test helpers, undocumented implementation details, specific goroutine counts or backend-selection heuristics, benchmark numbers, and error message strings that are not tied to a documented sentinel. Capabilities labeled experimental, planned or unsupported are governed by the compatibility classes below.
+
+## Compatibility classes
+
+| Class | Meaning | Change rule |
+|---|---|---|
+| Supported | Documented, tested and presented as a usable contract | Source and behavior compatibility rules apply |
+| Experimental | Exported and documented but explicitly labeled experimental | May change or be removed in a prerelease or minor release; patch releases avoid breaking changes unless required for correctness or security |
+| Deprecated | Still supported but scheduled for removal | Kept for at least one later minor release, or one major release after `v1.0.0`, with a documented replacement |
+| Internal | Not documented as a contract | No compatibility guarantee |
+
+All supported APIs are provisional while the module is `v0.x`. The class label controls how a change is released; it does not turn a `v0.x` contract into a long-term compatibility promise.
+
+## Breaking and compatible changes
+
+A change is breaking when it:
+
+- removes or renames an exported identifier, constant, field, command, flag or schema field;
+- changes a function signature, method set, interface, type, zero value or documented default;
+- narrows accepted inputs, rejects previously valid values or changes ownership, aliasing, lifetime or cancellation semantics;
+- changes `errors.Is`/`errors.As` identity for a documented error or changes an exit code or CLI error code;
+- changes a serialized format so that a previously valid artifact is rejected without an explicit compatibility path;
+- changes a documented numerical tolerance, shape or dtype rule, or a published interoperability boundary;
+- removes an experimental label without promoting the contract through this policy.
+
+Compatible changes include adding an exported identifier, adding an optional field that older readers ignore under a documented schema rule, adding a command or flag without changing existing output, widening accepted inputs without changing prior results, and fixing behavior to match its documented contract.
+
+## Change process
+
+- Every change that touches the public API must state its compatibility class and version impact in the change description.
+- Fundamental cross-package contract changes require an architecture decision record and must update this document, the affected API page and tests in the same change.
+- Breaking changes require a CHANGELOG entry and migration notes before the tag is created.
+- Serialization and CLI contract changes require compatibility tests with fixtures from the previous published format.
+- Documentation validation, native platform CI and the release checklist must pass before a version is tagged.
+- Security fixes that cannot wait for the normal deprecation cycle are published with an advisory, the smallest safe version bump and an explicit migration step.
+
+Current gaps are listed in [known limitations](KNOWN_LIMITATIONS.md). Version maintenance rules are in [support policy](SUPPORT_POLICY.md), and the procedure for applying a change is in [upgrade and migration notes](MIGRATION.md). See [ADR-0009](../adr/0009-versioning-and-api-compatibility.md) for the decision record and [Publishing GoTorch on pkg.go.dev](PUBLISHING.md) for tagging steps.

@@ -5,7 +5,6 @@ package distributed
 import (
 	"encoding/binary"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -94,17 +93,20 @@ type Message struct {
 
 // Validate checks message invariants.
 func (m *Message) Validate() error {
+	if m == nil {
+		return fmt.Errorf("%w: nil message", errs.ErrInvalidDistributedID)
+	}
 	if m.Version != 1 {
 		return fmt.Errorf("%w: unsupported message version %d", errs.ErrInvalidDistributedID, m.Version)
 	}
-	if strings.TrimSpace(string(m.RunID)) == "" {
-		return fmt.Errorf("%w: run ID is required", errs.ErrInvalidDistributedID)
+	if err := validateIDString(string(m.RunID), "run ID"); err != nil {
+		return err
 	}
-	if strings.TrimSpace(string(m.WorkerID)) == "" {
-		return fmt.Errorf("%w: worker ID is required", errs.ErrInvalidDistributedID)
+	if err := validateIDString(string(m.WorkerID), "worker ID"); err != nil {
+		return err
 	}
-	if m.Type == 0 {
-		return fmt.Errorf("%w: message type must be set", errs.ErrInvalidDistributedID)
+	if m.Type == 0 || m.Type > MsgTypeError {
+		return fmt.Errorf("%w: message type %d is not supported", errs.ErrInvalidDistributedID, m.Type)
 	}
 	if len(m.Payload) > MaxMessageSize {
 		return fmt.Errorf("%w: payload too large: %d bytes (max %d)", errs.ErrInvalidDistributedID, len(m.Payload), MaxMessageSize)
@@ -144,52 +146,103 @@ func (m *Message) MarshalBinary() ([]byte, error) {
 }
 
 // UnmarshalBinary deserializes a message from binary wire format.
+// Setiap field dibaca dengan pemeriksaan batas sebelum alokasi, dan receiver
+// hanya diubah setelah seluruh wire format tervalidasi.
 func (m *Message) UnmarshalBinary(data []byte) error {
-	if len(data) < 4+1+2+2+4+8+8+8+4 {
-		return fmt.Errorf("%w: message too short", errs.ErrInvalidSerialization)
+	if m == nil {
+		return fmt.Errorf("%w: nil message", errs.ErrInvalidArgument)
 	}
-
 	offset := 0
-	m.Version = binary.LittleEndian.Uint32(data[offset:])
-	offset += 4
-
-	m.Type = MessageType(data[offset])
-	offset += 1
-
-	runIDLen := int(binary.LittleEndian.Uint16(data[offset:]))
-	offset += 2
-	if len(data)-offset < runIDLen {
-		return fmt.Errorf("%w: truncated run ID", errs.ErrInvalidSerialization)
+	chunk := func(size int) ([]byte, error) {
+		if size < 0 || size > len(data)-offset {
+			return nil, fmt.Errorf("%w: truncated message field", errs.ErrInvalidSerialization)
+		}
+		result := data[offset : offset+size]
+		offset += size
+		return result, nil
 	}
-	m.RunID = RunID(data[offset : offset+runIDLen])
-	offset += runIDLen
 
-	workerIDLen := int(binary.LittleEndian.Uint16(data[offset:]))
-	offset += 2
-	if len(data)-offset < workerIDLen {
-		return fmt.Errorf("%w: truncated worker ID", errs.ErrInvalidSerialization)
+	versionBytes, err := chunk(4)
+	if err != nil {
+		return err
 	}
-	m.WorkerID = WorkerID(data[offset : offset+workerIDLen])
-	offset += workerIDLen
+	version := binary.LittleEndian.Uint32(versionBytes)
 
-	m.Rank = binary.LittleEndian.Uint32(data[offset:])
-	offset += 4
-	m.Epoch = binary.LittleEndian.Uint64(data[offset:])
-	offset += 8
-	m.Sequence = binary.LittleEndian.Uint64(data[offset:])
-	offset += 8
-	m.Timestamp = time.Unix(0, int64(binary.LittleEndian.Uint64(data[offset:])))
-	offset += 8
-
-	payloadLen := int(binary.LittleEndian.Uint32(data[offset:]))
-	offset += 4
-	if len(data)-offset < payloadLen {
-		return fmt.Errorf("%w: truncated payload", errs.ErrInvalidSerialization)
+	typeBytes, err := chunk(1)
+	if err != nil {
+		return err
 	}
-	m.Payload = make([]byte, payloadLen)
-	copy(m.Payload, data[offset:offset+payloadLen])
+	messageType := MessageType(typeBytes[0])
 
-	return m.Validate()
+	runIDLenBytes, err := chunk(2)
+	if err != nil {
+		return err
+	}
+	runIDBytes, err := chunk(int(binary.LittleEndian.Uint16(runIDLenBytes)))
+	if err != nil {
+		return fmt.Errorf("%w: truncated run ID", err)
+	}
+	workerIDLenBytes, err := chunk(2)
+	if err != nil {
+		return err
+	}
+	workerIDBytes, err := chunk(int(binary.LittleEndian.Uint16(workerIDLenBytes)))
+	if err != nil {
+		return fmt.Errorf("%w: truncated worker ID", err)
+	}
+
+	rankBytes, err := chunk(4)
+	if err != nil {
+		return err
+	}
+	epochBytes, err := chunk(8)
+	if err != nil {
+		return err
+	}
+	sequenceBytes, err := chunk(8)
+	if err != nil {
+		return err
+	}
+	timestampBytes, err := chunk(8)
+	if err != nil {
+		return err
+	}
+	payloadLenBytes, err := chunk(4)
+	if err != nil {
+		return err
+	}
+	declaredPayload := binary.LittleEndian.Uint32(payloadLenBytes)
+	if int64(declaredPayload) > MaxMessageSize {
+		return &ResourceLimitError{
+			Limit:   "message_wire_payload_bytes",
+			Actual:  int64(declaredPayload),
+			Allowed: MaxMessageSize,
+		}
+	}
+	payloadBytes, err := chunk(int(declaredPayload))
+	if err != nil {
+		return fmt.Errorf("%w: truncated payload", err)
+	}
+	if offset != len(data) {
+		return fmt.Errorf("%w: trailing bytes after message payload", errs.ErrInvalidSerialization)
+	}
+
+	decoded := &Message{
+		Version:   version,
+		Type:      messageType,
+		RunID:     RunID(append([]byte(nil), runIDBytes...)),
+		WorkerID:  WorkerID(append([]byte(nil), workerIDBytes...)),
+		Rank:      binary.LittleEndian.Uint32(rankBytes),
+		Epoch:     binary.LittleEndian.Uint64(epochBytes),
+		Sequence:  binary.LittleEndian.Uint64(sequenceBytes),
+		Timestamp: time.Unix(0, int64(binary.LittleEndian.Uint64(timestampBytes))),
+		Payload:   append([]byte(nil), payloadBytes...),
+	}
+	if err := decoded.Validate(); err != nil {
+		return err
+	}
+	*m = *decoded
+	return nil
 }
 
 // CollectiveType identifies a collective operation within MsgTypeCollective.

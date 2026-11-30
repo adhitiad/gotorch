@@ -11,7 +11,7 @@ This document defines how the project is maintained, how decisions are made, and
 
 ## Decision process
 1. Small, reversible changes may be proposed through issues or pull requests.
-2. Cross-package, public API, numerical contract, security, or compatibility changes require an architecture proposal and an ADR.
+2. Cross-package, public API, numerical contract, security, or compatibility changes require an architecture proposal and an ADR. Classify public API impact under the [compatibility policy](../docs/public/guides/API_STABILITY.md).
 3. Discussion should focus on evidence, trade-offs, maintainability, and user impact.
 4. The project lead makes the final decision after considering maintainer and community feedback.
 5. Record accepted significant decisions in docs/public/adr/ with status, context, decision, alternatives, and consequences.

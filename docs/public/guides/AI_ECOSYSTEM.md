@@ -222,6 +222,7 @@ When proposing a new dependency or adapter, include:
 5. Benchmarks versus the current Pure Go implementation.
 6. The scalar fallback and behavior when the optional dependency is unavailable.
 7. Maintenance activity and versioning/compatibility risk.
+8. License notice and supply-chain review under [ADR-0010](../adr/0010-dependency-license-and-supply-chain-policy.md).
 
 Do not describe an external project's feature as a GoTorch feature until an implementation, tests, documentation and acceptance criteria exist.
 

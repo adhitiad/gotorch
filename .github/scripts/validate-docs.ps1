@@ -195,59 +195,75 @@ foreach ($skillName in $skillNames) {
     }
 }
 
+function Test-PhaseStatus {
+    param(
+        [string]$Prefix,
+        [string]$TaskText,
+        [string]$StatusLine
+    )
+    $implemented = @([regex]::Matches($TaskText, '(?m)^- \[x\] `' + $Prefix + '-(\d{3})`') |
+        ForEach-Object { $Prefix + '-' + $_.Groups[1].Value })
+    $open = @([regex]::Matches($TaskText, '(?m)^- \[ \] `' + $Prefix + '-(\d{3})`') |
+        ForEach-Object { $Prefix + '-' + $_.Groups[1].Value })
+    $knownIds = @($implemented + $open)
+    foreach ($id in $knownIds) {
+        if ($StatusLine -notmatch [regex]::Escape($id)) {
+            Add-Problem "docs/internal/planning/TASK.md baris Current status belum mencantumkan $id"
+        }
+    }
+    $statusIds = @([regex]::Matches($StatusLine, $Prefix + '-\d{3}') |
+        ForEach-Object { $_.Value } | Select-Object -Unique)
+    foreach ($id in $statusIds) {
+        if ($id -notin $knownIds) {
+            Add-Problem "docs/internal/planning/TASK.md baris Current status menyebut $id yang tidak ada di checklist"
+        }
+    }
+    $implementedVerb = if ($implemented.Count -eq 1) { 'is' } else { 'are' }
+    if ($open.Count -eq 0) {
+        $expectedStatus = ($implemented -join '/') + " $implementedVerb implemented and none remain open."
+    } else {
+        $openVerb = if ($open.Count -eq 1) { 'remains' } else { 'remain' }
+        $expectedStatus = ($implemented -join '/') + " $implementedVerb implemented and " +
+                          ($open -join '/') + ' ' + $openVerb + ' open.'
+    }
+    if ($StatusLine -notlike "*$expectedStatus*") {
+        Add-Problem "docs/internal/planning/TASK.md baris Current status tidak cocok dengan checklist: $expectedStatus"
+    }
+    return $knownIds
+}
+
 $taskPath = Join-Path $internalRoot 'planning/TASK.md'
-$knownIds = @()
+$p12Ids = @()
+$p13Ids = @()
 if (Test-Path -LiteralPath $taskPath) {
     $taskText = Get-Content -LiteralPath $taskPath -Raw
-    $implemented = @([regex]::Matches($taskText, '(?m)^- \[x\] `P12-(\d{3})`') |
-        ForEach-Object { 'P12-' + $_.Groups[1].Value })
-    $open = @([regex]::Matches($taskText, '(?m)^- \[ \] `P12-(\d{3})`') |
-        ForEach-Object { 'P12-' + $_.Groups[1].Value })
-    $knownIds = @($implemented + $open)
     $statusLine = @($taskText -split "`r?`n" |
         Where-Object { $_ -match '^\s*- \*\*Current status:\*\*' } |
         Select-Object -First 1)
     if ($statusLine.Count -eq 0) {
         Add-Problem 'docs/internal/planning/TASK.md tidak memiliki baris Current status'
     } else {
-        foreach ($id in $knownIds) {
-            if ($statusLine[0] -notmatch [regex]::Escape($id)) {
-                Add-Problem "docs/internal/planning/TASK.md baris Current status belum mencantumkan $id"
-            }
-        }
-        $statusIds = @([regex]::Matches($statusLine[0], 'P12-\d{3}') |
-            ForEach-Object { $_.Value } | Select-Object -Unique)
-        foreach ($id in $statusIds) {
-            if ($id -notin $knownIds) {
-                Add-Problem "docs/internal/planning/TASK.md baris Current status menyebut $id yang tidak ada di checklist"
-            }
-        }
-        if ($open.Count -eq 0) {
-            $expectedStatus = ($implemented -join '/') + ' are implemented and none remain open.'
-        } else {
-            $openVerb = if ($open.Count -eq 1) { 'remains' } else { 'remain' }
-            $expectedStatus = ($implemented -join '/') + ' are implemented and ' +
-                              ($open -join '/') + ' ' + $openVerb + ' open.'
-        }
-        if ($statusLine[0] -notlike "*$expectedStatus*") {
-            Add-Problem "docs/internal/planning/TASK.md baris Current status tidak cocok dengan checklist: $expectedStatus"
-        }
+        $p12Ids = @(Test-PhaseStatus 'P12' $taskText $statusLine[0])
+        $p13Ids = @(Test-PhaseStatus 'P13' $taskText $statusLine[0])
     }
 
     $fileMapRelative = 'docs/internal/process/FILE_MAP.md'
     $fileMapPath = Join-Path $root $fileMapRelative
     if (Test-Path -LiteralPath $fileMapPath) {
         $fileMapText = Get-Content -LiteralPath $fileMapPath -Raw
-        foreach ($id in $knownIds) {
-            if ($fileMapText -notmatch [regex]::Escape($id)) {
-                Add-Problem "$fileMapRelative belum mencantumkan $id"
+        foreach ($prefix in @('P12', 'P13')) {
+            $knownIds = if ($prefix -eq 'P12') { $p12Ids } else { $p13Ids }
+            foreach ($id in $knownIds) {
+                if ($fileMapText -notmatch [regex]::Escape($id)) {
+                    Add-Problem "$fileMapRelative belum mencantumkan $id"
+                }
             }
-        }
-        $mentionedIds = @([regex]::Matches($fileMapText, 'P12-\d{3}') |
-            ForEach-Object { $_.Value } | Select-Object -Unique)
-        foreach ($id in $mentionedIds) {
-            if ($id -notin $knownIds) {
-                Add-Problem "$fileMapRelative menyebut $id yang tidak ada di checklist"
+            $mentionedIds = @([regex]::Matches($fileMapText, $prefix + '-\d{3}') |
+                ForEach-Object { $_.Value } | Select-Object -Unique)
+            foreach ($id in $mentionedIds) {
+                if ($id -notin $knownIds) {
+                    Add-Problem "$fileMapRelative menyebut $id yang tidak ada di checklist"
+                }
             }
         }
     }
@@ -268,13 +284,41 @@ if (Test-Path -LiteralPath $internalRoot) {
         Add-Problem 'docs/internal/README.md tidak ada'
     }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $root 'docs/public/README.md'))) {
-    Add-Problem 'docs/public/README.md tidak ada'
+foreach ($requiredFile in @(
+        'docs/public/README.md',
+        'docs/public/guides/API_STABILITY.md',
+        'docs/public/guides/SECURITY_REVIEW.md',
+        'docs/public/guides/STRESS_TESTING.md',
+        'docs/public/guides/PERFORMANCE_BASELINES.md',
+        'docs/public/guides/RELEASE_ENGINEERING.md',
+        'docs/public/guides/KNOWN_LIMITATIONS.md',
+        'docs/public/guides/SUPPORT_POLICY.md',
+        'docs/public/guides/MIGRATION.md',
+        'docs/public/guides/DEPENDENCIES.md',
+        'docs/public/guides/SUPPLY_CHAIN.md',
+        'docs/public/guides/ARCHITECTURE_REVIEW.md',
+        'docs/public/adr/0009-versioning-and-api-compatibility.md',
+        'docs/public/adr/0010-dependency-license-and-supply-chain-policy.md')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $requiredFile))) {
+        Add-Problem "$requiredFile tidak ada"
+    }
+}
+
+$policyPath = Join-Path $root 'docs/public/guides/API_STABILITY.md'
+if (Test-Path -LiteralPath $policyPath) {
+    $policyText = Get-Content -LiteralPath $policyPath -Raw
+    foreach ($phrase in @('Semantic Versioning', 'v1.0.0', '/vN', 'backward compatibility', 'Experimental', 'Deprecated', 'migration')) {
+        if ($policyText -notmatch [regex]::Escape($phrase)) {
+            Add-Problem "docs/public/guides/API_STABILITY.md tidak menjelaskan $phrase"
+        }
+    }
 }
 
 $publicFiles = @(Get-ChildItem -LiteralPath (Join-Path $root 'docs/public') -Recurse -File -Filter '*.md')
+$publicFiles += Get-ChildItem -LiteralPath (Join-Path $root 'community') -Recurse -File -Filter '*.md'
 $publicFiles += Get-Item -LiteralPath (Join-Path $root 'README.md')
 $publicFiles += Get-Item -LiteralPath (Join-Path $root 'CONTRIBUTING.md')
+$publicFiles += Get-Item -LiteralPath (Join-Path $root 'CHANGELOG.md')
 foreach ($file in $publicFiles) {
     $relative = Get-RelativeRepositoryPath -FullName $file.FullName
     $lines = @(Get-Content -LiteralPath $file.FullName)

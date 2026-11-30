@@ -49,8 +49,8 @@ func TestNewExecutionPlan(t *testing.T) {
 	if plan.Len() != 2 {
 		t.Fatalf("plan.Len() = %d, want 2", plan.Len())
 	}
-	if plan.GraphID() != 0 {
-		t.Fatalf("plan.GraphID() = %d, want 0", plan.GraphID())
+	if plan.GraphID() != g.GraphID() || plan.GraphID() == 0 {
+		t.Fatalf("plan.GraphID() = %d, want graph ID %d", plan.GraphID(), g.GraphID())
 	}
 	if plan.MaxWorkers() != 4 {
 		t.Fatalf("plan.MaxWorkers() = %d, want 4", plan.MaxWorkers())

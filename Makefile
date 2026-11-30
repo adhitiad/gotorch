@@ -1,6 +1,8 @@
 GO ?= go
+STRESS_ITERATIONS ?= 20000
+VERSION ?= 0.1.0-alpha.1
 
-.PHONY: fmt test race vet check bench examples docs-check
+.PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-notes
 fmt:
 	gofmt -w .
 
@@ -18,6 +20,12 @@ check: test vet
 bench:
 	$(GO) test -bench=. -benchmem ./...
 
+stress:
+	GOTORCH_STRESS_ITERATIONS=$(STRESS_ITERATIONS) $(GO) test -tags=stress -count=1 ./src/distributed ./src/memory ./src/scheduler
+
+bench-baseline:
+	pwsh -NoProfile -File .github/scripts/collect-benchmarks.ps1
+
 examples:
 	$(GO) run ./cmd/examples inference
 	$(GO) run ./cmd/examples training
@@ -25,6 +33,18 @@ examples:
 
 docs-check:
 	pwsh -NoProfile -File .github/scripts/validate-docs.ps1
+
+supply-chain-check:
+	pwsh -NoProfile -File .github/scripts/verify-supply-chain.ps1 -AllowDirty
+
+release-verify:
+	pwsh -NoProfile -File .github/scripts/verify-release.ps1 -AllowDirty
+
+release-artifacts:
+	pwsh -NoProfile -File .github/scripts/build-release-artifacts.ps1 -OutputDir release-artifacts -Version $(VERSION) -AllowDirty
+
+release-notes:
+	pwsh -NoProfile -File .github/scripts/generate-changelog.ps1 -Version $(VERSION) -OutputPath RELEASE_NOTES.md
 
 run:
 	$(GO) run ./cmd/gotorch version

@@ -5,9 +5,31 @@ package distributed
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
+
+const maxIDBytes = 256
+
+func validateIDString(value, field string) error {
+	if len(value) == 0 || len(value) > maxIDBytes {
+		return fmt.Errorf("%w: %s length must be between 1 and %d bytes", errs.ErrInvalidDistributedID, field, maxIDBytes)
+	}
+	if !utf8.ValidString(value) {
+		return fmt.Errorf("%w: %s is not valid UTF-8", errs.ErrInvalidDistributedID, field)
+	}
+	for _, character := range value {
+		if unicode.IsControl(character) {
+			return fmt.Errorf("%w: %s contains a control character", errs.ErrInvalidDistributedID, field)
+		}
+	}
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("%w: %s is required", errs.ErrInvalidDistributedID, field)
+	}
+	return nil
+}
 
 // Identity uniquely locates one worker in a specific distributed run epoch.
 // RunID and WorkerID are opaque, globally unique identifiers supplied by the caller.
@@ -21,8 +43,11 @@ type Identity struct {
 
 // Validate checks the local identity invariants.
 func (id Identity) Validate() error {
-	if strings.TrimSpace(id.RunID) == "" || strings.TrimSpace(id.WorkerID) == "" {
-		return fmt.Errorf("%w: run ID and worker ID are required", errs.ErrInvalidDistributedID)
+	if err := validateIDString(id.RunID, "run ID"); err != nil {
+		return err
+	}
+	if err := validateIDString(id.WorkerID, "worker ID"); err != nil {
+		return err
 	}
 	if id.WorldSize == 0 || id.Rank >= id.WorldSize {
 		return fmt.Errorf("%w: rank %d must be less than non-zero world size %d", errs.ErrInvalidDistributedID, id.Rank, id.WorldSize)

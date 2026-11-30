@@ -171,6 +171,9 @@ func (m *Membership) Register(identity Identity) (bool, error) {
 	if identity.Epoch != m.worldID.Epoch {
 		return false, fmt.Errorf("%w: epoch mismatch: expected %d, got %d", errs.ErrInvalidDistributedID, m.worldID.Epoch, identity.Epoch)
 	}
+	if identity.WorldSize != m.worldID.WorldSize {
+		return false, fmt.Errorf("%w: world size mismatch: expected %d, got %d", errs.ErrInvalidDistributedID, m.worldID.WorldSize, identity.WorldSize)
+	}
 	if err := identity.Validate(); err != nil {
 		return false, err
 	}
@@ -178,14 +181,25 @@ func (m *Membership) Register(identity Identity) (bool, error) {
 	now := time.Now()
 	workerID := WorkerID(identity.WorkerID)
 	if existing, ok := m.members[workerID]; ok {
+		if occupant, taken := m.byRank[identity.Rank]; taken && occupant != existing {
+			return false, fmt.Errorf("%w: rank %d already taken", errs.ErrInvalidDistributedID, identity.Rank)
+		}
+		oldRank := existing.Rank
 		// Re-registration: update state to ready if it was init or registering.
 		existing.Identity = identity
 		existing.LastSeen = now
+		if oldRank != identity.Rank {
+			delete(m.byRank, oldRank)
+			m.byRank[identity.Rank] = existing
+		}
 		if existing.State == MemberStateInit || existing.State == MemberStateRegistering {
 			existing.State = MemberStateReady
 		}
 		m.version++
 		return false, nil
+	}
+	if _, taken := m.byRank[identity.Rank]; taken {
+		return false, fmt.Errorf("%w: rank %d already taken", errs.ErrInvalidDistributedID, identity.Rank)
 	}
 
 	member := &Member{

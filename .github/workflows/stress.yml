@@ -1,0 +1,42 @@
+name: Stress and leak checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      iterations:
+        description: 'Value for GOTORCH_STRESS_ITERATIONS'
+        required: false
+        default: '20000'
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    name: Stress (${{ matrix.os }}, ${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goarch: amd64
+          - os: ubuntu-latest
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      GOTORCH_STRESS_ITERATIONS: ${{ github.event.inputs.iterations || '20000' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - name: Verify architecture
+        shell: bash
+        run: test "$(go env GOARCH)" = "${{ matrix.goarch }}"
+      - name: Run bounded stress and leak checks
+        run: go test -tags=stress -count=1 -timeout 30m ./src/distributed ./src/memory ./src/scheduler

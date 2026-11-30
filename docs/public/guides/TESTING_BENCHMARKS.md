@@ -9,6 +9,10 @@
 - Concurrency tests: race, cancellation, shutdown, boundedness.
 - Distributed tests: multi-process collectives, worker loss, timeout, recovery.
 
+Run native fuzz targets with `go test ./src/<package> -run '^$' -fuzz '<Target>' -fuzztime <duration>`. The harnesses bound their own input size and avoid network and filesystem access. See [Security review: model and distributed boundaries](SECURITY_REVIEW.md) for the current target list.
+
+Bounded stress and leak checks use the `stress` build tag and `GOTORCH_STRESS_ITERATIONS`; see [Stress and resource leak testing](STRESS_TESTING.md). Host metadata, benchmark commands and recorded results are in [Performance baselines](PERFORMANCE_BASELINES.md).
+
 ## Numerical validation
 
 Use operation-specific absolute and relative tolerances. Account for floating-point reduction order and precision changes. Record determinism guarantees.

@@ -16,10 +16,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            goos: windows
             goarch: amd64
           - os: ubuntu-latest
+            goos: linux
             goarch: amd64
           - os: ubuntu-24.04-arm
+            goos: linux
             goarch: arm64
     runs-on: ${{ matrix.os }}
     steps:
@@ -38,27 +41,9 @@ jobs:
             echo "Invalid Go module SemVer tag: ${version}"
             exit 1
           fi
-      - name: Verify target architecture
-        shell: bash
-        run: test "$(go env GOARCH)" = "${{ matrix.goarch }}"
-      - name: Verify Go formatting
-        shell: bash
-        run: |
-          files=$(gofmt -l $(git ls-files '*.go'))
-          if [ -n "$files" ]; then
-            echo "Go files need gofmt:"
-            echo "$files"
-            exit 1
-          fi
-      - name: List packages
-        run: go list ./...
-      - name: Test
-        run: go test ./...
-      - name: Vet
-        run: go vet ./...
-      - name: Race tests (Linux only)
-        if: runner.os == 'Linux'
-        run: go test -race ./...
+      - name: Verify release target
+        shell: pwsh
+        run: .github/scripts/verify-release.ps1 -GOOS '${{ matrix.goos }}' -GOARCH '${{ matrix.goarch }}'
 
   request-proxy-index:
     name: Request tagged module from Go proxy

@@ -1,0 +1,62 @@
+name: Performance baselines
+
+on:
+  workflow_dispatch:
+    inputs:
+      benchtime:
+        description: 'Go benchmark time per case'
+        required: false
+        default: '200ms'
+      count:
+        description: 'Number of benchmark samples per case'
+        required: false
+        default: '3'
+  schedule:
+    - cron: '47 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    name: Baseline (${{ matrix.os }}, ${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goarch: amd64
+          - os: ubuntu-latest
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+          cache: true
+      - name: Verify architecture
+        shell: bash
+        run: test "$(go env GOARCH)" = "${{ matrix.goarch }}"
+      - name: Record architecture environment
+        shell: bash
+        run: |
+          go version
+          go env GOOS GOARCH GOAMD64 GOARM64 GOEXPERIMENT CGO_ENABLED
+          nproc || true
+      - name: Collect benchmark baseline
+        shell: pwsh
+        run: >
+          .github/scripts/collect-benchmarks.ps1
+          -OutputDir "benchmarks/${{ matrix.os }}-${{ matrix.goarch }}"
+          -Benchtime "${{ github.event.inputs.benchtime || '200ms' }}"
+          -Count ${{ github.event.inputs.count || '3' }}
+      - name: Upload baseline artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-${{ matrix.os }}-${{ matrix.goarch }}
+          path: benchmarks/${{ matrix.os }}-${{ matrix.goarch }}
+          retention-days: 90
+          if-no-files-found: error

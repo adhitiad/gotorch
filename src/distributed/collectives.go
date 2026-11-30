@@ -76,27 +76,56 @@ func NewCollectiveEngine(rank uint32, worldSize uint32, limits ResourceLimits) *
 	}
 }
 
-// Broadcast mengirimkan tensor dari root ke semua worker dalam world.
-// Jika rank pemanggil adalah root, tensor akan dikirim ke semua worker lain.
-// Jika rank pemanggil bukan root, tensor akan diterima dari root.
-// Operasi ini berurutan (ordered) berdasarkan Seq.
-func (e *CollectiveEngine) Broadcast(ctx context.Context, tensor *Tensor, root uint32) (*Tensor, error) {
-	if err := e.limits.Validate(); err != nil {
-		return nil, err
+func (e *CollectiveEngine) validateCollective(tensor *Tensor) error {
+	if e == nil {
+		return fmt.Errorf("%w: nil collective engine", errs.ErrInvalidArgument)
 	}
-	if root >= e.worldSize {
-		return nil, fmt.Errorf("%w: root %d must be less than world size %d", errs.ErrInvalidDistributedID, root, e.worldSize)
+	if err := e.limits.Validate(); err != nil {
+		return err
+	}
+	if e.worldSize == 0 || e.rank >= e.worldSize {
+		return fmt.Errorf("%w: rank %d must be less than non-zero world size %d", errs.ErrInvalidDistributedID, e.rank, e.worldSize)
+	}
+	if tensor == nil {
+		return fmt.Errorf("%w: nil collective tensor", errs.ErrInvalidArgument)
 	}
 	if int64(len(tensor.Data)) > e.limits.MaxTensorBytes {
-		return nil, &ResourceLimitError{
+		return &ResourceLimitError{
 			Limit:   "tensor_bytes",
 			Actual:  int64(len(tensor.Data)),
 			Allowed: e.limits.MaxTensorBytes,
 		}
 	}
+	return nil
+}
 
+func (e *CollectiveEngine) nextSequence() (uint64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.nextSeq == 0 {
+		return 0, fmt.Errorf("%w: collective sequence exhausted", errs.ErrInvalidState)
+	}
 	seq := e.nextSeq
 	e.nextSeq++
+	return seq, nil
+}
+
+// Broadcast mengirimkan tensor dari root ke semua worker dalam world.
+// Jika rank pemanggil adalah root, tensor akan dikirim ke semua worker lain.
+// Jika rank pemanggil bukan root, tensor akan diterima dari root.
+// Operasi ini berurutan (ordered) berdasarkan Seq.
+func (e *CollectiveEngine) Broadcast(ctx context.Context, tensor *Tensor, root uint32) (*Tensor, error) {
+	if err := e.validateCollective(tensor); err != nil {
+		return nil, err
+	}
+	if root >= e.worldSize {
+		return nil, fmt.Errorf("%w: root %d must be less than world size %d", errs.ErrInvalidDistributedID, root, e.worldSize)
+	}
+
+	seq, err := e.nextSequence()
+	if err != nil {
+		return nil, err
+	}
 
 	req := &CollectiveRequest{
 		Type:    CollectiveTypeBroadcast,
@@ -118,6 +147,10 @@ func (e *CollectiveEngine) Broadcast(ctx context.Context, tensor *Tensor, root u
 
 	select {
 	case result := <-resultChan:
+		e.mu.Lock()
+		delete(e.pending, seq)
+		delete(e.done, seq)
+		e.mu.Unlock()
 		if result.Err != nil {
 			return nil, result.Err
 		}
@@ -140,19 +173,14 @@ func (e *CollectiveEngine) Broadcast(ctx context.Context, tensor *Tensor, root u
 // AllReduce melakukan reduksi semua tensor dari semua worker dan mengirimkan
 // hasilnya kembali ke semua worker. Operasi ini berurutan berdasarkan Seq.
 func (e *CollectiveEngine) AllReduce(ctx context.Context, tensor *Tensor) (*Tensor, error) {
-	if err := e.limits.Validate(); err != nil {
+	if err := e.validateCollective(tensor); err != nil {
 		return nil, err
 	}
-	if int64(len(tensor.Data)) > e.limits.MaxTensorBytes {
-		return nil, &ResourceLimitError{
-			Limit:   "tensor_bytes",
-			Actual:  int64(len(tensor.Data)),
-			Allowed: e.limits.MaxTensorBytes,
-		}
-	}
 
-	seq := e.nextSeq
-	e.nextSeq++
+	seq, err := e.nextSequence()
+	if err != nil {
+		return nil, err
+	}
 
 	req := &CollectiveRequest{
 		Type:    CollectiveTypeAllReduce,
@@ -171,6 +199,10 @@ func (e *CollectiveEngine) AllReduce(ctx context.Context, tensor *Tensor) (*Tens
 
 	select {
 	case result := <-resultChan:
+		e.mu.Lock()
+		delete(e.pending, seq)
+		delete(e.done, seq)
+		e.mu.Unlock()
 		if result.Err != nil {
 			return nil, result.Err
 		}
@@ -193,19 +225,14 @@ func (e *CollectiveEngine) AllReduce(ctx context.Context, tensor *Tensor) (*Tens
 // AllGather mengumpulkan tensor dari semua worker dan mengirimkan hasil
 // gabungan ke semua worker.
 func (e *CollectiveEngine) AllGather(ctx context.Context, tensor *Tensor) (*Tensor, error) {
-	if err := e.limits.Validate(); err != nil {
+	if err := e.validateCollective(tensor); err != nil {
 		return nil, err
 	}
-	if int64(len(tensor.Data)) > e.limits.MaxTensorBytes {
-		return nil, &ResourceLimitError{
-			Limit:   "tensor_bytes",
-			Actual:  int64(len(tensor.Data)),
-			Allowed: e.limits.MaxTensorBytes,
-		}
-	}
 
-	seq := e.nextSeq
-	e.nextSeq++
+	seq, err := e.nextSequence()
+	if err != nil {
+		return nil, err
+	}
 
 	req := &CollectiveRequest{
 		Type:    CollectiveTypeAllGather,
@@ -224,6 +251,10 @@ func (e *CollectiveEngine) AllGather(ctx context.Context, tensor *Tensor) (*Tens
 
 	select {
 	case result := <-resultChan:
+		e.mu.Lock()
+		delete(e.pending, seq)
+		delete(e.done, seq)
+		e.mu.Unlock()
 		if result.Err != nil {
 			return nil, result.Err
 		}
@@ -245,19 +276,14 @@ func (e *CollectiveEngine) AllGather(ctx context.Context, tensor *Tensor) (*Tens
 
 // ReduceScatter melakukan reduksi dan membagi hasilnya ke semua worker.
 func (e *CollectiveEngine) ReduceScatter(ctx context.Context, tensor *Tensor) (*Tensor, error) {
-	if err := e.limits.Validate(); err != nil {
+	if err := e.validateCollective(tensor); err != nil {
 		return nil, err
 	}
-	if int64(len(tensor.Data)) > e.limits.MaxTensorBytes {
-		return nil, &ResourceLimitError{
-			Limit:   "tensor_bytes",
-			Actual:  int64(len(tensor.Data)),
-			Allowed: e.limits.MaxTensorBytes,
-		}
-	}
 
-	seq := e.nextSeq
-	e.nextSeq++
+	seq, err := e.nextSequence()
+	if err != nil {
+		return nil, err
+	}
 
 	req := &CollectiveRequest{
 		Type:    CollectiveTypeReduceScatter,
@@ -276,6 +302,10 @@ func (e *CollectiveEngine) ReduceScatter(ctx context.Context, tensor *Tensor) (*
 
 	select {
 	case result := <-resultChan:
+		e.mu.Lock()
+		delete(e.pending, seq)
+		delete(e.done, seq)
+		e.mu.Unlock()
 		if result.Err != nil {
 			return nil, result.Err
 		}

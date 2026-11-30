@@ -1,0 +1,47 @@
+# Known limitations
+
+This page records limits that apply to the current module and its verification matrix. A more specific status in an API reference or compatibility matrix takes precedence over a general statement here.
+
+## Release maturity
+
+- The current version is `v0.1.0-alpha.1`, a prerelease. Exported APIs may change before `v1.0.0`; see [versioning and public API compatibility](API_STABILITY.md).
+- A design note, interface, configuration entry or registered capability name is not evidence of a runtime feature. Use the published compatibility matrices and runnable examples.
+- No long-term source compatibility or service-level promise applies to prereleases. See [support policy](SUPPORT_POLICY.md).
+
+## Compute and numerical behavior
+
+- The core is CPU-only. GPU, CUDA, DirectML and vendor SDKs are not core dependencies.
+- Pure Go kernels are the correctness reference. The Go 1.27 SIMD backend is experimental, opt-in with `GOEXPERIMENT=simd`, and covers only contiguous `float32`/`float64` add, subtract and multiply. Other operations, layouts and small workloads stay on the scalar path.
+- The optional OpenBLAS adapter is compiled with `-tags=gotorch_blas` and requires an explicitly configured library path. It maps rank-2 `matmul` to CBLAS SGEMM/DGEMM only. It does not provide LAPACK routines, and an in-flight vendor GEMM cannot be interrupted by `context.Context`.
+- Floating-point reduction order may differ between kernels. Bitwise equality across backends is not promised; use the published operation tolerances.
+- `float16` and `bfloat16` interchange preserves serialized bits. Compute conversion is explicit. Complex, float8 and string tensor dtypes have no compute path.
+- Benchmark numbers describe the recorded host and build flags. They are not cross-machine guarantees; see [performance baselines](PERFORMANCE_BASELINES.md).
+
+## Model and data interoperability
+
+- ONNX support is limited to IR `7..10`, default-domain opset `7..22` and the operator table in [model interoperability](MODEL_INTEROP.md). Control flow, custom domains, string, quantization and dynamic-shape operators are rejected.
+- Hugging Face metadata support is limited to bounded `config.json` and `generation_config.json` parsing for the experimental `llama`, `mistral` and `qwen2` mappings. Parsing a config does not load weights, build a model or execute generation.
+- Sharded Safetensors indexes materialize named tensors into a state dictionary. No reader exists for `pytorch_model.bin`, `*.pt` or `*.ckpt`, and no Python export step is required or supported by this workflow.
+- Native container digests detect corruption; they are not authentication or signatures. All external model files remain untrusted and are bounded before allocation.
+- Compatibility manifests and parity fixtures record format mapping. They do not promote an `experimental` mapping to `supported`.
+- Checkpoint files use a versioned schema. Unknown versions are rejected with `errs.ErrUnsupportedSerializationVersion`; migration rules are in [upgrade and migration notes](MIGRATION.md).
+
+## Distributed execution
+
+- Core local tensor operations do not open network connections. Distributed behavior exists only when an application wires a transport and world membership.
+- The bundled collective engines are deterministic single-process simulations. Multi-process ordering, retry and recovery are deployment responsibilities.
+- Authentication is an interface contract. The no-op authenticator and in-memory transport are for local tests only; a real deployment must supply authenticated transport before exposing a worker endpoint.
+- A graph identifier is process-local and is not a content hash. Cross-process identity must come from an application-owned versioned artifact.
+- See [distributed computing](DISTRIBUTED.md) and the [security review](SECURITY_REVIEW.md).
+
+## Platform and tooling
+
+- Windows AMD64 is the primary target. Linux AMD64 and Linux ARM64 are compatibility targets verified on native runners. Other platforms are not covered by the release matrix.
+- Local cross-compilation is a build check, not a substitute for native tests.
+- Race tests require cgo and run on Linux runners; the Windows verification job records an explicit skip.
+- The CLI and extension contracts are versioned, but global flags, error codes and descriptor fields may change with the version rules in [API stability](API_STABILITY.md). An extension capability declaration is not permission to bypass core validation.
+- Fuzzing and stress runs find reachable faults; they do not prove their absence. Regression seeds and bounded stress tests are part of ordinary verification.
+
+## Upgrade behavior
+
+Before the first tag there is no published version to migrate from. Future upgrades must follow [upgrade and migration notes](MIGRATION.md), read `CHANGELOG.md`, and verify release checksums described in [release engineering](RELEASE_ENGINEERING.md).

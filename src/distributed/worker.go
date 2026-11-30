@@ -116,6 +116,16 @@ func (w *WorkerManager) Register(identity Identity) error {
 	if identity.Epoch != w.worldID.Epoch {
 		return fmt.Errorf("%w: epoch mismatch: expected %d, got %d", errs.ErrInvalidDistributedID, w.worldID.Epoch, identity.Epoch)
 	}
+	if identity.WorldSize != w.worldID.WorldSize {
+		return fmt.Errorf("%w: world size mismatch: expected %d, got %d", errs.ErrInvalidDistributedID, w.worldID.WorldSize, identity.WorldSize)
+	}
+	if w.worldID.WorldSize > w.limits.MaxWorldSize {
+		return &ResourceLimitError{
+			Limit:   "world_size",
+			Actual:  int64(w.worldID.WorldSize),
+			Allowed: int64(w.limits.MaxWorldSize),
+		}
+	}
 
 	if _, exists := w.members[WorkerID(identity.WorkerID)]; exists {
 		return fmt.Errorf("%w: worker %q already registered", errs.ErrInvalidDistributedID, identity.WorkerID)
@@ -154,6 +164,9 @@ func (w *WorkerManager) Activate(workerID WorkerID) error {
 	if !ok {
 		return fmt.Errorf("%w: worker %q not found", errs.ErrInvalidDistributedID, workerID)
 	}
+	if member.State != MemberStateRegistered && member.State != MemberStateReady {
+		return fmt.Errorf("%w: cannot activate worker %q from state %s", errs.ErrInvalidState, workerID, member.State)
+	}
 	member.State = MemberStateActive
 	member.LastSeen = time.Now()
 	w.version++
@@ -168,6 +181,9 @@ func (w *WorkerManager) Heartbeat(hb Heartbeat) error {
 	member, ok := w.members[hb.WorkerID]
 	if !ok {
 		return fmt.Errorf("%w: worker %q not registered", errs.ErrInvalidDistributedID, hb.WorkerID)
+	}
+	if member.State == MemberStateLeft || member.State == MemberStateFailed {
+		return fmt.Errorf("%w: worker %q is in terminal state %s", errs.ErrInvalidState, hb.WorkerID, member.State)
 	}
 	if hb.Rank != member.Rank {
 		return fmt.Errorf("%w: heartbeat rank %d does not match registered rank %d", errs.ErrInvalidDistributedID, hb.Rank, member.Rank)

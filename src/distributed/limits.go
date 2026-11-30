@@ -10,6 +10,8 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
+const maxDistributedInt64 = int64(^uint64(0) >> 1)
+
 // ResourceLimits membatasi ukuran pesan, tensor, jumlah rank, dan waktu tunggu
 // untuk mencegah alokasi memori tak terbatas dari peer yang tidak terpercaya.
 type ResourceLimits struct {
@@ -112,6 +114,9 @@ func NewMessageLimitChecker(limits ResourceLimits) *MessageLimitChecker {
 
 // Check memeriksa apakah ukuran payload pesan melebihi batas.
 func (c *MessageLimitChecker) Check(msg *Message) error {
+	if msg == nil {
+		return fmt.Errorf("%w: nil message", errs.ErrInvalidArgument)
+	}
 	if int64(len(msg.Payload)) > c.limits.MaxMessageSize {
 		return &ResourceLimitError{
 			Limit:   "message_size",
@@ -134,11 +139,21 @@ func NewTensorLimitChecker(limits ResourceLimits) *TensorLimitChecker {
 
 // Check memeriksa apakah tensor melebihi batas elemen atau byte.
 func (c *TensorLimitChecker) Check(numElements int64, elementSize int64) error {
+	if numElements < 0 || elementSize < 0 {
+		return fmt.Errorf("%w: tensor element count and size must be non-negative", errs.ErrInvalidArgument)
+	}
 	if numElements > c.limits.MaxTensorElements {
 		return &ResourceLimitError{
 			Limit:   "tensor_elements",
 			Actual:  numElements,
 			Allowed: c.limits.MaxTensorElements,
+		}
+	}
+	if elementSize != 0 && numElements > maxDistributedInt64/elementSize {
+		return &ResourceLimitError{
+			Limit:   "tensor_bytes",
+			Actual:  maxDistributedInt64,
+			Allowed: c.limits.MaxTensorBytes,
 		}
 	}
 	totalBytes := numElements * elementSize

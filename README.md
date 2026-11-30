@@ -16,7 +16,7 @@ GoTorch is its own framework. Projects such as [GoMLX](https://github.com/gomlx/
 
 - **Go module:** `github.com/adhitiad/gotorch`
 - **Documentation:** [pkg.go.dev/github.com/adhitiad/gotorch](https://pkg.go.dev/github.com/adhitiad/gotorch)
-- **First preview target:** `v0.1.0-alpha.1`. The first public preview is intentionally versioned before `v1.0.0`. Exported APIs may change while the framework is developed; this release does not promise backward compatibility.
+- **First preview target:** `v0.1.0-alpha.1`. The first public preview is intentionally versioned before `v1.0.0`. Exported APIs may change while the framework is developed; this release does not promise backward compatibility. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
 
 After the first preview tag is published, install the module with:
 
@@ -34,7 +34,7 @@ import (
 )
 ```
 
-See the [publishing guide](docs/public/guides/PUBLISHING.md) for module tagging and pkg.go.dev indexing.
+See the [publishing guide](docs/public/guides/PUBLISHING.md) for module tagging and pkg.go.dev indexing, the [release engineering guide](docs/public/guides/RELEASE_ENGINEERING.md) for native verification, changelog generation and artifact checksums, and the [support policy](docs/public/guides/SUPPORT_POLICY.md), [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) and [migration notes](docs/public/guides/MIGRATION.md) for upgrade decisions.
 
 ## Per-package usage guides
 

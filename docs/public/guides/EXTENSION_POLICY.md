@@ -14,7 +14,7 @@ A descriptor has a unique name, semantic version, API version, capability set, d
 
 ## Adding a capability
 
-Adding a capability, descriptor field or API version is a compatibility change. Update this policy, the architecture decision record and the tests together. A provider that needs dynamic loading, filesystem or network access at registration, or a new core hook, requires a new architecture decision record before implementation.
+Adding a capability, descriptor field or API version is a compatibility change. Classify the change under the [public API compatibility policy](API_STABILITY.md), then update this policy, the architecture decision record and the tests together. A provider that needs dynamic loading, filesystem or network access at registration, or a new core hook, requires a new architecture decision record before implementation.
 
 ## Verification
 

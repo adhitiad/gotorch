@@ -6,7 +6,7 @@ Thank you for helping improve GoTorch. Contributions include code, tests, benchm
 
 1. Read the [public documentation index](docs/public/README.md), [architecture](docs/public/guides/ARCHITECTURE.md) and [core contracts](docs/public/guides/CORE_CONTRACTS.md).
 2. Search existing issues and discussions. Identify the issue you are addressing and confirm that no other contributor is already implementing it.
-3. For public API, numerical, concurrency, storage, compiler, platform or distributed protocol changes, submit an architecture proposal and ADR before implementation when the change affects a fundamental contract.
+3. For public API, numerical, concurrency, storage, compiler, platform or distributed protocol changes, read the [compatibility policy](docs/public/guides/API_STABILITY.md). Submit an architecture proposal and ADR before implementation when the change affects a fundamental contract.
 4. New work targets `main`. Do not commit or push to another branch unless the repository owner explicitly instructs it in the current conversation.
 
 ## Contributor quick start
@@ -26,7 +26,7 @@ pwsh -NoProfile -File .github/scripts/validate-docs.ps1
 
 The same command runs in the documentation validation workflow. It checks conflict markers, trailing whitespace, relative Markdown links, one usage page per `src/` package and `cmd/` executable, package doc comments, language indexes, public/private separation and the absence of planning markers in published prose.
 
-For API changes, also run `go doc ./src/<package>` and confirm that the matching page under `docs/public/usage/<language>/` still describes the shipped API. Mark planned capabilities as planned; never describe an interface or TODO as implemented.
+For API changes, classify the change under the [compatibility policy](docs/public/guides/API_STABILITY.md), run `go doc ./src/<package>` and confirm that the matching page under `docs/public/usage/<language>/` still describes the shipped API. Mark planned capabilities as planned; never describe an interface or TODO as implemented.
 
 ## Repository structure
 

@@ -7,10 +7,28 @@ package compiler
 import (
 	"fmt"
 	"sort"
+	"sync/atomic"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 )
+
+const maxGraphID = int64(^uint64(0) >> 1)
+
+var nextGraphID atomic.Int64
+
+func newGraphID() GraphID {
+	for {
+		current := nextGraphID.Load()
+		if current >= maxGraphID {
+			return GraphID(maxGraphID)
+		}
+		next := current + 1
+		if nextGraphID.CompareAndSwap(current, next) {
+			return GraphID(next)
+		}
+	}
+}
 
 // NodeID is a stable, immutable identity for a graph node.
 type NodeID int64
@@ -72,12 +90,14 @@ func (g *Graph) GraphID() GraphID {
 	if g == nil {
 		return 0
 	}
-	return 0
+	return g.graphID
 }
 
-// NewGraph creates an empty graph with the given name.
+// NewGraph creates an empty graph with the given name. Graph IDs are assigned
+// per process; zero is reserved for a nil graph.
 func NewGraph(name string) *Graph {
 	return &Graph{
+		graphID:     newGraphID(),
 		name:        name,
 		nodes:       make(map[NodeID]*Node),
 		values:      make(map[ValueID]*Value),
@@ -134,7 +154,8 @@ func (g *Graph) AddNode(op OpType, inputs ...*Value) (*Node, error) {
 		if in == nil {
 			return nil, fmt.Errorf("%w: node %d has nil input", errs.ErrInvalidArgument, g.nextNodeID)
 		}
-		if _, ok := g.values[in.ID]; !ok {
+		registered, ok := g.values[in.ID]
+		if !ok || registered != in {
 			return nil, fmt.Errorf("%w: node %d references unknown value %d", errs.ErrValueNotFound, g.nextNodeID, in.ID)
 		}
 		if in.From != nil && in.From.ID == g.nextNodeID {
@@ -202,6 +223,15 @@ func (g *Graph) Values() []*Value {
 	return out
 }
 
+func nodeProducesValue(n *Node, value *Value) bool {
+	for _, out := range n.Outputs {
+		if out == value {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks graph consistency: all node inputs reference existing
 // values, all values are produced by at most one node, and the graph is a
 // DAG (no cycles).
@@ -218,8 +248,15 @@ func (g *Graph) Validate() error {
 	}
 	// Check inputs reference existing values.
 	for _, n := range g.Nodes() {
+		if n == nil {
+			return fmt.Errorf("%w: graph contains a nil node", errs.ErrInvalidGraph)
+		}
 		for _, in := range n.Inputs {
-			if _, ok := g.values[in.ID]; !ok {
+			if in == nil {
+				return fmt.Errorf("%w: node %d has nil input", errs.ErrInvalidGraph, n.ID)
+			}
+			registered, ok := g.values[in.ID]
+			if !ok || registered != in {
 				return fmt.Errorf("%w: node %d input %d references unknown value", errs.ErrInvalidArgument, n.ID, in.ID)
 			}
 		}
@@ -230,6 +267,9 @@ func (g *Graph) Validate() error {
 		for _, out := range n.Outputs {
 			if out == nil {
 				return fmt.Errorf("%w: node %d has nil output", errs.ErrInvalidGraph, n.ID)
+			}
+			if registered, ok := g.values[out.ID]; !ok || registered != out {
+				return fmt.Errorf("%w: node %d output %d is not registered", errs.ErrInvalidGraph, n.ID, out.ID)
 			}
 			if prev, ok := produced[out.ID]; ok {
 				return fmt.Errorf("%w: value %d produced by both node %d and node %d", errs.ErrInvalidGraph, out.ID, prev, n.ID)
@@ -247,6 +287,10 @@ func (g *Graph) Validate() error {
 			if in.From == nil {
 				continue
 			}
+			producer, ok := g.nodes[in.From.ID]
+			if !ok || producer != in.From {
+				return fmt.Errorf("%w: node %d input %d references unknown producer %d", errs.ErrInvalidGraph, n.ID, in.ID, in.From.ID)
+			}
 			switch state[in.From.ID] {
 			case 1:
 				return fmt.Errorf("%w: cycle detected through node %d", errs.ErrGraphCycle, in.From.ID)
@@ -254,6 +298,9 @@ func (g *Graph) Validate() error {
 				if err := visit(in.From); err != nil {
 					return err
 				}
+			}
+			if !nodeProducesValue(producer, in) {
+				return fmt.Errorf("%w: node %d input %d references unknown producer %d", errs.ErrInvalidGraph, n.ID, in.ID, in.From.ID)
 			}
 		}
 		state[n.ID] = 2
