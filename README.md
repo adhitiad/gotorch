@@ -4,7 +4,7 @@
 
 GoTorch is designed as a full deep-learning framework with a CPU-first hybrid compute engine and first-class distributed-computing architecture.
 
-> **Project status:** P0 Foundation, P1 Tensor Engine, P2 Automatic Differentiation and the current P3 CPU Compute slice are implemented on the development branch. P3 includes Pure Go float32/float64 reference kernels, runtime CPU feature detection, opt-in Go SIMD, opt-in OpenBLAS CBLAS GEMM, differential tests, numerical tolerances, dispatch and benchmark coverage. Supported operations and limitations are documented in [CPU Compute](docs/CPU_COMPUTE.md). Higher-level neural-network, data, compiler, training, quantization, model-interoperability and distributed-runtime phases remain planned or in progress. This is an early pre-1.0 framework, not a production-ready full deep-learning framework. See the [Autograd API](docs/AUTOGRAD_API.md), [P1 API review](docs/P1_API_REVIEW.md), [Tensor API](docs/TENSOR_API.md), and [canonical P0–P13 task plan](docs/TASK.md).
+> **Project status:** The current phase is P11 — Model Interoperability (partial). P0–P10 are implemented, and P11-001–P11-009 are implemented; P11-010–P11-011, P12 and P13 remain open. P3 added Pure Go float32/float64 reference kernels, runtime CPU feature detection, opt-in Go SIMD, opt-in OpenBLAS CBLAS GEMM, differential tests, numerical tolerances, dispatch and benchmark coverage; P4 added bounded scheduler and memory engines. Model interoperability now includes Safetensors, a versioned native format, ONNX import/export, Hugging Face config parsing, and sharded Safetensors index/weight loading. This is still an early pre-1.0 framework, not a production-ready full deep-learning framework. Supported operations and limitations are documented in [CPU Compute](docs/CPU_COMPUTE.md). See the [Autograd API](docs/AUTOGRAD_API.md), [P1 API review](docs/P1_API_REVIEW.md), [Tensor API](docs/TENSOR_API.md), and [canonical P0–P13 task plan](docs/TASK.md).
 
 ## Go AI ecosystem guide
 
@@ -12,7 +12,7 @@ New contributors should start with **[Go AI Ecosystem Guide](docs/AI_ECOSYSTEM.m
 
 Important distinction: GoTorch is its own framework. Projects such as [GoMLX](https://github.com/gomlx/gomlx) and [go-huggingface](https://github.com/gomlx/go-huggingface) already provide useful Go-native capabilities, but their features are not automatically GoTorch features or dependencies.
 
-**Current GoTorch engineering priority: Pure Go CPU reference kernels first, SIMD acceleration second, optional BLAS/LAPACK third.** GPU and native accelerator runtimes are not core requirements.
+**Historical P3 compute priority:** Pure Go CPU reference kernels were the correctness baseline, followed by optional Go SIMD and optional BLAS/LAPACK adapters. GPU and native accelerator runtimes are not core requirements.
 
 ## Module and package documentation
 
@@ -39,6 +39,17 @@ import (
 ```
 
 See [docs/PUBLISHING.md](docs/PUBLISHING.md) for the Go module release and pkg.go.dev indexing procedure.
+
+## Per-package usage guides
+
+Step-by-step usage documentation covers every `src/` package, the root facade and every `cmd/` executable, in four languages:
+
+- [Bahasa Indonesia](docs/usage/id/README.md)
+- [English](docs/usage/en/README.md)
+- [日本語](docs/usage/jp/README.md)
+- [中文](docs/usage/zh/README.md)
+
+Each topic records its implementation status against the [canonical task list](docs/TASK.md). Available APIs use compilable examples; APIs that do not exist are explicitly labelled as hypothetical and non-compilable.
 
 ## Fundamental decisions
 
@@ -74,6 +85,7 @@ Storage · RAM · Cache · NUMA · Network
 - `app/`: application composition, adapters and dependency wiring.
 - `gotorch.go`: small public root-package facade.
 - `docs/TASK.md`: canonical roadmap, P0–P13 descriptions, dependencies and task checklists.
+- `docs/usage/{id,en,jp,zh}/`: per-package usage guides with an index in each language.
 - `docs/AI_ECOSYSTEM.md`: Go libraries and recommended AI development paths.
 - `AGENTS.md`: shared instructions for coding agents.
 - `.agents/skills/`: portable reusable agent skills.

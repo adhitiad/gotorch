@@ -18,6 +18,7 @@ This is not yet a neural-network/training API. Tensor broadcasting, matrix multi
 
 ## Create variables and record operations
 
+```go
     input, err := tensor.From([]float64{1, 2, 3}, 3)
     if err != nil {
         return err
@@ -53,6 +54,7 @@ This is not yet a neural-network/training API. Tensor broadcasting, matrix multi
     }
     defer gradient.Close()
     values, err := tensor.Read[float64](gradient) // [3, 5, 7]
+```
 
 The initial elementwise Add and Mul require exactly matching shapes and dtypes. Sum reduces every element to a rank-zero scalar. All three operations support float32 and float64 only. There is no implicit dtype conversion or broadcasting.
 
@@ -81,6 +83,7 @@ Only float32 and float64 are differentiable in P2. Bool, integer, Float16Bits, B
 
 Register operations per Tape; there is no global mutable registry:
 
+```go
     err := tape.RegisterOperation(autograd.Operation{
         Name: "scale_two",
         Backward: func(
@@ -103,10 +106,13 @@ Register operations per Tape; there is no global mutable registry:
             return outputTangent, nil
         },
     })
+```
 
 Then compute the forward result with the caller's operation and record it:
 
+```go
     result, err := tape.Apply("scale_two", []*autograd.Variable{x}, forwardResult)
+```
 
 Backward callbacks receive independently owned snapshots of gradOutput, input values and output. Treat them as read-only and do not close them. They must return a slice with one entry per input; each non-nil returned Tensor transfers ownership to the engine. The engine checks shape/dtype, accumulates and closes returned gradients. Callback errors are wrapped with the operation name.
 

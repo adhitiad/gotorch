@@ -6,10 +6,11 @@
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Development branch:** `adhitiad_gpt`
 - **Stable/release target:** `main`
-- **Current phase:** P4 — Scheduler & Memory Engine
-- **Current status:** P0–P4 implementation is present. The 2026-11-28 integrity audit fixed P1 write-locking and P2 typed-nil-context gaps. P4 adds `src/scheduler` and `src/memory` with bounded parallel execution, explicit buffer ownership, and deterministic accounting. The audit PR passed its complete Go CI matrix and documentation validation before merge; see [P0–P3 Engineering Audit](P0_P3_AUDIT.md) for findings and verification evidence. See [Autograd API](AUTOGRAD_API.md), [P1 API Review](P1_API_REVIEW.md), [Tensor API](TENSOR_API.md) and [Memory Model](MEMORY_MODEL.md).
+- **Current phase:** P11 — Model Interoperability (partial; P12 and P13 remain planned).
+- **Current status:** P0–P10 are implemented. P11-001–P11-009 are implemented; P11-010–P11-011 remain open. The 2026-11-28 integrity audit fixed P1 write-locking and P2 typed-nil-context gaps. Earlier P3 work added Pure Go float32/float64 reference kernels, runtime CPU feature detection, opt-in Go SIMD, opt-in OpenBLAS CBLAS GEMM, differential tests, numerical tolerances, dispatch and benchmark coverage; P4 added `src/scheduler` and `src/memory` with bounded parallel execution, explicit buffer ownership, and deterministic accounting. The audit PR passed its complete Go CI matrix and documentation validation before merge; see [P0–P3 Engineering Audit](P0_P3_AUDIT.md) for findings and verification evidence. Supported operations and limitations are documented in [CPU Compute](CPU_COMPUTE.md). See [Autograd API](AUTOGRAD_API.md), [P1 API Review](P1_API_REVIEW.md), [Tensor API](TENSOR_API.md) and [Memory Model](MEMORY_MODEL.md).
 
 ---
+
 ## 1. Project definition
 
 GoTorch is a Go-native, full deep-learning and numerical-computing framework. It is not limited to model inference. The intended system covers tensor storage and operations, automatic differentiation, neural-network modules, optimizers, data pipelines, CPU execution, graph compilation, training, inference, quantization, model interoperability, and distributed execution.
@@ -75,7 +76,7 @@ The folders shown for future phases are **planned locations**, not a requirement
 ### Placement rules
 
 | Code or asset | Location | Rule |
-|---|---|---|
+| --- | --- | --- |
 | Reusable Go libraries and framework packages | `src/<package>/` | All framework implementation packages go here |
 | Go package tests | Beside the package in `src/<package>/*_test.go` | Keep unit tests close to implementation |
 | Executable CLI/server/worker | `cmd/<name>/main.go` | `package main` is allowed here |
@@ -90,6 +91,7 @@ The folders shown for future phases are **planned locations**, not a requirement
 **Import rule:** packages in `src/` import each other using paths such as `github.com/adhitiad/gotorch/src/dtype`, `github.com/adhitiad/gotorch/src/tensor`, and `github.com/adhitiad/gotorch/src/storage`.
 
 **Do not:**
+
 - Add new reusable framework packages at the repository root.
 - Put `package main` in core library packages.
 - Put CLI flags, HTTP handlers, or service wiring inside tensor/autograd/kernel packages.
@@ -102,7 +104,7 @@ The folders shown for future phases are **planned locations**, not a requirement
 ## 3. Phase map and dependency order
 
 | Phase | Name | Main result | Depends on |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | P0 | Foundation | Stable module conventions, contracts, error model, CI and repository rules | — |
 | P1 | Tensor Engine | Owned tensor values, storage, views, shape and indexing operations | P0 |
 | P2 | Automatic Differentiation | Forward/reverse AD and gradient lifecycle | P1 |
@@ -127,7 +129,7 @@ GoTorch targets first-party Go implementations of workflows commonly associated 
 **Hard language constraint:** GoTorch-owned model architecture, tokenizers, file parsers, kernels, optimizers, trainers and runtime orchestration must be implemented in Go. The supported CPU path must not require Python, Python subprocesses, CGo, Rust, C or C++ components. Pure Go scalar kernels are the reference path; optional SIMD implementations must have a tested scalar fallback. Do not add Python bindings or shell-outs as a hidden implementation shortcut.
 
 | Capability | Native Go deliverables | Phase ownership |
-|---|---|---|
+| --- | --- | --- |
 | Transformers | Config/model registry; embeddings; positional encoding and RoPE; LayerNorm/RMSNorm; MHA/GQA/MQA; attention masks; FFN/SwiGLU; encoder/decoder blocks; tokenizer support; KV cache; generation/sampling; supported Hugging Face config and weight loading | P5, P6, P8, P11 |
 | PEFT | Freeze/select parameters; adapter injection; LoRA first; adapter checkpointing and merge/unmerge; later IA3 and prompt/prefix tuning; QLoRA integration | P5, P8, P9, P11 |
 | bitsandbytes-equivalent | Blockwise INT8; NF4/FP4 4-bit weight quantization; quantization scales and double quantization; quantized matmul; 8-bit optimizer states; numerical error/accuracy controls | P3, P5, P9 |
@@ -220,6 +222,7 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 **Verification:** [Go CI run 45941641390](https://github.com/adhitiad/gotorch/actions/runs/45941641390) passed on the P2 implementation before final documentation updates: gofmt, go list, go test and go vet on all three platforms; Linux race tests on AMD64 and ARM64; Linux AMD64 benchmark smoke. Documentation validation passed on the P2 PR head before the final checklist synchronization.
 
 **Accepted P2 limits:** only float32 and float64 carry gradients; built-in Add/Mul require identical shapes; Sum reduces all elements to a scalar. No broadcasting-gradient reductions, matrix multiplication, convolution, higher-order derivatives, low-precision/complex gradients, activation checkpointing or parallel backward scheduler are claimed. Built-in arithmetic is a Pure Go reference path; the general CPU kernel registry and optimized dispatch belong to P3.
+
 ### P3 — CPU Compute
 
 **Purpose:** execute supported tensor operations efficiently while keeping a trusted, portable reference implementation.
@@ -241,7 +244,6 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 **Current implementation slice:** P03-001 through P03-011 are implemented in `src/compute`: deterministic backend registry, Pure Go scalar elementwise/reduction/matmul kernels, numerical tolerances, runtime CPU feature snapshots, architecture-isolated SIMD, optional OpenBLAS CBLAS GEMM, BLAS thread coordination and differential tests. `NewDefaultCPURegistry` registers an explicitly configured OpenBLAS backend first, an available SIMD backend second, and the mandatory scalar reference backend last. The owning `Registry` exposes `Close()` to stop dispatch and release closable optional backends. OpenBLAS is opt-in at build time (`-tags=gotorch_blas`) and runtime (`GOTORCH_OPENBLAS_LIBRARY` must contain the exact library path); builds without the tag or environment setting stay on the existing portable paths. The adapter supports contiguous rank-2 float32/float64 matmul through SGEMM/DGEMM. `ExecutionPolicy` bounds BLAS threads by GoTorch worker concurrency and the available `GOMAXPROCS` budget, while serializing process-global thread-count changes. SIMD remains separately opt-in with `GOEXPERIMENT=simd`; AMD64 requires AVX2 and ARM64 requires ASIMD. Differential tests compare every enabled optimized kernel (SIMD add/sub/mul and BLAS matmul) against the Pure Go reference using `DefaultTolerance`. The reference path continues to support strided inputs and contiguous outputs. Broadcasting, batched matmul, LAPACK solve/decomposition operations and low-precision/complex arithmetic remain unsupported.
 
 **Verification:** [PR #24 Go CI](https://github.com/adhitiad/gotorch/actions/runs/45950930656) passed gofmt, package listing, normal tests, vet, tagged `gotorch_blas` tests, tagged vet and `CGO_ENABLED=0` tagged tests on Windows AMD64, Linux AMD64 and Linux ARM64. The same run passed SIMD experiment tests/vet on all three targets and Linux race tests plus benchmark smoke. [Documentation validation](https://github.com/adhitiad/gotorch/actions/runs/45950930676) passed. Differential coverage includes float32/float64 SIMD add/sub/mul and float32/float64 OpenBLAS matmul against the Pure Go reference. The OpenBLAS ABI tests use a deterministic mock; loading and exercising a real vendor library remains dependent on an installed OpenBLAS build. P03-010 benchmarks now cover scalar/SIMD elementwise kernels, Pure Go matmul and real OpenBLAS GEMM with allocation and thread-policy measurements. [PR #25 benchmark CI](https://github.com/adhitiad/gotorch/actions/runs/45959364341) passed all seven jobs: normal and SIMD verification on Windows AMD64, Linux AMD64 and Linux ARM64, plus real OpenBLAS performance benchmarks on Linux AMD64. [Documentation validation](https://github.com/adhitiad/gotorch/actions/runs/45959364472) passed. Repeated `-benchmem` runs use three 100 ms samples per case on Linux AMD64; benchmark output and sample interpretation are recorded in `docs/CPU_COMPUTE.md`. The real OpenBLAS suite installs and loads the shared library, and tests float32/float64 GEMM at 32, 128 and 256 with Go worker/thread counts 1, 2 and 4. The SIMD CI benchmark also sweeps 16, 31, 32, 33 and 64 elements for add/sub/mul to measure both sides of the 32-element dispatch threshold. P03-011 safe dispatch is verified by the native Windows AMD64, Linux AMD64 and Linux ARM64 matrix, including scalar fallback where SIMD is unavailable. The P3 lifecycle and cutoff follow-up is tracked in the P0–P3 audit review. These are CI-host samples, not portable performance guarantees. GPU and distributed acceleration are not prerequisites for P3.
-
 
 ### P4 — Scheduler & Memory Engine
 
@@ -431,7 +433,7 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] `P11-008` Implement Go-native parsing of supported Hugging Face model configs and generation metadata, then map them to registered GoTorch architectures.
 - [x] `P11-009` Implement sharded Safetensors index/weight loading with bounded memory, missing/unexpected-key diagnostics and deterministic mapping.
 - [x] `P11-010` Add model compatibility manifests and parity fixtures covering config, tokenizer, weights, dtype and supported inference operations.
-- [x] `P11-011` Document direct Go loading/conversion workflows and explicitly unsupported architectures/operators without requiring Python export scripts.
+- [ ] `P11-011` Document direct Go loading/conversion workflows and explicitly unsupported architectures/operators without requiring Python export scripts.
 
 **Exit gates:** format versions are explicit; hostile files cannot trigger unbounded allocation; supported models pass parity tests; unsupported features fail with actionable errors. Model support is reported per architecture and artifact layout; loading a weight file alone does not imply that its architecture or generation path is supported.
 
@@ -546,7 +548,7 @@ A task is done only when all applicable conditions are true:
 ## 7. Sources of truth
 
 | Concern | Canonical location |
-|---|---|
+| --- | --- |
 | Project instructions and repository-wide agent rules | `AGENTS.md` |
 | Phase scope, task IDs, dependency order and checklists | `docs/TASK.md` (this file) |
 | High-level phase summary | `docs/ROADMAP.md` |

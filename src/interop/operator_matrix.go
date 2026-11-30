@@ -80,8 +80,9 @@ func cloneOperator(m OperatorMapping) OperatorMapping {
 var floatDTypes = []dtype.DType{dtype.Float32, dtype.Float64}
 
 // operatorMatrix adalah satu-satunya sumber kebenaran untuk operator ONNX yang
-// menjadi target P11-004 dan P11-005. Entri ditandai planned sampai tes parity
-// importer/exporter tersedia.
+// menjadi target P11-004 dan P11-005. Entri berstatus StatusExperimental dan
+// telah dilengkapi tes parity importer/exporter; status ini menunjukkan cakupan
+// pemetaan, bukan jaminan paritas numerik penuh untuk setiap dtype dan opset.
 var operatorMatrix = []OperatorMapping{
 	{ONNXOp: "Add", MinOpset: 7, MaxOpset: OpsetOpen, GoTorchOp: compute.OpAdd, Status: StatusExperimental, DTypes: floatDTypes},
 	{ONNXOp: "Sub", MinOpset: 7, MaxOpset: OpsetOpen, GoTorchOp: compute.OpSub, Status: StatusExperimental, DTypes: floatDTypes},
