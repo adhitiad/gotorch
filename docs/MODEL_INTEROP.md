@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. This task defines contracts only. No ONNX, Safetensors, native-format or Hugging Face parser is implemented by this change.
+This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. ONNX, native-format and Hugging Face parsers are not implemented yet.
 
 `CompatibilityMatrixVersion` is currently `1`. Any change to an opset range, dtype token, status or GoTorch operation mapping must be reviewed as a compatibility change and reflected in this document in the same commit.
 
@@ -15,7 +15,7 @@ This document records the executable compatibility matrix introduced by `P11-001
 | `supported` | An implementation exists and its phase acceptance tests pass. |
 | `unsupported` | Deliberately rejected. Loading must fail with an actionable error. |
 
-All current format mappings are `planned`. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the ONNX/Safetensors/native/Hugging Face mapping, not those local operations.
+ONNX, native and Hugging Face mappings are `planned`; implemented Safetensors dtypes are `experimental` until external parity fixtures land in `P11-006`. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
 
 ## ONNX operator coverage
 
@@ -70,13 +70,15 @@ Operators not in this table are unsupported by declaration. This includes contro
 
 | Token | GoTorch dtype | Status | Conversion |
 |---|---|---|---|
-| `BOOL` | `bool` | planned | direct |
-| `U8`, `I8`, `I16`, `U16`, `I32`, `U32`, `I64`, `U64` | matching integer dtype | planned | direct |
-| `F16` | `float16` | planned | expand to float32 for compute |
-| `BF16` | `bfloat16` | planned | expand to float32 for compute |
-| `F32` | `float32` | planned | direct |
-| `F64` | `float64` | planned | direct |
+| `BOOL` | `bool` | experimental | direct |
+| `U8`, `I8`, `I16`, `U16`, `I32`, `U32`, `I64`, `U64` | matching integer dtype | experimental | direct |
+| `F16` | `float16` | experimental | expand to float32 for compute |
+| `BF16` | `bfloat16` | experimental | expand to float32 for compute |
+| `F32` | `float32` | experimental | direct |
+| `F64` | `float64` | experimental | direct |
 | `F8_E4M3`, `F8_E5M2` | none | unsupported | no GoTorch dtype |
+
+`P11-002` implements `ReadSafetensorsFile`, `ParseSafetensors`, `MarshalSafetensors` and `WriteSafetensorsFile` in `src/interop`. The reader checks the 8-byte header length, rejects duplicate/unknown header fields, validates every dtype, shape, offset and payload length, requires offsets to cover the payload exactly without gaps or overlaps, and copies data out of the input buffer. The writer emits deterministic sorted headers and writes through a temporary file plus rename. `DefaultSafetensorsLimits()` bounds file bytes, header bytes, tensor count, shape rank, element count and string length; callers may pass stricter limits. A breach returns `*interop.ResourceLimitError`, detectable with `interop.IsResourceLimit`.
 
 ### Native model format
 
@@ -92,7 +94,7 @@ Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float
 - An unsupported format token fails with `errs.ErrUnsupportedDType`; an unsupported operator, opset or intentional mapping fails with `errs.ErrUnsupportedOperation`.
 - `LookupOperator` and `LookupDType` return copies. Callers cannot mutate the global matrix.
 - `ValidateMatrix` is a testable invariant. It rejects duplicate keys, inverted opset ranges, unknown GoTorch operation names and mappings without a valid dtype.
-- File size, tensor count, shape, offset and nesting limits are not defined by `P11-001`; they are acceptance criteria for the parser tasks and must be enforced before allocation.
+- File size, tensor count, shape, offset and string limits are enforced by the Safetensors parser before payload copying. ONNX, native and Hugging Face nesting limits remain acceptance criteria for their parser tasks.
 
 ## Direct Go workflow target
 
