@@ -1,6 +1,6 @@
 # GoTorch usage guide - English
 
-This guide covers 29 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 32 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -12,6 +12,7 @@ This guide covers 29 documented packages in `src/`, the root facade and 6 execut
 
 | Topic | Status | Import |
 | --- | --- | --- |
+| [`accelerator`](accelerator.md) | Implemented | `github.com/adhitiad/gotorch/src/accelerator` |
 | [`autograd`](autograd.md) | Implemented | `github.com/adhitiad/gotorch/src/autograd` |
 | [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
 | [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
@@ -23,9 +24,11 @@ This guide covers 29 documented packages in `src/`, the root facade and 6 execut
 | [`errs`](errs.md) | Implemented | `github.com/adhitiad/gotorch/src/errs` |
 | [`extension`](extension.md) | Implemented | `github.com/adhitiad/gotorch/src/extension` |
 | [`generation`](generation.md) | Implemented | `github.com/adhitiad/gotorch/src/generation` |
+| [`gpu`](gpu.md) | Experimental | `github.com/adhitiad/gotorch/src/gpu` |
 | [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
 | [`inspect`](inspect.md) | Implemented | `github.com/adhitiad/gotorch/src/inspect` |
 | [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |
+| [`machine`](machine.md) | Implemented | `github.com/adhitiad/gotorch/src/machine` |
 | [`memory`](memory.md) | Implemented | `github.com/adhitiad/gotorch/src/memory` |
 | [`nn`](nn.md) | Implemented | `github.com/adhitiad/gotorch/src/nn` |
 | [`optim`](optim.md) | Implemented | `github.com/adhitiad/gotorch/src/optim` |

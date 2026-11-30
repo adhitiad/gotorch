@@ -11,6 +11,7 @@ This page records limits that apply to the current module and its verification m
 ## Compute and numerical behavior
 
 - The core is CPU-only. GPU, CUDA, DirectML and vendor SDKs are not core dependencies.
+- The optional GPU backend is an opt-in reference path with explicit device selection and bounded transfer; it does not execute kernels, claim capability support or provide mixed precision execution. See [optional GPU backend](GPU_BACKEND.md).
 - Pure Go kernels are the correctness reference. The Go 1.27 SIMD backend is experimental, opt-in with `GOEXPERIMENT=simd`, and covers only contiguous `float32`/`float64` add, subtract and multiply. Other operations, layouts and small workloads stay on the scalar path.
 - The optional OpenBLAS adapter is compiled with `-tags=gotorch_blas` and requires an explicitly configured library path. It maps rank-2 `matmul` to CBLAS SGEMM/DGEMM only. It does not provide LAPACK routines, and an in-flight vendor GEMM cannot be interrupted by `context.Context`.
 - Floating-point reduction order may differ between kernels. Bitwise equality across backends is not promised; use the published operation tolerances.

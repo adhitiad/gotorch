@@ -27,4 +27,6 @@ var (
 	ErrDuplicateNodeID                 = errors.New("gotorch: duplicate graph node ID")
 	ErrDuplicateValueID                = errors.New("gotorch: duplicate graph value ID")
 	ErrInvalidGraph                    = errors.New("gotorch: invalid graph")
+	ErrUnsupportedPlatform             = errors.New("gotorch: unsupported compute platform")
+	ErrCPUFeaturesUnavailable          = errors.New("gotorch: CPU feature snapshot unavailable")
 )

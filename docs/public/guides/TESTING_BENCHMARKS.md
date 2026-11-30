@@ -25,6 +25,7 @@ Use operation-specific absolute and relative tolerances. Account for floating-po
 - CPU features and BLAS thread configuration.
 - Cold start versus steady state.
 - Allocations, bytes/op, peak memory.
+- GPU backend bounded transfer: `BenchmarkGPUTransferRoundTrip` under the opt-in build tag; see [optional GPU backend](GPU_BACKEND.md).
 - neural networks0/quantization5/quantization9, throughput, and scaling efficiency.
 
 ## Fair comparison

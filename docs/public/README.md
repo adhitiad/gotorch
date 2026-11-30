@@ -13,6 +13,7 @@ This directory contains documentation intended for publication. It describes shi
 - [Architecture review](guides/ARCHITECTURE_REVIEW.md)
 - [Core contracts](guides/CORE_CONTRACTS.md)
 - [CPU compute](guides/CPU_COMPUTE.md)
+- [Optional GPU backend](guides/GPU_BACKEND.md)
 - [Distributed computing](guides/DISTRIBUTED.md)
 - [Memory model](guides/MEMORY_MODEL.md)
 - [Security model](guides/SECURITY.md)
