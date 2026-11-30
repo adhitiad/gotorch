@@ -1,0 +1,313 @@
+package interop
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+
+	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
+)
+
+const (
+	// MinONNXIRVersion dan MaxONNXIRVersion adalah rentang IR yang diterima importer.
+	MinONNXIRVersion int64 = 7
+	MaxONNXIRVersion int64 = 10
+	// MinONNXOpset dan MaxONNXOpset adalah rentang opset domain default yang diterima.
+	MinONNXOpset int64 = 7
+	MaxONNXOpset int64 = 22
+
+	onnxDefaultDomain = ""
+)
+
+// ONNXLimits membatasi alokasi saat mengurai file ONNX yang tidak dipercaya.
+type ONNXLimits struct {
+	MaxFileBytes    int64 `json:"max_file_bytes"`
+	MaxMessageBytes int   `json:"max_message_bytes"`
+	MaxNodes        int   `json:"max_nodes"`
+	MaxTensors      int   `json:"max_tensors"`
+	MaxAttributes   int   `json:"max_attributes"`
+	MaxDims         int   `json:"max_dims"`
+	MaxElements     int64 `json:"max_elements"`
+	MaxStringBytes  int   `json:"max_string_bytes"`
+	MaxDepth        int   `json:"max_depth"`
+	MaxInputs       int   `json:"max_inputs"`
+	MaxOutputs      int   `json:"max_outputs"`
+}
+
+// DefaultONNXLimits mengembalikan batas konservatif untuk model lokal.
+func DefaultONNXLimits() ONNXLimits {
+	return ONNXLimits{
+		MaxFileBytes:    256 << 20,
+		MaxMessageBytes: 16 << 20,
+		MaxNodes:        10000,
+		MaxTensors:      4096,
+		MaxAttributes:   64,
+		MaxDims:         16,
+		MaxElements:     1 << 26,
+		MaxStringBytes:  4096,
+		MaxDepth:        16,
+		MaxInputs:       64,
+		MaxOutputs:      64,
+	}
+}
+
+// Validate memeriksa bahwa semua batas ONNX positif dan konsisten.
+func (l ONNXLimits) Validate() error {
+	if l.MaxFileBytes <= 0 || l.MaxElements <= 0 {
+		return fmt.Errorf("%w: ONNX size limits must be positive", errs.ErrInvalidArgument)
+	}
+	if l.MaxMessageBytes <= 0 || l.MaxNodes <= 0 || l.MaxTensors <= 0 || l.MaxAttributes <= 0 ||
+		l.MaxDims <= 0 || l.MaxStringBytes <= 0 || l.MaxDepth <= 0 || l.MaxInputs <= 0 || l.MaxOutputs <= 0 {
+		return fmt.Errorf("%w: ONNX count limits must be positive", errs.ErrInvalidArgument)
+	}
+	if int64(l.MaxMessageBytes) > l.MaxFileBytes {
+		return fmt.Errorf("%w: ONNX message limit must not exceed file limit", errs.ErrInvalidArgument)
+	}
+	return nil
+}
+
+// ONNXAttributeKind mengklasifikasikan atribut NodeProto yang didukung.
+type ONNXAttributeKind uint8
+
+const (
+	ONNXAttributeInt ONNXAttributeKind = iota + 1
+	ONNXAttributeFloat
+	ONNXAttributeString
+	ONNXAttributeInts
+	ONNXAttributeFloats
+)
+
+// ONNXAttribute adalah salinan atribut node yang sudah dibatasi ukurannya.
+type ONNXAttribute struct {
+	Name   string            `json:"name"`
+	Kind   ONNXAttributeKind `json:"kind"`
+	Int    int64             `json:"int,omitempty"`
+	Float  float32           `json:"float,omitempty"`
+	Text   string            `json:"text,omitempty"`
+	Ints   []int64           `json:"ints,omitempty"`
+	Floats []float32         `json:"floats,omitempty"`
+}
+
+// Clone mengembalikan salinan bebas alias dari atribut.
+func (a ONNXAttribute) Clone() ONNXAttribute {
+	a.Ints = append([]int64(nil), a.Ints...)
+	a.Floats = append([]float32(nil), a.Floats...)
+	return a
+}
+
+// ONNXNode adalah satu NodeProto yang dipetakan ke operasi GoTorch.
+type ONNXNode struct {
+	Name       string                   `json:"name"`
+	OpType     string                   `json:"op_type"`
+	Domain     string                   `json:"domain"`
+	Inputs     []string                 `json:"inputs"`
+	Outputs    []string                 `json:"outputs"`
+	Attributes map[string]ONNXAttribute `json:"attributes"`
+	GoTorchOp  string                   `json:"gotorch_op"`
+	Status     SupportStatus            `json:"status"`
+}
+
+// Clone mengembalikan salinan bebas alias dari node.
+func (n ONNXNode) Clone() ONNXNode {
+	n.Inputs = append([]string(nil), n.Inputs...)
+	n.Outputs = append([]string(nil), n.Outputs...)
+	attributes := make(map[string]ONNXAttribute, len(n.Attributes))
+	for name, value := range n.Attributes {
+		attributes[name] = value.Clone()
+	}
+	n.Attributes = attributes
+	return n
+}
+
+// ONNXValueInfo mendeskripsikan input atau output graph.
+type ONNXValueInfo struct {
+	Name       string      `json:"name"`
+	DType      dtype.DType `json:"dtype"`
+	Shape      []int64     `json:"shape"`
+	ShapeKnown bool        `json:"shape_known"`
+}
+
+// Clone mengembalikan salinan bebas alias dari deskripsi nilai.
+func (v ONNXValueInfo) Clone() ONNXValueInfo {
+	v.Shape = append([]int64(nil), v.Shape...)
+	return v
+}
+
+// ONNXModel adalah graph ONNX yang sudah diurai dan divalidasi.
+type ONNXModel struct {
+	IRVersion int64
+	Opsets    map[string]int64
+	Name      string
+	Inputs    []ONNXValueInfo
+	Outputs   []ONNXValueInfo
+	Nodes     []ONNXNode
+
+	initializers map[string]*tensor.Tensor
+	shapes       map[string][]int64
+	types        map[string]dtype.DType
+	limits       ONNXLimits
+}
+
+// ImportONNX membaca dan memvalidasi file ONNX dengan batas yang diberikan.
+func ImportONNX(path string, limits ONNXLimits) (*ONNXModel, error) {
+	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open ONNX file: %w", err)
+	}
+	defer file.Close()
+
+	readLimit := limits.MaxFileBytes
+	if readLimit < maxNativeInt64 {
+		readLimit++
+	}
+	data, err := io.ReadAll(io.LimitReader(file, readLimit))
+	if err != nil {
+		return nil, fmt.Errorf("read ONNX file: %w", err)
+	}
+	return ParseONNX(data, limits)
+}
+
+// ParseONNX mengurai ModelProto ONNX dari memori dan memvalidasi graph.
+func ParseONNX(data []byte, limits ONNXLimits) (*ONNXModel, error) {
+	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limits.MaxFileBytes {
+		return nil, &ResourceLimitError{
+			Limit: "onnx_file_bytes", Actual: int64(len(data)), Allowed: limits.MaxFileBytes,
+		}
+	}
+	model := &ONNXModel{
+		Opsets:       make(map[string]int64),
+		initializers: make(map[string]*tensor.Tensor),
+		shapes:       make(map[string][]int64),
+		types:        make(map[string]dtype.DType),
+		limits:       limits,
+	}
+	reader := newPBReader(data, limits, 0)
+	if err := parseModelProto(reader, model); err != nil {
+		model.Close()
+		return nil, err
+	}
+	if err := validateONNXModel(model); err != nil {
+		model.Close()
+		return nil, err
+	}
+	return model, nil
+}
+
+// Validate memeriksa ulang graph setelah konstruksi atau mutasi publik.
+func (m *ONNXModel) Validate() error {
+	if m == nil {
+		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
+	}
+	return validateONNXModel(m)
+}
+
+// Close melepaskan semua initializer yang dimiliki model.
+func (m *ONNXModel) Close() error {
+	if m == nil || m.initializers == nil {
+		return nil
+	}
+	var closeErr error
+	for name, value := range m.initializers {
+		closeErr = errors.Join(closeErr, value.Close())
+		delete(m.initializers, name)
+	}
+	return closeErr
+}
+
+// Opset mengembalikan versi opset untuk domain.
+func (m *ONNXModel) Opset(domain string) (int64, bool) {
+	if m == nil || m.Opsets == nil {
+		return 0, false
+	}
+	version, ok := m.Opsets[domain]
+	return version, ok
+}
+
+// InputsCopy mengembalikan salinan deskripsi input graph.
+func (m *ONNXModel) InputsCopy() []ONNXValueInfo {
+	if m == nil {
+		return nil
+	}
+	result := make([]ONNXValueInfo, len(m.Inputs))
+	for i, value := range m.Inputs {
+		result[i] = value.Clone()
+	}
+	return result
+}
+
+// OutputsCopy mengembalikan salinan deskripsi output graph.
+func (m *ONNXModel) OutputsCopy() []ONNXValueInfo {
+	if m == nil {
+		return nil
+	}
+	result := make([]ONNXValueInfo, len(m.Outputs))
+	for i, value := range m.Outputs {
+		result[i] = value.Clone()
+	}
+	return result
+}
+
+// NodesCopy mengembalikan salinan node dalam urutan graph.
+func (m *ONNXModel) NodesCopy() []ONNXNode {
+	if m == nil {
+		return nil
+	}
+	result := make([]ONNXNode, len(m.Nodes))
+	for i, node := range m.Nodes {
+		result[i] = node.Clone()
+	}
+	return result
+}
+
+// InitializerNames mengembalikan nama initializer secara terurut.
+func (m *ONNXModel) InitializerNames() []string {
+	if m == nil {
+		return nil
+	}
+	names := make([]string, 0, len(m.initializers))
+	for name := range m.initializers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// Initializer mengembalikan salinan tensor initializer.
+func (m *ONNXModel) Initializer(name string) (*tensor.Tensor, error) {
+	if m == nil || m.initializers == nil {
+		return nil, fmt.Errorf("%w: nil ONNX initializer store", errs.ErrInvalidArgument)
+	}
+	value := m.initializers[name]
+	if value == nil {
+		return nil, fmt.Errorf("%w: ONNX initializer %q", errs.ErrInvalidArgument, name)
+	}
+	return value.Copy()
+}
+
+// ValueShape mengembalikan bentuk nilai yang diketahui setelah validasi.
+func (m *ONNXModel) ValueShape(name string) ([]int64, bool) {
+	if m == nil {
+		return nil, false
+	}
+	shape, ok := m.shapes[name]
+	return append([]int64(nil), shape...), ok
+}
+
+// ValueDType mengembalikan dtype nilai yang diketahui setelah validasi.
+func (m *ONNXModel) ValueDType(name string) (dtype.DType, bool) {
+	if m == nil {
+		return dtype.Invalid, false
+	}
+	value, ok := m.types[name]
+	return value, ok
+}

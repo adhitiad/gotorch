@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. ONNX and Hugging Face parsers are not implemented yet.
+This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. `P11-004` adds a bounded ONNX `ModelProto` importer that produces a validated graph representation; it does not execute models. The Hugging Face parser is not implemented yet.
 
 `CompatibilityMatrixVersion` is currently `1`. Any change to an opset range, dtype token, status or GoTorch operation mapping must be reviewed as a compatibility change and reflected in this document in the same commit.
 
@@ -15,7 +15,7 @@ This document records the executable compatibility matrix introduced by `P11-001
 | `supported` | An implementation exists and its phase acceptance tests pass. |
 | `unsupported` | Deliberately rejected. Loading must fail with an actionable error. |
 
-ONNX and Hugging Face mappings are `planned`; implemented Safetensors and native dtypes are `experimental` until external parity fixtures land in `P11-006`. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
+Hugging Face mappings remain `planned`; implemented ONNX, Safetensors and native dtypes are `experimental` until external parity fixtures land in `P11-006`. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
 
 ## ONNX operator coverage
 
@@ -50,18 +50,24 @@ ONNX and Hugging Face mappings are `planned`; implemented Safetensors and native
 
 Operators not in this table are unsupported by declaration. This includes control-flow operators, dynamic loops, non-2D convolution/pooling, arbitrary-axis concatenation, string operators, quantization operators and custom ops. `P11-004` and `P11-005` must not expand this list without updating the matrix, tests and this document.
 
+### ONNX importer contract
+
+`ImportONNX(path, limits)` and `ParseONNX(data, limits)` decode a protobuf `ModelProto` without external dependencies. Accepted IR versions are `7..10`; the default-domain opset must be within `7..22`. Every node must use the default domain and an operator from the table above at the declared opset. `ONNXModel.NodesCopy` exposes each node's mapped `GoTorchOp` and `experimental` status. The importer validates graph value references, duplicate outputs, graph outputs, declared shapes, `MatMul`/`Gemm` rank 2, convolution/pooling rank 4, constant `axes` inputs for reductions, and rejects `Reshape allowzero`, `Gemm transA`, `AveragePool count_include_pad` and non-`none` `Gelu approximate`. Initializers are decoded from `raw_data` or typed repeated fields; float16 and bfloat16 require `raw_data`.
+
+`DefaultONNXLimits()` bounds file bytes, nested message bytes, nodes, tensors, attributes, dimensions, elements, strings, depth, inputs and outputs. A breach returns `*interop.ResourceLimitError` (`interop.IsResourceLimit`). Malformed protobuf, unknown fields in the bounded header paths, duplicate fields and length mismatches return `errs.ErrInvalidSerialization`; unknown versions return `errs.ErrUnsupportedSerializationVersion`; unsupported operators/domains/constraints return `errs.ErrUnsupportedOperation`; unsupported dtypes return `errs.ErrUnsupportedDType`. `ONNXModel.Initializer`, `InputsCopy`, `OutputsCopy`, `NodesCopy`, `ValueShape` and `ValueDType` return defensive copies. `ONNXModel.Close` releases owned initializer tensors.
+
 ## Dtype coverage
 
 ### ONNX TensorProto
 
 | Token | GoTorch dtype | Status | Conversion |
 |---|---|---|---|
-| `FLOAT` | `float32` | planned | direct |
-| `DOUBLE` | `float64` | planned | direct |
-| `FLOAT16` | `float16` | planned | expand to float32 for compute |
-| `BFLOAT16` | `bfloat16` | planned | expand to float32 for compute |
-| `BOOL` | `bool` | planned | direct |
-| `INT8`, `UINT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64` | matching integer dtype | planned | direct |
+| `FLOAT` | `float32` | experimental | direct |
+| `DOUBLE` | `float64` | experimental | direct |
+| `FLOAT16` | `float16` | experimental | raw bits preserved; compute conversion later |
+| `BFLOAT16` | `bfloat16` | experimental | raw bits preserved; compute conversion later |
+| `BOOL` | `bool` | experimental | direct |
+| `INT8`, `UINT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64` | matching integer dtype | experimental | direct |
 | `COMPLEX64`, `COMPLEX128` | complex dtypes | unsupported | no compute path |
 | `STRING` | none | unsupported | no tensor dtype |
 | `FLOAT8E4M3FN`, `FLOAT8E5M2` | none | unsupported | no GoTorch dtype |
@@ -95,10 +101,10 @@ Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float
 ## Conversion and failure policy
 
 - Float16 and BFloat16 are stored as their GoTorch bit patterns and expanded to float32 for compute through the existing `src/quantization` helpers. No silent precision claim is made.
-- An unsupported format token fails with `errs.ErrUnsupportedDType`; an unsupported operator, opset or intentional mapping fails with `errs.ErrUnsupportedOperation`; a native header or payload digest mismatch fails with `interop.ErrIntegrityMismatch`.
+- An unsupported format token fails with `errs.ErrUnsupportedDType`; an unsupported operator, opset, domain or intentional mapping fails with `errs.ErrUnsupportedOperation`; a native header or payload digest mismatch fails with `interop.ErrIntegrityMismatch`.
 - `LookupOperator` and `LookupDType` return copies. Callers cannot mutate the global matrix.
 - `ValidateMatrix` is a testable invariant. It rejects duplicate keys, inverted opset ranges, unknown GoTorch operation names and mappings without a valid dtype.
-- File size, tensor count, shape, offset and string limits are enforced by the Safetensors parser before payload copying. ONNX, native and Hugging Face nesting limits remain acceptance criteria for their parser tasks.
+- File size, tensor count, shape, offset and string limits are enforced by the Safetensors parser before payload copying. ONNX and native parsers enforce their own bounded limits; Hugging Face nesting limits remain an acceptance criterion for its parser task.
 
 ## Direct Go workflow target
 

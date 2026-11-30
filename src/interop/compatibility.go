@@ -1,5 +1,6 @@
 // Package interop mendefinisikan kontrak kompatibilitas model-format versi 1.
-// Paket ini hanya mendeklarasikan batas dukungan; ia belum membaca atau menulis file.
+// Paket ini mendeklarasikan batas dukungan dan menyediakan pembaca/penulis
+// terikat untuk Safetensors, kontainer native, dan importer ONNX.
 package interop
 
 import (

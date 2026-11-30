@@ -257,3 +257,12 @@ See [`P0_IMPLEMENTATION.md`](P0_IMPLEMENTATION.md) for P0 limits and exit gates,
 - `ParseNative` rejects unknown container versions with `errs.ErrUnsupportedSerializationVersion` and digest mismatches with `interop.ErrIntegrityMismatch`. Digests detect corruption; they are not authentication.
 - `MarshalNativeState`/`WriteNativeStateFile` wrap `nn.StateDict.MarshalBinary` with `NativeStatePayloadVersion = 1`; `NativeFile.StateDict` unwraps it after verifying the kind and version. `MarshalNativeCheckpoint`/`WriteNativeCheckpointFile` wrap `training.Checkpoint.MarshalBinary`, record the checkpoint's own version, and `NativeFile.Checkpoint` cross-checks wrapper and payload versions.
 - Existing `nn.StateDict` and `training.Checkpoint` binary formats are unchanged. The container adds versioning and integrity metadata without invalidating existing files.
+
+### Model interoperability ONNX importer (P11 initial slice)
+
+- `interop.ImportONNX` and `interop.ParseONNX` decode a protobuf `ModelProto` into `interop.ONNXModel`, a validated graph description. The importer does not execute the graph.
+- Accepted IR versions are `7..10`; the default-domain opset must be `7..22`. Nodes must map to the operator matrix at that opset. The exported node status is `experimental` until parity fixtures land in `P11-006`.
+- The importer checks value references and graph outputs, rejects duplicate outputs, validates declared shapes and element counts, and enforces the rank and attribute restrictions recorded in `docs/MODEL_INTEROP.md`.
+- Initializers are decoded from `raw_data` or typed repeated fields with explicit range checks. Float16 and bfloat16 initializers require `raw_data` so raw bit patterns are preserved.
+- `interop.DefaultONNXLimits()` bounds file bytes, nested messages, counts, dimensions, elements, strings and nesting depth. Breaches return `*interop.ResourceLimitError`, detectable with `interop.IsResourceLimit`.
+- Malformed input returns `errs.ErrInvalidSerialization`, unsupported versions return `errs.ErrUnsupportedSerializationVersion`, unsupported operators/domains/constraints return `errs.ErrUnsupportedOperation`, and unsupported dtypes return `errs.ErrUnsupportedDType`. Accessors return defensive copies and `ONNXModel.Close` releases initializer tensors.

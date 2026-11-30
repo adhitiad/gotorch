@@ -26,7 +26,7 @@ func TestOperatorLookupAndValidation(t *testing.T) {
 	if !ok {
 		t.Fatal("Add at opset 13 should be declared")
 	}
-	if entry.GoTorchOp == "" || entry.Status != StatusPlanned {
+	if entry.GoTorchOp == "" || entry.Status != StatusExperimental {
 		t.Fatalf("unexpected Add entry: %+v", entry)
 	}
 	if _, ok := LookupOperator("Add", 6); ok {
