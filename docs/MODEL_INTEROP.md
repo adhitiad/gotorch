@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. ONNX, native-format and Hugging Face parsers are not implemented yet.
+This document records the executable compatibility matrix introduced by `P11-001`. The source of truth is `src/interop`: `Operators()`, `DTypes()`, `LookupOperator`, `LookupDType`, `ValidateOperator`, `ValidateDType` and `ValidateMatrix`. `P11-002` adds a bounded Safetensors reader/writer. `P11-003` adds a versioned native container with integrity metadata. ONNX and Hugging Face parsers are not implemented yet.
 
 `CompatibilityMatrixVersion` is currently `1`. Any change to an opset range, dtype token, status or GoTorch operation mapping must be reviewed as a compatibility change and reflected in this document in the same commit.
 
@@ -15,7 +15,7 @@ This document records the executable compatibility matrix introduced by `P11-001
 | `supported` | An implementation exists and its phase acceptance tests pass. |
 | `unsupported` | Deliberately rejected. Loading must fail with an actionable error. |
 
-ONNX, native and Hugging Face mappings are `planned`; implemented Safetensors dtypes are `experimental` until external parity fixtures land in `P11-006`. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
+ONNX and Hugging Face mappings are `planned`; implemented Safetensors and native dtypes are `experimental` until external parity fixtures land in `P11-006`. The GoTorch operations they refer to already exist in `src/compute` and `src/nn`; the status describes the format mapping, not those local operations.
 
 ## ONNX operator coverage
 
@@ -82,7 +82,11 @@ Operators not in this table are unsupported by declaration. This includes contro
 
 ### Native model format
 
-Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float16`, `bfloat16`, `float32` and `float64` are declared as planned for `P11-003`. `complex64` and `complex128` are explicitly unsupported for model interchange.
+Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float16`, `bfloat16`, `float32` and `float64` are implemented as `experimental`. `complex64` and `complex128` are explicitly unsupported for model interchange.
+
+`P11-003` defines a versioned container around the existing binary payloads. Its layout is: magic `GOTMODEL` (8 bytes), container version `uint32` little-endian (currently `1`), header length `uint32` little-endian, header SHA-256 digest (32 bytes), canonical JSON header, then the payload. The header declares `kind`, `payload_version`, `payload_bytes`, `payload_sha256` and bounded `metadata`. `ParseNative` verifies the magic, rejects unknown container versions with `errs.ErrUnsupportedSerializationVersion`, rejects duplicate/unknown header fields, checks every declared limit before copying, and verifies both digests. A digest mismatch returns `interop.ErrIntegrityMismatch`. The digest detects corruption; it is not authentication or a signature.
+
+`nn.StateDict` payloads use `NativeKindState` (`nn.StateDict`) and `NativeStatePayloadVersion = 1`. `training.Checkpoint` payloads use `NativeKindCheckpoint` (`training.Checkpoint`) and declare the checkpoint's own version (currently `2`) in the wrapper header. `MarshalNativeState`, `WriteNativeStateFile`, `MarshalNativeCheckpoint`, `WriteNativeCheckpointFile`, `ReadNativeFile`, `NativeFile.StateDict`, `NativeFile.Checkpoint`, `NativeFile.Verify` and `DefaultNativeLimits()` expose this contract. Existing `nn.StateDict.MarshalBinary` and `training.Checkpoint.MarshalBinary` are unchanged; the wrapper adds versioning and integrity without invalidating earlier files.
 
 ### Hugging Face config metadata
 
@@ -91,7 +95,7 @@ Native dtype names follow `dtype.DType.String()`. `bool`, integer dtypes, `float
 ## Conversion and failure policy
 
 - Float16 and BFloat16 are stored as their GoTorch bit patterns and expanded to float32 for compute through the existing `src/quantization` helpers. No silent precision claim is made.
-- An unsupported format token fails with `errs.ErrUnsupportedDType`; an unsupported operator, opset or intentional mapping fails with `errs.ErrUnsupportedOperation`.
+- An unsupported format token fails with `errs.ErrUnsupportedDType`; an unsupported operator, opset or intentional mapping fails with `errs.ErrUnsupportedOperation`; a native header or payload digest mismatch fails with `interop.ErrIntegrityMismatch`.
 - `LookupOperator` and `LookupDType` return copies. Callers cannot mutate the global matrix.
 - `ValidateMatrix` is a testable invariant. It rejects duplicate keys, inverted opset ranges, unknown GoTorch operation names and mappings without a valid dtype.
 - File size, tensor count, shape, offset and string limits are enforced by the Safetensors parser before payload copying. ONNX, native and Hugging Face nesting limits remain acceptance criteria for their parser tasks.

@@ -423,7 +423,7 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 - [x] `P11-001` Define supported operator and dtype compatibility matrix.
 - [x] `P11-002` Implement bounded, validated Safetensors reader/writer.
-- [ ] `P11-003` Implement native model/checkpoint format versioning and integrity metadata.
+- [x] `P11-003` Implement native model/checkpoint format versioning and integrity metadata.
 - [ ] `P11-004` Implement ONNX importer for explicitly listed operators.
 - [ ] `P11-005` Implement ONNX export for explicitly listed operators.
 - [ ] `P11-006` Add parity, round-trip, malformed-file and resource-limit tests.

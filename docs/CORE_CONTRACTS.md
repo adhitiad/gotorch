@@ -248,3 +248,12 @@ See [`P0_IMPLEMENTATION.md`](P0_IMPLEMENTATION.md) for P0 limits and exit gates,
 - `RewardTrainer` trains a reward model with pairwise ranking loss: `loss = -log(sigmoid(r_chosen-r_rejected))`. `RewardTrainerConfig` configures epochs, learning rate, and gradient clipping.
 - `RewardTrainer.EvaluateReward` reports pairwise preference accuracy on `[]RewardPair`; when explicit sample scores are present they can be used for evaluation, and model forward evaluation is used when the reward model forwarder is configured.
 - Helper utilities `computeRewardLoss`, `sortRewardSamples`, `filterLowScoreSamples`, and `balanceRewardSamples` support preference-data preparation and evaluation.
+
+### Model interoperability native container (P11 initial slice)
+
+- `interop.NativeKind` identifies the wrapped payload: `nn.StateDict` or `training.Checkpoint`. Unknown kinds fail with `errs.ErrInvalidArgument`.
+- The native container writes magic `GOTMODEL`, an explicit `uint32` container version (currently `1`), a bounded JSON header, a SHA-256 digest of that header, and the payload. The header records payload kind, payload version, payload byte count, payload SHA-256, and bounded string metadata.
+- `interop.MarshalNative`, `ParseNative`, `ReadNativeFile`, and `WriteNativeFile` apply `NativeLimits` before allocation. `ResourceLimitError` and `interop.IsResourceLimit` report breached file, header, payload, metadata-count and string limits.
+- `ParseNative` rejects unknown container versions with `errs.ErrUnsupportedSerializationVersion` and digest mismatches with `interop.ErrIntegrityMismatch`. Digests detect corruption; they are not authentication.
+- `MarshalNativeState`/`WriteNativeStateFile` wrap `nn.StateDict.MarshalBinary` with `NativeStatePayloadVersion = 1`; `NativeFile.StateDict` unwraps it after verifying the kind and version. `MarshalNativeCheckpoint`/`WriteNativeCheckpointFile` wrap `training.Checkpoint.MarshalBinary`, record the checkpoint's own version, and `NativeFile.Checkpoint` cross-checks wrapper and payload versions.
+- Existing `nn.StateDict` and `training.Checkpoint` binary formats are unchanged. The container adds versioning and integrity metadata without invalidating existing files.
