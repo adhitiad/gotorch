@@ -46,17 +46,18 @@ func parseTensorProto(r *pbReader, model *ONNXModel) error {
 		case 5: // raw_data
 			rawData, err = readRawField(r, wire, r.limits.MaxMessageBytes, "initializer raw_data")
 		case 6: // float_data
-			floatData, err = readPackedFloat32s(r, wire, &typedCount, r.limits.MaxElements)
+			var values []float32
+			values, err = readPackedFloat32s(r, wire, &typedCount, r.limits.MaxElements)
+			floatData = append(floatData, values...)
 		case 7: // int32_data
 			var values []int64
 			values, err = readPackedVarints(r, wire, &typedCount, r.limits.MaxElements)
 			if err == nil {
-				int32Data = make([]int32, len(values))
-				for i, value := range values {
+				for _, value := range values {
 					if value < math.MinInt32 || value > math.MaxInt32 {
 						return fmt.Errorf("%w: int32_data value %d is out of range", errs.ErrInvalidSerialization, value)
 					}
-					int32Data[i] = int32(value)
+					int32Data = append(int32Data, int32(value))
 				}
 			}
 		case 8: // string_data
@@ -67,11 +68,17 @@ func parseTensorProto(r *pbReader, model *ONNXModel) error {
 				err = fmt.Errorf("%w: ONNX string initializer %q", errs.ErrUnsupportedDType, name)
 			}
 		case 9: // int64_data
-			int64Data, err = readPackedVarints(r, wire, &typedCount, r.limits.MaxElements)
+			var values []int64
+			values, err = readPackedVarints(r, wire, &typedCount, r.limits.MaxElements)
+			int64Data = append(int64Data, values...)
 		case 11: // double_data
-			doubleData, err = readPackedFloat64s(r, wire, &typedCount, r.limits.MaxElements)
+			var values []float64
+			values, err = readPackedFloat64s(r, wire, &typedCount, r.limits.MaxElements)
+			doubleData = append(doubleData, values...)
 		case 12: // uint64_data
-			uint64Data, err = readPackedUint64s(r, wire, &typedCount, r.limits.MaxElements)
+			var values []uint64
+			values, err = readPackedUint64s(r, wire, &typedCount, r.limits.MaxElements)
+			uint64Data = append(uint64Data, values...)
 		default:
 			err = r.skip(wire)
 		}

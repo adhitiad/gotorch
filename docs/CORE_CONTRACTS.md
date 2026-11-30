@@ -261,9 +261,9 @@ See [`P0_IMPLEMENTATION.md`](P0_IMPLEMENTATION.md) for P0 limits and exit gates,
 ### Model interoperability ONNX importer (P11 initial slice)
 
 - `interop.ImportONNX` and `interop.ParseONNX` decode a protobuf `ModelProto` into `interop.ONNXModel`, a validated graph description. The importer does not execute the graph.
-- Accepted IR versions are `7..10`; the default-domain opset must be `7..22`. Nodes must map to the operator matrix at that opset. The exported node status is `experimental` until parity fixtures land in `P11-006`.
+- Accepted IR versions are `7..10`; the default-domain opset must be `7..22`. Nodes must map to the operator matrix at that opset. The exported node status is `experimental` until per-operator parity fixtures land in `P11-010`.
 - The importer checks value references and graph outputs, rejects duplicate outputs, validates declared shapes and element counts, and enforces the rank and attribute restrictions recorded in `docs/MODEL_INTEROP.md`.
-- Initializers are decoded from `raw_data` or typed repeated fields with explicit range checks. Float16 and bfloat16 initializers require `raw_data` so raw bit patterns are preserved.
+- Initializers are decoded from `raw_data` or packed/unpacked typed repeated fields with explicit range checks. Float16 and bfloat16 initializers require `raw_data` so raw bit patterns are preserved.
 - `interop.DefaultONNXLimits()` bounds file bytes, nested messages, counts, dimensions, elements, strings and nesting depth. Breaches return `*interop.ResourceLimitError`, detectable with `interop.IsResourceLimit`.
 - Malformed input returns `errs.ErrInvalidSerialization`, unsupported versions return `errs.ErrUnsupportedSerializationVersion`, unsupported operators/domains/constraints return `errs.ErrUnsupportedOperation`, and unsupported dtypes return `errs.ErrUnsupportedDType`. Accessors return defensive copies and `ONNXModel.Close` releases initializer tensors.
 
@@ -273,4 +273,12 @@ See [`P0_IMPLEMENTATION.md`](P0_IMPLEMENTATION.md) for P0 limits and exit gates,
 - `interop.MarshalONNX` emits a `ModelProto` with the explicit IR version, sorted opset imports, nodes, initializers, intermediate value info, inputs and outputs. `interop.ExportONNX` writes the same bytes atomically.
 - Initializers are written as little-endian `raw_data`; float16 and bfloat16 bits are preserved. Node attributes are emitted as typed `AttributeProto` fields.
 - Emitted file and message sizes obey `ONNXLimits` and return `*interop.ResourceLimitError` on breach. A graph with no output fails with `errs.ErrInvalidSerialization`; an unknown operator or domain fails with `errs.ErrUnsupportedOperation`.
-- Validation propagates dtype and rank-preserving shapes through node outputs so multi-node graphs can be exported and re-imported with their intermediate value information intact. Exported mappings remain `experimental` until parity fixtures land in `P11-006`.
+- Validation propagates dtype and rank-preserving shapes through node outputs so multi-node graphs can be exported and re-imported with their intermediate value information intact. Exported mappings remain `experimental` until per-operator parity fixtures land in `P11-010`.
+
+### Interop verification fixtures (P11 initial slice)
+
+- Golden fixtures encode a Safetensors header/payload, a native container and an ONNX `TensorProto` with `float_data` directly from the format specifications. Parsing them does not use the package's own writers.
+- Round-trip parity covers every supported dtype through Safetensors and every supported ONNX initializer dtype through `MarshalONNX`/`ParseONNX`, including float16 and bfloat16 bit patterns.
+- Malformed cases cover truncated payloads, corrupted native digests, duplicate opsets and values, missing value types, out-of-range dimensions and duplicate node attributes.
+- Every `ONNXLimits` field has a case that must return `*interop.ResourceLimitError`. `ONNXModel`, Safetensors and native writers keep their own existing limit and corruption tests.
+- Status values remain `experimental`: these fixtures verify byte-level format behavior, not numerical parity for every declared operator. Per-operator parity is tracked by `P11-010`.
