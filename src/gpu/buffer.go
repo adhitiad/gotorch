@@ -92,3 +92,9 @@ func (b *DeviceTensor) snapshotBytes(ctx context.Context) ([]byte, error) {
 	}
 	return out, nil
 }
+
+// SnapshotBytes returns a copy of the raw element bytes in the device buffer.
+// It honors context cancellation and validates the buffer state.
+func (b *DeviceTensor) SnapshotBytes(ctx context.Context) ([]byte, error) {
+	return b.snapshotBytes(ctx)
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
@@ -185,6 +186,106 @@ func (t *Transferer) ToHost(ctx context.Context, buffer *DeviceTensor) (*tensor.
 		return nil, receipt, nil
 	}
 	return adapter.created, receipt, nil
+}
+
+// AllocateDeviceBuffer creates a device buffer for raw element data (no
+// serialization header). This is intended for kernel operations that need
+// direct access to element bytes. The caller owns the buffer and must Close it.
+func (t *Transferer) AllocateDeviceBuffer(ctx context.Context, dt dtype.DType, numel int64) (*DeviceTensor, accelerator.Receipt, error) {
+	if t == nil {
+		return nil, accelerator.Receipt{}, errs.ErrInvalidArgument
+	}
+	if numel <= 0 {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: numel must be positive", errs.ErrInvalidArgument)
+	}
+	if isNilValue(ctx) {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, accelerator.Receipt{}, err
+	}
+	width, err := dt.Size()
+	if err != nil {
+		return nil, accelerator.Receipt{}, err
+	}
+	bytes := numel * width
+	if bytes > t.config.Transfer.Limits.MaxBytes {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: allocation bytes %d", accelerator.ErrAllocationLimit, bytes)
+	}
+
+	operation := accelerator.ResourceRequest{Operations: 1}
+	if err := t.budget.Reserve(operation); err != nil {
+		return nil, accelerator.Receipt{}, t.resourceError("allocate", accelerator.TransferRequest{}, err)
+	}
+	defer func() { _ = t.budget.Release(operation) }()
+
+	bufferReservation := accelerator.ResourceRequest{Bytes: bytes, Buffers: 1}
+	if err := t.budget.Reserve(bufferReservation); err != nil {
+		return nil, accelerator.Receipt{}, t.resourceError("allocate", accelerator.TransferRequest{}, err)
+	}
+
+	descriptor := accelerator.BufferDescriptor{
+		Placement: accelerator.Placement{Device: t.config.Device, Kind: accelerator.PlacementDevice},
+		Ownership: accelerator.OwnershipAdapter,
+		Bytes:     bytes,
+	}
+	buffer := &DeviceTensor{
+		descriptor:  descriptor,
+		reservation: bufferReservation,
+		owner:       t,
+		data:        make([]byte, bytes),
+	}
+	return buffer, accelerator.Receipt{Effective: descriptor, Bytes: bytes}, nil
+}
+
+// WriteDeviceBuffer writes raw element data (no serialization header) to a new device buffer.
+// This is intended for kernel operations that need direct access to element bytes.
+// The caller owns the buffer and must Close it.
+func (t *Transferer) WriteDeviceBuffer(ctx context.Context, dt dtype.DType, data []byte) (*DeviceTensor, accelerator.Receipt, error) {
+	if t == nil {
+		return nil, accelerator.Receipt{}, errs.ErrInvalidArgument
+	}
+	if isNilValue(ctx) {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, accelerator.Receipt{}, err
+	}
+	if len(data) == 0 {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: data must not be empty", errs.ErrInvalidArgument)
+	}
+	bytes := int64(len(data))
+	if bytes > t.config.Transfer.Limits.MaxBytes {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: data bytes %d", accelerator.ErrAllocationLimit, bytes)
+	}
+
+	operation := accelerator.ResourceRequest{Operations: 1}
+	if err := t.budget.Reserve(operation); err != nil {
+		return nil, accelerator.Receipt{}, t.resourceError("write", accelerator.TransferRequest{}, err)
+	}
+	defer func() { _ = t.budget.Release(operation) }()
+
+	bufferReservation := accelerator.ResourceRequest{Bytes: bytes, Buffers: 1}
+	if err := t.budget.Reserve(bufferReservation); err != nil {
+		return nil, accelerator.Receipt{}, t.resourceError("write", accelerator.TransferRequest{}, err)
+	}
+
+	descriptor := accelerator.BufferDescriptor{
+		Placement: accelerator.Placement{Device: t.config.Device, Kind: accelerator.PlacementDevice},
+		Ownership: accelerator.OwnershipAdapter,
+		Bytes:     bytes,
+	}
+	buffer := &DeviceTensor{
+		descriptor:  descriptor,
+		reservation: bufferReservation,
+		owner:       t,
+		data:        make([]byte, bytes),
+	}
+	if err := copyChecked(ctx, buffer.data, data); err != nil {
+		_ = buffer.Close()
+		return nil, accelerator.Receipt{}, err
+	}
+	return buffer, accelerator.Receipt{Effective: descriptor, Bytes: bytes}, nil
 }
 
 type hostToDeviceAdapter struct {
