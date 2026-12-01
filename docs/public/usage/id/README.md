@@ -1,6 +1,6 @@
 # GoTorch usage guide - Bahasa Indonesia
 
-This guide covers 32 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 33 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -43,6 +43,7 @@ This guide covers 32 documented packages in `src/`, the root facade and 6 execut
 | [`storage`](storage.md) | Implemented | `github.com/adhitiad/gotorch/src/storage` |
 | [`tensor`](tensor.md) | Implemented | `github.com/adhitiad/gotorch/src/tensor` |
 | [`training`](training.md) | Implemented | `github.com/adhitiad/gotorch/src/training` |
+| [`tpu`](tpu.md) | Experimental | `github.com/adhitiad/gotorch/src/tpu` |
 | [`transformer`](transformer.md) | Implemented | `github.com/adhitiad/gotorch/src/transformer` |
 
 ## Executables
