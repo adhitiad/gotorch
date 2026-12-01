@@ -8,17 +8,18 @@
 
 Release verification runs this matrix on native runners and builds checksummed command binaries for each target; see [release engineering](RELEASE_ENGINEERING.md).
 
-## Optional GPU backend
+## Optional accelerator backends
 
-The optional GPU backend follows the same platform policy but stays opt-in:
+The optional accelerator backends follow the same platform policy but stay opt-in:
+They do not require a GPU/TPU/NPU on any supported platform; core builds are unchanged.
 
-| Platform | GPU backend status |
-|---|---|
-| Windows AMD64 | Opt-in reference backend declared; native build and tests on the primary target. |
-| Linux AMD64 | Opt-in reference backend declared; native build and tests on the compatibility target. |
-| Linux ARM64 | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. |
+| Platform | GPU backend status | TPU backend status | NPU backend status |
+|----------|-------------------|-------------------|-------------------|
+| Windows AMD64 | Opt-in reference backend declared; native build and tests on the primary target. | Opt-in reference backend declared; native build and tests on the primary target. | Opt-in reference backend declared; native build and tests on the primary target. |
+| Linux AMD64 | Opt-in reference backend declared; native build and tests on the compatibility target. | Opt-in reference backend declared; native build and tests on the compatibility target. | Opt-in reference backend declared; native build and tests on the compatibility target. |
+| Linux ARM64 | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. |
 
-The framework does not require a GPU on any supported platform; see [optional GPU backend](GPU_BACKEND.md).
+The framework does not require an accelerator on any supported platform; see [optional GPU backend](GPU_BACKEND.md), [TPU adapter](TPU_ADAPTER.md) and [NPU adapter](NPU_ADAPTER.md).
 
 ## Portability rules
 
