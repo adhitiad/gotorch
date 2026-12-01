@@ -51,6 +51,31 @@ The following are not part of the public API: unexported identifiers, `package m
 
 All supported APIs are provisional while the module is `v0.x`. The class label controls how a change is released; it does not turn a `v0.x` contract into a long-term compatibility promise.
 
+## Accelerator API status
+
+The optional accelerator packages were introduced after `v0.1.2`, are targeted for the `v1.0.0` line and are **Experimental**:
+
+| Package | Documented surface | Build tag | Class |
+|---|---|---|---|
+| `src/accelerator` | device and capability selection, backend and adapter registration, coverage matrix, placement, resource budget, transfer receipt and error taxonomy | none (contract only) | Experimental |
+| `src/gpu` | reference GPU discovery, bounded transfer, device tensor, precision policy and reference kernel set | `gotorch_gpu` | Experimental |
+| `src/tpu` | reference TPU adapter and registration | `gotorch_tpu` | Experimental |
+| `src/npu` | reference NPU adapter and registration | `gotorch_npu` | Experimental |
+
+The following rules apply to every surface in the table:
+
+- Before `v1.0.0`, the `v0.x` minor rules above apply: a minor release may change an experimental accelerator surface without a major version.
+- After `v1.0.0`, a breaking change or removal of an experimental accelerator surface requires a `MINOR` release and a release-note entry. Patch releases avoid breaking changes unless correctness or security requires one.
+- Adding a device kind, capability bit, operator or coverage entry is additive. Removing or renaming one, narrowing accepted dtypes or shapes, or changing a documented tolerance is breaking for that surface.
+- Build-tag behavior is part of the contract. Without `gotorch_gpu`, `gotorch_tpu` or `gotorch_npu`, the corresponding surface is absent as documented: `gpu.Discover` returns an empty result, and `NewTPUAdapter` and `NewNPUAdapter` return `nil`. Changing that behavior is breaking.
+- Declared capability bits, coverage entries and support-matrix labels are metadata. A status of `experimental` or `unsupported` is not an execution guarantee, and a passing fixture does not promote a mapping.
+
+Promotion from Experimental to Supported requires published parity and benchmark evidence for the affected surface, a support matrix naming versions, dtypes and operations, hardware-free CI coverage, and an explicit update to this document and the release notes. Removing an experimental label without that promotion is a breaking change.
+
+The Pure Go CPU path remains Supported and never depends on an accelerator package, build tag or vendor library. Graph placement in `compiler` that consumes accelerator registrations is not yet documented as a public contract and is internal for compatibility purposes.
+
+Recorded evidence for these surfaces is in [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md). Version support windows are in the [support policy](SUPPORT_POLICY.md).
+
 ## Breaking and compatible changes
 
 A change is breaking when it:

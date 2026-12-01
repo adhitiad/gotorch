@@ -1,6 +1,6 @@
 # `accelerator` 包
 
-> 状态：`Implemented（已实现）` · 导入路径：`github.com/adhitiad/gotorch/src/accelerator`
+> 状态：`Experimental（实验性）` · 导入路径：`github.com/adhitiad/gotorch/src/accelerator`
 
 ## 概述
 

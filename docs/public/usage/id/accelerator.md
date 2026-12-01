@@ -1,6 +1,6 @@
 # Paket `accelerator`
 
-> Status: `Implemented` · Import: `github.com/adhitiad/gotorch/src/accelerator`
+> Status: `Experimental` · Import: `github.com/adhitiad/gotorch/src/accelerator`
 
 ## Ringkasan
 

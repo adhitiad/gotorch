@@ -35,6 +35,8 @@ Only documented contracts in the public API references, guides, usage pages, CLI
 - `deprecated` contracts keep a documented replacement window;
 - `internal` details have no compatibility promise.
 
+The optional accelerator packages (`accelerator`, `gpu`, `tpu`, `npu`) are `experimental` and opt-in. Their documented surfaces and version rules are listed in [accelerator API status](API_STABILITY.md#accelerator-api-status).
+
 A capability labeled `planned` or `unsupported` is not supported even when a descriptor or configuration entry exists. Current gaps are listed in [known limitations](KNOWN_LIMITATIONS.md).
 
 ## Dependencies and security

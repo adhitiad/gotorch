@@ -31,6 +31,7 @@ Do not upgrade by moving a tag, replacing an artifact or applying an unversioned
 - Do not depend on unexported identifiers, implementation types, specific backend names, goroutine counts or dispatch heuristics. They are internal and may change in any release.
 - `gotorch.Version` is the module version without the leading `v`. Applications that parse it must accept the SemVer prerelease suffix.
 - Extension providers must recheck the descriptor API version after an upgrade. Recompile extensions against the target module version; a declaration is not permission to bypass core validation.
+- The optional accelerator packages are `experimental` and opt-in. An upgrade may change their exported surfaces in a minor release, so pin the exact version and re-enable each build tag explicitly. The CPU-only build does not include them.
 - CLI consumers must keep global flags before the command name and must handle documented text and JSON envelopes. Undocumented error strings are not contract fields.
 
 ## Format migrations

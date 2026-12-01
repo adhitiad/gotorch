@@ -1,6 +1,6 @@
 # `accelerator` パッケージ
 
-> ステータス: `Implemented（実装済み）` · インポート: `github.com/adhitiad/gotorch/src/accelerator`
+> ステータス: `Experimental（実験的）` · インポート: `github.com/adhitiad/gotorch/src/accelerator`
 
 ## 概要
 
