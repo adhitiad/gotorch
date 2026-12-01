@@ -185,6 +185,7 @@ type AdapterRegistration struct {
 	Targets     []platform.Target
 	Provider    AdapterProvider
 	Capabilities AdapterCapabilities
+	Coverage    *CoverageMatrix // operator/dtype coverage declared by this adapter; nil means none declared
 }
 
 // Validate checks the registration without calling the provider.
