@@ -1,6 +1,6 @@
 # Upgrade and migration notes
 
-This page defines how consumers move between GoTorch versions. The current version is `v0.1.2`; earlier immutable tags include `v0.1.0-alpha.1` and the `v0.1.2-rc` release candidate. The rules below apply to every later tag.
+This page defines how consumers move between GoTorch versions. The current version is `v1.0.0`; earlier immutable tags include `v0.1.0-alpha.1` and the `v0.1.2-rc` release candidate. The rules below apply to every later tag.
 
 ## Upgrade procedure
 

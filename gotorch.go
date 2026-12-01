@@ -8,4 +8,4 @@
 package gotorch
 
 // Version is the semantic version of the source release represented by this commit.
-const Version = "1.0.0-rc"
+const Version = "1.0.0"

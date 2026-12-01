@@ -2,11 +2,11 @@
 
 All notable changes will be documented here.
 
-## [1.0.0-rc] - 2026-12-01
+## [1.0.0] - 2026-12-01
 
 ### Accelerator support matrix (explicit)
 
-The following accelerator combinations are declared for v1.0.0-rc. All are opt-in, experimental, and hardware-free; the Pure Go CPU path remains the mandatory reference and never requires an accelerator.
+The following accelerator combinations are declared for v1.0.0. All are opt-in, experimental, and hardware-free; the Pure Go CPU path remains the mandatory reference and never requires an accelerator.
 
 | Accelerator | Build tag | Package | Platforms | Capability declarations | Kernel execution | Status |
 |---|---|---|---|---|---|---|
@@ -52,7 +52,7 @@ The following accelerator combinations are declared for v1.0.0-rc. All are opt-i
 - No physical accelerator hardware is required or used; all GPU/TPU/NPU paths are reference prototypes
 - GPU reference kernels execute scalar math on host byte buffers; benchmarks describe byte copies, not GPU throughput
 - TPU/NPU coverage remains `experimental`; no entry is `parity-verified`
-- Prerelease tag carries no backward-compatibility promise; see [versioning and public API compatibility](docs/public/guides/API_STABILITY.md)
+- v1.0.0 is the first stable major release; see [versioning and public API compatibility](docs/public/guides/API_STABILITY.md) for compatibility guarantees
 
 ## Unreleased
 

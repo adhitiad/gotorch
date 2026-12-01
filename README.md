@@ -2,9 +2,9 @@
 
 **Go-native deep-learning and numerical-computing framework.**
 
-GoTorch is designed as a full deep-learning framework with a CPU-first hybrid compute engine and first-class distributed-computing architecture. It is an early pre-1.0 framework, not a production-ready deep-learning platform. Supported operations, compatibility and limitations are described in the [public documentation](docs/public/README.md).
+GoTorch is designed as a full deep-learning framework with a CPU-first hybrid compute engine and first-class distributed-computing architecture. Supported operations, compatibility and limitations are described in the [public documentation](docs/public/README.md).
 
-> **Project status:** the framework is under active development. Exported APIs may change before the first stable release. Do not treat an interface, configuration entry or design note as evidence that a runtime capability is implemented; use the published compatibility matrices and executable examples.
+> **Project status:** `v1.0.0` is the first stable major release. Exported APIs follow Semantic Versioning with the module path `github.com/adhitiad/gotorch`. Breaking changes require a new major version. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
 
 ## Go AI ecosystem guide
 
@@ -16,12 +16,12 @@ GoTorch is its own framework. Projects such as [GoMLX](https://github.com/gomlx/
 
 - **Go module:** `github.com/adhitiad/gotorch`
 - **Documentation:** [pkg.go.dev/github.com/adhitiad/gotorch](https://pkg.go.dev/github.com/adhitiad/gotorch)
-- **Current release:** `v0.1.2`. GoTorch is versioned before `v1.0.0`. Exported APIs may change while the framework is developed; this release does not promise long-term backward compatibility. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
+- **Current release:** `v1.0.0`. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
 
 Install the module with:
 
 ```bash
-go get github.com/adhitiad/gotorch@v0.1.2
+go get github.com/adhitiad/gotorch@v1.0.0
 ```
 
 The root module provides a small compatibility facade. Reusable framework APIs are organized under `src/`:

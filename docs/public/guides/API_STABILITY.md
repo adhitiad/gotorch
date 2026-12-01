@@ -7,8 +7,8 @@ GoTorch follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - Tags use `vMAJOR.MINOR.PATCH` with an optional prerelease suffix such as `-alpha.1`, `-beta.1` or `-rc.1`.
 - `gotorch.Version` must match the release version without the leading `v`.
 - Tags are immutable. A published version must not be moved, deleted, replaced or reused.
-- The module path is `github.com/adhitiad/gotorch` and has no `/vN` suffix. A `v2.0.0` or later release therefore requires a new module path ending in `/v2`; do not tag `v2+` on the current path.
-- The current release is `v0.1.2`. While the module is pre-1.0, a minor release may introduce additive or breaking supported changes; prereleases carry no backward compatibility promise. Every breaking change must be recorded in release notes.
+- The module path is `github.com/adhitiad/gotorch`. A `v2.0.0` or later release therefore requires a new module path ending in `/v2`; do not tag `v2+` on the current path.
+- The current release is `v1.0.0`. Backward compatibility is guaranteed within the `v1.x` line: patch and minor releases do not introduce breaking supported changes. Breaking changes require a new major version and module path.
 - A release tag must point at a commit where native CI, documentation validation and the release checklist pass.
 
 ## Version change rules
@@ -23,7 +23,7 @@ GoTorch follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 | Breaking supported API change after `v1.0.0` | increment `MAJOR` with the `/vN` module path rule |
 | Emergency security fix that must change a contract | use the smallest allowed bump, publish an advisory and document the migration step |
 
-A `v0.x` minor release may change supported APIs. Consumers that need long-term source stability should wait for `v1.0.0` or pin an exact version. Patch releases must remain backward compatible unless a documented security exception applies.
+A `v1.x` minor release may add supported APIs. Patch releases must remain backward compatible unless a documented security exception applies.
 
 ## Public API surface
 
@@ -49,11 +49,11 @@ The following are not part of the public API: unexported identifiers, `package m
 | Deprecated | Still supported but scheduled for removal | Kept for at least one later minor release, or one major release after `v1.0.0`, with a documented replacement |
 | Internal | Not documented as a contract | No compatibility guarantee |
 
-All supported APIs are provisional while the module is `v0.x`. The class label controls how a change is released; it does not turn a `v0.x` contract into a long-term compatibility promise.
+All supported APIs follow SemVer from `v1.0.0`. The class label controls how a change is released; it does not turn a contract into a long-term compatibility promise beyond the stated version support windows.
 
 ## Accelerator API status
 
-The optional accelerator packages were introduced after `v0.1.2`, are targeted for the `v1.0.0` line and are **Experimental**:
+The optional accelerator packages were introduced as part of the v1.0.0 accelerator target and are **Experimental**:
 
 | Package | Documented surface | Build tag | Class |
 |---|---|---|---|
