@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/platform"
 )
 
@@ -99,7 +100,49 @@ func NPURegistration() accelerator.AdapterRegistration {
 			accelerator.AdapterCapVisionAcceleration,
 			accelerator.AdapterCapAudioAcceleration,
 		),
+		Coverage: mustNewCoverage(
+			accelerator.CoverageEntry{
+				Operator:  "add",
+				DType:     dtype.Float32,
+				Status:    accelerator.CoverageExperimental,
+				Tolerance: accelerator.Tolerance{Absolute: 1e-5, Relative: 1e-5},
+			},
+			accelerator.CoverageEntry{
+				Operator:  "mul",
+				DType:     dtype.Float32,
+				Status:    accelerator.CoverageExperimental,
+				Tolerance: accelerator.Tolerance{Absolute: 1e-5, Relative: 1e-5},
+			},
+			accelerator.CoverageEntry{
+				Operator:  "matmul",
+				DType:     dtype.Float32,
+				Status:    accelerator.CoverageExperimental,
+				Tolerance: accelerator.Tolerance{Absolute: 5e-5, Relative: 5e-5},
+			},
+			accelerator.CoverageEntry{
+				Operator:  "relu",
+				DType:     dtype.Float32,
+				Status:    accelerator.CoverageExperimental,
+				Tolerance: accelerator.Tolerance{Absolute: 1e-6, Relative: 1e-5},
+			},
+			accelerator.CoverageEntry{
+				Operator:  "conv2d",
+				DType:     dtype.Float32,
+				Status:    accelerator.CoverageExperimental,
+				Tolerance: accelerator.Tolerance{Absolute: 1e-4, Relative: 1e-4},
+			},
+		),
 	}
+}
+
+func mustNewCoverage(entries ...accelerator.CoverageEntry) *accelerator.CoverageMatrix {
+	m := accelerator.NewCoverageMatrix()
+	for _, e := range entries {
+		if err := m.Declare(e); err != nil {
+			panic("invalid coverage entry: " + err.Error())
+		}
+	}
+	return m
 }
 
 func mustNewCapabilities(bits ...accelerator.Capability) accelerator.AdapterCapabilities {
