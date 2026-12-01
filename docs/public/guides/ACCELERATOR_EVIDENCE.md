@@ -135,6 +135,22 @@ The reference adapters and GPU path are verified with no accelerator SDK install
 
 Native Linux AMD64 and Linux ARM64 test execution is produced by the repository CI matrix, which runs `go test ./...`, `go vet ./...` and, on Linux runners, `go test -race ./...` on native runners. The hardware-free accelerator job runs the tagged adapter tests on all three runners. Cross-builds verify compilation only and are not reported as native test results.
 
+### Verification run
+
+Recorded on 2026-12-01 on the reference host, with no accelerator SDK or accelerator environment variable present:
+
+| Check | Observed |
+|---|---|
+| `go test ./... -count=1` | exit 0 · 36 packages with tests passed · 5 packages have no test files · 0 failures |
+| Tagged tests, each backend and all together | exit 0 for `gotorch_gpu`, `gotorch_tpu`, `gotorch_npu` and the combined tag set |
+| `go vet ./...` and tagged vet | exit 0 |
+| Cross-build, 15 combinations | 15/15 pass: Windows AMD64, Linux AMD64 and Linux ARM64 × no tag, each adapter tag and all tags together |
+| Module graph | `github.com/adhitiad/gotorch`, `github.com/ebitengine/purego` and `golang.org/x/sys` only; 0 accelerator SDK modules |
+| Cgo | 0 packages with cgo files |
+| SDK presence | 0 `CUDA*`/`TPU*`/`NPU*`/`OPENVINO*`/`ONNXRUNTIME*` environment variables; 0 of the checked CUDA, OpenVINO and Cloud TPU SDK directories |
+
+Not run on this host: `go test -race ./...` and native Linux test execution. The host has `CGO_ENABLED=0` and no C toolchain, so race builds are unavailable; the Linux CI matrix is the authority for those runs. Cross-builds check compilation only.
+
 Without the GPU tag, `gpu.Discover` returns an empty result. Without the TPU or NPU tag, `NewTPUAdapter` and `NewNPUAdapter` return `nil` and their registrations are empty. With a tag present but no SDK installed, the TPU and NPU adapters return their static reference descriptors rather than an error.
 
 ## Reproducibility limits
