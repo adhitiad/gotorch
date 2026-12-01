@@ -9,6 +9,7 @@ import (
 	"sort"
 	"sync/atomic"
 
+	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -56,10 +57,11 @@ const (
 
 // Value is a typed, shaped tensor value flowing between graph nodes.
 type Value struct {
-	ID    ValueID
-	DType dtype.DType
-	Shape []int64
-	From  *Node // node that produces this value; nil for placeholder inputs
+	ID     ValueID
+	DType  dtype.DType
+	Shape  []int64
+	From   *Node // node that produces this value; nil for placeholder inputs
+	Device accelerator.Device // explicit device placement for execution
 }
 
 // Node is a computation node in the graph.
@@ -134,9 +136,10 @@ func (g *Graph) AddValue(dType dtype.DType, shape []int64) (*Value, error) {
 // node outputs whose type/shape is inferred later (P07-003).
 func (g *Graph) addValueUnchecked(dType dtype.DType, shape []int64) *Value {
 	v := &Value{
-		ID:    g.nextValueID,
-		DType: dType,
-		Shape: append([]int64(nil), shape...),
+		ID:     g.nextValueID,
+		DType:  dType,
+		Shape:  append([]int64(nil), shape...),
+		Device: accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
 	}
 	g.values[v.ID] = v
 	g.valueOrder = append(g.valueOrder, v.ID)

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -28,8 +29,8 @@ func DefaultBackendPreference() BackendPreference {
 }
 
 // KernelSelector selects the optimal backend kernel for each operation based on
-// dtype/layout/backend compatibility. It is stateless and safe for concurrent
-// calls after construction.
+// dtype/layout/backend compatibility and device placement. It is stateless and
+// safe for concurrent calls after construction.
 type KernelSelector struct {
 	preference BackendPreference
 }
@@ -42,10 +43,10 @@ func NewKernelSelector(preference BackendPreference) *KernelSelector {
 	return &KernelSelector{preference: preference}
 }
 
-// Select selects the best backend for the given kernel spec. It returns the
-// first supported backend in preference order whose capabilities match the
-// operation's dtype/layout.
-func (s *KernelSelector) Select(spec compute.KernelSpec) (compute.BackendKind, error) {
+// Select selects the best backend for the given kernel spec and device placement.
+// It returns the first supported backend in preference order whose capabilities
+// match the operation's dtype/layout and the target device.
+func (s *KernelSelector) Select(spec compute.KernelSpec, device accelerator.Device) (compute.BackendKind, error) {
 	if err := spec.Validate(); err != nil {
 		return compute.BackendInvalid, err
 	}
@@ -53,23 +54,30 @@ func (s *KernelSelector) Select(spec compute.KernelSpec) (compute.BackendKind, e
 		if !bk.Valid() {
 			continue
 		}
-		if s.supports(bk, spec) {
+		if s.supports(bk, spec, device) {
 			return bk, nil
 		}
 	}
-	return compute.BackendInvalid, fmt.Errorf("%w: no backend supports op=%q dtype=%v layout=%v", errs.ErrUnsupportedBackend, spec.Operation, spec.DType, spec.Layout)
+	return compute.BackendInvalid, fmt.Errorf("%w: no backend supports op=%q dtype=%v layout=%v on device=%v", errs.ErrUnsupportedBackend, spec.Operation, spec.DType, spec.Layout, device)
 }
 
-// supports reports whether backend bk can execute the given kernel spec.
-func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpec) bool {
+// supports reports whether backend bk can execute the given kernel spec on the target device.
+func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpec, device accelerator.Device) bool {
+	// GPU backend only available for non-CPU devices with gotorch_gpu build tag
+	if bk == gpuBackendKind() {
+		return device.Kind != accelerator.DeviceKindCPU &&
+			(spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
+	}
+	// Zero device (invalid) defaults to CPU for backward compatibility
+	isCPU := device.Kind == accelerator.DeviceKindCPU || !device.Kind.Valid()
 	switch bk {
 	case compute.BackendReference:
-		// Reference backend supports all dtypes/layouts.
-		return true
+		// Reference backend supports all dtypes/layouts on CPU.
+		return isCPU
 	case compute.BackendSIMD:
-		return spec.DType == dtype.Float32 || spec.DType == dtype.Float64
+		return isCPU && (spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
 	case compute.BackendBLAS:
-		return spec.DType == dtype.Float32 || spec.DType == dtype.Float64
+		return isCPU && (spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
 	default:
 		return false
 	}
@@ -106,6 +114,7 @@ type ValueInfo struct {
 	Consumers []NodeID
 	IsOutput  bool
 	RefCount  int
+	Device    accelerator.Device // execution device for this value
 }
 
 // NewExecutionPlan builds an execution plan from a validated graph. It assigns
@@ -143,14 +152,14 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 
 	for _, n := range nodes {
 		// Select kernel for this node's operation using the first output's
-		// dtype/layout as the representative signature.
+		// dtype/layout and device as the representative signature.
 		out := n.Outputs[0]
 		spec := compute.KernelSpec{
 			Operation: string(n.Op),
 			DType:     out.DType,
 			Layout:    tensor.LayoutContiguous,
 		}
-		backend, err := selector.Select(spec)
+		backend, err := selector.Select(spec, out.Device)
 		if err != nil {
 			return nil, fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
 		}
@@ -181,6 +190,7 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 				Consumers: nil, // filled below
 				IsOutput:  false,
 				RefCount:  valueRefCount[out.ID],
+				Device:    out.Device,
 			}
 		}
 	}
@@ -234,6 +244,7 @@ func (p *ExecutionPlan) Values() map[ValueID]*ValueInfo {
 			Consumers: append([]NodeID(nil), v.Consumers...),
 			IsOutput:  v.IsOutput,
 			RefCount:  v.RefCount,
+			Device:    v.Device,
 		}
 		out[k] = info
 	}

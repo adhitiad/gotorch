@@ -24,7 +24,7 @@ const (
 	BackendBLAS
 )
 
-func (k BackendKind) Valid() bool { return k >= BackendReference && k <= BackendBLAS }
+func (k BackendKind) Valid() bool { return k >= BackendReference && k <= maxBackendKind() }
 
 // KernelSpec describes the operation and its primary compute dtype/layout. The backend
 // inspects Invocation for operation-specific operand signatures.

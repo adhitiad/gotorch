@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -223,7 +224,8 @@ func TestKernelSelector(t *testing.T) {
 		DType:     dtype.Float32,
 		Layout:    tensor.LayoutContiguous,
 	}
-	backend, err := selector.Select(spec)
+	cpuDevice := accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"}
+	backend, err := selector.Select(spec, cpuDevice)
 	if err != nil {
 		t.Fatalf("Select: %v", err)
 	}
@@ -236,7 +238,7 @@ func TestKernelSelector(t *testing.T) {
 		DType:     dtype.Int64,
 		Layout:    tensor.LayoutContiguous,
 	}
-	backend, err = selector.Select(intSpec)
+	backend, err = selector.Select(intSpec, cpuDevice)
 	if err != nil {
 		t.Fatalf("Select: %v", err)
 	}
@@ -249,7 +251,7 @@ func TestKernelSelector(t *testing.T) {
 		DType:     dtype.Float32,
 		Layout:    tensor.LayoutContiguous,
 	}
-	if _, err := selector.Select(badSpec); err == nil {
+	if _, err := selector.Select(badSpec, cpuDevice); err == nil {
 		t.Fatal("invalid spec should be rejected")
 	}
 }

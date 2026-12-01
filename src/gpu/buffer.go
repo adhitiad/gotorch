@@ -7,6 +7,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 type noCopy struct{}
@@ -97,4 +98,92 @@ func (b *DeviceTensor) snapshotBytes(ctx context.Context) ([]byte, error) {
 // It honors context cancellation and validates the buffer state.
 func (b *DeviceTensor) SnapshotBytes(ctx context.Context) ([]byte, error) {
 	return b.snapshotBytes(ctx)
+}
+
+// Size returns the size of the buffer in bytes.
+func (b *DeviceTensor) Size() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return int64(len(b.data))
+}
+
+// ReadAt reads from the buffer at the given offset.
+func (b *DeviceTensor) ReadAt(p []byte, off int64) (int, error) {
+	if b == nil {
+		return 0, errs.ErrInvalidArgument
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.closed {
+		return 0, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
+	}
+	if off < 0 || off > int64(len(b.data)) {
+		return 0, errs.ErrOutOfBounds
+	}
+	n := copy(p, b.data[off:])
+	return n, nil
+}
+
+// WriteAt writes to the buffer at the given offset.
+func (b *DeviceTensor) WriteAt(p []byte, off int64) (int, error) {
+	if b == nil {
+		return 0, errs.ErrInvalidArgument
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return 0, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
+	}
+	if off < 0 || off > int64(len(b.data)) {
+		return 0, errs.ErrOutOfBounds
+	}
+	n := copy(b.data[off:], p)
+	return n, nil
+}
+
+// Retain returns a new DeviceTensor sharing the same underlying data.
+// The new tensor has its own lifecycle and must be closed independently.
+func (b *DeviceTensor) Retain() (storage.Storage, error) {
+	if b == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.closed || b.owner == nil {
+		return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
+	}
+	// Create a new reservation for the retained buffer
+	reservation := accelerator.ResourceRequest{Bytes: int64(len(b.data)), Buffers: 1}
+	if err := b.owner.budget.Reserve(reservation); err != nil {
+		return nil, err
+	}
+	retained := &DeviceTensor{
+		descriptor:  b.descriptor,
+		reservation: reservation,
+		owner:       b.owner,
+		data:        b.data, // share the same data slice
+	}
+	return retained, nil
+}
+
+// Release releases the retained buffer's reservation.
+func (b *DeviceTensor) Release() error {
+	if b == nil {
+		return errs.ErrInvalidArgument
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil
+	}
+	if b.owner == nil {
+		return errs.ErrInvalidState
+	}
+	err := b.owner.budget.Release(b.reservation)
+	b.data = nil
+	b.closed = true
+	return err
 }
