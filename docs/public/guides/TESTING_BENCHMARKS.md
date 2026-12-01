@@ -31,3 +31,25 @@ Use operation-specific absolute and relative tolerances. Account for floating-po
 ## Fair comparison
 
 Record CPU model, OS, Go version, compiler flags, thread counts, model, batch, precision, warmup, repetitions, and baseline configuration. Never compare different workloads and call the result a framework speedup.
+
+## Accelerator contract CI coverage
+
+Accelerator contract tests run on every CI job matrix without requiring physical hardware or vendor SDKs:
+
+- `go test -tags gotorch_tpu ./src/tpu` — TPU adapter discovery, registration, and capability contract.
+- `go test -tags gotorch_npu ./src/npu` — NPU adapter discovery, registration, and capability contract.
+- `go test -tags gotorch_gpu ./src/gpu` — GPU backend discovery, transfer, kernel, precision policy, and differential contract.
+- `go test ./...` — CPU-only graph placement and fallback tests (placement_test.go) run on every platform.
+
+These tests assert that adapters declare capabilities and coverage, that discovery returns declared reference devices (or an empty slice when no SDK is present), and that the compiler maps operations to the correct backend or falls back to Pure Go CPU. They are **hardware-free**: they pass on Windows, Linux AMD64, and Linux ARM64 runners with no TPU/NPU/GPU present.
+
+### Optional hardware jobs
+
+Real accelerator hardware jobs are optional and not part of the release gate. A hardware job would:
+
+- Provision a TPU/NPU/GPU instance.
+- Run the same contract tests against live hardware.
+- Record parity evidence against the Pure Go reference.
+- Publish results to CI artifacts.
+
+If no hardware job is configured, the hardware-free contract tests remain the authoritative CI gate. No release is blocked by the absence of accelerator hardware.
