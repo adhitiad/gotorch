@@ -71,4 +71,5 @@ The following are **not** supported by the TPU reference adapter. Requests for t
 
 - [`tpu` package](../usage/tpu.md)
 - [TPU Adapter Guide](./TPU_ADAPTER.md)
+- [Accelerator parity and benchmark evidence](./ACCELERATOR_EVIDENCE.md)
 - [Platform Support](./PLATFORMS.md)

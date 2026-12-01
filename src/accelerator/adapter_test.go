@@ -82,6 +82,55 @@ func TestAdapterCapabilities(t *testing.T) {
 	_ = tooMany
 }
 
+func TestAdapterCapabilityBitsAreDistinct(t *testing.T) {
+	bits := []Capability{
+		AdapterCapFP16,
+		AdapterCapBF16,
+		AdapterCapInt8,
+		AdapterCapInt4,
+		AdapterCapTensorCore,
+		AdapterCapMatrixMultiply,
+		AdapterCapConvolution,
+		AdapterCapSparseMatMul,
+		AdapterCapEmbeddingLookup,
+		AdapterCapDynamicShapes,
+		AdapterCapQuantizedInt8,
+		AdapterCapQuantizedInt4,
+		AdapterCapNeuralNetwork,
+		AdapterCapVisionAcceleration,
+		AdapterCapAudioAcceleration,
+	}
+	names := []string{
+		"fp16", "bf16", "int8", "int4", "tensor-core", "matmul", "conv",
+		"sparse-matmul", "embedding-lookup", "dynamic-shapes",
+		"quant-int8", "quant-int4", "neural-network", "vision-accel", "audio-accel",
+	}
+	seen := make(map[Capability]string, len(bits))
+	for i, bit := range bits {
+		if !AdapterValid(bit) {
+			t.Fatalf("capability %s is not valid", names[i])
+		}
+		if prior, ok := seen[bit]; ok {
+			t.Fatalf("capability %s shares bit %d with %s", names[i], bit, prior)
+		}
+		seen[bit] = names[i]
+	}
+	if AdapterCapBFloat16 != AdapterCapBF16 {
+		t.Fatal("AdapterCapBFloat16 must alias AdapterCapBF16")
+	}
+
+	caps, err := NewAdapterCapabilities(AdapterCapSparseMatMul, AdapterCapQuantizedInt8)
+	if err != nil {
+		t.Fatalf("NewAdapterCapabilities: %v", err)
+	}
+	if caps.Has(AdapterCapBF16) {
+		t.Fatal("sparse-matmul or quant-int8 collides with bf16")
+	}
+	if got := caps.String(); got != "sparse-matmul,quant-int8" {
+		t.Fatalf("capability string = %q, want sparse-matmul,quant-int8", got)
+	}
+}
+
 func TestAdapterDescriptorValidation(t *testing.T) {
 	valid := AdapterDescriptor{
 		Device:          Device{Kind: DeviceKindTPU, ID: "tpu:0"},

@@ -48,7 +48,7 @@ Unsupported GPU compute dtypes therefore fail explicitly instead of silently fal
 
 ## Coverage and unsupported operations
 
-- No GPU kernel set is executed by this reference path yet; capability declarations are metadata, not execution proof.
+- No physical GPU kernel is executed by this reference path; the reference kernel set runs scalar math on adapter-owned host byte buffers. Capability declarations are metadata, not execution proof.
 - Unsupported operations fail explicitly through the documented error sentinels.
 - Mixed precision and parity evidence are published together with the declared tolerance policy; an undeclared dtype is not treated as implicitly supported.
 
@@ -64,13 +64,13 @@ Physical device support, runtime versions and hardware availability are deployme
 
 ## Benchmark evidence
 
-The bounded transfer loop is measured with `BenchmarkGPUTransferRoundTrip` using the opt-in build:
+The bounded transfer loop and the reference kernels are measured with the opt-in build:
 
 ```bash
-go test -tags gotorch_gpu ./src/gpu -run '^$' -bench 'BenchmarkGPUTransferRoundTrip' -benchtime 200ms -count 5 -benchmem
+go test -tags gotorch_gpu ./src/gpu -run '^$' -bench 'BenchmarkGPUTransferRoundTrip|BenchmarkGPUKernel' -benchtime 100ms -count 5 -benchmem
 ```
 
-Recorded host: Windows 10, Go 1.27.4, AMD64, `GOAMD64=v1`, `CGO_ENABLED=0`. Median of five samples: about 3.9 microseconds per round trip with about 1.9 KiB allocated per operation. These numbers describe the reference transfer path, not physical device throughput.
+Recorded host: Windows 10, Go 1.27.4, AMD64, `GOAMD64=v1`, `CGO_ENABLED=0`. Median of five samples: about 3.4 microseconds per transfer round trip, about 27 microseconds for a 1,024-element `float32` add and about 512 microseconds for a 32 × 32 `float32` matmul. These numbers describe byte copies and scalar reference math on the host CPU, not physical device throughput. Full parity and benchmark tables are in [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md).
 
 See [performance baselines](PERFORMANCE_BASELINES.md) for CPU kernel baseline measurements.
 
@@ -86,6 +86,7 @@ Both modes run the machine gate from `TestMain`.
 ## See also
 
 - [Mixed precision and tolerance policy decision record](../adr/0011-opt-in-gpu-mixed-precision-and-tolerance-policy.md)
+- [Accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md)
 - [Known limitations](KNOWN_LIMITATIONS.md)
 - [Platform support](PLATFORMS.md)
 - [Performance baselines](PERFORMANCE_BASELINES.md)

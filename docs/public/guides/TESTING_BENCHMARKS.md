@@ -25,8 +25,8 @@ Use operation-specific absolute and relative tolerances. Account for floating-po
 - CPU features and BLAS thread configuration.
 - Cold start versus steady state.
 - Allocations, bytes/op, peak memory.
-- GPU backend bounded transfer: `BenchmarkGPUTransferRoundTrip` under the opt-in build tag; see [optional GPU backend](GPU_BACKEND.md).
-- neural networks0/quantization5/quantization9, throughput, and scaling efficiency.
+- GPU backend bounded transfer: `BenchmarkGPUTransferRoundTrip` under the opt-in build tag; see [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md).
+- Model size, batch size, precision, throughput, and scaling efficiency.
 
 ## Fair comparison
 
@@ -52,4 +52,4 @@ Real accelerator hardware jobs are optional and not part of the release gate. A 
 - Record parity evidence against the Pure Go reference.
 - Publish results to CI artifacts.
 
-If no hardware job is configured, the hardware-free contract tests remain the authoritative CI gate. No release is blocked by the absence of accelerator hardware.
+If no hardware job is configured, the hardware-free contract tests remain the authoritative CI gate. No release is blocked by the absence of accelerator hardware. Recorded parity results and benchmark medians for each declared backend are in [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md).

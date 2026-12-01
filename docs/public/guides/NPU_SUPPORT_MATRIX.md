@@ -75,4 +75,5 @@ The following are **not** supported by the NPU reference adapter. Requests for t
 
 - [`npu` package](../usage/npu.md)
 - [NPU Adapter Guide](./NPU_ADAPTER.md)
+- [Accelerator parity and benchmark evidence](./ACCELERATOR_EVIDENCE.md)
 - [Platform Support](./PLATFORMS.md)

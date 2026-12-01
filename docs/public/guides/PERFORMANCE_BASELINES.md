@@ -63,3 +63,7 @@ Run the workflow manually with the dispatch inputs to refresh a target. Compare 
 The large allocation counts in the pure Go CPU kernels are a known characteristic of the current reference path. They are recorded rather than hidden so optimization work has an honest starting point.
 
 See [Testing and benchmarks](TESTING_BENCHMARKS.md) and [Stress and resource leak testing](STRESS_TESTING.md).
+
+## Optional accelerator paths
+
+The CPU baselines above are the release baseline. The optional GPU, TPU and NPU reference paths are measured separately, with their own host metadata, commands and medians. None of those figures are CPU baselines or hardware throughput claims. See [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md).

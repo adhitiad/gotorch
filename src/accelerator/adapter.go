@@ -62,6 +62,8 @@ func (t AdapterBuildTag) Validate() error {
 }
 
 // Adapter capabilities extend base Capabilities with TPU/NPU specific features.
+// Each constant owns one distinct bit; aliases are declared outside the iota
+// block so later constants keep their own values.
 const (
 	// Base capabilities (shared with GPU)
 	AdapterCapFP16 Capability = 1 << iota
@@ -73,7 +75,6 @@ const (
 	AdapterCapConvolution
 
 	// TPU-specific capabilities
-	AdapterCapBFloat16  = AdapterCapBF16 // alias for clarity
 	AdapterCapSparseMatMul
 	AdapterCapEmbeddingLookup
 	AdapterCapDynamicShapes
@@ -85,6 +86,9 @@ const (
 	AdapterCapVisionAcceleration
 	AdapterCapAudioAcceleration
 )
+
+// AdapterCapBFloat16 is an alias for AdapterCapBF16.
+const AdapterCapBFloat16 = AdapterCapBF16
 
 const adapterCapabilityMask = AdapterCapFP16 | AdapterCapBF16 | AdapterCapInt8 |
 	AdapterCapInt4 | AdapterCapTensorCore | AdapterCapMatrixMultiply | AdapterCapConvolution |
