@@ -12,7 +12,7 @@ This guide covers 34 documented packages in `src/`, the root facade and 6 execut
 
 | Topic | Status | Import |
 | --- | --- | --- |
-| [`accelerator`](accelerator.md) | Implemented | `github.com/adhitiad/gotorch/src/accelerator` |
+| [`accelerator`](accelerator.md) | Experimental | `github.com/adhitiad/gotorch/src/accelerator` |
 | [`autograd`](autograd.md) | Implemented | `github.com/adhitiad/gotorch/src/autograd` |
 | [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
 | [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
