@@ -183,13 +183,13 @@ type AdapterProvider interface {
 // AdapterRegistration declares one adapter provider and the exact conditions
 // under which it may be discovered. It contains no vendor handle.
 type AdapterRegistration struct {
-	Name        string
-	BuildTag    AdapterBuildTag
-	Kind        AdapterKind
-	Targets     []platform.Target
-	Provider    AdapterProvider
+	Name         string
+	BuildTag     AdapterBuildTag
+	Kind         AdapterKind
+	Targets      []platform.Target
+	Provider     AdapterProvider
 	Capabilities AdapterCapabilities
-	Coverage    *CoverageMatrix // operator/dtype coverage declared by this adapter; nil means none declared
+	Coverage     *CoverageMatrix // operator/dtype coverage declared by this adapter; nil means none declared
 }
 
 // Validate checks the registration without calling the provider.
@@ -228,12 +228,12 @@ func (r AdapterRegistration) Validate() error {
 // AdapterDescriptor describes one TPU/NPU device discovered by a provider.
 // It contains no vendor handle.
 type AdapterDescriptor struct {
-	Device          Device
-	Capabilities    AdapterCapabilities
-	RuntimeVersion  string // vendor runtime version (e.g., "tpu-v2", "npu-driver-1.2")
-	DriverVersion   string // driver/firmware version
-	MaxBatchSize    int64  // maximum supported batch size, 0 = unlimited
-	MaxMemoryBytes  int64  // device memory in bytes, 0 = unknown
+	Device         Device
+	Capabilities   AdapterCapabilities
+	RuntimeVersion string // vendor runtime version (e.g., "tpu-v2", "npu-driver-1.2")
+	DriverVersion  string // driver/firmware version
+	MaxBatchSize   int64  // maximum supported batch size, 0 = unlimited
+	MaxMemoryBytes int64  // device memory in bytes, 0 = unknown
 }
 
 // Validate checks the descriptor.
@@ -309,7 +309,7 @@ func (r *AdapterRegistry) Adapters() []AdapterRegistration {
 // AdapterDiscoveryOptions declares the runtime target and build tags the caller
 // is allowing for one adapter discovery pass. Both are explicit; no device is selected.
 type AdapterDiscoveryOptions struct {
-	Runtime              platform.Target
+	Runtime                 platform.Target
 	AllowedAdapterBuildTags []AdapterBuildTag
 }
 
@@ -317,7 +317,7 @@ type AdapterDiscoveryOptions struct {
 // copies the supplied build-tag allowlist.
 func CurrentAdapterDiscoveryOptions(allowed ...AdapterBuildTag) AdapterDiscoveryOptions {
 	return AdapterDiscoveryOptions{
-		Runtime:               platform.Current(),
+		Runtime:                 platform.Current(),
 		AllowedAdapterBuildTags: append([]AdapterBuildTag(nil), allowed...),
 	}
 }
@@ -355,8 +355,8 @@ type AdapterBackendStatus struct {
 // AdapterDiscoveryResult is a snapshot for one runtime target. An empty result is
 // valid and means that no opted-in adapter was compatible.
 type AdapterDiscoveryResult struct {
-	Runtime   platform.Target
-	Adapters  []AdapterBackendStatus
+	Runtime  platform.Target
+	Adapters []AdapterBackendStatus
 }
 
 // Discover resolves registered adapters for the exact runtime target and

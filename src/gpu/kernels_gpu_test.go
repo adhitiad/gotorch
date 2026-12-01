@@ -319,94 +319,94 @@ func TestGPUKernelElementwiseDifferential(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		operation  string
-		dt         dtype.DType
-		valuesA    []float64
-		valuesB    []float64
-		dims       []int64
-		tolerance  compute.Tolerance
+		name      string
+		operation string
+		dt        dtype.DType
+		valuesA   []float64
+		valuesB   []float64
+		dims      []int64
+		tolerance compute.Tolerance
 	}{
 		{
-			name:       "Add float64",
-			operation:  compute.OpAdd,
-			dt:         dtype.Float64,
-			valuesA:    []float64{1, 2, 3, 4, 5, 6},
-			valuesB:    []float64{10, 20, 30, 40, 50, 60},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
+			name:      "Add float64",
+			operation: compute.OpAdd,
+			dt:        dtype.Float64,
+			valuesA:   []float64{1, 2, 3, 4, 5, 6},
+			valuesB:   []float64{10, 20, 30, 40, 50, 60},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
 		},
 		{
-			name:       "Sub float64",
-			operation:  compute.OpSub,
-			dt:         dtype.Float64,
-			valuesA:    []float64{10, 20, 30, 40, 50, 60},
-			valuesB:    []float64{1, 2, 3, 4, 5, 6},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
+			name:      "Sub float64",
+			operation: compute.OpSub,
+			dt:        dtype.Float64,
+			valuesA:   []float64{10, 20, 30, 40, 50, 60},
+			valuesB:   []float64{1, 2, 3, 4, 5, 6},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
 		},
 		{
-			name:       "Mul float64",
-			operation:  compute.OpMul,
-			dt:         dtype.Float64,
-			valuesA:    []float64{1, 2, 3, 4, 5, 6},
-			valuesB:    []float64{2, 3, 4, 5, 6, 7},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
+			name:      "Mul float64",
+			operation: compute.OpMul,
+			dt:        dtype.Float64,
+			valuesA:   []float64{1, 2, 3, 4, 5, 6},
+			valuesB:   []float64{2, 3, 4, 5, 6, 7},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
 		},
 		{
-			name:       "Div float64",
-			operation:  compute.OpDiv,
-			dt:         dtype.Float64,
-			valuesA:    []float64{10, 20, 30, 40, 50, 60},
-			valuesB:    []float64{2, 4, 5, 8, 10, 12},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
+			name:      "Div float64",
+			operation: compute.OpDiv,
+			dt:        dtype.Float64,
+			valuesA:   []float64{10, 20, 30, 40, 50, 60},
+			valuesB:   []float64{2, 4, 5, 8, 10, 12},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
 		},
 		{
-			name:       "Add float32",
-			operation:  compute.OpAdd,
-			dt:         dtype.Float32,
-			valuesA:    []float64{1, 2, 3, 4, 5, 6},
-			valuesB:    []float64{10, 20, 30, 40, 50, 60},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-6, Rel: 1e-5},
+			name:      "Add float32",
+			operation: compute.OpAdd,
+			dt:        dtype.Float32,
+			valuesA:   []float64{1, 2, 3, 4, 5, 6},
+			valuesB:   []float64{10, 20, 30, 40, 50, 60},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-6, Rel: 1e-5},
 		},
 		{
-			name:       "Neg float64",
-			operation:  compute.OpNeg,
-			dt:         dtype.Float64,
-			valuesA:    []float64{1, -2, 3, -4, 5, -6},
-			valuesB:    nil,
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
+			name:      "Neg float64",
+			operation: compute.OpNeg,
+			dt:        dtype.Float64,
+			valuesA:   []float64{1, -2, 3, -4, 5, -6},
+			valuesB:   nil,
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
 		},
 		{
-			name:       "Exp float64",
-			operation:  compute.OpExp,
-			dt:         dtype.Float64,
-			valuesA:    []float64{0, 0.5, 1, 1.5, 2, 2.5},
-			valuesB:    nil,
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 2e-12, Rel: 2e-10},
+			name:      "Exp float64",
+			operation: compute.OpExp,
+			dt:        dtype.Float64,
+			valuesA:   []float64{0, 0.5, 1, 1.5, 2, 2.5},
+			valuesB:   nil,
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 2e-12, Rel: 2e-10},
 		},
 		{
-			name:       "Log float64",
-			operation:  compute.OpLog,
-			dt:         dtype.Float64,
-			valuesA:    []float64{1, math.E, math.E * math.E, 0.5, 2, 10},
-			valuesB:    nil,
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 2e-12, Rel: 2e-10},
+			name:      "Log float64",
+			operation: compute.OpLog,
+			dt:        dtype.Float64,
+			valuesA:   []float64{1, math.E, math.E * math.E, 0.5, 2, 10},
+			valuesB:   nil,
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 2e-12, Rel: 2e-10},
 		},
 		{
-			name:       "ReLU float64",
-			operation:  compute.OpReLU,
-			dt:         dtype.Float64,
-			valuesA:    []float64{-3, -1, 0, 1, 2, 3},
-			valuesB:    nil,
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
+			name:      "ReLU float64",
+			operation: compute.OpReLU,
+			dt:        dtype.Float64,
+			valuesA:   []float64{-3, -1, 0, 1, 2, 3},
+			valuesB:   nil,
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-12, Rel: 1e-10},
 		},
 	}
 
@@ -469,60 +469,60 @@ func TestGPUKernelReductionDifferential(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		operation  string
-		dt         dtype.DType
-		values     []float64
-		dims       []int64
-		tolerance  compute.Tolerance
+		name      string
+		operation string
+		dt        dtype.DType
+		values    []float64
+		dims      []int64
+		tolerance compute.Tolerance
 	}{
 		{
-			name:       "Sum float64",
-			operation:  compute.OpSum,
-			dt:         dtype.Float64,
-			values:     []float64{1, 2, 3, 4, 5, 6},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
+			name:      "Sum float64",
+			operation: compute.OpSum,
+			dt:        dtype.Float64,
+			values:    []float64{1, 2, 3, 4, 5, 6},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
 		},
 		{
-			name:       "Mean float64",
-			operation:  compute.OpMean,
-			dt:         dtype.Float64,
-			values:     []float64{1, 2, 3, 4, 5, 6},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
+			name:      "Mean float64",
+			operation: compute.OpMean,
+			dt:        dtype.Float64,
+			values:    []float64{1, 2, 3, 4, 5, 6},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
 		},
 		{
-			name:       "Sum float32",
-			operation:  compute.OpSum,
-			dt:         dtype.Float32,
-			values:     []float64{1, 2, 3, 4, 5, 6},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 2e-5, Rel: 2e-5},
+			name:      "Sum float32",
+			operation: compute.OpSum,
+			dt:        dtype.Float32,
+			values:    []float64{1, 2, 3, 4, 5, 6},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 2e-5, Rel: 2e-5},
 		},
 		{
-			name:       "Mean float32",
-			operation:  compute.OpMean,
-			dt:         dtype.Float32,
-			values:     []float64{1, 2, 3, 4, 5, 6},
-			dims:       []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 2e-5, Rel: 2e-5},
+			name:      "Mean float32",
+			operation: compute.OpMean,
+			dt:        dtype.Float32,
+			values:    []float64{1, 2, 3, 4, 5, 6},
+			dims:      []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 2e-5, Rel: 2e-5},
 		},
 		{
-			name:       "Sum 1D float64",
-			operation:  compute.OpSum,
-			dt:         dtype.Float64,
-			values:     []float64{10, 20, 30, 40, 50},
-			dims:       []int64{5},
-			tolerance:  compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
+			name:      "Sum 1D float64",
+			operation: compute.OpSum,
+			dt:        dtype.Float64,
+			values:    []float64{10, 20, 30, 40, 50},
+			dims:      []int64{5},
+			tolerance: compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
 		},
 		{
-			name:       "Mean 3D float64",
-			operation:  compute.OpMean,
-			dt:         dtype.Float64,
-			values:     []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24},
-			dims:       []int64{2, 3, 4},
-			tolerance:  compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
+			name:      "Mean 3D float64",
+			operation: compute.OpMean,
+			dt:        dtype.Float64,
+			values:    []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24},
+			dims:      []int64{2, 3, 4},
+			tolerance: compute.Tolerance{Abs: 2e-11, Rel: 2e-10},
 		},
 	}
 
@@ -562,67 +562,67 @@ func TestGPUKernelMatMulDifferential(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		dt         dtype.DType
-		aValues    []float64
-		aDims      []int64
-		bValues    []float64
-		bDims      []int64
-		tolerance  compute.Tolerance
+		name      string
+		dt        dtype.DType
+		aValues   []float64
+		aDims     []int64
+		bValues   []float64
+		bDims     []int64
+		tolerance compute.Tolerance
 	}{
 		{
-			name:       "MatMul 2x3 @ 3x2 float64",
-			dt:         dtype.Float64,
-			aValues:    []float64{1, 2, 3, 4, 5, 6},
-			aDims:      []int64{2, 3},
-			bValues:    []float64{7, 8, 9, 10, 11, 12},
-			bDims:      []int64{3, 2},
-			tolerance:  compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
+			name:      "MatMul 2x3 @ 3x2 float64",
+			dt:        dtype.Float64,
+			aValues:   []float64{1, 2, 3, 4, 5, 6},
+			aDims:     []int64{2, 3},
+			bValues:   []float64{7, 8, 9, 10, 11, 12},
+			bDims:     []int64{3, 2},
+			tolerance: compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
 		},
 		{
-			name:       "MatMul 3x2 @ 2x3 float64",
-			dt:         dtype.Float64,
-			aValues:    []float64{1, 2, 3, 4, 5, 6},
-			aDims:      []int64{3, 2},
-			bValues:    []float64{7, 8, 9, 10, 11, 12},
-			bDims:      []int64{2, 3},
-			tolerance:  compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
+			name:      "MatMul 3x2 @ 2x3 float64",
+			dt:        dtype.Float64,
+			aValues:   []float64{1, 2, 3, 4, 5, 6},
+			aDims:     []int64{3, 2},
+			bValues:   []float64{7, 8, 9, 10, 11, 12},
+			bDims:     []int64{2, 3},
+			tolerance: compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
 		},
 		{
-			name:       "MatMul 2x2 @ 2x2 float64",
-			dt:         dtype.Float64,
-			aValues:    []float64{1, 2, 3, 4},
-			aDims:      []int64{2, 2},
-			bValues:    []float64{5, 6, 7, 8},
-			bDims:      []int64{2, 2},
-			tolerance:  compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
+			name:      "MatMul 2x2 @ 2x2 float64",
+			dt:        dtype.Float64,
+			aValues:   []float64{1, 2, 3, 4},
+			aDims:     []int64{2, 2},
+			bValues:   []float64{5, 6, 7, 8},
+			bDims:     []int64{2, 2},
+			tolerance: compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
 		},
 		{
-			name:       "MatMul 2x3 @ 3x2 float32",
-			dt:         dtype.Float32,
-			aValues:    []float64{1, 2, 3, 4, 5, 6},
-			aDims:      []int64{2, 3},
-			bValues:    []float64{7, 8, 9, 10, 11, 12},
-			bDims:      []int64{3, 2},
-			tolerance:  compute.Tolerance{Abs: 5e-5, Rel: 5e-5},
+			name:      "MatMul 2x3 @ 3x2 float32",
+			dt:        dtype.Float32,
+			aValues:   []float64{1, 2, 3, 4, 5, 6},
+			aDims:     []int64{2, 3},
+			bValues:   []float64{7, 8, 9, 10, 11, 12},
+			bDims:     []int64{3, 2},
+			tolerance: compute.Tolerance{Abs: 5e-5, Rel: 5e-5},
 		},
 		{
-			name:       "MatMul 4x3 @ 3x5 float64",
-			dt:         dtype.Float64,
-			aValues:    []float64{
+			name: "MatMul 4x3 @ 3x5 float64",
+			dt:   dtype.Float64,
+			aValues: []float64{
 				1, 2, 3,
 				4, 5, 6,
 				7, 8, 9,
 				10, 11, 12,
 			},
-			aDims:      []int64{4, 3},
-			bValues:    []float64{
+			aDims: []int64{4, 3},
+			bValues: []float64{
 				1, 2, 3, 4, 5,
 				6, 7, 8, 9, 10,
 				11, 12, 13, 14, 15,
 			},
-			bDims:      []int64{3, 5},
-			tolerance:  compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
+			bDims:     []int64{3, 5},
+			tolerance: compute.Tolerance{Abs: 1e-10, Rel: 1e-9},
 		},
 	}
 

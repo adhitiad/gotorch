@@ -60,7 +60,7 @@ type Value struct {
 	ID     ValueID
 	DType  dtype.DType
 	Shape  []int64
-	From   *Node // node that produces this value; nil for placeholder inputs
+	From   *Node              // node that produces this value; nil for placeholder inputs
 	Device accelerator.Device // explicit device placement for execution
 }
 

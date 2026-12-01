@@ -82,11 +82,11 @@ func (a *NPUAdapter) Discover(ctx context.Context) ([]accelerator.AdapterDescrip
 // registration. Callers must register this manually if they want NPU discovery.
 func NPURegistration() accelerator.AdapterRegistration {
 	return accelerator.AdapterRegistration{
-		Name:        "npu-reference",
-		BuildTag:    accelerator.AdapterBuildTag("gotorch_npu"),
-		Kind:        accelerator.AdapterKindNPU,
-		Targets:     []platform.Target{{OS: "linux", Arch: "amd64"}},
-		Provider:    NewNPUAdapter(),
+		Name:     "npu-reference",
+		BuildTag: accelerator.AdapterBuildTag("gotorch_npu"),
+		Kind:     accelerator.AdapterKindNPU,
+		Targets:  []platform.Target{{OS: "linux", Arch: "amd64"}},
+		Provider: NewNPUAdapter(),
 		Capabilities: mustNewCapabilities(
 			accelerator.AdapterCapFP16,
 			accelerator.AdapterCapInt8,

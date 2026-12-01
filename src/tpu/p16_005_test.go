@@ -53,8 +53,8 @@ func TestTPUAdapterParityCoverage(t *testing.T) {
 		t.Fatal("registration coverage is nil")
 	}
 	expectedOps := []struct {
-		op   accelerator.Operator
-		dt   dtype.DType
+		op accelerator.Operator
+		dt dtype.DType
 	}{
 		{"add", dtype.Float32},
 		{"mul", dtype.Float32},

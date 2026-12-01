@@ -76,11 +76,11 @@ func (a *TPUAdapter) Discover(ctx context.Context) ([]accelerator.AdapterDescrip
 // registration. Callers must register this manually if they want TPU discovery.
 func TPURegistration() accelerator.AdapterRegistration {
 	return accelerator.AdapterRegistration{
-		Name:        "tpu-reference",
-		BuildTag:    accelerator.AdapterBuildTag("gotorch_tpu"),
-		Kind:        accelerator.AdapterKindTPU,
-		Targets:     []platform.Target{{OS: "linux", Arch: "amd64"}},
-		Provider:    NewTPUAdapter(),
+		Name:     "tpu-reference",
+		BuildTag: accelerator.AdapterBuildTag("gotorch_tpu"),
+		Kind:     accelerator.AdapterKindTPU,
+		Targets:  []platform.Target{{OS: "linux", Arch: "amd64"}},
+		Provider: NewTPUAdapter(),
 		Capabilities: mustNewCapabilities(
 			accelerator.AdapterCapFP16,
 			accelerator.AdapterCapBF16,

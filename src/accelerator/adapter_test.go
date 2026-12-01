@@ -133,48 +133,48 @@ func TestAdapterCapabilityBitsAreDistinct(t *testing.T) {
 
 func TestAdapterDescriptorValidation(t *testing.T) {
 	valid := AdapterDescriptor{
-		Device:          Device{Kind: DeviceKindTPU, ID: "tpu:0"},
-		Capabilities:    0,
-		RuntimeVersion:  "tpu-v2",
-		DriverVersion:   "1.2.3",
-		MaxBatchSize:    128,
-		MaxMemoryBytes:  16 << 30,
+		Device:         Device{Kind: DeviceKindTPU, ID: "tpu:0"},
+		Capabilities:   0,
+		RuntimeVersion: "tpu-v2",
+		DriverVersion:  "1.2.3",
+		MaxBatchSize:   128,
+		MaxMemoryBytes: 16 << 30,
 	}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("valid descriptor failed: %v", err)
 	}
 
 	invalidCPU := AdapterDescriptor{
-		Device:          Device{Kind: DeviceKindCPU, ID: "cpu:0"},
-		Capabilities:    0,
-		RuntimeVersion:  "tpu-v2",
-		DriverVersion:   "1.2.3",
-		MaxBatchSize:    128,
-		MaxMemoryBytes:  16 << 30,
+		Device:         Device{Kind: DeviceKindCPU, ID: "cpu:0"},
+		Capabilities:   0,
+		RuntimeVersion: "tpu-v2",
+		DriverVersion:  "1.2.3",
+		MaxBatchSize:   128,
+		MaxMemoryBytes: 16 << 30,
 	}
 	if err := invalidCPU.Validate(); err == nil {
 		t.Fatal("CPU device should be rejected")
 	}
 
 	invalidCaps := AdapterDescriptor{
-		Device:          Device{Kind: DeviceKindTPU, ID: "tpu:0"},
-		Capabilities:    AdapterCapabilities(1 << 31), // undeclared bit
-		RuntimeVersion:  "tpu-v2",
-		DriverVersion:   "1.2.3",
-		MaxBatchSize:    128,
-		MaxMemoryBytes:  16 << 30,
+		Device:         Device{Kind: DeviceKindTPU, ID: "tpu:0"},
+		Capabilities:   AdapterCapabilities(1 << 31), // undeclared bit
+		RuntimeVersion: "tpu-v2",
+		DriverVersion:  "1.2.3",
+		MaxBatchSize:   128,
+		MaxMemoryBytes: 16 << 30,
 	}
 	if err := invalidCaps.Validate(); err == nil {
 		t.Fatal("undeclared capabilities should be rejected")
 	}
 
 	negativeBatch := AdapterDescriptor{
-		Device:          Device{Kind: DeviceKindTPU, ID: "tpu:0"},
-		Capabilities:    0,
-		RuntimeVersion:  "tpu-v2",
-		DriverVersion:   "1.2.3",
-		MaxBatchSize:    -1,
-		MaxMemoryBytes:  16 << 30,
+		Device:         Device{Kind: DeviceKindTPU, ID: "tpu:0"},
+		Capabilities:   0,
+		RuntimeVersion: "tpu-v2",
+		DriverVersion:  "1.2.3",
+		MaxBatchSize:   -1,
+		MaxMemoryBytes: 16 << 30,
 	}
 	if err := negativeBatch.Validate(); err == nil {
 		t.Fatal("negative batch size should be rejected")
@@ -184,11 +184,11 @@ func TestAdapterDescriptorValidation(t *testing.T) {
 func TestAdapterRegistrationValidation(t *testing.T) {
 	provider := &mockAdapterProvider{}
 	valid := AdapterRegistration{
-		Name:        "test-tpu",
-		BuildTag:    AdapterBuildTag("gotorch_tpu_test"),
-		Kind:        AdapterKindTPU,
-		Targets:     []platform.Target{{OS: "linux", Arch: "amd64"}},
-		Provider:    provider,
+		Name:         "test-tpu",
+		BuildTag:     AdapterBuildTag("gotorch_tpu_test"),
+		Kind:         AdapterKindTPU,
+		Targets:      []platform.Target{{OS: "linux", Arch: "amd64"}},
+		Provider:     provider,
 		Capabilities: 0,
 	}
 	if err := valid.Validate(); err != nil {
@@ -230,19 +230,19 @@ func TestAdapterRegistry(t *testing.T) {
 	}}
 
 	reg1 := AdapterRegistration{
-		Name:        "tpu-v1",
-		BuildTag:    AdapterBuildTag("gotorch_tpu_v1"),
-		Kind:        AdapterKindTPU,
-		Targets:     []platform.Target{platform.Target{OS: "linux", Arch: "amd64"}},
-		Provider:    provider1,
+		Name:         "tpu-v1",
+		BuildTag:     AdapterBuildTag("gotorch_tpu_v1"),
+		Kind:         AdapterKindTPU,
+		Targets:      []platform.Target{platform.Target{OS: "linux", Arch: "amd64"}},
+		Provider:     provider1,
 		Capabilities: 0,
 	}
 	reg2 := AdapterRegistration{
-		Name:        "npu-v1",
-		BuildTag:    AdapterBuildTag("gotorch_npu_v1"),
-		Kind:        AdapterKindNPU,
-		Targets:     []platform.Target{platform.Target{OS: "linux", Arch: "amd64"}},
-		Provider:    provider2,
+		Name:         "npu-v1",
+		BuildTag:     AdapterBuildTag("gotorch_npu_v1"),
+		Kind:         AdapterKindNPU,
+		Targets:      []platform.Target{platform.Target{OS: "linux", Arch: "amd64"}},
+		Provider:     provider2,
 		Capabilities: 0,
 	}
 
@@ -276,11 +276,11 @@ func TestAdapterDiscovery(t *testing.T) {
 		},
 	}
 	reg := AdapterRegistration{
-		Name:        "test-tpu",
-		BuildTag:    AdapterBuildTag("gotorch_tpu_test"),
-		Kind:        AdapterKindTPU,
-		Targets:     []platform.Target{platform.Target{OS: "linux", Arch: "amd64"}},
-		Provider:    provider,
+		Name:         "test-tpu",
+		BuildTag:     AdapterBuildTag("gotorch_tpu_test"),
+		Kind:         AdapterKindTPU,
+		Targets:      []platform.Target{platform.Target{OS: "linux", Arch: "amd64"}},
+		Provider:     provider,
 		Capabilities: 0,
 	}
 	if err := registry.Register(reg); err != nil {
@@ -333,11 +333,11 @@ func TestAdapterDiscoveryRuntimeMismatch(t *testing.T) {
 		},
 	}
 	reg := AdapterRegistration{
-		Name:        "test-tpu",
-		BuildTag:    AdapterBuildTag("gotorch_tpu_test"),
-		Kind:        AdapterKindTPU,
-		Targets:     []platform.Target{platform.Target{OS: "linux", Arch: "arm64"}}, // only ARM64
-		Provider:    provider,
+		Name:         "test-tpu",
+		BuildTag:     AdapterBuildTag("gotorch_tpu_test"),
+		Kind:         AdapterKindTPU,
+		Targets:      []platform.Target{platform.Target{OS: "linux", Arch: "arm64"}}, // only ARM64
+		Provider:     provider,
 		Capabilities: 0,
 	}
 	if err := registry.Register(reg); err != nil {

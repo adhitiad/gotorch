@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
-	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/compiler"
+	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/platform"
 )
@@ -34,11 +34,11 @@ func TestGraphPlacementAddAndOutputFallbackCPU(t *testing.T) {
 	}
 
 	reg := accelerator.AdapterRegistration{
-		Name:        "test-tpu",
-		BuildTag:    accelerator.AdapterBuildTag("gotorch_tpu"),
-		Kind:        accelerator.AdapterKindTPU,
-		Targets:     []platform.Target{{OS: "linux", Arch: "amd64"}},
-		Provider:    nil,
+		Name:         "test-tpu",
+		BuildTag:     accelerator.AdapterBuildTag("gotorch_tpu"),
+		Kind:         accelerator.AdapterKindTPU,
+		Targets:      []platform.Target{{OS: "linux", Arch: "amd64"}},
+		Provider:     nil,
 		Capabilities: 0,
 	}
 	adapters := []accelerator.AdapterRegistration{reg}
@@ -100,13 +100,13 @@ func TestGraphPlacementAdapterSupportsOperation(t *testing.T) {
 	}
 
 	reg := accelerator.AdapterRegistration{
-		Name:        "test-tpu",
-		BuildTag:    accelerator.AdapterBuildTag("gotorch_tpu"),
-		Kind:        accelerator.AdapterKindTPU,
-		Targets:     []platform.Target{{OS: "linux", Arch: "amd64"}},
-		Provider:    nil,
+		Name:         "test-tpu",
+		BuildTag:     accelerator.AdapterBuildTag("gotorch_tpu"),
+		Kind:         accelerator.AdapterKindTPU,
+		Targets:      []platform.Target{{OS: "linux", Arch: "amd64"}},
+		Provider:     nil,
 		Capabilities: 0,
-		Coverage:    coverage,
+		Coverage:     coverage,
 	}
 	adapters := []accelerator.AdapterRegistration{reg}
 	adapterDevices := map[string][]accelerator.Device{
@@ -163,13 +163,13 @@ func TestGraphPlacementNoDeviceFallsBackCPU(t *testing.T) {
 	}
 
 	reg := accelerator.AdapterRegistration{
-		Name:        "test-tpu",
-		BuildTag:    accelerator.AdapterBuildTag("gotorch_tpu"),
-		Kind:        accelerator.AdapterKindTPU,
-		Targets:     []platform.Target{{OS: "linux", Arch: "amd64"}},
-		Provider:    nil,
+		Name:         "test-tpu",
+		BuildTag:     accelerator.AdapterBuildTag("gotorch_tpu"),
+		Kind:         accelerator.AdapterKindTPU,
+		Targets:      []platform.Target{{OS: "linux", Arch: "amd64"}},
+		Provider:     nil,
 		Capabilities: 0,
-		Coverage:    coverage,
+		Coverage:     coverage,
 	}
 	adapters := []accelerator.AdapterRegistration{reg}
 	// No devices listed for this adapter
@@ -213,21 +213,21 @@ func TestGraphPlacementDecisionsAndIndex(t *testing.T) {
 
 	placement := compiler.NewGraphPlacement()
 	d1 := compiler.PlacementDecision{
-		NodeID: addNode.ID,
-		Op:     compiler.OpAdd,
-		DType:  dtype.Float32,
+		NodeID:  addNode.ID,
+		Op:      compiler.OpAdd,
+		DType:   dtype.Float32,
 		Backend: compiler.PlacementBackendCPU,
-		Device: accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
-		Reason: "cpu fallback",
+		Device:  accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
+		Reason:  "cpu fallback",
 	}
 	d2 := compiler.PlacementDecision{
-		NodeID: mulNode.ID,
-		Op:     compiler.OpMul,
-		DType:  dtype.Float32,
+		NodeID:  mulNode.ID,
+		Op:      compiler.OpMul,
+		DType:   dtype.Float32,
 		Backend: compiler.PlacementBackendAdapter,
 		Adapter: "test-npu",
-		Device: accelerator.Device{Kind: accelerator.DeviceKindNPU, ID: "npu:0"},
-		Reason: "npu supports mul",
+		Device:  accelerator.Device{Kind: accelerator.DeviceKindNPU, ID: "npu:0"},
+		Reason:  "npu supports mul",
 	}
 	placement.Add(d1)
 	placement.Add(d2)
@@ -283,12 +283,12 @@ func TestGraphPlacementApplyToExecutionPlan(t *testing.T) {
 
 	placement := compiler.NewGraphPlacement()
 	d := compiler.PlacementDecision{
-		NodeID: addNode.ID,
-		Op:     compiler.OpAdd,
-		DType:  dtype.Float32,
+		NodeID:  addNode.ID,
+		Op:      compiler.OpAdd,
+		DType:   dtype.Float32,
 		Backend: compiler.PlacementBackendCPU,
-		Device: accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
-		Reason: "cpu",
+		Device:  accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
+		Reason:  "cpu",
 	}
 	placement.Add(d)
 

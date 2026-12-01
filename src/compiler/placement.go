@@ -23,13 +23,13 @@ const (
 
 // PlacementDecision records where one graph node executes and why.
 type PlacementDecision struct {
-	NodeID   NodeID
-	Op       OpType
-	DType    dtype.DType
-	Backend  PlacementBackend
-	Adapter  string // adapter name when Backend == PlacementAdapter, empty otherwise
-	Device   accelerator.Device
-	Reason   string // human-readable placement rationale
+	NodeID  NodeID
+	Op      OpType
+	DType   dtype.DType
+	Backend PlacementBackend
+	Adapter string // adapter name when Backend == PlacementAdapter, empty otherwise
+	Device  accelerator.Device
+	Reason  string // human-readable placement rationale
 }
 
 // GraphPlacement holds placement decisions for all nodes in a graph.
@@ -99,12 +99,12 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 		// Skip placeholder and output markers — they have no compute.
 		if op == accelerator.Operator("placeholder") || op == accelerator.Operator("output") {
 			d := PlacementDecision{
-				NodeID: n.ID,
-				Op:     n.Op,
-				DType:  dt,
+				NodeID:  n.ID,
+				Op:      n.Op,
+				DType:   dt,
 				Backend: PlacementBackendCPU,
-				Device: accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
-				Reason: "marker operation: no compute",
+				Device:  accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
+				Reason:  "marker operation: no compute",
 			}
 			placement.Add(d)
 			placement.ApplyValue(n, d)
@@ -122,9 +122,9 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 				continue // adapter supports op but has no discovered device
 			}
 			d := PlacementDecision{
-				NodeID: n.ID,
-				Op:     n.Op,
-				DType:  dt,
+				NodeID:  n.ID,
+				Op:      n.Op,
+				DType:   dt,
 				Backend: PlacementBackendAdapter,
 				Adapter: reg.Name,
 				Device:  devices[0], // use first discovered device
@@ -138,12 +138,12 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 
 		if !placed {
 			d := PlacementDecision{
-				NodeID: n.ID,
-				Op:     n.Op,
-				DType:  dt,
+				NodeID:  n.ID,
+				Op:      n.Op,
+				DType:   dt,
 				Backend: PlacementBackendCPU,
-				Device: accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
-				Reason: fmt.Sprintf("no adapter supports %s/%s at %s: CPU fallback", op, dt, minStatus),
+				Device:  accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
+				Reason:  fmt.Sprintf("no adapter supports %s/%s at %s: CPU fallback", op, dt, minStatus),
 			}
 			placement.Add(d)
 			placement.ApplyValue(n, d)
