@@ -86,4 +86,5 @@ result, err := registry.Discover(context.Background(), opts)
 
 - [`accelerator` package](../usage/accelerator.md)
 - [`tpu` package](../usage/tpu.md)
+- [TPU support matrix](./TPU_SUPPORT_MATRIX.md)
 - [Platform support](../guides/PLATFORMS.md)
