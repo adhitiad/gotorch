@@ -1,5 +1,7 @@
 # NPU Adapter Guide
 
+> Status: Experimental · Import: `github.com/adhitiad/gotorch/src/npu`
+
 This guide describes the opt-in NPU adapter prototype provided by the `npu` package.
 
 ## Overview

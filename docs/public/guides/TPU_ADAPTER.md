@@ -1,5 +1,7 @@
 # TPU Adapter Guide
 
+> Status: Experimental · Import: `github.com/adhitiad/gotorch/src/tpu`
+
 This guide describes the opt-in TPU adapter prototype provided by the `tpu` package.
 
 ## Overview
