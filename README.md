@@ -1,111 +1,101 @@
-# GoTorch
+# GoTorch v1.0.0 — First Stable Release
 
-**Go-native deep-learning and numerical-computing framework.**
+GoTorch reaches its first stable major release.
 
-GoTorch is designed as a full deep-learning framework with a CPU-first hybrid compute engine and first-class distributed-computing architecture. Supported operations, compatibility and limitations are described in the [public documentation](docs/public/README.md).
+**GoTorch is a Go-native deep learning and numerical computing framework**, designed to bring a complete, modular AI computing ecosystem to the Go programming language.
 
-> **Project status:** `v1.0.0` is the first stable major release. Exported APIs follow Semantic Versioning with the module path `github.com/adhitiad/gotorch`. Breaking changes require a new major version. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
+Version 1.0.0 establishes the project's public API stability policy, core architecture, compute abstractions, testing standards, and cross-platform compatibility foundation.
 
-## Go AI ecosystem guide
+## What's Included
 
-New contributors should start with the [Go AI ecosystem guide](docs/public/guides/AI_ECOSYSTEM.md). It maps real Go modules for training, model downloads and tokenizers, numerical computing, CPU feature detection, SIMD, BLAS and dataset formats.
+### Core Deep Learning Framework
 
-GoTorch is its own framework. Projects such as [GoMLX](https://github.com/gomlx/gomlx) and [go-huggingface](https://github.com/gomlx/go-huggingface) provide useful Go-native capabilities, but their features are not automatically GoTorch features or dependencies.
+- Tensor operations and numerical computing.
+- Automatic differentiation (Autograd).
+- Neural networks and optimization algorithms.
+- Data pipelines and model training.
+- Model inference and quantization.
+- Graph compiler and execution infrastructure.
+- Memory management, scheduling, and profiling.
+- Model interoperability and serialization.
+- Distributed computing architecture.
 
-## Module and package documentation
+### Hybrid CPU Computing
 
-- **Go module:** `github.com/adhitiad/gotorch`
-- **Documentation:** [pkg.go.dev/github.com/adhitiad/gotorch](https://pkg.go.dev/github.com/adhitiad/gotorch)
-- **Current release:** `v1.0.0`. See the [versioning and public API compatibility policy](docs/public/guides/API_STABILITY.md).
+- Pure Go reference implementations.
+- Experimental SIMD acceleration.
+- Optional OpenBLAS integration.
+- Explicit backend selection and execution contracts.
 
-Install the module with:
+The Pure Go backend remains the correctness reference and requires no native accelerator dependencies.
+
+### Experimental Accelerator Architecture
+
+Version 1.0.0 introduces opt-in GPU, TPU, and NPU reference implementations.
+
+- GPU: Experimental reference kernels operating on host memory buffers.
+- TPU: Experimental adapter, capability discovery, and placement contracts.
+- NPU: Experimental adapter, capability discovery, and placement contracts.
+
+**Important:** These implementations do not provide physical GPU, TPU, or NPU kernel execution. Vendor runtimes and accelerator SDKs are not required.
+
+### Platform Support
+
+- Windows AMD64 — Primary platform.
+- Linux AMD64 — Compatibility platform.
+- Linux ARM64 — Compatibility platform.
+
+The core framework supports hardware-independent execution with `CGO_ENABLED=0`.
+
+### Engineering and Verification
+
+- Cross-platform CI verification.
+- Unit and integration tests.
+- Race detection on Linux CI runners.
+- Compiler and static analysis checks.
+- Fuzzing and bounded stress testing.
+- Benchmark methodology and performance baselines.
+- Supply-chain and dependency verification.
+
+The release verification matrix includes 15/15 successful platform and accelerator-tag build combinations.
+
+## Getting Started
+
+Install GoTorch:
 
 ```bash
 go get github.com/adhitiad/gotorch@v1.0.0
 ```
 
-The root module provides a small compatibility facade. Reusable framework APIs are organized under `src/`:
+Import the framework:
 
 ```go
 import (
-	"github.com/adhitiad/gotorch/src/dtype"
-	"github.com/adhitiad/gotorch/src/shape"
-	"github.com/adhitiad/gotorch/src/tensor"
+    "github.com/adhitiad/gotorch/src/dtype"
+    "github.com/adhitiad/gotorch/src/shape"
+    "github.com/adhitiad/gotorch/src/tensor"
 )
 ```
 
-See the [publishing guide](docs/public/guides/PUBLISHING.md) for module tagging and pkg.go.dev indexing, the [release engineering guide](docs/public/guides/RELEASE_ENGINEERING.md) for native verification, changelog generation and artifact checksums, and the [support policy](docs/public/guides/SUPPORT_POLICY.md), [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) and [migration notes](docs/public/guides/MIGRATION.md) for upgrade decisions.
+## Compatibility and Versioning
 
-## Per-package usage guides
+GoTorch v1.0.0 establishes Semantic Versioning for exported public APIs.
 
-Step-by-step usage documentation covers every `src/` package, the root facade and every `cmd/` executable in four languages:
+- Bug fixes and backward-compatible improvements follow the existing major version.
+- Breaking public API changes require a new major version.
+- Earlier release tags remain available for rollback and migration reference.
 
-- [Bahasa Indonesia](docs/public/usage/id/README.md)
-- [English](docs/public/usage/en/README.md)
-- [日本語](docs/public/usage/jp/README.md)
-- [中文](docs/public/usage/zh/README.md)
+## Documentation
 
-Runnable tutorials for inference, training and distributed use are in [progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md).
+- [Project Documentation](https://github.com/adhitiad/gotorch/tree/main/docs/public)
+- [Getting Started — Tutorials](https://github.com/adhitiad/gotorch/blob/main/docs/public/guides/PROGRESSIVE_TUTORIALS.md)
+- [API Stability Policy](https://github.com/adhitiad/gotorch/blob/main/docs/public/guides/API_STABILITY.md)
+- [Known Limitations](https://github.com/adhitiad/gotorch/blob/main/docs/public/guides/KNOWN_LIMITATIONS.md)
+- [Contributing Guide](https://github.com/adhitiad/gotorch/blob/main/CONTRIBUTING.md)
+- [Changelog](https://github.com/adhitiad/gotorch/blob/main/CHANGELOG.md)
 
-## Fundamental decisions
+---
 
-- **Scope:** tensors, automatic differentiation, neural networks, optimizers, data pipelines, training, inference, compiler, quantization, interoperability and distributed computing.
-- **Compute:** CPU-first hybrid — Pure Go reference kernels, Go SIMD acceleration and optional BLAS/LAPACK adapters.
-- **Distributed:** first-class in architecture, without imposing network overhead on local execution.
-- **Platforms:** Windows AMD64 primary; Linux AMD64 and Linux ARM64 compatibility.
-- **Accelerators:** optional GPU/TPU/NPU support is a 1.0.0 goal; none is a core dependency.
+**GoTorch v1.0.0 marks the beginning of a stable foundation for building deep learning, numerical computing, and distributed AI systems in Go.**
 
-## Architecture
-
-```text
-Public API / Developer Tools
-  |
-Framework: Tensor · Autograd · NN · Optim · Data · Training
-  |
-Compiler: Graph IR · Shape Inference · Optimization · Fusion
-  |
-Unified Runtime: Scheduler · Executor · Memory Planner · Profiler
-  |
-+-----------------------+--------------------------+
-| Local CPU Compute     | Distributed Compute      |
-| Pure Go / SIMD / BLAS | Workers / Collectives    |
-+-----------------------+--------------------------+
-  |
-Storage · RAM · Cache · NUMA · Network
-```
-
-## Repository layout
-
-- `src/`: reusable Go framework packages and tests.
-- `cmd/`: executable entry points (`package main`).
-- `app/`: application composition, adapters and dependency wiring.
-- `gotorch.go`: small public root-package facade.
-- `docs/public/`: documentation intended for publication.
-- Maintainer records are kept locally and are not part of the published tree.
-- `AGENTS.md`: shared instructions for coding agents.
-- `.agents/skills/`: portable reusable agent skills.
-- `.agent/rules/`, `.agent/workflows/`, `.agent/templates/`: engineering rules and task playbooks.
-- `community/`: governance, conduct, support, security and release policy.
-- `.github/`: issue forms, PR template, CODEOWNERS, dependency updates and CI.
-
-## Toolchain and commands
-
-Use the Go version declared in `go.mod`.
-
-```bash
-go test ./...
-go test -race ./...
-go vet ./...
-go test -bench=. -benchmem ./...
-pwsh -NoProfile -File .github/scripts/validate-docs.ps1
-```
-
-The documentation checker validates links, usage-page coverage, public/private separation and marker-free public prose on Windows and CI.
-
-## Governance and contribution
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md), [governance](community/GOVERNANCE.md), [code of conduct](community/CODE_OF_CONDUCT.md), [security policy](community/SECURITY.md) and [release process](community/RELEASE_PROCESS.md).
-
-## License
-
-GoTorch is licensed under the [MIT License](LICENSE).
+Built with Go. Designed for scalable AI computing.
