@@ -71,6 +71,18 @@ Scan the QR code below to support GoTorch via Saweria.
 
 - [View the Saweria supporter leaderboard](https://saweria.co/widgets/leaderboard?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
 
+Support GoTorch through Trakteer:
+
+<p align="center">
+  <a href="https://trakteer.id/dhitiaD" target="_blank" rel="noopener noreferrer">
+    <img
+      src="https://edge-cdn.trakteer.id/images/embed/trbtn-red-1.png?v=14-05-2025"
+      height="40"
+      alt="Trakteer Saya"
+    />
+  </a>
+</p>
+
 ## Getting Started
 
 Install GoTorch:
