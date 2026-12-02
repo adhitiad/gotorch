@@ -627,7 +627,41 @@ A task is done only when all applicable conditions are true:
 
 **Important:** this section is a template for each task, not a global completion stamp. Check these items in a task-specific issue/PR or implementation record; do not check this generic list just because one phase passes.
 
-## 7. Sources of truth
+## 7. Strategic Workstream Documents — TASK_4 to TASK_13
+
+The `P0–P17` phase IDs above remain the canonical implementation checklist. The `TASK_4–TASK_13` documents below are **strategic engineering workstreams** that expand the framework roadmap; they do not rename or replace the existing P-phase IDs. Keep both namespaces distinct in issues, branches, commits, and progress reports.
+
+| Workstream | Scope | Detailed document | Status |
+|---|---|---|---|
+| TASK_4 | Advanced Tensor & Numerical Computing | [TASK_4.md](TASK_4.md) | Planning document available |
+| TASK_5 | Advanced Compiler & Kernel Engineering | [TASK_5.md](TASK_5.md) | Planning document available |
+| TASK_6 | Transformer, LLM & Multimodal Engine | To be authored | Planned |
+| TASK_7 | Advanced Training & Distributed Learning | To be authored | Planned |
+| TASK_8 | Data Engine & Dataset Infrastructure | To be authored | Planned |
+| TASK_9 | Production Inference & Deployment | To be authored | Planned |
+| TASK_10 | Developer Ecosystem & Model Hub | To be authored | Planned |
+| TASK_11 | PyTorch Compatibility & Migration | To be authored | Planned |
+| TASK_12 | Competitive Benchmark & Performance Validation | To be authored | Planned |
+| TASK_13 | Production Hardening, Governance & Release | To be authored | Planned |
+
+### Workstream dependency order
+
+- TASK_4 establishes tensor, dtype, layout, autograd, memory, and numerical semantics.
+- TASK_5 consumes the stable contracts from TASK_4 to build graph optimization, lowering, kernel selection, scheduling, and compilation.
+- TASK_6 builds Transformer, LLM, and multimodal operators on top of TASK_4/TASK_5.
+- TASK_7 builds advanced training and distributed learning on the tensor/autograd/runtime/model foundations.
+- TASK_8 supplies scalable data and dataset infrastructure to training and inference.
+- TASK_9 productizes inference and model deployment.
+- TASK_10 provides developer-facing APIs, extensions, and model discovery.
+- TASK_11 defines compatibility and migration behavior against PyTorch artifacts and workflows.
+- TASK_12 measures competitive performance and correctness using reproducible comparisons.
+- TASK_13 closes production, governance, security, and release requirements.
+
+These workstreams must not contradict the P0–P17 checklist, the root `AGENTS.md`, or published architecture contracts. If a workstream requires changing an existing phase's scope or status, update the canonical P-phase checklist and supporting evidence in the same reviewed change.
+
+---
+
+## 8. Sources of truth
 
 | Concern | Canonical location |
 | --- | --- |
