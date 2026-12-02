@@ -18,6 +18,9 @@ func TestMultiProcessDDPNetworkTransport(t *testing.T) {
 	if os.Getenv("GOTORCH_DDP_WORKER") == "1" {
 		t.Skip("worker subprocess")
 	}
+	if testing.Short() {
+		t.Skip("multi-process integration test dilewati pada -short")
+	}
 
 	// Alokasikan port dengan mendengarkan sementara.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

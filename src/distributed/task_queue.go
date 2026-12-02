@@ -154,6 +154,7 @@ const (
 type TaskAssigner struct {
 	mu      sync.Mutex
 	workers map[WorkerID]*TaskQueue
+	order   []WorkerID
 	policy  TaskAssignmentPolicy
 	next    int
 }
@@ -170,6 +171,9 @@ func NewTaskAssigner(policy TaskAssignmentPolicy) *TaskAssigner {
 func (ta *TaskAssigner) RegisterWorker(workerID WorkerID, queueCapacity int) {
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
+	if _, exists := ta.workers[workerID]; !exists {
+		ta.order = append(ta.order, workerID)
+	}
 	ta.workers[workerID] = NewTaskQueue(queueCapacity)
 }
 
@@ -178,6 +182,12 @@ func (ta *TaskAssigner) UnregisterWorker(workerID WorkerID) {
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
 	delete(ta.workers, workerID)
+	for index, id := range ta.order {
+		if id == workerID {
+			ta.order = append(ta.order[:index], ta.order[index+1:]...)
+			break
+		}
+	}
 }
 
 // AssignAssignment menetapkan tugas ke worker sesuai kebijakan.
@@ -190,26 +200,29 @@ func (ta *TaskAssigner) AssignAssignment(ctx context.Context, task TaskAssignmen
 
 	switch ta.policy {
 	case RoundRobinTaskAssignment:
-		workers := make([]WorkerID, 0, len(ta.workers))
-		for id := range ta.workers {
-			workers = append(workers, id)
+		if len(ta.order) == 0 {
+			ta.mu.Unlock()
+			return "", errors.New("no workers available")
 		}
-		id := workers[ta.next%len(workers)]
+		id := ta.order[ta.next%len(ta.order)]
 		ta.next++
+		queue := ta.workers[id]
 		ta.mu.Unlock()
-		return id, ta.workers[id].Push(ctx, task)
+		return id, queue.Push(ctx, task)
 	case LeastLoadedTaskAssignment:
 		var selected WorkerID
+		var selectedQueue *TaskQueue
 		var minLen int = -1
 		for id, q := range ta.workers {
 			l := q.Len()
 			if minLen == -1 || l < minLen {
 				minLen = l
 				selected = id
+				selectedQueue = q
 			}
 		}
 		ta.mu.Unlock()
-		return selected, ta.workers[selected].Push(ctx, task)
+		return selected, selectedQueue.Push(ctx, task)
 	default:
 		ta.mu.Unlock()
 		return "", fmt.Errorf("%w: unknown task assignment policy %d", errs.ErrInvalidArgument, ta.policy)
@@ -226,5 +239,6 @@ func (ta *TaskAssigner) Close() error {
 		}
 	}
 	ta.workers = make(map[WorkerID]*TaskQueue)
+	ta.order = nil
 	return nil
 }

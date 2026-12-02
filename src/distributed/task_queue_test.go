@@ -65,25 +65,50 @@ func TestTaskQueueClose(t *testing.T) {
 func TestTaskAssigner(t *testing.T) {
 	ta := NewTaskAssigner(RoundRobinTaskAssignment)
 
-	ta.RegisterWorker("w1", 5)
-	ta.RegisterWorker("w2", 5)
+	ta.RegisterWorker("w1", 50)
+	ta.RegisterWorker("w2", 50)
 
 	task := TaskAssignment{Payload: []byte("test")}
 
-	w1, err := ta.AssignAssignment(context.Background(), task)
-	if err != nil {
+	for round := 0; round < 20; round++ {
+		w1, err := ta.AssignAssignment(context.Background(), task)
+		if err != nil {
+			t.Fatalf("AssignAssignment: %v", err)
+		}
+
+		w2, err := ta.AssignAssignment(context.Background(), task)
+		if err != nil {
+			t.Fatalf("AssignAssignment: %v", err)
+		}
+
+		if w1 == w2 {
+			t.Fatal("AssignAssignment should assign to different workers for round-robin")
+		}
+	}
+
+	if err := ta.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestTaskAssignerRoundRobinAfterUnregister(t *testing.T) {
+	ta := NewTaskAssigner(RoundRobinTaskAssignment)
+	ta.RegisterWorker("w1", 10)
+	ta.RegisterWorker("w2", 10)
+
+	if _, err := ta.AssignAssignment(context.Background(), TaskAssignment{}); err != nil {
 		t.Fatalf("AssignAssignment: %v", err)
 	}
-
-	w2, err := ta.AssignAssignment(context.Background(), task)
-	if err != nil {
-		t.Fatalf("AssignAssignment: %v", err)
+	ta.UnregisterWorker("w1")
+	for round := 0; round < 5; round++ {
+		worker, err := ta.AssignAssignment(context.Background(), TaskAssignment{})
+		if err != nil {
+			t.Fatalf("AssignAssignment setelah unregister: %v", err)
+		}
+		if worker != "w2" {
+			t.Fatalf("worker = %q, want w2", worker)
+		}
 	}
-
-	if w1 == w2 {
-		t.Fatal("AssignAssignment should assign to different workers for round-robin")
-	}
-
 	if err := ta.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

@@ -105,7 +105,7 @@ type DDPTrainer struct {
 	accumStep  int
 	rank       uint32
 	worldSize  uint32
-	engine     *CollectiveEngine
+	engine     CollectiveExecutor
 }
 
 // NewDDPTrainer membuat trainer DDP baru.
@@ -117,7 +117,7 @@ func NewDDPTrainer(
 	ctx *nn.Context,
 	stepFn DDPStepFn,
 	dist *DistributedSampler,
-	engine *CollectiveEngine,
+	engine CollectiveExecutor,
 	callback training.Callback,
 ) (*DDPTrainer, error) {
 	if config == nil {
@@ -292,6 +292,12 @@ func (d *DDPTrainer) syncGradients(ctx context.Context) error {
 	if d.tape == nil {
 		return fmt.Errorf("%w: tape is nil", errs.ErrInvalidArgument)
 	}
+	if d.engine == nil {
+		if d.worldSize <= 1 {
+			return nil
+		}
+		return fmt.Errorf("%w: collective engine is nil for world size %d", errs.ErrInvalidArgument, d.worldSize)
+	}
 
 	// Kumpulkan gradien dari semua parameter
 	var allGrads []float32
@@ -451,7 +457,6 @@ func (d *DDPTrainer) SyncParameters(ctx context.Context, root uint32) error {
 	for _, named := range d.model.Parameters() {
 		value := named.Parameter.Value()
 		values, err := tensor.Read[float32](value)
-		value.Close()
 		if err != nil {
 			return err
 		}
