@@ -63,8 +63,13 @@ The release verification matrix includes 15/15 successful platform and accelerat
 
 GoTorch is an open-source project. Contributions help support ongoing development, maintenance, documentation, and testing.
 
+Scan the QR code below to support GoTorch via Saweria.
+
+<p align="center">
+  <img src="docs/assets/saweria-qr.png" alt="Saweria donation QR code for GoTorch" width="290" />
+</p>
+
 - [View the Saweria supporter leaderboard](https://saweria.co/widgets/leaderboard?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
-- [Open the Saweria donation QR widget](https://saweria.co/widgets/qr?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
 
 ## Getting Started
 
