@@ -59,6 +59,13 @@ The core framework supports hardware-independent execution with `CGO_ENABLED=0`.
 
 The release verification matrix includes 15/15 successful platform and accelerator-tag build combinations.
 
+## Support GoTorch
+
+GoTorch is an open-source project. Contributions help support ongoing development, maintenance, documentation, and testing.
+
+- [View the Saweria supporter leaderboard](https://saweria.co/widgets/leaderboard?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
+- [Open the Saweria donation QR widget](https://saweria.co/widgets/qr?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
+
 ## Getting Started
 
 Install GoTorch:
