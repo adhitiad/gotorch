@@ -256,9 +256,15 @@ func (d *DDPTrainer) Train(ctx context.Context, samples []DDPSample) (*training.
 			break
 		}
 
-		if batchCount > 0 {
-			epochLoss /= float64(batchCount)
+		// Agregasi loss antar worker dengan bobot jumlah batch.
+		// Global loss = sum(loss_i) / sum(batchCount_i), bukan rata-rata dari rata-rata lokal.
+		aggregatedLoss, aggregatedCount, aggErr := d.aggregateLoss(ctx, epochLoss, batchCount)
+		if aggErr != nil {
+			result.Error = aggErr
+			epochResult.Error = aggErr
+			break
 		}
+		epochLoss = WeightedLoss(aggregatedLoss, aggregatedCount)
 		epochResult.Loss = epochLoss
 		epochResult.BatchCount = batchCount
 		epochResult.Duration = time.Since(epochStart)
@@ -370,6 +376,43 @@ func (d *DDPTrainer) syncGradients(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// WeightedLoss menghitung loss rata-rata tertimbang dari total loss dan total count.
+// Definisi: global_loss = sum(local_loss_sum_i) / sum(local_batch_count_i).
+// Mengembalikan 0 jika totalCount <= 0.
+func WeightedLoss(totalLoss float64, totalCount int64) float64 {
+	if totalCount <= 0 {
+		return 0
+	}
+	return totalLoss / float64(totalCount)
+}
+
+// aggregateLoss mengagregasi loss dan jumlah batch antar worker.
+// Mengembalikan (totalLoss, totalBatchCount, error).
+// Jika engine nil atau worldSize <= 1, mengembalikan nilai lokal.
+func (d *DDPTrainer) aggregateLoss(ctx context.Context, localLoss float64, localCount int64) (float64, int64, error) {
+	if d.engine == nil || d.worldSize <= 1 {
+		return localLoss, localCount, nil
+	}
+
+	// Encode [lossSum, batchCount] sebagai float32 untuk AllReduce.
+	payload := []float32{float32(localLoss), float32(localCount)}
+	reduced, err := d.engine.AllReduce(ctx, &Tensor{
+		Data:  float32sToBytes(payload),
+		DType: "float32",
+		Shape: []int64{2},
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("aggregate loss: %w", err)
+	}
+
+	values := bytesToFloat32s(reduced.Data)
+	if len(values) < 2 {
+		return 0, 0, fmt.Errorf("%w: aggregated loss payload invalid", errs.ErrInvalidState)
+	}
+
+	return float64(values[0]), int64(values[1]), nil
 }
 
 // SyncParameters sinkronisasi parameter model dari root ke semua worker.

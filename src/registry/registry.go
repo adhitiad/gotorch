@@ -219,7 +219,22 @@ func ReadFile(path string, limits Limits) (*Registry, error) {
 	if err := validateFilePath(path); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
+	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("read model registry: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("read model registry: %w", err)
+	}
+	if info.Size() > limits.FileMaxBytes {
+		return nil, &interop.ResourceLimitError{Limit: "registry_file_bytes", Actual: info.Size(), Allowed: limits.FileMaxBytes}
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limits.FileMaxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read model registry: %w", err)
 	}

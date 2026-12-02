@@ -4,7 +4,7 @@ This page records the benchmark method and a baseline measured on one supported 
 
 ## Method
 
-The collector is `.github/scripts/collect-benchmarks.ps1`. It records host metadata, runs the selected Go benchmarks with `-benchmem`, and reports the median of repeated samples.
+The collector is `.github/scripts/collect-benchmarks.ps1`. It records host metadata, runs the selected Go benchmarks with `-benchmem`, collects a CPU profile via `-cpuprofile` and a heap in-use profile via `-memprofile`, and reports the median of repeated samples.
 
 ```bash
 pwsh -NoProfile -File .github/scripts/collect-benchmarks.ps1 \
@@ -15,7 +15,7 @@ pwsh -NoProfile -File .github/scripts/collect-benchmarks.ps1 \
 
 The `Makefile` wrapper is `make bench-baseline`. The default benchmark selection covers CPU kernels, memory pools, scheduling, tensor copy, compilation, data batching and quantization. The summary keeps a smaller stable subset; raw output retains every executed case.
 
-Each recorded value is the median of five samples at `200ms` per case. Timers are reset after fixture construction, so setup cost is not included. Optimization is off for the recorded run (`GOAMD64=v1`, no `GOEXPERIMENT`, `CGO_ENABLED=0`). Allocations are reported as `B/op` and `allocs/op`. These are implementation baselines, not claims about other frameworks or release speedups.
+Each recorded value is the median of five samples at `200ms` per case. Timers are reset after fixture construction, so setup cost is not included. Optimization is off for the recorded run (`GOAMD64=v1`, no `GOEXPERIMENT`, `CGO_ENABLED=0`). Allocations are reported as `B/op` and `allocs/op`. Peak heap in-use per operation is captured from the heap profile (`go tool pprof -top -sample_index=inuse_space mem.prof`). CPU time per function is captured from the CPU profile (`go tool pprof -top cpu.prof`). Cold-start first execution is measured by `BenchmarkExecutionEngineColdStart`; steady-state execution by `BenchmarkExecutionEngineRun`; compile-only cost by `BenchmarkNewExecutionPlan` and `BenchmarkFullCompilePipeline`. These are implementation baselines, not claims about other frameworks or release speedups.
 
 ## Supported targets
 
@@ -49,8 +49,10 @@ Run the workflow manually with the dispatch inputs to refresh a target. Compare 
 | `BenchmarkArenaAllocateRelease` | 70.61 | 112 | 2 | 5 |
 | `BenchmarkBatchConstruction` | 183.6 | 560 | 3 | 5 |
 | `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 28093938 | 7864424 | 983049 | 5 |
+| `BenchmarkCPUElementwisePeakMemory` | 33264714 | 7864445 | 983049 | 5 |
 | `BenchmarkCPUMatMulReference/float32/contiguous/n=8` | 148197 | 57872 | 4433 | 5 |
 | `BenchmarkCPUMatMulReference/float32/contiguous/n=64` | 70764333 | 27541989 | 2117650 | 5 |
+| `BenchmarkExecutionEngineColdStart` | 1442 | 2912 | 21 | 5 |
 | `BenchmarkFullCompilePipeline` | 5276 | 2328 | 58 | 5 |
 | `BenchmarkNewExecutionPlan` | 1309 | 1272 | 24 | 5 |
 | `BenchmarkParallelFor/chunk=256` | 12634 | 7680 | 145 | 5 |

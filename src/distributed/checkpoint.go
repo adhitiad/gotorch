@@ -5,12 +5,14 @@ package distributed
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
@@ -30,6 +32,8 @@ type DistributedCheckpoint struct {
 	Batch int64
 	// Timestamp adalah waktu checkpoint dibuat.
 	Timestamp time.Time
+	// DType adalah dtype model yang disimpan.
+	DType dtype.DType
 	// ModelParams adalah parameter model yang disimpan.
 	ModelParams []float32
 	// OptimizerParams adalah parameter optimizer yang disimpan.
@@ -40,6 +44,9 @@ type DistributedCheckpoint struct {
 
 // DefaultDistributedCheckpointVersion adalah versi format saat ini.
 const DefaultDistributedCheckpointVersion uint32 = 1
+
+// maxDistributedCheckpointFileBytes membatasi ukuran file checkpoint yang dibaca.
+const maxDistributedCheckpointFileBytes int64 = 256 << 20
 
 // MarshalBinary menyandikan checkpoint menjadi format biner.
 func (c *DistributedCheckpoint) MarshalBinary() ([]byte, error) {
@@ -69,6 +76,7 @@ func (c *DistributedCheckpoint) MarshalBinary() ([]byte, error) {
 	buf = appendCheckpointU32(buf, c.Rank)
 	buf = appendCheckpointU64(buf, uint64(c.Batch))
 	buf = appendCheckpointU64(buf, uint64(c.Timestamp.UnixNano()))
+	buf = appendCheckpointU32(buf, uint32(c.DType))
 	buf = appendCheckpointU32(buf, modelCount)
 	for _, p := range c.ModelParams {
 		buf = appendCheckpointU32(buf, float32ToBits(p))
@@ -112,6 +120,10 @@ func (c *DistributedCheckpoint) UnmarshalBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if version != DefaultDistributedCheckpointVersion {
+		return fmt.Errorf("%w: distributed checkpoint version %d, supported %d",
+			errs.ErrUnsupportedSerializationVersion, version, DefaultDistributedCheckpointVersion)
+	}
 	c.Version = version
 
 	runIDLen := 0
@@ -146,6 +158,16 @@ func (c *DistributedCheckpoint) UnmarshalBinary(data []byte) error {
 		return err
 	}
 	c.Timestamp = time.Unix(0, int64(timestamp))
+	dtypeVal, offset, err := readCheckpointU32(data, offset)
+	if err != nil {
+		return err
+	}
+	c.DType = dtype.DType(dtypeVal)
+
+	if c.WorldSize == 0 || c.Rank >= c.WorldSize {
+		return fmt.Errorf("%w: distributed checkpoint world size/rank tidak konsisten: world=%d rank=%d",
+			errs.ErrInvalidState, c.WorldSize, c.Rank)
+	}
 
 	modelCount, offset, err := readCheckpointU32(data, offset)
 	if err != nil {
@@ -283,9 +305,24 @@ func (c *DistributedCheckpoint) Save(path string) error {
 
 // Load mendekode checkpoint dari file.
 func Load(path string) (*DistributedCheckpoint, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("read checkpoint: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat checkpoint: %w", err)
+	}
+	if info.Size() > maxDistributedCheckpointFileBytes {
+		return nil, fmt.Errorf("%w: distributed checkpoint exceeds %d bytes", errs.ErrInvalidArgument, maxDistributedCheckpointFileBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxDistributedCheckpointFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read checkpoint: %w", err)
+	}
+	if int64(len(data)) > maxDistributedCheckpointFileBytes {
+		return nil, fmt.Errorf("%w: distributed checkpoint exceeds %d bytes", errs.ErrInvalidArgument, maxDistributedCheckpointFileBytes)
 	}
 
 	c := &DistributedCheckpoint{}
@@ -379,4 +416,88 @@ func (m *CheckpointManager) LatestBatch() (int64, error) {
 	}
 
 	return latest, nil
+}
+
+// RecoverFromDeadWorker mencoba memulihkan checkpoint dari worker yang mati.
+// Jika checkpoint ditemukan, fungsi ini akan mengembalikan checkpoint tersebut
+// sehingga worker lain dapat melanjutkan dari titik terakhir yang tersimpan.
+// Jika tidak ada checkpoint yang ditemukan, mengembalikan nil tanpa error.
+func (m *CheckpointManager) RecoverFromDeadWorker(deadWorkerID WorkerID) (*DistributedCheckpoint, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.dir == "" {
+		return nil, fmt.Errorf("%w: checkpoint directory not set", errs.ErrInvalidArgument)
+	}
+
+	// Cari semua checkpoint yang terkait dengan worker yang mati
+	entries, err := os.ReadDir(m.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read checkpoint dir: %w", err)
+	}
+
+	var latestBatch int64 = -1
+	var latestPath string
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+
+		var batch int64
+		var foundRank uint32
+		if _, err := fmt.Sscanf(entry.Name(), "checkpoint_rank%d_batch%d.bin", &foundRank, &batch); err != nil {
+			continue
+		}
+
+		// Hanya pertimbangkan checkpoint dari worker yang mati
+		if fmt.Sprintf("w%d", foundRank) != string(deadWorkerID) {
+			continue
+		}
+
+		if batch > latestBatch {
+			latestBatch = batch
+			latestPath = filepath.Join(m.dir, entry.Name())
+		}
+	}
+
+	if latestBatch < 0 {
+		return nil, nil
+	}
+
+	cp, err := Load(latestPath)
+	if err != nil {
+		return nil, fmt.Errorf("load checkpoint for dead worker %s: %w", WorkerID(deadWorkerID), err)
+	}
+
+	return cp, nil
+}
+
+// RecoverFromDeadWorkerWithValidation mirip RecoverFromDeadWorker tetapi juga
+// memvalidasi bahwa checkpoint dapat digunakan untuk resume. Fungsi ini
+// memeriksa bahwa checkpoint memiliki metadata yang valid dan dapat
+// digunakan untuk melatih ulang dari titik terakhir yang tersimpan.
+func (m *CheckpointManager) RecoverFromDeadWorkerWithValidation(deadWorkerID WorkerID, expectedDtype dtype.DType) (*DistributedCheckpoint, error) {
+	cp, err := m.RecoverFromDeadWorker(deadWorkerID)
+	if err != nil {
+		return nil, err
+	}
+	if cp == nil {
+		return nil, fmt.Errorf("%w: no checkpoint found for dead worker %s", errs.ErrInvalidArgument, deadWorkerID)
+	}
+
+	// Validasi dtype: cek tipe didukung
+	if cp.DType != dtype.Float32 && cp.DType != dtype.Float64 {
+		return nil, fmt.Errorf("%w: checkpoint dtype %v not supported", errs.ErrUnsupportedDType, cp.DType)
+	}
+
+	// Validasi dtype harus cocok dengan yang diharapkan
+	if cp.DType != expectedDtype {
+		return nil, fmt.Errorf("%w: checkpoint dtype %v, expected %v", errs.ErrInvalidArgument, cp.DType, expectedDtype)
+	}
+
+	return cp, nil
 }

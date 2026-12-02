@@ -8,8 +8,30 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// DispatchCandidate describes one backend considered during dispatch.
+type DispatchCandidate struct {
+	Name      string      `json:"name"`
+	Kind      BackendKind `json:"kind"`
+	Supported bool        `json:"supported"`
+	Reason    string      `json:"reason,omitempty"`
+}
+
+// DispatchDecision is a structured, data-safe summary of backend selection.
+// It contains only operation metadata and backend identities, never tensor values.
+type DispatchDecision struct {
+	Operation  string              `json:"operation"`
+	DType      dtype.DType         `json:"dtype"`
+	Layout     tensor.Layout       `json:"layout"`
+	Selected   string              `json:"selected,omitempty"`
+	Kind       BackendKind         `json:"kind,omitempty"`
+	Fallback   bool                `json:"fallback"`
+	Candidates []DispatchCandidate `json:"candidates,omitempty"`
+}
 
 // Registry selects the first compatible backend in deterministic registration order.
 type Registry struct {
@@ -47,26 +69,49 @@ func (r *Registry) Register(backend Backend) error {
 }
 
 func (r *Registry) Select(spec KernelSpec, call Invocation) (Backend, error) {
+	backend, _, err := r.selectWithDecision(spec, call)
+	return backend, err
+}
+
+// Explain returns a structured, data-safe dispatch decision without executing.
+// It never includes tensor values or input contents.
+func (r *Registry) Explain(spec KernelSpec, call Invocation) (DispatchDecision, error) {
+	_, decision, err := r.selectWithDecision(spec, call)
+	return decision, err
+}
+
+func (r *Registry) selectWithDecision(spec KernelSpec, call Invocation) (Backend, DispatchDecision, error) {
+	decision := DispatchDecision{Operation: spec.Operation, DType: spec.DType, Layout: spec.Layout}
 	if r == nil {
-		return nil, errs.ErrInvalidArgument
+		return nil, decision, errs.ErrInvalidArgument
 	}
 	if err := spec.Validate(); err != nil {
-		return nil, err
+		return nil, decision, err
 	}
 	if err := call.Validate(); err != nil {
-		return nil, err
+		return nil, decision, err
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.closed {
-		return nil, fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
+		return nil, decision, fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
 	}
 	for _, backend := range r.backends {
+		candidate := DispatchCandidate{Name: backend.Name(), Kind: backend.Kind()}
 		if backend.Supports(spec, call) {
-			return backend, nil
+			candidate.Supported = true
+			candidate.Reason = "supported"
+			decision.Candidates = append(decision.Candidates, candidate)
+			decision.Selected = backend.Name()
+			decision.Kind = backend.Kind()
+			decision.Fallback = backend.Kind() == BackendReference && len(decision.Candidates) > 1
+			return backend, decision, nil
 		}
+		candidate.Supported = false
+		candidate.Reason = "unsupported"
+		decision.Candidates = append(decision.Candidates, candidate)
 	}
-	return nil, fmt.Errorf("%w: no backend supports %q", errs.ErrUnsupportedBackend, spec.Operation)
+	return nil, decision, fmt.Errorf("%w: no backend supports %q", errs.ErrUnsupportedBackend, spec.Operation)
 }
 
 func (r *Registry) Execute(ctx context.Context, spec KernelSpec, call Invocation) error {

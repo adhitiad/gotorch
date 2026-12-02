@@ -96,7 +96,8 @@ func TestNPUAdapterPlacementEvidence(t *testing.T) {
 	devices := map[string][]accelerator.Device{
 		registration.Name: {{Kind: accelerator.DeviceKindNPU, ID: "npu:0"}},
 	}
-	placement, err := compiler.Place(graph, adapters, devices)
+	policy := compiler.DefaultPlacementPolicy()
+	placement, err := compiler.Place(graph, adapters, devices, &policy)
 	if err != nil {
 		t.Fatalf("Place: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestNPUAdapterPlacementEvidence(t *testing.T) {
 	t.Logf("NPU placement op=%s dtype=%s backend=%v reason=%q",
 		decision.Op, decision.DType, decision.Backend, decision.Reason)
 
-	noDevices, err := compiler.Place(graph, adapters, nil)
+	noDevices, err := compiler.Place(graph, adapters, nil, &policy)
 	if err != nil {
 		t.Fatalf("Place without devices: %v", err)
 	}

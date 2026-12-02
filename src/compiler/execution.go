@@ -124,7 +124,7 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 	if g == nil {
 		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
 	}
-	if err := g.ValidateWithArity(); err != nil {
+	if err := g.ValidateSemantics(); err != nil {
 		return nil, err
 	}
 	if selector == nil {

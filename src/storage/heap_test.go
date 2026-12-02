@@ -141,3 +141,45 @@ func TestHeapStorageConcurrentDisjointWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestHeapHandleReleaseIsIdempotent(t *testing.T) {
+	handle, err := NewHeapAllocator().Allocate(context.Background(), 8)
+	if err != nil {
+		t.Fatalf("Allocate: %v", err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := handle.Release(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("double Release: got %v", err)
+	}
+	if _, err := handle.Retain(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("Retain after Release: got %v", err)
+	}
+	if _, err := handle.ReadAt(make([]byte, 1), 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("ReadAt after Release: got %v", err)
+	}
+	if _, err := handle.WriteAt([]byte{1}, 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("WriteAt after Release: got %v", err)
+	}
+}
+
+func TestHeapAllocatorCanceledAllocationLeavesAllocatorReusable(t *testing.T) {
+	allocator := NewHeapAllocator()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := allocator.Allocate(ctx, 16); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Allocate: got %v", err)
+	}
+	handle, err := allocator.Allocate(context.Background(), 16)
+	if err != nil {
+		t.Fatalf("Allocate after cancel: %v", err)
+	}
+	buffer := make([]byte, 16)
+	if n, err := handle.ReadAt(buffer, 0); err != nil || n != 16 {
+		t.Fatalf("ReadAt = %d, %v", n, err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+}

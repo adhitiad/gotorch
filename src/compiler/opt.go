@@ -47,6 +47,14 @@ func (g *Graph) HasConstantValue(id ValueID) bool {
 // result. The fold is repeated until no further changes occur, enabling
 // chained folding (folding node A produces a constant that enables folding
 // node B).
+//
+// Precision and overflow rules:
+//   - All arithmetic is performed in float64 using IEEE 754 semantics.
+//   - Overflow in add/mul produces ±Inf per IEEE 754; there is no silent
+//     integer-style wraparound because the IR is floating-point only.
+//   - Folding is deterministic for a given graph and input constants.
+//   - Side-effect nodes and OpOutput are never folded.
+//   - Errors include node/operator IDs and never include tensor data.
 func ConstantFold(g *Graph) error {
 	if g == nil {
 		return fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
@@ -65,6 +73,10 @@ func ConstantFold(g *Graph) error {
 			}
 			// Skip OpOutput (not computable).
 			if n.Op == OpOutput {
+				continue
+			}
+			// Side-effect nodes must not be folded away.
+			if nodeHasSideEffect(n) {
 				continue
 			}
 			// Check if all inputs have constant values.
@@ -159,6 +171,9 @@ func ConstantFold(g *Graph) error {
 }
 
 // foldOperation computes the result of applying op to the given input values.
+// It follows IEEE 754 float64 semantics; overflow yields ±Inf rather than
+// wraparound. The caller should check finiteness of folded results when
+// overflow is a correctness concern.
 func foldOperation(op OpType, inputs [][]float64, shape []int64) ([]float64, error) {
 	switch op {
 	case OpAdd:
@@ -257,6 +272,18 @@ func foldMatMul(a, b []float64, shape []int64) ([]float64, error) {
 	return result, nil
 }
 
+func nodeHasSideEffect(n *Node) bool {
+	if n == nil || n.Attrs == nil {
+		return false
+	}
+	v, ok := n.Attrs[AttrSideEffect]
+	if !ok {
+		return false
+	}
+	b, _ := v.(bool)
+	return b
+}
+
 // EliminateDeadCode removes nodes that do not contribute to any output node.
 // A node is live if it is an OpOutput or if its output is an input to a live
 // node. All other nodes and their outputs are removed from the graph.
@@ -268,12 +295,12 @@ func EliminateDeadCode(g *Graph) error {
 		return err
 	}
 
-	// Find all live nodes: start from OpOutput nodes and traverse backwards
-	// through inputs.
+	// Find all live nodes: start from OpOutput nodes and side-effect nodes,
+	// then traverse backwards through inputs.
 	live := make(map[NodeID]bool)
 	var stack []*Node
 	for _, n := range g.Nodes() {
-		if n.Op == OpOutput {
+		if n.Op == OpOutput || nodeHasSideEffect(n) {
 			live[n.ID] = true
 			stack = append(stack, n)
 		}

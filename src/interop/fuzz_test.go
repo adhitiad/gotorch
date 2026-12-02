@@ -1,6 +1,10 @@
 package interop
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/adhitiad/gotorch/src/dtype"
+)
 
 const fuzzParserMaxBytes = 8192
 
@@ -134,5 +138,87 @@ func FuzzParseONNX(f *testing.F) {
 		}
 		_ = model.InputsCopy()
 		_ = model.OutputsCopy()
+	})
+}
+
+func FuzzParseSafetensors(f *testing.F) {
+	f.Add([]byte(nil))
+	f.Add([]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01})
+	f.Add(make([]byte, 256))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if int64(len(data)) > DefaultSafetensorsLimits().MaxFileBytes {
+			return
+		}
+		file, err := ParseSafetensors(data, DefaultSafetensorsLimits())
+		if err != nil {
+			return
+		}
+		_ = file.Names()
+		_ = file.CustomMetadata()
+		for _, name := range file.Names() {
+			if _, err := file.Tensor(name); err != nil {
+				return
+			}
+		}
+	})
+}
+
+func FuzzValidateOperator(f *testing.F) {
+	f.Add("Add", int64(7), int64(1))
+	f.Add("", int64(0), int64(2))
+	f.Add("UnknownOp", int64(13), int64(3))
+
+	f.Fuzz(func(t *testing.T, name string, opset int64, value int64) {
+		if err := ValidateOperator(name, opset, dtype.DType(value)); err != nil {
+			return
+		}
+		entry, ok := LookupOperator(name, opset)
+		if !ok {
+			return
+		}
+		if err := entry.Validate(); err != nil {
+			t.Fatalf("Validate operator entry: %v", err)
+		}
+	})
+}
+
+func FuzzValidateDType(f *testing.F) {
+	f.Add("onnx", "FLOAT")
+	f.Add("safetensors", "F32")
+	f.Add("native", "float32")
+	f.Add("huggingface", "auto")
+	f.Add("", "")
+
+	f.Fuzz(func(t *testing.T, format string, name string) {
+		if err := ValidateDType(Format(format), name); err != nil {
+			return
+		}
+		entry, ok := LookupDType(Format(format), name)
+		if !ok {
+			return
+		}
+		if err := entry.Validate(); err != nil {
+			t.Fatalf("Validate dtype entry: %v", err)
+		}
+	})
+}
+
+func FuzzValidateHuggingFaceArchitecture(f *testing.F) {
+	f.Add("llama", "LlamaForCausalLM", int64(1))
+	f.Add("", "", int64(2))
+	f.Add("bert", "UnknownClass", int64(3))
+
+	f.Fuzz(func(t *testing.T, modelType, class string, value int64) {
+		if _, err := ValidateHuggingFaceArchitecture(modelType, class, dtype.DType(value)); err != nil {
+			return
+		}
+		entry, ok := LookupHuggingFaceArchitecture(modelType)
+		if !ok {
+			return
+		}
+		if err := entry.Validate(); err != nil {
+			t.Fatalf("Validate architecture entry: %v", err)
+		}
 	})
 }

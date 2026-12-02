@@ -268,3 +268,61 @@ func TestPoolConcurrentStress(t *testing.T) {
 
 var _ storage.Allocator = (*Pool)(nil)
 var _ storage.Storage = (*poolStorage)(nil)
+
+func TestPoolCloseIsIdempotent(t *testing.T) {
+	pool := mustPool(t, DefaultPoolConfig())
+	if err := pool.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestPoolHandleReleaseIsIdempotent(t *testing.T) {
+	pool := mustPool(t, DefaultPoolConfig())
+	handle, err := pool.Allocate(context.Background(), 32)
+	if err != nil {
+		t.Fatalf("Allocate: %v", err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := handle.Release(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("double Release: got %v", err)
+	}
+	if _, err := handle.Retain(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("Retain after Release: got %v", err)
+	}
+	if _, err := handle.ReadAt(make([]byte, 1), 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("ReadAt after Release: got %v", err)
+	}
+	if _, err := handle.WriteAt([]byte{1}, 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("WriteAt after Release: got %v", err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestPoolContextCancellationKeepsPoolClean(t *testing.T) {
+	pool := mustPool(t, PoolConfig{MaxCachedBytes: 1024, MaxTotalBytes: 4096})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := pool.Allocate(ctx, 64); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Allocate: got %v", err)
+	}
+	if stats := pool.Stats(); stats.ActiveBytes != 0 || stats.ActiveBuffers != 0 || stats.AllocatedBytes != 0 {
+		t.Fatalf("stats after canceled Allocate = %+v", stats)
+	}
+	handle, err := pool.Allocate(context.Background(), 64)
+	if err != nil {
+		t.Fatalf("Allocate after cancel: %v", err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

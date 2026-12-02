@@ -1,6 +1,6 @@
 # AGENTS.md — GoTorch Project Instructions
 
-These instructions are the repository-wide contract for every human or coding agent working in GoTorch. Read this file first, then read the local maintainer task checklist before selecting or implementing a task. More-specific nested `AGENTS.md` files may add rules but must not weaken these instructions.
+These instructions are the repository-wide contract for every human or coding agent working in GoTorch. Read this file first, then read the canonical checklists (`docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_2.md`) before selecting or implementing a task. More-specific nested `AGENTS.md` files may add rules but must not weaken these instructions.
 
 ## 1. Project identity and architecture
 
@@ -10,7 +10,7 @@ These instructions are the repository-wide contract for every human or coding ag
 - **Distributed by design:** distributed contracts are first-class; ordinary local operations must not incur network overhead.
 - Platforms: **Windows AMD64 primary**; Linux AMD64 and Linux ARM64 compatibility.
 - No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core.
-- Do not claim a capability is implemented merely because an interface, package, config entry or document exists. For implementation status, use the local maintainer task checklist as the canonical source.
+- Do not claim a capability is implemented merely because an interface, package, config entry or document exists. For implementation status, use `docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_2.md` as canonical sources.
 
 ## 2. Canonical task and instruction sources
 
@@ -19,13 +19,14 @@ For agent-specific discovery paths and first-run setup, see the local maintainer
 Read in this order:
 
 1. `AGENTS.md` (this file).
-2. The local maintainer task checklist — canonical task IDs, dependencies, checklists and acceptance criteria.
-3. The relevant published documents under `docs/public/` and `docs/README.md`.
-4. Relevant `.agent/rules/*.md`.
-5. The matching portable skill under `.agents/skills/<skill>/SKILL.md`.
-6. Related workflows/templates under `.agent/`.
+2. `docs/internal/planning/TASK.md` — canonical phase/task checklist with task IDs, dependencies, checklists and acceptance criteria (P0–P17).
+3. `docs/internal/planning/TASK_2.md` — canonical detailed engineering checklist for cross-subsystem and subsystem gap closure. Items here are canonical technical gaps; when an item maps to a `TASK.md` task ID, record that mapping and keep statuses consistent.
+4. The relevant published documents under `docs/public/` and `docs/README.md`.
+5. Relevant `.agent/rules/*.md`.
+6. The matching portable skill under `.agents/skills/<skill>/SKILL.md`.
+7. Related workflows/templates under `.agent/`.
 
-Do not create a competing roadmap or maintain duplicate task statuses in other files. When scope/status changes, update the local maintainer task checklist in the same commit. The local off-task log records work that has no task ID in that checklist; it is not a second roadmap and never carries task status.
+Do not create a competing roadmap or maintain duplicate task statuses outside `TASK.md` and `TASK_2.md`. When scope/status changes, update the relevant canonical checklist(s) in the same change. `docs/internal/process/off-task.md` records work that has no task ID in `TASK.md` and no applicable item in `TASK_2.md`; it is an event log, not a roadmap and never carries task status.
 
 ## 3. Repository layout — mandatory
 
@@ -39,20 +40,22 @@ Do not create a competing roadmap or maintain duplicate task statuses in other f
 - Do not create empty future-phase directories. Create a package when a real implementation task owns it.
 - Go test fixtures belong in the relevant package's `testdata/` directory.
 
-The repository layout and task plan are described in the local maintainer task checklist.
+The repository layout and task plan are described in the canonical checklists (`docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_2.md`).
 
 ## 4. Task execution protocol
 
-- Select one unchecked task ID from the local maintainer task checklist; verify its dependencies first.
+- Before starting work, classify it: **TASK.md** (canonical task ID Pxx-yyy), **TASK_2.md** (canonical detailed engineering item), or **off-task** (neither). If it maps to TASK.md, prefer the TASK.md ID; if it only maps to TASK_2, track it in TASK_2; if neither, log as off-task.
+- Select one unchecked task/item from `TASK.md` or `TASK_2.md`; verify dependencies first.
 - Check existing issues and repository state before changing files. Do not duplicate another agent's active task.
 - Do not run `git commit` or `git push` until the repository owner explicitly instructs it in the current conversation. Prepare and verify changes locally first.
 - When instructed, commit and push only to `main`. Do not commit or push to `adhitiad_gpt`, feature branches or any other branch.
 - Never force-push, rewrite history or overwrite other agent work.
-- Keep changes scoped to the selected task. State public API, numerical, memory, concurrency, portability and security impacts.
-- Update tests, published documentation and the checklist with implementation changes.
-- Mark the matching checkbox in the local maintainer task checklist complete in the same change, and only after the relevant implementation and verification pass. An in-progress task stays unchecked.
-- If completed work does not map to any task ID in the local maintainer task checklist, record it in the local off-task log with scope, files, verification and status. Never invent a task ID or duplicate task status there.
-- Report exact paths, commit, commands, results, limitations and next unblocked task.
+- Keep changes scoped to the selected task/item. State public API, numerical, memory, concurrency, portability and security impacts.
+- Update tests, published documentation and the relevant canonical checklist(s) with implementation changes.
+- Mark the matching checkbox in `TASK.md` and/or `TASK_2.md` complete in the same change, and only after the relevant implementation and verification pass. An in-progress task remains unchecked.
+- If completed work does not map to any task ID in `TASK.md` or any applicable item in `TASK_2.md`, record it in `docs/internal/process/off-task.md` with scope, files, verification and status. Never invent task IDs or duplicate task status there.
+- When reporting, state classification: `Kanonik TASK.md: ... / TASK_2.md: ... / Off-task: ...`.
+- Report exact paths, commit, commands, results, limitations and next unblocked task/item.
 
 ### Language policy
 
@@ -96,4 +99,4 @@ GOOS=linux GOARCH=arm64 go build ./...
 
 ## 7. Definition of done
 
-A task is not done because code compiles once. Implementation, tests, docs, API impact, platform compatibility and exact verification evidence must be accounted for. Report checks not run. A task is complete only when its checkboxes and exit gates in the local maintainer task checklist have been reviewed and satisfied.
+A task/item is not done because code compiles once. Implementation, tests, docs, API impact, platform compatibility and exact verification evidence must be accounted for. Report checks not run. A task/item is complete only when its checkboxes and exit gates in the relevant canonical checklist (`TASK.md` and/or `TASK_2.md`) have been reviewed and satisfied.

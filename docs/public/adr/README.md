@@ -15,6 +15,8 @@ This file is an index only. Each decision has a standalone record in this direct
 | [ADR-0009](0009-versioning-and-api-compatibility.md) | Versioning and public API compatibility | Semantic version tags; documented public surface; compatibility classes and change rules | Accepted |
 | [ADR-0010](0010-dependency-license-and-supply-chain-policy.md) | Dependency license and supply-chain policy | Recorded module allowlist, retained notices, hash verification and no local overrides | Accepted |
 | [ADR-0011](0011-opt-in-gpu-mixed-precision-and-tolerance-policy.md) | Opt-in GPU mixed precision and tolerance policy | Declarative supported dtype set, master weights rules and bounded tolerance policy | Accepted |
+| [ADR-0012](0012-opt-in-gpu-backend-selection.md) | Opt-in GPU backend selection and reference path | CUDA device identity as first target; gotorch_gpu build tag; explicit device config; capability declarations are metadata | Accepted |
+| [ADR-0013](0013-opt-in-tpu-npu-adapter-selection.md) | Opt-in TPU/NPU adapter selection and reference path | TPU/NPU device identity as targets; gotorch_tpu/gotorch_npu build tags; explicit device config; capability declarations are metadata | Accepted |
 
 ## ADR requirements
 

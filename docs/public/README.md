@@ -13,6 +13,7 @@ This directory contains documentation intended for publication. It describes shi
 - [Architecture review](guides/ARCHITECTURE_REVIEW.md)
 - [Core contracts](guides/CORE_CONTRACTS.md)
 - [CPU compute](guides/CPU_COMPUTE.md)
+- [Compiler IR and passes](guides/COMPILER.md)
 - [Optional GPU backend](guides/GPU_BACKEND.md)
 - [TPU adapter](guides/TPU_ADAPTER.md)
 - [NPU adapter](guides/NPU_ADAPTER.md)

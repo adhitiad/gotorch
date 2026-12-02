@@ -137,6 +137,218 @@ func TestReferenceRejectsInvalidShapesAndEmptyMean(t *testing.T) {
 	}
 }
 
+func TestReferenceEdgeCasesEmptyScalarZeroDim(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+
+	// Rank-0 scalar (one element) element-wise: add, sub, mul, div, neg.
+	scalarA := floatArg(t, []float64{3.5})
+	scalarB := floatArg(t, []float64{2.0})
+	scalarOut := outputArg(t)
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv} {
+		spec := KernelSpec{Operation: op, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+		if err := Run(ctx, backend, spec, Invocation{Inputs: []Argument{scalarA, scalarB}, Outputs: []Argument{scalarOut}}); err != nil {
+			t.Fatalf("%s scalar: %v", op, err)
+		}
+	}
+	negOut := outputArg(t)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpNeg, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{scalarA}, Outputs: []Argument{negOut}}); err != nil {
+		t.Fatalf("neg scalar: %v", err)
+	}
+
+	// Zero-sized dimension: [0, 3] has numel 0; element-wise ops are no-ops.
+	empty2D := floatArg(t, []float64{}, 0, 3)
+	empty2DB := floatArg(t, []float64{}, 0, 3)
+	empty2DOut := outputArg(t, 0, 3)
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv} {
+		spec := KernelSpec{Operation: op, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+		if err := Run(ctx, backend, spec, Invocation{Inputs: []Argument{empty2D, empty2DB}, Outputs: []Argument{empty2DOut}}); err != nil {
+			t.Fatalf("%s empty 2D: %v", op, err)
+		}
+	}
+
+	// Sum of empty tensor = 0.
+	emptySumOut := outputArg(t)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpSum, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{empty2D}, Outputs: []Argument{emptySumOut}}); err != nil {
+		t.Fatalf("sum empty: %v", err)
+	}
+	if got := readFixture(t, emptySumOut, 1)[0]; got != 0 {
+		t.Fatalf("sum empty=%v want 0", got)
+	}
+
+	// Mean of empty tensor must fail.
+	emptyMeanOut := outputArg(t)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpMean, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{empty2D}, Outputs: []Argument{emptyMeanOut}}); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("mean empty: %v, want ErrInvalidArgument", err)
+	}
+
+	// matmul with zero-sized inner dimension: [2,0] @ [0,3] = [2,3] zeros.
+	zeroInnerA := floatArg(t, []float64{}, 2, 0)
+	zeroInnerB := floatArg(t, []float64{}, 0, 3)
+	zeroInnerOut := outputArg(t, 2, 3)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpMatMul, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{zeroInnerA, zeroInnerB}, Outputs: []Argument{zeroInnerOut}}); err != nil {
+		t.Fatalf("matmul zero inner: %v", err)
+	}
+	zeroGot := readFixture(t, zeroInnerOut, 6)
+	for i, v := range zeroGot {
+		if v != 0 {
+			t.Fatalf("matmul zero inner[%d]=%v want 0", i, v)
+		}
+	}
+}
+
+func TestReferenceEdgeCasesShapeMismatchAndUnsupportedDType(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+
+	a3 := floatArg(t, []float64{1, 2, 3}, 3)
+	a4 := floatArg(t, []float64{1, 2, 3, 4}, 4)
+	out := outputArg(t, 3)
+
+	// Shape mismatch between two inputs: Supports returns false, Run maps to ErrUnsupportedBackend.
+	spec := KernelSpec{Operation: OpAdd, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+	if err := Run(ctx, backend, spec, Invocation{Inputs: []Argument{a3, a4}, Outputs: []Argument{out}}); !errors.Is(err, errs.ErrUnsupportedBackend) {
+		t.Fatalf("add shape mismatch: %v, want ErrUnsupportedBackend", err)
+	}
+
+	// Output shape must match input shape.
+	outWrong := outputArg(t, 4)
+	if err := Run(ctx, backend, spec, Invocation{Inputs: []Argument{a3, a3}, Outputs: []Argument{outWrong}}); !errors.Is(err, errs.ErrUnsupportedBackend) {
+		t.Fatalf("add output shape mismatch: %v, want ErrUnsupportedBackend", err)
+	}
+
+	// matmul inner dimension mismatch.
+	matA := floatArg(t, []float64{1, 2, 3, 4}, 2, 2)
+	matBad := floatArg(t, []float64{1, 2, 3, 4, 5, 6}, 3, 2)
+	matOut := outputArg(t, 2, 2)
+	specMM := KernelSpec{Operation: OpMatMul, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+	if err := Run(ctx, backend, specMM, Invocation{Inputs: []Argument{matA, matBad}, Outputs: []Argument{matOut}}); !errors.Is(err, errs.ErrUnsupportedBackend) {
+		t.Fatalf("matmul inner mismatch: %v, want ErrUnsupportedBackend", err)
+	}
+
+	// Unsupported dtype must be rejected everywhere.
+	sh, _ := shape.New(3)
+	intMeta, _ := tensor.NewMetadata(dtype.Int32, sh)
+	intSize, _ := intMeta.RequiredBytes()
+	intStorage, _ := storage.NewHeapAllocator().Allocate(ctx, intSize)
+	intArg := Argument{Metadata: intMeta, Storage: intStorage}
+	defer intStorage.Release()
+	intOut := Argument{Metadata: intMeta, Storage: intStorage}
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpSum, OpMean, OpMatMul} {
+		spec := KernelSpec{Operation: op, DType: dtype.Int32, Layout: tensor.LayoutContiguous}
+		if backend.Supports(spec, Invocation{Inputs: []Argument{intArg}, Outputs: []Argument{intOut}}) {
+			t.Fatalf("%s int32 unexpectedly supported", op)
+		}
+	}
+
+	// Bool is not differentiable/computable by reference.
+	boolMeta, _ := tensor.NewMetadata(dtype.Bool, sh)
+	boolSize, _ := boolMeta.RequiredBytes()
+	boolStorage, _ := storage.NewHeapAllocator().Allocate(ctx, boolSize)
+	boolArg := Argument{Metadata: boolMeta, Storage: boolStorage}
+	defer boolStorage.Release()
+	boolOut := Argument{Metadata: boolMeta, Storage: boolStorage}
+	if backend.Supports(KernelSpec{Operation: OpAdd, DType: dtype.Bool, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{boolArg, boolArg}, Outputs: []Argument{boolOut}}) {
+		t.Fatal("bool add unexpectedly supported")
+	}
+}
+
+func TestReferenceEdgeCasesNaNInf(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+
+	a := floatArg(t, []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0, 1}, 5)
+	b := floatArg(t, []float64{1, 2, 3, 4, 5}, 5)
+	out := outputArg(t, 5)
+
+	// NaN propagates through element-wise ops (binary ops use a and b; unary ops use only a).
+	binaryOps := []string{OpAdd, OpSub, OpMul, OpDiv}
+	unaryOps := []string{OpNeg, OpExp, OpLog, OpReLU}
+	for _, op := range binaryOps {
+		spec := KernelSpec{Operation: op, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+		if err := Run(ctx, backend, spec, Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{out}}); err != nil {
+			t.Fatalf("%s NaN input: %v", op, err)
+		}
+		got := readFixture(t, out, 5)
+		if !math.IsNaN(got[0]) {
+			t.Fatalf("%s index0: got=%v want NaN", op, got[0])
+		}
+	}
+	for _, op := range unaryOps {
+		spec := KernelSpec{Operation: op, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+		if err := Run(ctx, backend, spec, Invocation{Inputs: []Argument{a}, Outputs: []Argument{out}}); err != nil {
+			t.Fatalf("%s NaN input: %v", op, err)
+		}
+		got := readFixture(t, out, 5)
+		if !math.IsNaN(got[0]) {
+			t.Fatalf("%s index0: got=%v want NaN", op, got[0])
+		}
+	}
+
+	// Inf arithmetic follows IEEE-754.
+	infA := floatArg(t, []float64{math.Inf(1), math.Inf(-1)}, 2)
+	infB := floatArg(t, []float64{1, 2}, 2)
+	infOut := outputArg(t, 2)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpAdd, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{infA, infB}, Outputs: []Argument{infOut}}); err != nil {
+		t.Fatalf("add Inf: %v", err)
+	}
+	infGot := readFixture(t, infOut, 2)
+	if !math.IsInf(infGot[0], 1) || !math.IsInf(infGot[1], -1) {
+		t.Fatalf("add Inf=[%v %v] want [+Inf -Inf]", infGot[0], infGot[1])
+	}
+
+	// log of negative = NaN, log of zero = -Inf.
+	logA := floatArg(t, []float64{-1, 0, 1}, 3)
+	logOut := outputArg(t, 3)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpLog, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{logA}, Outputs: []Argument{logOut}}); err != nil {
+		t.Fatalf("log: %v", err)
+	}
+	logGot := readFixture(t, logOut, 3)
+	if !math.IsNaN(logGot[0]) {
+		t.Fatalf("log(-1)=%v want NaN", logGot[0])
+	}
+	if !math.IsInf(logGot[1], -1) {
+		t.Fatalf("log(0)=%v want -Inf", logGot[1])
+	}
+	if logGot[2] != 0 {
+		t.Fatalf("log(1)=%v want 0", logGot[2])
+	}
+}
+
+func TestReferenceReductionOrderDeterminism(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+
+	// Same values summed twice must be bitwise identical (deterministic order).
+	values := make([]float64, 1000)
+	for i := range values {
+		values[i] = (float64(i) - 500) * 1e-3
+	}
+	a := floatArg(t, values, 1000)
+	sum1 := outputArg(t)
+	sum2 := outputArg(t)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpSum, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{a}, Outputs: []Argument{sum1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, backend, KernelSpec{Operation: OpSum, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{a}, Outputs: []Argument{sum2}}); err != nil {
+		t.Fatal(err)
+	}
+	if got1, got2 := readFixture(t, sum1, 1)[0], readFixture(t, sum2, 1)[0]; got1 != got2 {
+		t.Fatalf("sum determinism: %v != %v", got1, got2)
+	}
+
+	// float64 accumulation for reduction preserves small values (not float32 rounding).
+	// At 1e8, float32 ULP is ~12 so adding 1 is lost; float64 ULP is ~2e-8 so 1 is kept.
+	large := floatArg(t, []float64{1e8, 1, -1e8}, 3)
+	largeOut := outputArg(t)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpSum, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{large}, Outputs: []Argument{largeOut}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFixture(t, largeOut, 1)[0]; got != 1 {
+		t.Fatalf("sum [1e8, 1, -1e8]=%v want 1 (float64 accumulation)", got)
+	}
+}
+
 func TestRegistryDispatchAndDuplicateNames(t *testing.T) {
 	registry := NewRegistry()
 	if err := registry.Register(NewReferenceCPUBackend()); err != nil {

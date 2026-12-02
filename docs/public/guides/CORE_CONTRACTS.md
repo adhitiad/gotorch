@@ -29,6 +29,19 @@ Strides are measured in elements. Negative strides are not accepted by the initi
 - `MarshalBinary` emits a versioned, little-endian logical snapshot. `UnmarshalBinary` validates magic, format version, dtype, dimensions, payload length and canonical Bool bytes before installing a new allocation; it requires a zero or closed receiver.
 - No raw backing slice or mutable storage handle is exposed by Tensor.
 
+## Broadcasting rules
+
+Broadcasting memungkinkan tensor dengan bentuk yang berbeda dioperasikan bersama tanpa menyalin data secara eksplisit. Aturan berikut digunakan untuk semua operasi bawaan GoTorch:
+
+- **Kompatibilitas shape:** Dua shape kompatibel jika, untuk setiap dimensi dari kanan ke kiri, ukuran masing-masing sama atau salah satunya bernilai 1. Dimensi yang hilang di sisi kiri diperlakukan sebagai 1.
+- **Hasil shape:** Dimensi output adalah maksimum dari ukuran masing-masing input pada setiap dimensi.
+- **Stride broadcast:** Dimensi dengan ukuran 1 pada input menerima stride 0, sehingga elemen yang sama dibaca berulang tanpa penyalinan data.
+- **Rank berbeda:** Tensor dengan rank lebih sedikit diperlakukan sebagai memiliki dimensi 1 di depan (kiri) hingga rank sama dengan input lain.
+- **Skalar:** Skalar (rank 0) dapat dibroadcast dengan tensor apapun; hasilnya memiliki shape tensor lainnya.
+- **Singleton dimension:** Dimensi dengan ukuran 1 dapat diperluas ke ukuran apa pun melalui stride 0.
+- **Backward broadcast (unbroadcast):** Saat backward melalui operasi yang mebroadcast, gradient dikurangi (sum) ke shape input asal. Dimensi yang di-broadcast di input (ukuran 1 yang diperluas) akan di-sum pada dimensi tersebut sehingga gradient cocok dengan shape input asli.
+- **Error broadcasting:** Shape yang tidak kompatibel menghasilkan `errs.ErrInvalidShape` tanpa alokasi output.
+
 ## Automatic differentiation
 
 - Each autograd.Tape owns an append-only graph, private snapshots of node values, and committed gradient buffers. Variables are immutable handles identified by Tape and node ID.
@@ -72,6 +85,16 @@ The reference implementation will define correctness. SIMD and BLAS/LAPACK imple
 ## Execution and lifecycle
 
 Long-running operations accept `context.Context`, use bounded resources, and honor cancellation at safe boundaries. Runtime components start in dependency order and stop in reverse order. A component whose `Start` fails is responsible for cleaning up its own partial startup; the manager rolls back components that had already started. Shutdown is best-effort across all components and reports joined errors.
+
+### Bagian operasi yang tidak dapat dibatalkan
+
+Beberapa panggilan native atau internal tidak dapat diinterupsi setelah dimulai. Bagian berikut tidak dapat dibatalkan dan harus diketahui oleh pemanggil:
+
+- Panggilan vendor BLAS/LAPACK (misalnya OpenBLAS SGEMM/DGEMM) yang berjalan tanpa interupsi saat vendor call aktif. Cancellation hanya diperiksa sebelum dan setelah panggilan vendor, tidak di tengah.
+- Pemetaan memori (mmap) dan operasi I/O sinkron yang sudah melangkah ke kernel OS.
+- Alokasi besar yang masih berlangsung dalam satu alokasi kontigu; cancellation hanya diperiksa sebelum alokasi dimulai.
+
+Jika operasi mencakup bagian non-cancellable, API harus mencatatnya secara eksplisit dan mengembalikan error (bukan panic) saat context sudah dibatalkan sebelum bagian tersebut dimulai. Output yang tertulis sebagian pada saat gagal harus dibuang atau ditimpa oleh pemanggil.
 
 ### Scheduler
 

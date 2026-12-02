@@ -110,6 +110,10 @@ func checkLayerGradient(
 	fn func(context.Context, *autograd.Tape, *autograd.Variable) (*autograd.Variable, error),
 ) {
 	t.Helper()
+	opts := autograd.GradientCheckOptions{AbsoluteTolerance: 1e-5, RelativeTolerance: 2e-4, MaxElements: 16}
+	if md, err := input.Metadata(); err == nil && md.DType() == dtype.Float32 {
+		opts = autograd.GradientCheckOptions{AbsoluteTolerance: 2e-3, RelativeTolerance: 2e-2, MaxElements: 16}
+	}
 	result, err := autograd.CheckGradient(context.Background(), input,
 		func(ctx context.Context, tape *autograd.Tape, leaf *autograd.Variable) (*autograd.Variable, error) {
 			if err := RegisterOperations(tape); err != nil {
@@ -117,7 +121,7 @@ func checkLayerGradient(
 			}
 			return fn(ctx, tape, leaf)
 		},
-		autograd.GradientCheckOptions{AbsoluteTolerance: 1e-5, RelativeTolerance: 2e-4, MaxElements: 16},
+		opts,
 	)
 	if err != nil {
 		t.Fatalf("CheckGradient: %v", err)

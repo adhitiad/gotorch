@@ -118,6 +118,29 @@ func (e *referenceExecutor) Execute(ctx context.Context, step *ExecutionStep, in
 		mulResult := eagerMul(inputVals[0], inputVals[1])
 		result = eagerMul(mulResult, inputVals[2])
 		outShape = inputShapes[0]
+	case OpType(FusedMatMulRelu):
+		if len(inputVals) != 2 {
+			return fmt.Errorf("%w: step %d op %q expects 2 inputs, got %d", errs.ErrInvalidArgument, step.ID, step.Op, len(inputVals))
+		}
+		if len(inputShapes[0]) < 2 || len(inputShapes[1]) < 2 {
+			return fmt.Errorf("%w: step %d op %q inputs must have rank >= 2", errs.ErrInvalidArgument, step.ID, step.Op)
+		}
+		aRows := inputShapes[0][len(inputShapes[0])-2]
+		aCols := inputShapes[0][len(inputShapes[0])-1]
+		bCols := inputShapes[1][len(inputShapes[1])-1]
+		matMulResult := eagerMatMul(inputVals[0], inputVals[1], int(aRows), int(aCols), int(bCols))
+		result = eagerRelu(matMulResult)
+		outShape = make([]int64, len(inputShapes[0]))
+		copy(outShape, inputShapes[0])
+		outShape[len(outShape)-1] = bCols
+	case OpType(FusedElementwiseChain):
+		if len(inputVals) != 3 {
+			return fmt.Errorf("%w: step %d op %q expects 3 inputs, got %d", errs.ErrInvalidArgument, step.ID, step.Op, len(inputVals))
+		}
+		// Elementwise chain: (a + b) * c
+		addResult := eagerAdd(inputVals[0], inputVals[1])
+		result = eagerMul(addResult, inputVals[2])
+		outShape = inputShapes[0]
 	default:
 		return fmt.Errorf("%w: step %d unknown op %q", errs.ErrInvalidArgument, step.ID, step.Op)
 	}

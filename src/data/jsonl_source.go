@@ -15,6 +15,12 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
+const (
+	maxJSONLLineBytes  = 1024 * 1024
+	maxJSONLFields     = 4096
+	maxJSONLFieldBytes = 256 * 1024
+)
+
 // JSONLSource membaca rekaman JSON yang dipisahkan baris (JSONL/NDJSON) dari
 // berkas atau pembaca. Setiap baris harus berupa objek JSON; kunci menjadi nama
 // field Sample. Sumber ini milik satu konsumen dan tidak aman untuk pemakaian
@@ -48,7 +54,7 @@ func NewJSONLSourceFromReader(r io.Reader) *JSONLSource {
 
 func newJSONLSourceFromReader(r io.Reader, file *os.File) *JSONLSource {
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024) // 64 KB awal, batas 1 MB per baris
+	scanner.Buffer(make([]byte, 64*1024), maxJSONLLineBytes) // 64 KB awal, batas 1 MB per baris
 	return &JSONLSource{
 		reader:  r,
 		scanner: scanner,
@@ -86,6 +92,17 @@ func (s *JSONLSource) Next(ctx context.Context) (Sample, error) {
 		var raw map[string]any
 		if err := json.Unmarshal([]byte(line), &raw); err != nil {
 			return Sample{}, fmt.Errorf("%w: jsonl line %d: %w", errs.ErrInvalidArgument, s.lineNo, err)
+		}
+		if len(raw) > maxJSONLFields {
+			return Sample{}, fmt.Errorf("%w: jsonl line %d exceeds field limit %d", errs.ErrInvalidArgument, s.lineNo, maxJSONLFields)
+		}
+		for k, v := range raw {
+			if len(k) > maxJSONLFieldBytes {
+				return Sample{}, fmt.Errorf("%w: jsonl line %d field name exceeds limit", errs.ErrInvalidArgument, s.lineNo)
+			}
+			if str, ok := v.(string); ok && len(str) > maxJSONLFieldBytes {
+				return Sample{}, fmt.Errorf("%w: jsonl line %d field %q exceeds string limit", errs.ErrInvalidArgument, s.lineNo, k)
+			}
 		}
 		return NewSample(raw)
 	}

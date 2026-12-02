@@ -23,6 +23,10 @@ const (
 	FusedAddAdd FusedOpType = "fused_add_add"
 	// FusedMulMul fuses Mul followed by Mul: (a * b) * c
 	FusedMulMul FusedOpType = "fused_mul_mul"
+	// FusedMatMulRelu fuses MatMul followed by Relu: relu(a @ b)
+	FusedMatMulRelu FusedOpType = "fused_matmul_relu"
+	// FusedElementwiseChain fuses a chain of elementwise ops
+	FusedElementwiseChain FusedOpType = "fused_elementwise_chain"
 )
 
 // FusedOp is a fused operation that combines two or more original ops.
@@ -32,18 +36,79 @@ type FusedOp struct {
 	Inputs []*Value // original input values
 }
 
+// FusionKind classifies an operator for fusion boundary decisions.
+type FusionKind uint8
+
+const (
+	// FusionKindElementwise is a pure elementwise op that can be freely fused.
+	FusionKindElementwise FusionKind = iota
+	// FusionKindActivation is an activation op that can follow elementwise/linear.
+	FusionKindActivation
+	// FusionKindLinear is a linear op (matmul) that can be followed by activation.
+	FusionKindLinear
+	// FusionKindReduction is a reduction op (sum, mean) that is a fusion boundary.
+	FusionKindReduction
+	// FusionKindTranspose is a layout-changing op that is a fusion boundary.
+	FusionKindTranspose
+	// FusionKindSync is a synchronization op that is a fusion boundary.
+	FusionKindSync
+	// FusionKindUnknown is an op with no defined fusion kind.
+	FusionKindUnknown
+)
+
+// FusionKindOf returns the fusion classification for an operator.
+func FusionKindOf(op OpType) FusionKind {
+	switch op {
+	case OpAdd, OpMul:
+		return FusionKindElementwise
+	case OpRelu:
+		return FusionKindActivation
+	case OpMatMul:
+		return FusionKindLinear
+	case OpOutput, OpPlaceholder, OpConstant:
+		return FusionKindUnknown
+	default:
+		return FusionKindUnknown
+	}
+}
+
+// IsFusionBoundary reports whether op is an op that must not be fused across.
+// Reduction, transpose, memory alias, and synchronization ops are boundaries:
+// their semantics depend on full tensor layout or cross-element communication,
+// so fusing them with adjacent ops would change observable behavior.
+func IsFusionBoundary(op OpType) bool {
+	switch op {
+	case OpRelu:
+		return false
+	case OpMatMul:
+		return false
+	case OpAdd, OpMul:
+		return false
+	default:
+		return true
+	}
+}
+
 // CanFuse reports whether op2 can be fused immediately after op1.
 // Legal fusion rules:
 //   - Add + Relu: relu(a + b) — output of Add is only consumed by Relu
 //   - Mul + Add: (a * b) + c — output of Mul is only consumed by Add
 //   - Add + Add: (a + b) + c — output of first Add is only consumed by second Add
 //   - Mul + Mul: (a * b) * c — output of first Mul is only consumed by second Mul
+//   - MatMul + Relu: relu(a @ b) — activation after linear
+//
+// Fusion never crosses a fusion boundary (reduction, transpose, sync).
 func CanFuse(op1, op2 OpType) bool {
+	if IsFusionBoundary(op1) || IsFusionBoundary(op2) {
+		return false
+	}
 	switch op1 {
 	case OpAdd:
-		return op2 == OpRelu || op2 == OpAdd
+		return op2 == OpRelu || op2 == OpAdd || op2 == OpMul
 	case OpMul:
 		return op2 == OpAdd || op2 == OpMul
+	case OpMatMul:
+		return op2 == OpRelu
 	case OpRelu, OpOutput, OpPlaceholder, OpConstant:
 		return false
 	default:
@@ -54,6 +119,7 @@ func CanFuse(op1, op2 OpType) bool {
 // CanFuseNode reports whether node2 can be fused immediately after node1.
 // A fusion is legal only if:
 //   - CanFuse(op1, op2) returns true
+//   - Neither node has side effects
 //   - The output of node1 is consumed only by node2
 //   - node1 and node2 have compatible dtypes
 func CanFuseNode(g *Graph, n1, n2 *Node) bool {
@@ -61,6 +127,10 @@ func CanFuseNode(g *Graph, n1, n2 *Node) bool {
 		return false
 	}
 	if !CanFuse(n1.Op, n2.Op) {
+		return false
+	}
+	// Side-effect nodes must not be fused.
+	if nodeHasSideEffect(n1) || nodeHasSideEffect(n2) {
 		return false
 	}
 
@@ -111,11 +181,22 @@ func (g *Graph) FuseNodes(n1, n2 *Node) (*Node, error) {
 		return nil, fmt.Errorf("%w: no fused op for %s + %s", errs.ErrInvalidArgument, n1.Op, n2.Op)
 	}
 
-	// Create fused node with inputs from n1
+	// Build fused inputs: n1's inputs plus n2's inputs that are not n1's output.
+	// n1's output is consumed only by n2 (checked by CanFuseNode), so it is an
+	// internal intermediate value and not exposed as a fused input.
+	fusedInputs := append([]*Value(nil), n1.Inputs...)
+	n1OutID := n1.Outputs[0].ID
+	for _, in := range n2.Inputs {
+		if in.ID != n1OutID {
+			fusedInputs = append(fusedInputs, in)
+		}
+	}
+
+	// Create fused node
 	fused := &Node{
 		ID:      g.nextNodeID,
 		Op:      OpType(fusedOp),
-		Inputs:  append([]*Value(nil), n1.Inputs...),
+		Inputs:  fusedInputs,
 		Outputs: []*Value{n2.Outputs[0]},
 		Attrs: map[string]any{
 			"fused_ops": []OpType{n1.Op, n2.Op},
@@ -191,12 +272,19 @@ func fusedOpType(op1, op2 OpType) string {
 		if op2 == OpAdd {
 			return string(FusedAddAdd)
 		}
+		if op2 == OpMul {
+			return string(FusedElementwiseChain)
+		}
 	case OpMul:
 		if op2 == OpAdd {
 			return string(FusedMulAdd)
 		}
 		if op2 == OpMul {
 			return string(FusedMulMul)
+		}
+	case OpMatMul:
+		if op2 == OpRelu {
+			return string(FusedMatMulRelu)
 		}
 	}
 	return ""

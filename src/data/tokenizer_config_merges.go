@@ -2,7 +2,6 @@ package data
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -12,7 +11,7 @@ import (
 // Baris yang dimulai dengan '#' (termasuk baris versi #version:) diabaikan.
 // Peringkat ditetapkan dari urutan baris (semakin awal, semakin rendah).
 func (c *TokenizerConfig) loadMergesTXT(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := readTokenizerConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("%w: cannot read %q: %w", errs.ErrInvalidArgument, path, err)
 	}

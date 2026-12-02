@@ -87,6 +87,19 @@ func TestWorkspaceCloseWithLiveHandle(t *testing.T) {
 	}
 }
 
+func TestWorkspaceCloseIsIdempotent(t *testing.T) {
+	workspace := NewWorkspace()
+	if _, err := workspace.Add("buf", 16); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if err := workspace.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := workspace.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
 func TestWorkspaceInvalidReceivers(t *testing.T) {
 	var workspace *Workspace
 	if _, err := workspace.Add("x", 8); !errors.Is(err, errs.ErrInvalidArgument) {

@@ -14,6 +14,11 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
+const (
+	maxCSVColumns    = 4096
+	maxCSVFieldBytes = 1024 * 1024
+)
+
 // CSVSource membaca berkas CSV dari baris pertama sebagai header (nama field)
 // dan baris berikutnya sebagai nilai field Sample. Sumber ini milik satu
 // konsumen dan tidak aman untuk pemakaian bersamaan tanpa kunci eksternal.
@@ -68,6 +73,12 @@ func newCSVSourceFromReader(r io.Reader, file *os.File) (*CSVSource, error) {
 		}
 		return nil, fmt.Errorf("%w: cannot read csv header: %w", errs.ErrInvalidArgument, err)
 	}
+	if len(header) > maxCSVColumns {
+		if file != nil {
+			file.Close()
+		}
+		return nil, fmt.Errorf("%w: csv header exceeds column limit %d", errs.ErrInvalidArgument, maxCSVColumns)
+	}
 	for i, h := range header {
 		header[i] = strings.TrimSpace(h)
 		if header[i] == "" {
@@ -75,6 +86,12 @@ func newCSVSourceFromReader(r io.Reader, file *os.File) (*CSVSource, error) {
 				file.Close()
 			}
 			return nil, fmt.Errorf("%w: empty csv header at column %d", errs.ErrInvalidArgument, i)
+		}
+		if len(header[i]) > maxCSVFieldBytes {
+			if file != nil {
+				file.Close()
+			}
+			return nil, fmt.Errorf("%w: csv header column %d exceeds size limit", errs.ErrInvalidArgument, i)
 		}
 	}
 	src.header = header
@@ -103,14 +120,20 @@ func (s *CSVSource) Next(ctx context.Context) (Sample, error) {
 		return Sample{}, fmt.Errorf("%w: csv read error: %w", errs.ErrInvalidArgument, err)
 	}
 	s.lineNo++
+	if len(record) > maxCSVColumns {
+		return Sample{}, fmt.Errorf("%w: csv line %d exceeds column limit %d", errs.ErrInvalidArgument, s.lineNo, maxCSVColumns)
+	}
 
 	fields := make(map[string]any, len(s.header))
 	for i, name := range s.header {
+		value := ""
 		if i < len(record) {
-			fields[name] = record[i]
-		} else {
-			fields[name] = ""
+			value = record[i]
 		}
+		if len(value) > maxCSVFieldBytes {
+			return Sample{}, fmt.Errorf("%w: csv line %d field %q exceeds size limit", errs.ErrInvalidArgument, s.lineNo, name)
+		}
+		fields[name] = value
 	}
 	return NewSample(fields)
 }

@@ -29,4 +29,11 @@ var (
 	ErrInvalidGraph                    = errors.New("gotorch: invalid graph")
 	ErrUnsupportedPlatform             = errors.New("gotorch: unsupported compute platform")
 	ErrCPUFeaturesUnavailable          = errors.New("gotorch: CPU feature snapshot unavailable")
+
+	// ErrResourceExhausted dikembalikan saat alokasi atau sumber daya melebihi batas yang ditetapkan
+	// (melampaui batas memori, antrian, atau payload). Complement ErrMemoryLimit di paket memory.
+	ErrResourceExhausted = errors.New("gotorch: resource exhausted")
+
+	// ErrInternal mencerminkan kegagalan internal framework yang bukan disebabkan input pengguna yang tidak valid.
+	ErrInternal = errors.New("gotorch: internal failure")
 )

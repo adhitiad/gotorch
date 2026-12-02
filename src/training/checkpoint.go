@@ -5,6 +5,7 @@ package training
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -24,6 +25,9 @@ const checkpointVersion uint32 = 2
 // maxCheckpointEntryBytes membatasi ukuran satu entri metadata untuk
 // mencegah alokasi berlebihan dari file yang bermusuhan.
 const maxCheckpointEntryBytes = 1 << 30
+
+// maxCheckpointFileBytes membatasi ukuran file checkpoint yang dibaca dari disk.
+const maxCheckpointFileBytes int64 = 256 << 20
 
 // Checkpoint adalah snapshot lengkap dari 상태 pelatihan: bobot model,
 // status optimizer, status scheduler, progres pelatihan (epoch/step),
@@ -185,8 +189,14 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 		offset += 8
 	}
 
+	if offset+4 > len(data) {
+		return errs.ErrInvalidSerialization
+	}
 	metadataCount := int(binary.LittleEndian.Uint32(data[offset:]))
 	offset += 4
+	if int64(metadataCount) > int64(len(data)-offset) {
+		return errs.ErrInvalidSerialization
+	}
 	metadata := make(map[string]string, metadataCount)
 	for index := 0; index < metadataCount; index++ {
 		name, next, err := decodeString(data, offset)
@@ -290,9 +300,24 @@ func (c *Checkpoint) Save(path string) error {
 
 // Load membaca checkpoint dari file dan memvalidasi formatnya.
 func Load(path string) (*Checkpoint, error) {
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > maxCheckpointFileBytes {
+		return nil, fmt.Errorf("%w: checkpoint file exceeds %d bytes", errs.ErrInvalidArgument, maxCheckpointFileBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxCheckpointFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxCheckpointFileBytes {
+		return nil, fmt.Errorf("%w: checkpoint file exceeds %d bytes", errs.ErrInvalidArgument, maxCheckpointFileBytes)
 	}
 	c := &Checkpoint{}
 	if err := c.UnmarshalBinary(data); err != nil {

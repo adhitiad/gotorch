@@ -62,6 +62,59 @@ The adapter requires the CBLAS GEMM symbols and OpenBLAS thread getter/setter sy
 
 CI compiles and tests the tagged adapter on Windows AMD64, Linux AMD64 and Linux ARM64 without requiring a native OpenBLAS installation; mock CBLAS functions exercise numerical parity and thread-budget behavior. The tagged build is also tested with `CGO_ENABLED=0` so the optional adapter does not introduce a CGo requirement. A real OpenBLAS library integration test remains environment-dependent.
 
+## Native boundary: BLAS/LAPACK and CGo
+
+### Explicitly called BLAS operations
+
+The OpenBLAS adapter calls exactly two CBLAS routines:
+
+- `cblas_sgemm` — rank-2 single-precision matrix multiplication (`OpMatMul`, `float32`)
+- `cblas_dgemm` — rank-2 double-precision matrix multiplication (`OpMatMul`, `float64`)
+
+No other BLAS or LAPACK routines are called. OpenBLAS is declared as `CoverageCPUExperimental` for `matmul` × `float32/float64` × `contiguous` only. Every other operation, dtype, and layout is unsupported by the adapter and falls back to the Pure Go reference.
+
+### Build tag, library loading, and symbol availability
+
+The native boundary is strictly opt-in:
+
+1. **Build tag**: `gotorch_blas` must be passed to `go build`/`go test`. Without it, `NewOpenBLASCPUBackend` returns `nil, nil` for an empty config and `ErrUnsupportedBackend` for any explicit path. On non-Linux/Windows (`!linux && !windows`), the backend is always unavailable regardless of build tag.
+2. **Library loading**: `loadOpenBLAS` uses `purego.Dlopen` (Linux) or `windows.LoadLibrary` (Windows) on the exact path from `GOTORCH_OPENBLAS_LIBRARY`. The library is never searched for implicitly.
+3. **Symbol availability**: Only `cblas_sgemm`, `cblas_dgemm`, `openblas_get_num_threads`, `openblas_set_num_threads`, and (`Linux`) `dlclose` / (`Windows`) `FreeLibrary` are resolved. Missing symbols produce an explicit constructor error.
+4. **Library location**: Configured exclusively through `GOTORCH_OPENBLAS_LIBRARY`. No hard-coded paths, no `LD_LIBRARY_PATH` inspection, no system directory search.
+
+### Library load failure and fallback policy
+
+- If `GOTORCH_OPENBLAS_LIBRARY` is unset, `DefaultOpenBLASConfig` returns an empty path and `NewOpenBLASCPUBackend` returns `nil, nil`. The registry skips it and falls back to the Pure Go reference backend.
+- If the path is set but the library cannot be loaded or symbols cannot be resolved, `NewOpenBLASCPUBackend` returns an explicit error wrapping the load/resolve failure. The registry does not silently select an uncontrolled native backend.
+- Fallback to the reference backend is always available and is the last backend in registration order.
+
+### LAPACK evaluation
+
+LAPACK is evaluated as separate work. GoTorch does not claim LAPACK support merely because OpenBLAS is installed. No LAPACK routine is part of the compute kernel contract. If LAPACK is added later, it must follow the same opt-in build tag, explicit library path, symbol resolution, and fallback policy as OpenBLAS.
+
+### CGo requirement, ABI, distribution, license, and platform limits
+
+- The OpenBLAS adapter uses `purego` (not `cgo`) for dynamic symbol resolution, so `CGO_ENABLED=0` builds work without any native dependency.
+- ABI compatibility: OpenBLAS must export standard CBLAS symbols (`cblas_sgemm`, `cblas_dgemm`) and thread getter/setter (`openblas_get_num_threads`, `openblas_set_num_threads`). Non-standard calling conventions are unsupported.
+- Distribution: the OpenBLAS shared library is not bundled with GoTorch. Operators must supply `GOTORCH_OPENBLAS_LIBRARY` pointing to a locally installed library.
+- License: OpenBLAS is BSD-like; operators must comply with its terms separately from GoTorch's license.
+- Platform limits: Linux AMD64, Linux ARM64, Windows AMD64. The adapter is built only with `gotorch_blas && (linux || windows)`.
+
+### Core CGO_ENABLED=0 path
+
+The GoTorch core compute path (`ReferenceCPUBackend`, `Scheduler`, dispatch registry) works with `CGO_ENABLED=0`. The OpenBLAS adapter is the only optional native component and is completely excluded when `gotorch_blas` is not set.
+
+### Native boundary testing
+
+- `TestOpenBLASRequiresOptInBuildTag` — backend disabled without `gotorch_blas` tag
+- `TestNativeBoundaryFallbackToReference` — dispatch falls back to reference when OpenBLAS unavailable
+- `TestNativeBoundaryNoCGoRequirement` — core path works without `GOTORCH_OPENBLAS_LIBRARY`
+- `TestNativeBoundarySymbolIsolation` — no symbol resolution attempted without build tag
+- `TestOpenBLASMatMulDifferentialAgainstReference` — numerical parity vs reference (build tag required)
+- `TestOpenBLASRejectsUnsupportedKernelAndCancellation` — unsupported ops and cancellation rejected
+- `TestOpenBLASZeroInnerDimensionWritesZeros` — zero-size matmul handled correctly
+- `BenchmarkCPUOpenBLASMatMul` — compile/run/memory benchmark (requires real library)
+
 ## Dispatch
 
 Dispatch considers CPU capabilities, dtype, layout, shape, alignment, and workload size. Each optimized kernel must declare what it supports and must have a tested scalar equivalent.

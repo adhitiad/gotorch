@@ -3,8 +3,8 @@ param(
     [string]$OutputDir = (Join-Path (Get-Location) 'benchmarks/local'),
     [string]$Benchtime = '200ms',
     [ValidateRange(1, 20)][int]$Count = 3,
-    [string]$Filter = 'Benchmark(CPUElementwise|CPUMatMulReference|PoolAllocateRelease|ArenaAllocateRelease|SubmitWait|ParallelFor|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy)',
-    [string]$NameFilter = '^Benchmark(ArenaAllocateRelease|PoolAllocateRelease/size=4096|CPUElementwise/(purego-reference|archsimd-cpu)/add/float32/contiguous/n=65536|CPUMatMulReference/float32/contiguous/n=(8|64)|SubmitWait/workers=4|ParallelFor/chunk=256|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy)$'
+    [string]$Filter = 'Benchmark(CPUElementwise|CPUMatMulReference|PoolAllocateRelease|ArenaAllocateRelease|SubmitWait|ParallelFor|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)',
+    [string]$NameFilter = '^Benchmark(ArenaAllocateRelease|PoolAllocateRelease/size=4096|CPUElementwise/(purego-reference|archsimd-cpu)/add/float32/contiguous/n=65536|CPUMatMulReference/float32/contiguous/n=(8|64)|SubmitWait/workers=4|ParallelFor/chunk=256|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)$'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,7 +57,7 @@ $packages = @(
     './src/data',
     './src/quantization'
 )
-$arguments = @('test', '-run=^$', '-bench', $Filter, '-benchtime', $Benchtime, '-count', "$Count", '-benchmem') + $packages
+$arguments = @('test', '-run=^$', '-bench', $Filter, '-benchtime', $Benchtime, '-count', "$Count", '-benchmem', '-cpuprofile', (Join-Path $output 'cpu.prof'), '-memprofile', (Join-Path $output 'mem.prof')) + $packages
 $rawPath = Join-Path $output 'benchmark.txt'
 & go @arguments 2>&1 | Tee-Object -FilePath $rawPath
 if ($LASTEXITCODE -ne 0) {

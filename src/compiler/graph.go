@@ -16,6 +16,14 @@ import (
 
 const maxGraphID = int64(^uint64(0) >> 1)
 
+// IRVersion is the current compiler graph IR schema version. It must be bumped
+// when serialized/compatible IR semantics change.
+const IRVersion = 1
+
+// AttrSideEffect marks a node as having side effects. Such nodes must not be
+// removed or reordered by optimization passes.
+const AttrSideEffect = "side_effect"
+
 var nextGraphID atomic.Int64
 
 func newGraphID() GraphID {
@@ -95,6 +103,72 @@ func (g *Graph) GraphID() GraphID {
 	return g.graphID
 }
 
+// Clone returns a deep copy of g. The clone shares no mutable state with g:
+// values, nodes, orders, attributes, and constant values are all copied. Node
+// and value IDs are preserved so references remain valid within the clone.
+//
+// Clone is used to preserve the eager/reference (unoptimized) graph before
+// running an optimization pipeline, enabling correctness comparison between
+// the reference and compiled execution paths.
+func (g *Graph) Clone() (*Graph, error) {
+	if g == nil {
+		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
+	}
+	clone := &Graph{
+		graphID:     g.graphID,
+		name:        g.name,
+		nodes:       make(map[NodeID]*Node, len(g.nodes)),
+		values:      make(map[ValueID]*Value, len(g.values)),
+		nodeOrder:   append([]NodeID(nil), g.nodeOrder...),
+		valueOrder:  append([]ValueID(nil), g.valueOrder...),
+		nextNodeID:  g.nextNodeID,
+		nextValueID: g.nextValueID,
+	}
+	if g.constantValues != nil {
+		clone.constantValues = make(map[ValueID][]float64, len(g.constantValues))
+		for id, data := range g.constantValues {
+			clone.constantValues[id] = append([]float64(nil), data...)
+		}
+	}
+	for _, v := range g.values {
+		cv := &Value{
+			ID:     v.ID,
+			DType:  v.DType,
+			Shape:  append([]int64(nil), v.Shape...),
+			Device: v.Device,
+			From:   nil,
+		}
+		clone.values[v.ID] = cv
+	}
+	for _, n := range g.nodes {
+		cn := &Node{
+			ID:      n.ID,
+			Op:      n.Op,
+			Inputs:  nil,
+			Outputs: nil,
+			Attrs:   make(map[string]any, len(n.Attrs)),
+		}
+		for k, val := range n.Attrs {
+			cn.Attrs[k] = val
+		}
+		clone.nodes[n.ID] = cn
+	}
+	for _, n := range g.nodes {
+		cn := clone.nodes[n.ID]
+		cn.Inputs = make([]*Value, 0, len(n.Inputs))
+		for _, in := range n.Inputs {
+			cn.Inputs = append(cn.Inputs, clone.values[in.ID])
+		}
+		cn.Outputs = make([]*Value, 0, len(n.Outputs))
+		for _, out := range n.Outputs {
+			cv := clone.values[out.ID]
+			cn.Outputs = append(cn.Outputs, cv)
+			cv.From = cn
+		}
+	}
+	return clone, nil
+}
+
 // NewGraph creates an empty graph with the given name. Graph IDs are assigned
 // per process; zero is reserved for a nil graph.
 func NewGraph(name string) *Graph {
@@ -126,8 +200,11 @@ func (g *Graph) AddValue(dType dtype.DType, shape []int64) (*Value, error) {
 	}
 	for _, dim := range shape {
 		if dim < 0 {
-			return nil, fmt.Errorf("%w: value %d has negative dimension %d", errs.ErrInvalidArgument, g.nextValueID, dim)
+			return nil, fmt.Errorf("%w: value %d has dynamic/negative dimension %d; dynamic shape not supported", errs.ErrInvalidArgument, g.nextValueID, dim)
 		}
+	}
+	if _, err := valueNumel(shape); err != nil {
+		return nil, fmt.Errorf("%w: value %d: %v", errs.ErrInvalidArgument, g.nextValueID, err)
 	}
 	return g.addValueUnchecked(dType, shape), nil
 }
@@ -236,52 +313,61 @@ func nodeProducesValue(n *Node, value *Value) bool {
 }
 
 // Validate checks graph consistency: all node inputs reference existing
-// values, all values are produced by at most one node, and the graph is a
-// DAG (no cycles).
+// values, all values are produced by at most one node, value shapes/dtypes are
+// safe (no negative dims, no numel overflow), and the graph is a DAG (no cycles).
+// Errors include node/operator IDs and never include tensor data.
 func (g *Graph) Validate() error {
 	if g == nil {
 		return fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
 	}
-	// Check for duplicate IDs in insertion order.
 	if len(g.nodeOrder) != len(g.nodes) {
 		return errs.ErrDuplicateNodeID
 	}
 	if len(g.valueOrder) != len(g.values) {
 		return errs.ErrDuplicateValueID
 	}
-	// Check inputs reference existing values.
+	for _, v := range g.Values() {
+		if err := validateValueShape(v); err != nil {
+			return err
+		}
+	}
 	for _, n := range g.Nodes() {
 		if n == nil {
 			return fmt.Errorf("%w: graph contains a nil node", errs.ErrInvalidGraph)
 		}
+		if n.Op == "" {
+			return fmt.Errorf("%w: node %d has empty op type", errs.ErrInvalidArgument, n.ID)
+		}
 		for _, in := range n.Inputs {
 			if in == nil {
-				return fmt.Errorf("%w: node %d has nil input", errs.ErrInvalidGraph, n.ID)
+				return fmt.Errorf("%w: node %d (%s) has nil input", errs.ErrInvalidGraph, n.ID, n.Op)
 			}
 			registered, ok := g.values[in.ID]
 			if !ok || registered != in {
-				return fmt.Errorf("%w: node %d input %d references unknown value", errs.ErrInvalidArgument, n.ID, in.ID)
+				return fmt.Errorf("%w: node %d (%s) input %d references unknown value", errs.ErrInvalidArgument, n.ID, n.Op, in.ID)
+			}
+		}
+		if len(n.Outputs) == 0 {
+			return fmt.Errorf("%w: node %d (%s) has no outputs", errs.ErrInvalidGraph, n.ID, n.Op)
+		}
+		for _, out := range n.Outputs {
+			if out == nil {
+				return fmt.Errorf("%w: node %d (%s) has nil output", errs.ErrInvalidGraph, n.ID, n.Op)
+			}
+			if registered, ok := g.values[out.ID]; !ok || registered != out {
+				return fmt.Errorf("%w: node %d (%s) output %d is not registered", errs.ErrInvalidGraph, n.ID, n.Op, out.ID)
 			}
 		}
 	}
-	// Check each value is produced by at most one node.
 	produced := make(map[ValueID]NodeID)
 	for _, n := range g.Nodes() {
 		for _, out := range n.Outputs {
-			if out == nil {
-				return fmt.Errorf("%w: node %d has nil output", errs.ErrInvalidGraph, n.ID)
-			}
-			if registered, ok := g.values[out.ID]; !ok || registered != out {
-				return fmt.Errorf("%w: node %d output %d is not registered", errs.ErrInvalidGraph, n.ID, out.ID)
-			}
 			if prev, ok := produced[out.ID]; ok {
 				return fmt.Errorf("%w: value %d produced by both node %d and node %d", errs.ErrInvalidGraph, out.ID, prev, n.ID)
 			}
 			produced[out.ID] = n.ID
 		}
 	}
-	// Detect cycles via DFS.
-	// state: 0=unvisited, 1=visiting, 2=visited
 	state := make(map[NodeID]int, len(g.nodes))
 	var visit func(n *Node) error
 	visit = func(n *Node) error {
@@ -292,18 +378,18 @@ func (g *Graph) Validate() error {
 			}
 			producer, ok := g.nodes[in.From.ID]
 			if !ok || producer != in.From {
-				return fmt.Errorf("%w: node %d input %d references unknown producer %d", errs.ErrInvalidGraph, n.ID, in.ID, in.From.ID)
+				return fmt.Errorf("%w: node %d (%s) input %d references unknown producer %d", errs.ErrInvalidGraph, n.ID, n.Op, in.ID, in.From.ID)
 			}
 			switch state[in.From.ID] {
 			case 1:
-				return fmt.Errorf("%w: cycle detected through node %d", errs.ErrGraphCycle, in.From.ID)
+				return fmt.Errorf("%w: cycle detected through node %d (%s)", errs.ErrGraphCycle, in.From.ID, in.From.Op)
 			case 0:
 				if err := visit(in.From); err != nil {
 					return err
 				}
 			}
 			if !nodeProducesValue(producer, in) {
-				return fmt.Errorf("%w: node %d input %d references unknown producer %d", errs.ErrInvalidGraph, n.ID, in.ID, in.From.ID)
+				return fmt.Errorf("%w: node %d (%s) input %d references unknown producer %d", errs.ErrInvalidGraph, n.ID, n.Op, in.ID, in.From.ID)
 			}
 		}
 		state[n.ID] = 2
@@ -333,4 +419,46 @@ func (g *Graph) SortedValueIDs() []ValueID {
 	out = append(out, g.valueOrder...)
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
+}
+
+// valueNumel returns the number of elements for a shape, checking overflow.
+func valueNumel(shape []int64) (int64, error) {
+	n := int64(1)
+	for _, d := range shape {
+		if d < 0 {
+			return 0, fmt.Errorf("%w: negative dimension %d", errs.ErrInvalidShape, d)
+		}
+		if d == 0 {
+			n = 0
+			continue
+		}
+		if n > 0 && d > (1<<63-1)/n {
+			return 0, fmt.Errorf("%w: shape %v overflows int64 element count", errs.ErrShapeOverflow, shape)
+		}
+		n *= d
+	}
+	return n, nil
+}
+
+// validateValueShape checks dtype/shape basics and overflow for a value.
+func validateValueShape(v *Value) error {
+	if v == nil {
+		return fmt.Errorf("%w: nil value", errs.ErrInvalidGraph)
+	}
+	if v.DType != dtype.Invalid {
+		if _, err := v.DType.Size(); err != nil {
+			return fmt.Errorf("%w: value %d has invalid dtype %v", errs.ErrInvalidArgument, v.ID, v.DType)
+		}
+	}
+	for _, d := range v.Shape {
+		if d < 0 {
+			return fmt.Errorf("%w: value %d has negative dimension %d", errs.ErrInvalidShape, v.ID, d)
+		}
+	}
+	if len(v.Shape) > 0 {
+		if _, err := valueNumel(v.Shape); err != nil {
+			return fmt.Errorf("%w: value %d: %v", errs.ErrInvalidShape, v.ID, err)
+		}
+	}
+	return nil
 }

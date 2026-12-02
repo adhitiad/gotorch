@@ -311,3 +311,23 @@ func TestONNXLimitsValidation(t *testing.T) {
 		t.Fatalf("inconsistent limits error = %v", err)
 	}
 }
+
+func TestONNXModelCloseIsIdempotentAndUseAfterClose(t *testing.T) {
+	model, err := ParseONNX(simpleONNXModel(), DefaultONNXLimits())
+	if err != nil {
+		t.Fatalf("ParseONNX: %v", err)
+	}
+	name := model.InitializerNames()[0]
+	if _, err := model.Initializer(name); err != nil {
+		t.Fatalf("Initializer before close: %v", err)
+	}
+	if err := model.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := model.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	if _, err := model.Initializer(name); err == nil {
+		t.Fatal("Initializer after close should fail")
+	}
+}

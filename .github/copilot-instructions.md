@@ -3,10 +3,10 @@
 Follow the same repository-wide contract as every other coding agent:
 
 1. Read the root [`AGENTS.md`](../AGENTS.md).
-2. Read the local maintainer task checklist and select one unchecked task ID whose dependencies are complete.
+2. Read `docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_2.md`, then select one unchecked task/item whose dependencies are complete.
 3. Read the relevant rules in [`.agent/rules/`](../.agent/rules/) and skill in [`.agents/skills/`](../.agents/skills/).
 4. Put reusable Go code under `src/`, executables under `cmd/`, and application composition under `app/`. Preserve the root `gotorch.go` facade.
-5. Update tests, documentation and the matching checklist. Do not mark work complete before verification.
-6. Do not push to `main` unless explicitly authorized by the repository owner.
+5. Update tests, documentation and the relevant canonical checklist(s). Do not mark work complete before verification.
+6. Do not commit/push until explicitly authorized by the repository owner; when instructed, push only to `main`.
 
-`AGENTS.md` and the local maintainer task checklist are the authoritative instruction and task sources; do not create a separate Copilot roadmap.
+`AGENTS.md`, `TASK.md`, and `TASK_2.md` are the authoritative instruction and task sources; do not create a separate Copilot roadmap.

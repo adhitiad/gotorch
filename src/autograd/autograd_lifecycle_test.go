@@ -117,7 +117,7 @@ func TestTapeRejectsMutationAndCloseDuringBackward(t *testing.T) {
 }
 
 func TestElementwiseOperationsRejectBroadcastShapes(t *testing.T) {
-	inputA, _ := tensor.From([]float32{1, 2}, 2)
+	inputA, _ := tensor.From([]float32{1, 2, 3, 4, 5, 6}, 2, 3)
 	defer inputA.Close()
 	inputB, _ := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
 	defer inputB.Close()
@@ -133,6 +133,55 @@ func TestElementwiseOperationsRejectBroadcastShapes(t *testing.T) {
 	}
 	if _, err := tape.Add(a, b); !errors.Is(err, errs.ErrGradientShapeMismatch) {
 		t.Fatalf("Add shape mismatch = %v", err)
+	}
+}
+
+func TestElementwiseOperationsAcceptBroadcastShapes(t *testing.T) {
+	inputA, _ := tensor.From([]float64{1, 2}, 2)
+	defer inputA.Close()
+	inputB, _ := tensor.From([]float64{1, 2, 3, 4, 5, 6}, 3, 2)
+	defer inputB.Close()
+	tape := NewTape()
+	defer tape.Close()
+	a, err := tape.NewVariable(inputA, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := tape.NewVariable(inputB, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := tape.Add(a, b)
+	if err != nil {
+		t.Fatalf("Add broadcast = %v", err)
+	}
+	v, err := y.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	got, err := tensor.Read[float64](v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []float64{2, 4, 4, 6, 6, 8}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("broadcast add = %v, want %v", got, want)
+		}
+	}
+	loss, _ := tape.Sum(y)
+	if err := tape.Backward(context.Background(), loss); err != nil {
+		t.Fatal(err)
+	}
+	ga, _ := a.Grad()
+	defer ga.Close()
+	gav, _ := tensor.Read[float64](ga)
+	// a is broadcast across rows: each row gets sum of column grads = [3, 3]
+	for i := range gav {
+		if gav[i] != 3 {
+			t.Fatalf("broadcast grad a = %v, want [3 3]", gav)
+		}
 	}
 }
 

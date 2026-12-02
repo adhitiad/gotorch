@@ -3,7 +3,6 @@ package data
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -13,7 +12,7 @@ import (
 // peta sederhana {"token": id, ...} atau objek dengan kunci "vocab" yang berisi
 // peta token -> ID.
 func (c *TokenizerConfig) loadVocabJSON(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := readTokenizerConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("%w: cannot read %q: %w", errs.ErrInvalidArgument, path, err)
 	}
@@ -49,7 +48,7 @@ func (c *TokenizerConfig) loadVocabJSON(path string) error {
 // ID ditetapkan dari nomor baris dimulai dari 0. Baris kosong dan baris yang
 // dimulai dengan '#' diabaikan.
 func (c *TokenizerConfig) loadVocabTXT(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := readTokenizerConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("%w: cannot read %q: %w", errs.ErrInvalidArgument, path, err)
 	}

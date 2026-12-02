@@ -12,8 +12,10 @@ func TestNewMemoryPlan(t *testing.T) {
 	in2, _ := g.AddValue(dtype.Float32, []int64{2, 3})
 	n1, _ := g.AddNode(OpAdd, in1, in2)
 	n1.Outputs[0].DType = dtype.Float32
+	n1.Outputs[0].Shape = []int64{2, 3}
 	n2, _ := g.AddNode(OpMul, n1.Outputs[0], in2)
 	n2.Outputs[0].DType = dtype.Float32
+	n2.Outputs[0].Shape = []int64{2, 3}
 
 	selector := NewKernelSelector(nil)
 	plan, err := NewExecutionPlan(g, selector, 4)
@@ -36,8 +38,10 @@ func TestMemoryPlanAllocatorID(t *testing.T) {
 	in2, _ := g.AddValue(dtype.Float32, []int64{2})
 	n1, _ := g.AddNode(OpAdd, in1, in2)
 	n1.Outputs[0].DType = dtype.Float32
+	n1.Outputs[0].Shape = []int64{2}
 	n2, _ := g.AddNode(OpAdd, n1.Outputs[0], in2)
 	n2.Outputs[0].DType = dtype.Float32
+	n2.Outputs[0].Shape = []int64{2}
 
 	selector := NewKernelSelector(nil)
 	plan, err := NewExecutionPlan(g, selector, 4)
@@ -64,8 +68,10 @@ func TestMemoryPlanLiveRange(t *testing.T) {
 	in2, _ := g.AddValue(dtype.Float32, []int64{2})
 	n1, _ := g.AddNode(OpAdd, in1, in2)
 	n1.Outputs[0].DType = dtype.Float32
+	n1.Outputs[0].Shape = []int64{2}
 	n2, _ := g.AddNode(OpAdd, n1.Outputs[0], in2)
 	n2.Outputs[0].DType = dtype.Float32
+	n2.Outputs[0].Shape = []int64{2}
 
 	selector := NewKernelSelector(nil)
 	plan, err := NewExecutionPlan(g, selector, 4)

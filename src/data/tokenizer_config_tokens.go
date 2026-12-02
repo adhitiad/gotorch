@@ -3,7 +3,6 @@ package data
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -12,7 +11,7 @@ import (
 // daftar objek [{"id": 1, "content": "<token>", ...}, ...] atau peta
 // {"<token>": id, ...}.
 func (c *TokenizerConfig) loadAddedTokensJSON(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := readTokenizerConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("%w: cannot read %q: %w", errs.ErrInvalidArgument, path, err)
 	}
@@ -44,7 +43,7 @@ func (c *TokenizerConfig) loadAddedTokensJSON(path string) error {
 // loadSpecialTokensMapJSON memuat berkas peta special token. Format: peta nama
 // special token -> string token, mis. {"bos_token": "[BOS]", "eos_token": "[EOS]"}.
 func (c *TokenizerConfig) loadSpecialTokensMapJSON(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := readTokenizerConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("%w: cannot read %q: %w", errs.ErrInvalidArgument, path, err)
 	}
@@ -73,7 +72,7 @@ func (c *TokenizerConfig) loadSpecialTokensMapJSON(path string) error {
 // diekstrak special_tokens_map jika tersedia. Bidang lainnya diabaikan untuk
 // saat ini (boleh diperluas nanti).
 func (c *TokenizerConfig) loadTokenizerConfigJSON(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := readTokenizerConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("%w: cannot read %q: %w", errs.ErrInvalidArgument, path, err)
 	}

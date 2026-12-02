@@ -206,3 +206,67 @@ func TestConstantFoldThenFuse(t *testing.T) {
 		t.Fatal("output node should remain")
 	}
 }
+
+func TestFusionBoundaries(t *testing.T) {
+	// Reduction, transpose, and unknown ops should not be fusible.
+	boundaryOps := []OpType{
+		OpType("sum"), OpType("mean"), OpType("sum_axis"),
+		OpType("transpose"), OpType("reshape"),
+	}
+	for _, op := range boundaryOps {
+		if CanFuse(OpAdd, op) {
+			t.Fatalf("Add + %v should not be fusible (fusion boundary)", op)
+		}
+		if CanFuse(op, OpRelu) {
+			t.Fatalf("%v + Relu should not be fusible (fusion boundary)", op)
+		}
+		if FusionKindOf(op) == FusionKindElementwise || FusionKindOf(op) == FusionKindActivation {
+			t.Fatalf("%v should not be elementwise/activation fusion kind", op)
+		}
+	}
+	// Elementwise and activation are not boundaries.
+	if IsFusionBoundary(OpAdd) {
+		t.Fatal("Add should not be a fusion boundary")
+	}
+	if IsFusionBoundary(OpMul) {
+		t.Fatal("Mul should not be a fusion boundary")
+	}
+	if IsFusionBoundary(OpRelu) {
+		t.Fatal("Relu should not be a fusion boundary")
+	}
+	if IsFusionBoundary(OpMatMul) {
+		t.Fatal("MatMul should not be a fusion boundary")
+	}
+}
+
+func TestMatMulReluFusion(t *testing.T) {
+	if !CanFuse(OpMatMul, OpRelu) {
+		t.Fatal("MatMul + Relu should be fusible")
+	}
+	if fusedOpType(OpMatMul, OpRelu) != string(FusedMatMulRelu) {
+		t.Fatalf("MatMul + Relu = %v, want %s", fusedOpType(OpMatMul, OpRelu), FusedMatMulRelu)
+	}
+}
+
+func TestFusionElementwiseChain(t *testing.T) {
+	// Add + Mul should be fusible (elementwise chain).
+	if !CanFuse(OpAdd, OpMul) {
+		t.Fatal("Add + Mul should be fusible (elementwise chain)")
+	}
+	if fusedOpType(OpAdd, OpMul) == "" {
+		t.Fatal("Add + Mul should have a fused op type")
+	}
+}
+
+func TestFusionPreservesSideEffect(t *testing.T) {
+	g := NewGraph("fuse-side-effect")
+	in1, _ := g.AddValue(dtype.Float32, []int64{2})
+	in2, _ := g.AddValue(dtype.Float32, []int64{2})
+	n1, _ := g.AddNode(OpAdd, in1, in2)
+	n2, _ := g.AddNode(OpRelu, n1.Outputs[0])
+	n1.Attrs[AttrSideEffect] = true
+
+	if CanFuseNode(g, n1, n2) {
+		t.Fatal("side-effect node should not be fusible")
+	}
+}

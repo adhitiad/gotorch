@@ -9,12 +9,12 @@ This API provides:
 - An append-only reverse-mode graph (Tape) and immutable Variable handles.
 - requiresGrad state for input and derived variables.
 - Reverse-mode vector-Jacobian products, gradient accumulation and ZeroGrad.
-- Built-in differentiable Add, Mul and all-elements Sum for float32/float64.
+- Built-in differentiable Add, Sub, Mul, Div, Neg, Exp, Log, Sum, Mean, SumAxis, MeanAxis, SumAxes, and MeanAxes for float32/float64.
 - Per-Tape custom operation registration with backward and optional forward-mode rules.
 - Forward-mode Jacobian-vector products (JVP).
 - A central finite-difference CheckGradient helper for scalar-valued functions.
 
-This is not yet a neural-network/training API. Tensor broadcasting, matrix multiplication, convolution, complex/low-precision gradients, higher-order differentiation, graph compilation and parallel backward scheduling are not part of autograd. The built-in arithmetic is a small Pure Go reference path; The compute layer owns the general CPU kernel registry, dispatch and optimization strategy.
+This is not yet a full neural-network/training API. Matrix multiplication (except the current rank-2 MatMul primitive), convolution, complex/low-precision gradients, higher-order differentiation, graph compilation and parallel backward scheduling are not part of autograd. The built-in arithmetic is a small Pure Go reference path; the compute layer owns the general CPU kernel registry, dispatch and optimization strategy.
 
 ## Create variables and record operations
 
@@ -55,30 +55,55 @@ This is not yet a neural-network/training API. Tensor broadcasting, matrix multi
  defer gradient.Close
  values, err := tensor.Read[float64](gradient) // [3, 5, 7]
 ```
-The initial elementwise Add and Mul require exactly matching shapes and dtypes. Sum reduces every element to a rank-zero scalar. All three operations support float32 and float64 only. There is no implicit dtype conversion or broadcasting.
+Elementwise Add, Sub, Mul, and Div support same-shape operands and multidimensional broadcasting (trailing-dimension alignment; dimensions equal or one of them 1; missing dimensions treated as 1; rank-0 scalars broadcast with any shape). Backward reduces gradients to input shapes by summing over broadcast dimensions (unbroadcast). Neg, Exp, and Log are elementwise unary ops.
 
+Reductions: Sum/Mean reduce all elements to a rank-zero scalar. SumAxis/MeanAxis reduce along a single axis; SumAxes/MeanAxes reduce along one or more axes, or all axes when axes is empty/nil. keepDims=true preserves reduced axes as size 1. Mean denominator is the product of reduced axis sizes (count of reduced elements); mean over an empty reduction returns error. Sum over an empty reduction returns 0.
+
+These built-in operations support float32 and float64 only. Div returns error on zero denominator; Log returns error on non-positive input; incompatible broadcast shapes or unsupported dtypes return typed errors. There is no implicit dtype conversion.
 ## Tensor and graph ownership
 
-- Tape.NewVariable deep-copies its input. Changing or closing the caller's original Tensor cannot change the value saved by the graph.
-- Tape.Apply deep-copies the operation output and stores parent node IDs. Parents must belong to the same Tape and must already exist; append order is topological, so graph cycles cannot be introduced through the public API.
-- Variable.Value and Variable.Grad return independent Tensor copies. The caller owns and must close those copies.
-- Tape owns all graph values and committed gradient buffers. Tape.Close releases them and invalidates its Variables. Close is idempotent.
+- `Tape.NewVariable` deep-copies its input. Changing or closing the caller's original Tensor cannot change the value saved by the graph.
+- `Tape.Apply` deep-copies the operation output and stores parent node IDs. Parents must belong to the same Tape and must already exist; append order is topological, so graph cycles cannot be introduced through the public API.
+- `Variable.Value` and `Variable.Grad` return independent Tensor copies. The caller owns and must close those copies.
+- `Variable.Detach()` returns a new leaf Variable on the same Tape with copied value and `requiresGrad=false`. It shares no graph history; backward through the detached Variable does not propagate to the original parents.
+- `Variable.RequiresGrad()` reports whether the node participates in reverse-mode AD. Non-differentiable dtypes cannot be marked `requiresGrad`.
+- Tape owns all graph values and committed gradient buffers. `Tape.Close` releases them and invalidates its Variables. Close is idempotent.
 - A Tape cannot be closed, mutated, or zeroed while Backward or JVP is running. Graph execution is serialized per Tape; separate Tapes can execute independently.
-- Every differentiable node retains its forward value until Tape.Close. This deliberately favors predictable first-version lifetime semantics over activation-memory optimization.
+- Every non-checkpointed differentiable node retains its forward value until `Tape.Close`. Checkpointed nodes may release forward output and recompute it during backward. This favors predictable lifetime semantics; activation-memory optimization is opt-in through checkpointing.
+
+## Graph contract
+
+- The graph is append-only and Tape-local. Node identity is the stable append index within the Tape; Variable handles reference `(tape, id)`.
+- Topological order is insertion order. `Apply` only accepts parent Variables that already exist on the same Tape, so cycles cannot be introduced through the public API.
+- Parent/child relations are stored as parent node IDs on each recorded node. Nodes with `requiresGrad=false` do not participate in gradient accumulation; backward still traverses graph structure but skips nodes without upstream gradient contribution where possible.
+- A node requires gradient when any differentiable input requires gradient and the operation/output dtype is differentiable.
+- Graph lifetime is owned by Tape. `Tape.Close` releases all node values and committed gradients and invalidates Variables. Node value snapshots are retained until close unless checkpointing explicitly recomputes them.
 
 ## Reverse-mode gradients
 
-Backward(ctx, target) seeds target with ones, then applies registered vector-Jacobian products in reverse topological order. This makes it convenient for scalar losses while remaining defined for non-scalar targets.
+`Backward(ctx, target)` seeds target with ones, then applies registered vector-Jacobian products in reverse topological order. This makes it convenient for scalar losses while remaining defined for non-scalar targets.
 
-BackwardWithGradient(ctx, target, seed) accepts an explicit upstream Tensor with exactly the target's shape and dtype.
+`BackwardWithGradient(ctx, target, seed)` accepts an explicit upstream Tensor with exactly the target's shape and dtype.
 
-Gradients accumulate by default across repeated Backward calls. ZeroGrad clears all gradients; ZeroGrad(x, y) clears only the selected Variables. Intermediate and leaf Variables retain their gradients until cleared or the Tape is closed. A Variable without a committed gradient returns errs.ErrNoGradient.
+The same graph can be reused after backward. Repeated backward calls accumulate gradients into reachable `requiresGrad` Variables until `ZeroGrad` clears them. `ZeroGrad()` clears all gradients; `ZeroGrad(x, y)` clears only selected Variables. Intermediate and leaf Variables retain committed gradients until cleared or Tape close. A Variable without a committed gradient returns `errs.ErrNoGradient`.
 
-A successful Backward commits gradients atomically at the Tape level: cancellation or a VJP/shape error leaves previously committed gradients unchanged. The engine validates the shape and dtype of each VJP result before accumulation.
+Backward commit is atomic at Tape level. If backward fails due to callback error, invalid VJP, shape/dtype mismatch, or cancellation, previously committed gradients remain unchanged and no partial new gradient set is exposed as valid. The engine validates VJP count, shape, and dtype before accumulation.
 
-Only float32 and float64 are differentiable. Bool, integer, Float16Bits, BFloat16Bits and complex tensors may still exist but cannot set requiresGrad.
+Cancellation is checked at safe boundaries (before start, per node, before commit). A running callback is not forcibly interrupted; it should honor `ctx`. If cancellation is observed, backward returns `ctx.Err()` and does not commit staged gradients.
+
+## Dtype support
+
+Differentiable autograd operations currently support **float32 and float64 only**. Bool, integer, Float16Bits, BFloat16Bits, and complex tensors may exist in tensor/runtime packages but cannot be used with `requiresGrad=true` and are not accepted by differentiable autograd ops. Unsupported dtypes return `ErrUnsupportedDType` or an equivalent typed error; no implicit dtype conversion is performed.
 
 ## Custom operations
+
+`autograd.Operation` contract:
+
+- `Name`: stable, non-empty, trimmed, unique per Tape.
+- `Backward` (required): `func(ctx, gradOutput, inputs, output) ([]*Tensor, error)` returns one gradient per input in input order. `nil` gradient is allowed only for a non-differentiable input. Returned tensors are engine-owned after return.
+- `Forward` (optional): required only when JVP traverses the node. Must return newly owned tangent with output signature.
+- `Recompute` (optional): used by activation checkpointing to recompute forward output from input snapshots during backward.
+- Callbacks receive read-only snapshots; they must not close/mutate/retain them. They should honor `ctx`.
 
 Register operations per Tape; there is no global mutable registry:
 
@@ -138,4 +163,5 @@ Tensor snapshots are isolated from external mutation. Each Tape protects graph s
 
 ## Limitations
 
-This API does not claim broadcast-gradient reductions, matrix multiplication, convolution, batched/parallel backward, checkpointing, graph pruning, higher-order derivatives or low-precision gradients. Add/Mul/Sum are correctness primitives only. The compute layer defines the general CPU operation registry and Pure Go reference kernels, then optional SIMD/BLAS paths.
+This API does not claim broadcast-gradient reductions, matrix multiplication, convolution, batched/parallel backward, checkpointing, graph pruning, higher-order derivatives or low-precision gradients. Built-in differentiable ops are correctness primitives only. The compute layer defines the general CPU operation registry and Pure Go reference kernels, then optional SIMD/BLAS paths.
+

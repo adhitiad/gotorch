@@ -43,10 +43,23 @@ type RecomputeFunc func(
 	inputs []*tensor.Tensor,
 ) (*tensor.Tensor, error)
 
-// Operation defines the differentiation rules registered under a stable name.
-// Backward is required. Forward is optional until forward-mode AD is requested.
-// Recompute is optional; when set, it enables activation checkpointing for this
-// operation.
+// Operation defines the differentiation rules registered under a stable name on
+// one Tape. Registration is local to that Tape; there is no global mutable registry.
+//
+// Contract:
+//   - Name: stable, non-empty, trimmed identifier. Duplicate names are rejected.
+//   - Backward: required. Receives (ctx, gradOutput, inputs, output) snapshots and
+//     must return exactly one gradient Tensor per input, in input order. Return nil
+//     only for an input that is not differentiable. Returned tensors transfer
+//     ownership to the engine; engine validates shape/dtype and closes them.
+//   - Forward: optional. Required only when JVP traverses the node. Receives
+//     (ctx, inputs, tangents, output); tangents[i] may be nil. Must return a newly
+//     owned tangent tensor matching output signature.
+//   - Recompute: optional. When set and node is checkpointed, backward recomputes
+//     output from input snapshots instead of using stored forward output.
+//   - Callbacks must not close/mutate snapshots, must not retain them after return,
+//     and should honor ctx cancellation.
+//   - Errors are wrapped with operation name; invalid callback results fail backward/JVP.
 type Operation struct {
 	Name      string
 	Backward  BackwardFunc

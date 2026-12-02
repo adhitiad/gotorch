@@ -7,6 +7,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,6 +35,31 @@ const (
 	// dapat mencakup special_tokens_map di dalamnya.
 	TokenizerConfigJSON = "tokenizer_config.json"
 )
+
+const maxTokenizerConfigFileBytes int64 = 32 << 20
+
+func readTokenizerConfigFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > maxTokenizerConfigFileBytes {
+		return nil, fmt.Errorf("%w: tokenizer config file exceeds %d bytes", errs.ErrInvalidArgument, maxTokenizerConfigFileBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxTokenizerConfigFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxTokenizerConfigFileBytes {
+		return nil, fmt.Errorf("%w: tokenizer config file exceeds %d bytes", errs.ErrInvalidArgument, maxTokenizerConfigFileBytes)
+	}
+	return data, nil
+}
 
 // TokenizerConfig adalah hasil pemuaian aset tokenizer. Semua bidang opsional;
 // bidang yang nil berarti aset tersebut tidak tersedia. Konfigurasi immutable

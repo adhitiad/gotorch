@@ -22,59 +22,54 @@ func InferNodeOutput(n *Node) (*InferenceResult, error) {
 	if n == nil {
 		return nil, fmt.Errorf("%w: nil node", errs.ErrInvalidArgument)
 	}
-	switch n.Op {
-	case OpAdd, OpMul:
-		return inferElementwise(n)
-	case OpMatMul:
-		return inferMatMul(n)
-	case OpRelu:
-		return inferPassThrough(n)
-	case OpPlaceholder, OpConstant:
-		// Placeholder/constant output dtype/shape must be set externally.
-		if n.Outputs[0].DType == dtype.Invalid {
-			return nil, fmt.Errorf("%w: node %d output dtype/shape not set", errs.ErrInvalidArgument, n.ID)
-		}
-		return &InferenceResult{
-			DType: n.Outputs[0].DType,
-			Shape: append([]int64(nil), n.Outputs[0].Shape...),
-		}, nil
-	case OpOutput:
-		if len(n.Inputs) != 1 {
-			return nil, fmt.Errorf("%w: node %d output op expects 1 input, got %d", errs.ErrInvalidArgument, n.ID, len(n.Inputs))
-		}
-		in := n.Inputs[0]
-		if in.DType == dtype.Invalid {
-			return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, in.ID)
-		}
-		return &InferenceResult{
-			DType: in.DType,
-			Shape: append([]int64(nil), in.Shape...),
-		}, nil
-	default:
+	schema, ok := LookupOpSchema(n.Op)
+	if !ok || schema.Infer == nil {
 		return nil, fmt.Errorf("%w: node %d has unknown op %q", errs.ErrInvalidArgument, n.ID, n.Op)
 	}
+	return schema.Infer(n)
 }
 
-// inferElementwise infers output for add/mul: inputs must have identical
-// dtype and shape; output matches them.
+// inferElementwise infers output for elementwise ops: all inputs must have
+// identical dtype; output matches the first input's shape. For fused ops
+// (e.g. fused_matmul_relu, fused_elementwise_chain) shape match is not
+// enforced because they combine operations with different internal shapes.
 func inferElementwise(n *Node) (*InferenceResult, error) {
-	if len(n.Inputs) != 2 {
-		return nil, fmt.Errorf("%w: node %d op %q expects 2 inputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(n.Inputs))
+	if len(n.Inputs) < 2 {
+		return nil, fmt.Errorf("%w: node %d op %q expects at least 2 inputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(n.Inputs))
 	}
-	a, b := n.Inputs[0], n.Inputs[1]
-	if a.DType == dtype.Invalid || b.DType == dtype.Invalid {
-		return nil, fmt.Errorf("%w: node %d input %d/%d has unknown dtype", errs.ErrInvalidArgument, n.ID, a.ID, b.ID)
+	a := n.Inputs[0]
+	if a.DType == dtype.Invalid {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, a.ID)
 	}
-	if a.DType != b.DType {
-		return nil, fmt.Errorf("%w: node %d op %q input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
-	}
-	if len(a.Shape) != len(b.Shape) {
-		return nil, fmt.Errorf("%w: node %d op %q input rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
-	}
-	for i := 0; i < len(a.Shape); i++ {
-		if a.Shape[i] != b.Shape[i] {
-			return nil, fmt.Errorf("%w: node %d op %q input shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, i, a.Shape[i], b.Shape[i])
+	for i := 1; i < len(n.Inputs); i++ {
+		b := n.Inputs[i]
+		if b.DType == dtype.Invalid {
+			return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, b.ID)
 		}
+		if a.DType != b.DType {
+			return nil, fmt.Errorf("%w: node %d op %q input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
+		}
+		if !isFusedOp(n.Op) {
+			if len(a.Shape) != len(b.Shape) {
+				return nil, fmt.Errorf("%w: node %d op %q input rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
+			}
+			for j := 0; j < len(a.Shape); j++ {
+				if a.Shape[j] != b.Shape[j] {
+					return nil, fmt.Errorf("%w: node %d op %q input shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, j, a.Shape[j], b.Shape[j])
+				}
+			}
+		}
+	}
+	// For fused_matmul_relu, output shape follows matmul semantics:
+	// input[0] (..., M, K) @ input[1] (..., K, N) -> (..., M, N).
+	if isFusedOp(n.Op) && string(n.Op) == string(FusedMatMulRelu) {
+		if len(a.Shape) < 2 || len(n.Inputs[1].Shape) < 2 {
+			return nil, fmt.Errorf("%w: node %d op %q inputs must have rank >= 2", errs.ErrInvalidArgument, n.ID, n.Op)
+		}
+		outShape := make([]int64, len(a.Shape))
+		copy(outShape, a.Shape)
+		outShape[len(outShape)-1] = n.Inputs[1].Shape[len(n.Inputs[1].Shape)-1]
+		return &InferenceResult{DType: a.DType, Shape: outShape}, nil
 	}
 	return &InferenceResult{
 		DType: a.DType,
@@ -149,6 +144,9 @@ func InferGraph(g *Graph) (map[ValueID]*InferenceResult, error) {
 			out.Shape = append([]int64(nil), res.Shape...)
 			results[out.ID] = res
 		}
+	}
+	if err := g.ValidateSemantics(); err != nil {
+		return nil, err
 	}
 	return results, nil
 }

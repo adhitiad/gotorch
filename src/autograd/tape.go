@@ -106,14 +106,9 @@ func (t *Tape) RegisterOperation(operation Operation) error {
 // exist on this Tape, which makes cycles impossible and preserves topological
 // append order.
 func (t *Tape) Apply(name string, inputs []*Variable, output *tensor.Tensor) (*Variable, error) {
-	if t == nil || output == nil || len(inputs) == 0 {
+	if t == nil {
 		return nil, errs.ErrInvalidArgument
 	}
-	outputMetadata, err := output.Metadata()
-	if err != nil {
-		return nil, err
-	}
-
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if err := t.mutableLocked(); err != nil {
@@ -123,6 +118,34 @@ func (t *Tape) Apply(name string, inputs []*Variable, output *tensor.Tensor) (*V
 	if !ok {
 		return nil, fmt.Errorf("%w: operation %q is not registered", errs.ErrUnsupportedOperation, name)
 	}
+	return t.applyResolvedLocked(operation, inputs, output)
+}
+
+func (t *Tape) applyOperation(operation Operation, inputs []*Variable, output *tensor.Tensor) (*Variable, error) {
+	if t == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	name := strings.TrimSpace(operation.Name)
+	if name == "" || name != operation.Name || operation.Backward == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := t.mutableLocked(); err != nil {
+		return nil, err
+	}
+	return t.applyResolvedLocked(operation, inputs, output)
+}
+
+func (t *Tape) applyResolvedLocked(operation Operation, inputs []*Variable, output *tensor.Tensor) (*Variable, error) {
+	if output == nil || len(inputs) == 0 {
+		return nil, errs.ErrInvalidArgument
+	}
+	outputMetadata, err := output.Metadata()
+	if err != nil {
+		return nil, err
+	}
+	name := operation.Name
 
 	parentIDs := make([]int, len(inputs))
 	requiresGrad := false
@@ -162,6 +185,7 @@ func (t *Tape) Apply(name string, inputs []*Variable, output *tensor.Tensor) (*V
 		opName:       name,
 		backward:     operation.Backward,
 		forward:      operation.Forward,
+		recompute:    operation.Recompute,
 	})
 	return &Variable{tape: t, id: id}, nil
 }
@@ -227,4 +251,29 @@ func (v *Variable) RequiresGrad() bool {
 		return false
 	}
 	return v.tape.nodes[v.id].requiresGrad
+}
+
+// Detach returns a new leaf Variable on the same Tape with a copied value and
+// requiresGrad=false. The detached Variable shares no graph history with v;
+// backward through it does not propagate to v's parents.
+func (v *Variable) Detach() (*Variable, error) {
+	if v == nil || v.tape == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	v.tape.mu.Lock()
+	defer v.tape.mu.Unlock()
+	if err := v.tape.validateVariableLocked(v); err != nil {
+		return nil, err
+	}
+	snapshot, err := v.tape.nodes[v.id].value.Copy()
+	if err != nil {
+		return nil, err
+	}
+	if err := v.tape.mutableLocked(); err != nil {
+		_ = snapshot.Close()
+		return nil, err
+	}
+	id := len(v.tape.nodes)
+	v.tape.nodes = append(v.tape.nodes, &graphNode{value: snapshot, requiresGrad: false})
+	return &Variable{tape: v.tape, id: id}, nil
 }

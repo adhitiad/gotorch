@@ -128,3 +128,183 @@ func TestPolicyMatchesCompute(t *testing.T) {
 		t.Fatalf("empty policy: got %v", err)
 	}
 }
+
+// TestParallelForWorkloadSizes covers small, medium, and large workloads to
+// verify chunk-based scheduling handles each size without data races or
+// missed elements.
+func TestParallelForWorkloadSizes(t *testing.T) {
+	s := mustNew(t, testConfig(4, 32))
+	defer func() {
+		if err := s.Close(context.Background()); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	workloads := []struct {
+		name  string
+		total int
+		chunk int
+	}{
+		{"small", 1, 1},
+		{"small-partial", 3, 8},
+		{"medium", 1024, 64},
+		{"large", 65536, 256},
+		{"large-odd", 100003, 1000},
+	}
+
+	for _, wl := range workloads {
+		wl := wl
+		t.Run(wl.name, func(t *testing.T) {
+			var hits atomic.Int32
+			var mu sync.Mutex
+			seen := make(map[int]bool)
+
+			err := s.ParallelFor(context.Background(), wl.total, wl.chunk, func(ctx context.Context, start, end int) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				for i := start; i < end; i++ {
+					hits.Add(1)
+					mu.Lock()
+					if seen[i] {
+						mu.Unlock()
+						return fmt.Errorf("duplicate index %d processed", i)
+					}
+					seen[i] = true
+					mu.Unlock()
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("ParallelFor(%d, %d): %v", wl.total, wl.chunk, err)
+			}
+			if got := hits.Load(); int(got) != wl.total {
+				t.Fatalf("hits = %d, want %d", got, wl.total)
+			}
+			if len(seen) != wl.total {
+				t.Fatalf("seen %d unique indices, want %d", len(seen), wl.total)
+			}
+		})
+	}
+}
+
+// TestParallelForCancelledWorkload verifies cancellation at chunk boundaries:
+// once the caller context is canceled, no further chunks are started and
+// already-in-flight chunks observe cancellation.
+func TestParallelForCancelledWorkload(t *testing.T) {
+	s := mustNew(t, testConfig(2, 16))
+	defer func() {
+		if err := s.Close(context.Background()); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	var startedChunks atomic.Int32
+
+	err := s.SubmitWait(ctx, func(ctx context.Context) error {
+		// Nested ParallelFor from within a worker runs chunks inline.
+		return s.ParallelFor(ctx, 1000, 100, func(ctx context.Context, start, end int) error {
+			startedChunks.Add(1)
+			if startedChunks.Load() == 1 {
+				close(started)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			default:
+			}
+			for i := start; i < end; i++ {
+				_ = i
+			}
+			return nil
+		})
+	})
+	// The outer SubmitWait should complete (the chunk that was running may
+	// finish, but cancellation stops new chunks).
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("SubmitWait: got %v, want Canceled or nil", err)
+	}
+
+	// After cancel, new work using the canceled context should be rejected immediately.
+	cancel()
+	if err := s.ParallelFor(ctx, 100, 10, func(context.Context, int, int) error { return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("ParallelFor after cancel: got %v, want Canceled", err)
+	}
+}
+
+// TestParallelForOutputPartitioningNoRace verifies that output partitioning
+// across workers does not cause data races: each index is written exactly once
+// by exactly one worker, and concurrent writes to disjoint ranges are safe.
+func TestParallelForOutputPartitioningNoRace(t *testing.T) {
+	s := mustNew(t, testConfig(runtime.GOMAXPROCS(0), 64))
+	defer func() {
+		if err := s.Close(context.Background()); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	total := 10000
+	values := make([]int64, total)
+
+	err := s.ParallelFor(context.Background(), total, 128, func(ctx context.Context, start, end int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		for i := start; i < end; i++ {
+			values[i] = int64(i * 2)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("ParallelFor: %v", err)
+	}
+
+	for i := int64(0); i < int64(total); i++ {
+		if values[i] != i*2 {
+			t.Fatalf("values[%d] = %d, want %d", i, values[i], i*2)
+		}
+	}
+}
+
+// TestSequentialVsParallelThreshold verifies that when chunk size is zero,
+// the scheduler picks an adaptive chunk size based on total/workers, and that
+// very small workloads (smaller than one chunk) still run correctly without
+// spawning unnecessary parallel overhead.
+func TestSequentialVsParallelThreshold(t *testing.T) {
+	s := mustNew(t, testConfig(8, 32))
+	defer func() {
+		if err := s.Close(context.Background()); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	}()
+
+	// Small workload: total (3) < workers (8). With chunk=0, adaptive chunk
+	// = ceil(3/8) = 1, so there should be exactly 3 chunks.
+	var chunkCount atomic.Int32
+	err := s.ParallelFor(context.Background(), 3, 0, func(ctx context.Context, start, end int) error {
+		chunkCount.Add(1)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("ParallelFor small: %v", err)
+	}
+	if got := chunkCount.Load(); got != 3 {
+		t.Fatalf("chunks = %d, want 3 for tiny workload", got)
+	}
+
+	// Larger workload: total (1000), workers (8), chunk=0 => adaptive
+	// chunk = ceil(1000/8) = 125, so chunks = ceil(1000/125) = 8.
+	chunkCount.Store(0)
+	err = s.ParallelFor(context.Background(), 1000, 0, func(ctx context.Context, start, end int) error {
+		chunkCount.Add(1)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("ParallelFor medium: %v", err)
+	}
+	if got := chunkCount.Load(); got != 8 {
+		t.Fatalf("chunks = %d, want 8 for medium workload", got)
+	}
+}

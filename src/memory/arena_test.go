@@ -198,3 +198,54 @@ func TestArenaConcurrentStress(t *testing.T) {
 
 var _ storage.Allocator = (*Arena)(nil)
 var _ storage.Storage = (*arenaStorage)(nil)
+
+func TestArenaHandleReleaseIsIdempotent(t *testing.T) {
+	arena := mustArena(t, 64)
+	handle, err := arena.Allocate(context.Background(), 16)
+	if err != nil {
+		t.Fatalf("Allocate: %v", err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := handle.Release(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("double Release: got %v", err)
+	}
+	if _, err := handle.Retain(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("Retain after Release: got %v", err)
+	}
+	if _, err := handle.ReadAt(make([]byte, 1), 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("ReadAt after Release: got %v", err)
+	}
+	if _, err := handle.WriteAt([]byte{1}, 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("WriteAt after Release: got %v", err)
+	}
+	if err := arena.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestArenaContextCancellationKeepsCleanState(t *testing.T) {
+	arena := mustArena(t, 64)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := arena.Allocate(ctx, 16); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Allocate: got %v", err)
+	}
+	if stats := arena.Stats(); stats.Active != 0 || stats.ActiveBytes != 0 || stats.Used != 0 {
+		t.Fatalf("stats after canceled Allocate = %+v", stats)
+	}
+	handle, err := arena.Allocate(context.Background(), 16)
+	if err != nil {
+		t.Fatalf("Allocate after cancel: %v", err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if err := arena.Reset(); err != nil {
+		t.Fatalf("Reset after canceled path: %v", err)
+	}
+	if err := arena.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 package distributed
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -268,6 +269,29 @@ func (m *CheckpointManifest) Save(path string) error {
 	return nil
 }
 
+// ParseManifest mengurai dan memvalidasi manifest dengan batas ukuran tetap.
+func ParseManifest(data []byte) (*CheckpointManifest, error) {
+	if int64(len(data)) > manifestMaxBytes {
+		return nil, fmt.Errorf("%w: checkpoint manifest exceeds %d bytes", errs.ErrInvalidSerialization, manifestMaxBytes)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	manifest := &CheckpointManifest{}
+	if err := decoder.Decode(manifest); err != nil {
+		return nil, fmt.Errorf("%w: decode checkpoint manifest: %v", errs.ErrInvalidSerialization, err)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("%w: checkpoint manifest has trailing data", errs.ErrInvalidSerialization)
+		}
+		return nil, fmt.Errorf("%w: decode checkpoint manifest: %v", errs.ErrInvalidSerialization, err)
+	}
+	if err := manifest.Validate(); err != nil {
+		return nil, err
+	}
+	return manifest, nil
+}
+
 // LoadManifest membaca dan memvalidasi manifest dengan batas ukuran tetap.
 func LoadManifest(path string) (*CheckpointManifest, error) {
 	file, err := os.Open(path)
@@ -283,15 +307,7 @@ func LoadManifest(path string) (*CheckpointManifest, error) {
 	if int64(len(data)) > manifestMaxBytes {
 		return nil, fmt.Errorf("%w: checkpoint manifest exceeds %d bytes", errs.ErrInvalidSerialization, manifestMaxBytes)
 	}
-
-	manifest := &CheckpointManifest{}
-	if err := json.Unmarshal(data, manifest); err != nil {
-		return nil, fmt.Errorf("%w: decode checkpoint manifest: %v", errs.ErrInvalidSerialization, err)
-	}
-	if err := manifest.Validate(); err != nil {
-		return nil, err
-	}
-	return manifest, nil
+	return ParseManifest(data)
 }
 
 // ManifestPath mengembalikan path manifest yang menyertai file checkpoint.
