@@ -3,7 +3,7 @@
 > **Status:** Planned  
 > **Repository:** `adhitiad/gotorch`  
 > **Execution branch:** `adhitiad_gpt`  
-> **Related plan:** `docs/internal/planning/TASK_2.md` — terutama P3 Compiler & Execution Runtime dan P8 Integration  
+> **Related plans:** `docs/internal/planning/TASK_2.md` (core readiness), `docs/internal/planning/TASK_4.md` (tensor and numerical contracts). TASK_5 depends on stable operation semantics, dtype/shape/layout rules, aliasing, and reference correctness from TASK_4.  
 > **Primary target:** Compiler dan kernel execution yang benar, dapat dioptimalkan, backend-aware, terukur, dan siap diperluas ke CPU SIMD/BLAS serta accelerator nyata.
 
 ---
