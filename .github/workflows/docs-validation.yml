@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Validate documentation, links and API coverage
         shell: bash
         run: pwsh -NoProfile -File .github/scripts/validate-docs.ps1
