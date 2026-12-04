@@ -17,14 +17,14 @@ import (
 	gotorch "github.com/adhitiad/gotorch"
 )
 
-func main {
-	fmt.Println(gotorch.Version) // 0.1.2
+func main() {
+	fmt.Println(gotorch.Version) // 1.0.0
 }
 ```
 
 ## 契約
 
-- `Version` は使用中のコミットのソースバージョンであり、API 互換性の保証ではありません。プロジェクトはまだ 1.0 より前です。
+- `Version` は使用中のコミットのソースバージョンです。API 互換性は [API 安定性ポリシー](../../guides/API_STABILITY.md) に従います。
 - ルートパッケージにテンソル操作、カーネル、アプリケーションの配線を追加しないでください。新しいパッケージは `src/<nama>/` に追加します。
 - フレームワークの機能を使用するには、該当する `src/` パッケージ（例: `src/tensor`）をインポートしてください。
 

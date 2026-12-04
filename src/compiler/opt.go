@@ -53,40 +53,53 @@ func (g *Graph) HasConstantValue(id ValueID) bool {
 //   - Overflow in add/mul produces ±Inf per IEEE 754; there is no silent
 //     integer-style wraparound because the IR is floating-point only.
 //   - Folding is deterministic for a given graph and input constants.
-//   - Side-effect nodes and OpOutput are never folded.
-//   - Errors include node/operator IDs and never include tensor data.
+//   - Side-effect nodes, OpOutput, OpPlaceholder, fused ops, and non-float
+//     outputs are never folded.
+//   - Constant data length must match the input shape; mismatches are errors.
+//   - The replacement constant node takes the folded node's position, keeping
+//     node order topological for downstream planning.
+//   - Errors include node/operator/value IDs and never include tensor data.
 func ConstantFold(g *Graph) error {
+	_, err := constantFold(g)
+	return err
+}
+
+// constantFold implements ConstantFold and returns the number of folded nodes.
+func constantFold(g *Graph) (int, error) {
 	if g == nil {
-		return fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
+		return 0, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
 	}
 	if err := g.ValidateWithArity(); err != nil {
-		return err
+		return 0, err
 	}
 
+	folded := 0
 	changed := true
 	for changed {
 		changed = false
 		for _, n := range g.Nodes() {
-			// Skip nodes that are already constants.
-			if n.Op == OpConstant {
+			if !canFoldNode(n) {
 				continue
 			}
-			// Skip OpOutput (not computable).
-			if n.Op == OpOutput {
-				continue
-			}
-			// Side-effect nodes must not be folded away.
-			if nodeHasSideEffect(n) {
-				continue
-			}
-			// Check if all inputs have constant values.
+			// Check if all inputs have constant values and float dtypes.
 			inputValues := make([][]float64, 0, len(n.Inputs))
 			allConstant := true
 			for _, in := range n.Inputs {
+				if in.DType != dtype.Float32 && in.DType != dtype.Float64 {
+					allConstant = false
+					break
+				}
 				data, ok := g.GetConstantValue(in.ID)
 				if !ok {
 					allConstant = false
 					break
+				}
+				want, err := valueNumel(in.Shape)
+				if err != nil {
+					return folded, fmt.Errorf("%w: node %d input %d shape: %w", errs.ErrInvalidArgument, n.ID, in.ID, err)
+				}
+				if int64(len(data)) != want {
+					return folded, fmt.Errorf("%w: node %d input %d constant length %d does not match shape %v (%d elements)", errs.ErrInvalidArgument, n.ID, in.ID, len(data), in.Shape, want)
 				}
 				inputValues = append(inputValues, data)
 			}
@@ -95,28 +108,41 @@ func ConstantFold(g *Graph) error {
 			}
 
 			// Determine output dtype/shape. If the output value already has a
-			// known dtype, use it; otherwise infer from the operation.
+			// known dtype/shape, use it; otherwise infer from the operation.
 			out := n.Outputs[0]
 			outDType := out.DType
 			outShape := out.Shape
-			if outDType == dtype.Invalid || len(outShape) == 0 {
+			if outDType == dtype.Invalid || outShape == nil {
 				res, err := InferNodeOutput(n)
 				if err != nil {
-					return fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
+					return folded, fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
 				}
 				outDType = res.DType
 				outShape = res.Shape
+			}
+			if outDType != dtype.Float32 && outDType != dtype.Float64 {
+				continue
+			}
+			outNumel, err := valueNumel(outShape)
+			if err != nil {
+				return folded, fmt.Errorf("%w: node %d output shape: %w", errs.ErrInvalidArgument, n.ID, err)
 			}
 
 			// Compute the folded result.
 			result, err := foldOperation(n.Op, inputValues, outShape)
 			if err != nil {
-				return fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
+				return folded, fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
+			}
+			if int64(len(result)) != outNumel {
+				return folded, fmt.Errorf("%w: node %d (%s) folded %d elements, want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(result), outNumel)
 			}
 
 			// Create a new constant value and node.
 			newVal := g.addValueUnchecked(outDType, outShape)
-			g.SetConstantValue(newVal.ID, result)
+			newVal.Device = out.Device
+			if err := g.SetConstantValue(newVal.ID, result); err != nil {
+				return folded, fmt.Errorf("%w: node %d: %w", errs.ErrInvalidArgument, n.ID, err)
+			}
 
 			newNode := &Node{
 				ID:      g.nextNodeID,
@@ -128,8 +154,6 @@ func ConstantFold(g *Graph) error {
 				},
 			}
 			newVal.From = newNode
-			g.nodes[newNode.ID] = newNode
-			g.nodeOrder = append(g.nodeOrder, newNode.ID)
 			g.nextNodeID++
 
 			// Replace all uses of the old output with the new constant output.
@@ -142,32 +166,50 @@ func ConstantFold(g *Graph) error {
 				}
 			}
 
-			// Remove old output value from graph.
-			delete(g.values, oldOut.ID)
-			for i, id := range g.valueOrder {
-				if id == oldOut.ID {
-					g.valueOrder = append(g.valueOrder[:i], g.valueOrder[i+1:]...)
-					break
-				}
+			// Replace the folded node in place. Consumers appear after the
+			// folded node, so keeping its position preserves topological order.
+			pos := nodeOrderIndex(g, n.ID)
+			if pos < 0 {
+				return folded, fmt.Errorf("%w: node %d missing from node order", errs.ErrInvalidGraph, n.ID)
 			}
-			if g.constantValues != nil {
-				delete(g.constantValues, oldOut.ID)
-			}
-
-			// Remove the old node from the graph.
+			g.nodeOrder[pos] = newNode.ID
+			g.nodes[newNode.ID] = newNode
 			delete(g.nodes, n.ID)
-			for i, id := range g.nodeOrder {
-				if id == n.ID {
-					g.nodeOrder = append(g.nodeOrder[:i], g.nodeOrder[i+1:]...)
-					break
-				}
-			}
+			removeValue(g, oldOut.ID)
 
+			folded++
 			changed = true
 			break // Restart iteration since the graph changed.
 		}
 	}
-	return nil
+	return folded, nil
+}
+
+// canFoldNode reports whether n is a pure, foldable computation with at least
+// one input and one output. Unsupported ops are skipped rather than treated as
+// errors so the pass can run on graphs containing fused or marker nodes.
+func canFoldNode(n *Node) bool {
+	if n == nil || len(n.Inputs) == 0 || len(n.Outputs) == 0 {
+		return false
+	}
+	if n.Op == OpConstant || n.Op == OpOutput || nodeHasSideEffect(n) {
+		return false
+	}
+	switch n.Op {
+	case OpAdd, OpMul, OpMatMul, OpRelu:
+		return true
+	default:
+		return false
+	}
+}
+
+func nodeOrderIndex(g *Graph, id NodeID) int {
+	for i, nid := range g.nodeOrder {
+		if nid == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // foldOperation computes the result of applying op to the given input values.
@@ -198,6 +240,9 @@ func foldOperation(op OpType, inputs [][]float64, shape []int64) ([]float64, err
 func foldElementwise(inputs [][]float64, fn1 func(float64) float64, fn2 func(float64, float64) float64) ([]float64, error) {
 	switch len(inputs) {
 	case 1:
+		if fn1 == nil {
+			return nil, fmt.Errorf("%w: unary elementwise op has no unary function", errs.ErrInvalidArgument)
+		}
 		a := inputs[0]
 		result := make([]float64, len(a))
 		for i := 0; i < len(a); i++ {
@@ -205,6 +250,9 @@ func foldElementwise(inputs [][]float64, fn1 func(float64) float64, fn2 func(flo
 		}
 		return result, nil
 	case 2:
+		if fn2 == nil {
+			return nil, fmt.Errorf("%w: binary elementwise op has no binary function", errs.ErrInvalidArgument)
+		}
 		a, b := inputs[0], inputs[1]
 		if len(a) != len(b) {
 			return nil, fmt.Errorf("%w: elementwise op input length mismatch: %d vs %d", errs.ErrInvalidArgument, len(a), len(b))
@@ -219,54 +267,29 @@ func foldElementwise(inputs [][]float64, fn1 func(float64) float64, fn2 func(flo
 	}
 }
 
-// foldMatMul computes matrix multiplication: A (..., M, K) @ B (..., K, N)
-// -> (..., M, N). The last two dimensions are matrix dimensions; leading
-// dimensions are batch dimensions and must match.
+// foldMatMul computes rank-2 matrix multiplication: A (M, K) @ B (K, N)
+// -> (M, N). Batched matmul is not part of the current execution contract.
 func foldMatMul(a, b []float64, shape []int64) ([]float64, error) {
-	if len(shape) < 2 {
-		return nil, fmt.Errorf("%w: matmul output shape must have rank >= 2, got %d", errs.ErrInvalidArgument, len(shape))
+	if len(shape) != 2 {
+		return nil, fmt.Errorf("%w: matmul output shape must have rank 2, got %d", errs.ErrInvalidArgument, len(shape))
 	}
-	m := int(shape[len(shape)-2])
-	n := int(shape[len(shape)-1])
-	if len(shape) == 2 {
-		k := len(a) / m
-		if len(a) != m*k || len(b) != k*n {
-			return nil, fmt.Errorf("%w: matmul input size mismatch: a=%d b=%d m=%d k=%d n=%d", errs.ErrInvalidArgument, len(a), len(b), m, k, n)
-		}
-		result := make([]float64, m*n)
-		for i := 0; i < m; i++ {
-			for j := 0; j < n; j++ {
-				var sum float64
-				for kk := 0; kk < k; kk++ {
-					sum += a[i*k+kk] * b[kk*n+j]
-				}
-				result[i*n+j] = sum
+	m := int(shape[0])
+	n := int(shape[1])
+	if m == 0 || n == 0 {
+		return []float64{}, nil
+	}
+	k := len(a) / m
+	if len(a) != m*k || len(b) != k*n {
+		return nil, fmt.Errorf("%w: matmul input size mismatch: a=%d b=%d m=%d k=%d n=%d", errs.ErrInvalidArgument, len(a), len(b), m, k, n)
+	}
+	result := make([]float64, m*n)
+	for i := 0; i < m; i++ {
+		for j := 0; j < n; j++ {
+			var sum float64
+			for kk := 0; kk < k; kk++ {
+				sum += a[i*k+kk] * b[kk*n+j]
 			}
-		}
-		return result, nil
-	}
-	// Batched matmul: treat all leading dimensions as batch.
-	batchSize := 1
-	for i := 0; i < len(shape)-2; i++ {
-		batchSize *= int(shape[i])
-	}
-	k := len(a) / (batchSize * m)
-	if len(a) != batchSize*m*k || len(b) != batchSize*k*n {
-		return nil, fmt.Errorf("%w: matmul input size mismatch for batched inputs", errs.ErrInvalidArgument)
-	}
-	result := make([]float64, batchSize*m*n)
-	for bIdx := 0; bIdx < batchSize; bIdx++ {
-		baseA := bIdx * m * k
-		baseB := bIdx * k * n
-		baseR := bIdx * m * n
-		for i := 0; i < m; i++ {
-			for j := 0; j < n; j++ {
-				var sum float64
-				for kk := 0; kk < k; kk++ {
-					sum += a[baseA+i*k+kk] * b[baseB+kk*n+j]
-				}
-				result[baseR+i*n+j] = sum
-			}
+			result[i*n+j] = sum
 		}
 	}
 	return result, nil

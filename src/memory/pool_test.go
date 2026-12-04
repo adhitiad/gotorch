@@ -326,3 +326,50 @@ func TestPoolContextCancellationKeepsPoolClean(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 }
+
+func TestPoolReuseAfterReleaseOldHandleIsDead(t *testing.T) {
+	pool := mustPool(t, PoolConfig{MaxCachedBytes: 4096, MaxTotalBytes: 4096})
+	first, err := pool.Allocate(context.Background(), 32)
+	if err != nil {
+		t.Fatalf("Allocate first: %v", err)
+	}
+	if _, err := first.WriteAt([]byte{7, 8, 9}, 0); err != nil {
+		t.Fatalf("WriteAt first: %v", err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatalf("Release first: %v", err)
+	}
+
+	// Handle lama tidak boleh bisa dipakai lagi setelah release.
+	if _, err := first.ReadAt(make([]byte, 3), 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("ReadAt old handle: got %v", err)
+	}
+	if _, err := first.WriteAt([]byte{1}, 0); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("WriteAt old handle: got %v", err)
+	}
+	if _, err := first.Retain(); !errors.Is(err, errs.ErrStorageReleased) {
+		t.Fatalf("Retain old handle: got %v", err)
+	}
+
+	// Buffer yang direuse harus bersih dan independen dari handle lama.
+	second, err := pool.Allocate(context.Background(), 32)
+	if err != nil {
+		t.Fatalf("Allocate second: %v", err)
+	}
+	got := make([]byte, 3)
+	if _, err := second.ReadAt(got, 0); err != nil {
+		t.Fatalf("ReadAt second: %v", err)
+	}
+	if got[0] != 0 || got[1] != 0 || got[2] != 0 {
+		t.Fatalf("reused buffer not zeroed: %v", got)
+	}
+	if _, err := second.WriteAt([]byte{1, 2, 3}, 0); err != nil {
+		t.Fatalf("WriteAt second: %v", err)
+	}
+	if err := second.Release(); err != nil {
+		t.Fatalf("Release second: %v", err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

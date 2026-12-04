@@ -119,7 +119,8 @@ func RunPipeline(g *Graph, cfg *PassConfig) ([]PassDiagnostic, error) {
 // ---------------------------------------------------------------------------
 
 // RunShapePropagation propagates dtype and shape information through the graph
-// using InferGraph.
+// using AssignInferredOutputs, which infers and validates before committing
+// any metadata.
 //
 // Precondition:
 //   - Graph is structurally valid (Validate passes).
@@ -130,6 +131,7 @@ func RunPipeline(g *Graph, cfg *PassConfig) ([]PassDiagnostic, error) {
 // Invariant:
 //   - No tensor data is read or leaked.
 //   - Graph structure (nodes/values/edges) is not mutated.
+//   - On failure, no output metadata is partially committed.
 func RunShapePropagation(g *Graph) (PassDiagnostic, error) {
 	diag := PassDiagnostic{Pass: "shape_propagation"}
 	if g == nil {
@@ -138,20 +140,33 @@ func RunShapePropagation(g *Graph) (PassDiagnostic, error) {
 	}
 	diag.Applied = true
 	diag.NodesBefore = len(g.Nodes())
-	_, err := InferGraph(g)
+	before := graphMetadataSignature(g)
+	err := AssignInferredOutputs(g)
 	diag.NodesAfter = len(g.Nodes())
 	if err != nil {
 		diag.Fallback = true
 		diag.Reason = "shape propagation failed"
 		return diag, err
 	}
-	if diag.NodesAfter != diag.NodesBefore {
-		diag.Changed = true
+	diag.Changed = before != graphMetadataSignature(g)
+	if diag.Changed {
 		diag.Reason = "propagated dtype and shape"
 	} else {
 		diag.Reason = "dtype and shape already known"
 	}
 	return diag, nil
+}
+
+// graphMetadataSignature returns a deterministic data-safe snapshot of node
+// output dtype/shape metadata. It contains no tensor values.
+func graphMetadataSignature(g *Graph) string {
+	var b strings.Builder
+	for _, n := range g.Nodes() {
+		for _, out := range n.Outputs {
+			fmt.Fprintf(&b, "%d:%v:%v;", out.ID, out.DType, out.Shape)
+		}
+	}
+	return b.String()
 }
 
 // ---------------------------------------------------------------------------
@@ -327,18 +342,26 @@ func removeNode(g *Graph, id NodeID) {
 // Layout propagation pass
 // ---------------------------------------------------------------------------
 
-// RunLayoutPropagation confirms the compiler's layout assumption: every value
-// is treated as contiguous (tensor.LayoutContiguous) and the compiler does not
-// perform stride or layout optimization.
+// RunLayoutPropagation confirms the compiler's layout assumption and applies
+// the execution layout optimization.
+//
+// Layout policy:
+//   - The compiler supports only contiguous layouts (tensor.LayoutContiguous).
+//     No stride or storage transformation is performed; externally owned
+//     buffers keep the layout the caller supplied.
+//   - Executed graphs are laid out to minimize tensor lifetime overlap: node
+//     order is scheduled so producers stay adjacent to their consumers, which
+//     shortens live ranges and reduces peak memory usage.
 //
 // Precondition:
-//   - Graph is structurally valid.
+//   - Graph is structurally valid (ValidateWithArity).
 //
 // Postcondition:
-//   - No value requires a non-contiguous layout; layout is fixed contiguous.
+//   - Resulting node order is still a valid topological order.
+//   - No stride/layout transformation is required for supported operations.
 //
 // Invariant:
-//   - Graph is not mutated; this pass only records/validates the assumption.
+//   - Graph structure (nodes/values/edges) is not mutated; only node order.
 func RunLayoutPropagation(g *Graph) (PassDiagnostic, error) {
 	diag := PassDiagnostic{Pass: "layout_propagation"}
 	if g == nil {
@@ -347,18 +370,106 @@ func RunLayoutPropagation(g *Graph) (PassDiagnostic, error) {
 	}
 	diag.Applied = true
 	diag.NodesBefore = len(g.Nodes())
+	reordered, err := layoutOptimize(g)
 	diag.NodesAfter = len(g.Nodes())
-	// The compiler currently supports only contiguous layout; no per-value
-	// layout field exists, so there is nothing to rewrite. This pass documents
-	// and validates the contiguous-only assumption.
-	for _, v := range g.Values() {
-		if v.DType == dtype.Invalid {
-			continue // shape propagation will fill this in.
-		}
-		// All supported dtypes are laid out contiguously by the reference
-		// executor; no stride optimization is performed.
-		_ = v
+	diag.Changed = reordered
+	if err != nil {
+		diag.Fallback = true
+		diag.Reason = "layout propagation failed"
+		return diag, err
 	}
-	diag.Reason = "contiguous layout assumed; no stride optimization"
+	if reordered {
+		diag.Reason = "reordered nodes for producer-consumer locality; contiguous layout assumed"
+	} else {
+		diag.Reason = "contiguous layout assumed; execution order already optimal"
+	}
 	return diag, nil
+}
+
+// layoutOptimize reorders graph nodes to keep producers adjacent to consumers
+// while preserving topological order and side-effect ordering. It reports
+// whether the order changed.
+func layoutOptimize(g *Graph) (bool, error) {
+	if len(g.nodeOrder) < 2 {
+		return false, nil
+	}
+	if err := g.ValidateWithArity(); err != nil {
+		return false, err
+	}
+	n := len(g.nodeOrder)
+	index := make(map[NodeID]int, n)
+	for i, id := range g.nodeOrder {
+		index[id] = i
+	}
+	remaining := make([]int, n)
+	consumers := make([][]int, n)
+	for i, id := range g.nodeOrder {
+		node := g.nodes[id]
+		seen := make(map[NodeID]bool, len(node.Inputs))
+		for _, in := range node.Inputs {
+			if in.From == nil || seen[in.From.ID] {
+				continue
+			}
+			seen[in.From.ID] = true
+			remaining[i]++
+			consumers[index[in.From.ID]] = append(consumers[index[in.From.ID]], i)
+		}
+	}
+
+	scheduled := make([]bool, n)
+	order := make([]NodeID, 0, n)
+	lastIdx := -1
+	for count := 0; count < n; count++ {
+		chosen := -1
+		if lastIdx >= 0 {
+			// Prefer a ready node that consumes the most recently scheduled
+			// node to keep producer-consumer chains together.
+			for _, c := range consumers[lastIdx] {
+				if !scheduled[c] && remaining[c] == 0 {
+					chosen = c
+					break
+				}
+			}
+		}
+		if chosen == -1 {
+			for i := 0; i < n; i++ {
+				if scheduled[i] || remaining[i] > 0 {
+					continue
+				}
+				chosen = i
+				break
+			}
+		}
+		if chosen == -1 {
+			return false, fmt.Errorf("%w: graph has a cycle in layout scheduling", errs.ErrInvalidGraph)
+		}
+		scheduled[chosen] = true
+		order = append(order, g.nodeOrder[chosen])
+		for _, c := range consumers[chosen] {
+			if !scheduled[c] {
+				remaining[c]--
+			}
+		}
+		lastIdx = chosen
+	}
+
+	if len(order) != n {
+		return false, fmt.Errorf("%w: layout scheduling scheduled %d of %d nodes", errs.ErrInvalidGraph, len(order), n)
+	}
+	same := true
+	if len(order) != len(g.nodeOrder) {
+		same = false
+	} else {
+		for i := range order {
+			if order[i] != g.nodeOrder[i] {
+				same = false
+				break
+			}
+		}
+	}
+	if same {
+		return false, nil
+	}
+	g.nodeOrder = order
+	return true, nil
 }

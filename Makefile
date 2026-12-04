@@ -1,6 +1,6 @@
 GO ?= go
 STRESS_ITERATIONS ?= 20000
-VERSION ?= 0.1.2
+VERSION ?= 1.0.0
 
 .PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-notes
 fmt:

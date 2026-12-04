@@ -3,8 +3,9 @@ param(
     [string]$OutputDir = (Join-Path (Get-Location) 'benchmarks/local'),
     [string]$Benchtime = '200ms',
     [ValidateRange(1, 20)][int]$Count = 3,
-    [string]$Filter = 'Benchmark(CPUElementwise|CPUMatMulReference|PoolAllocateRelease|ArenaAllocateRelease|SubmitWait|ParallelFor|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)',
-    [string]$NameFilter = '^Benchmark(ArenaAllocateRelease|PoolAllocateRelease/size=4096|CPUElementwise/(purego-reference|archsimd-cpu)/add/float32/contiguous/n=65536|CPUMatMulReference/float32/contiguous/n=(8|64)|SubmitWait/workers=4|ParallelFor/chunk=256|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)$'
+    [string]$BuildTags = '',
+    [string]$Filter = 'Benchmark(CPUElementwise|CPUMatMulReference|CPUModelLevel|CPUWorkerScaling|PoolAllocateRelease|ArenaAllocateRelease|SubmitWait|ParallelFor|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)',
+    [string]$NameFilter = '^Benchmark(ArenaAllocateRelease|PoolAllocateRelease/size=4096|CPUElementwise/(purego-reference|archsimd-cpu)/add/float32/contiguous/n=65536|CPUMatMulReference/float32/contiguous/n=(8|64)|SubmitWait/workers=4|ParallelFor/chunk=256|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory|CPUModelLevel/mlp-small/batch=1/mixed|CPUWorkerScaling/(elementwise-add|matmul)/float32/(purego-reference|archsimd-cpu)/workers=(1|4))$'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +45,9 @@ $environment += "filter=$Filter"
 $environment += "name_filter=$NameFilter"
 $environment += "benchtime=$Benchtime"
 $environment += "count=$Count"
+$environment += "build_tags=$BuildTags"
+$environment += "go_flags=$((& go env GOFLAGS).Trim())"
+$environment += "openblas_library=$($env:GOTORCH_OPENBLAS_LIBRARY)"
 
 $environmentPath = Join-Path $output 'environment.txt'
 Set-Content -LiteralPath $environmentPath -Value $environment -Encoding utf8
@@ -57,11 +61,23 @@ $packages = @(
     './src/data',
     './src/quantization'
 )
-$arguments = @('test', '-run=^$', '-bench', $Filter, '-benchtime', $Benchtime, '-count', "$Count", '-benchmem', '-cpuprofile', (Join-Path $output 'cpu.prof'), '-memprofile', (Join-Path $output 'mem.prof')) + $packages
 $rawPath = Join-Path $output 'benchmark.txt'
-& go @arguments 2>&1 | Tee-Object -FilePath $rawPath
-if ($LASTEXITCODE -ne 0) {
-    throw "go test benchmark failed with exit code $LASTEXITCODE"
+if (Test-Path -LiteralPath $rawPath) {
+    Remove-Item -LiteralPath $rawPath -Force
+}
+foreach ($package in $packages) {
+    $slug = ($package -replace '^\./src/', '') -replace '/', '-'
+    $cpuProfile = if ($package -eq './src/compute') { Join-Path $output 'cpu.prof' } else { Join-Path $output "cpu-$slug.prof" }
+    $memProfile = if ($package -eq './src/compute') { Join-Path $output 'mem.prof' } else { Join-Path $output "mem-$slug.prof" }
+    $arguments = @('test', '-run=^$', '-bench', $Filter, '-benchtime', $Benchtime, '-count', "$Count", '-benchmem', '-cpuprofile', $cpuProfile, '-memprofile', $memProfile)
+    if ($BuildTags -ne '') {
+        $arguments += "-tags=$BuildTags"
+    }
+    $arguments += $package
+    & go @arguments 2>&1 | Tee-Object -FilePath $rawPath -Append
+    if ($LASTEXITCODE -ne 0) {
+        throw "go test benchmark failed for $package with exit code $LASTEXITCODE"
+    }
 }
 
 $culture = [System.Globalization.CultureInfo]::InvariantCulture
@@ -81,9 +97,10 @@ foreach ($line in Get-Content -LiteralPath $rawPath) {
     }
     if (-not $samples.ContainsKey($name)) {
         $samples[$name] = @{
-            Ns     = [System.Collections.Generic.List[double]]::new()
-            Bytes  = [System.Collections.Generic.List[double]]::new()
-            Allocs = [System.Collections.Generic.List[double]]::new()
+            Ns       = [System.Collections.Generic.List[double]]::new()
+            Bytes    = [System.Collections.Generic.List[double]]::new()
+            Allocs   = [System.Collections.Generic.List[double]]::new()
+            PeakHeap = [System.Collections.Generic.List[double]]::new()
         }
     }
     $samples[$name].Ns.Add([double]::Parse($nsMatch.Groups['value'].Value, $culture))
@@ -94,6 +111,10 @@ foreach ($line in Get-Content -LiteralPath $rawPath) {
     $allocsMatch = [regex]::Match($line, '(?<value>\d+(?:\.\d+)?)\s+allocs/op')
     if ($allocsMatch.Success) {
         $samples[$name].Allocs.Add([double]::Parse($allocsMatch.Groups['value'].Value, $culture))
+    }
+    $peakMatch = [regex]::Match($line, '(?<value>\d+(?:\.\d+)?)\s+peak-heap-bytes')
+    if ($peakMatch.Success) {
+        $samples[$name].PeakHeap.Add([double]::Parse($peakMatch.Groups['value'].Value, $culture))
     }
 }
 if ($samples.Count -eq 0) {
@@ -113,6 +134,24 @@ function Get-Median {
     return ($sorted[$middle - 1] + $sorted[$middle]) / 2.0
 }
 
+function Get-CVPercent {
+    param([System.Collections.Generic.List[double]]$Values)
+    if ($Values.Count -lt 2) {
+        return 0.0
+    }
+    $mean = ($Values | Measure-Object -Average).Average
+    if ($mean -eq 0) {
+        return 0.0
+    }
+    $sumSq = 0.0
+    foreach ($v in $Values) {
+        $d = $v - $mean
+        $sumSq += $d * $d
+    }
+    $stddev = [math]::Sqrt($sumSq / $Values.Count)
+    return ($stddev / [math]::Abs($mean)) * 100.0
+}
+
 function Format-Number {
     param([double]$Value)
     return $Value.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture)
@@ -129,16 +168,19 @@ $summary = @(
     '',
     '## Results',
     '',
-    '| Benchmark | ns/op (median) | B/op (median) | allocs/op (median) | Samples |',
-    '|---|---:|---:|---:|---:|'
+    '| Benchmark | ns/op (median) | ns/op CV% | B/op (median) | allocs/op (median) | peak-heap-bytes (median) | Samples |',
+    '|---|---:|---:|---:|---:|---:|---:|'
 )
 foreach ($name in ($samples.Keys | Sort-Object)) {
     $entry = $samples[$name]
-    $summary += '| {0} | {1} | {2} | {3} | {4} |' -f @(
+    $peakText = if ($entry.PeakHeap.Count -gt 0) { Format-Number (Get-Median $entry.PeakHeap) } else { 'n/a' }
+    $summary += '| {0} | {1} | {2} | {3} | {4} | {5} | {6} |' -f @(
         $name,
         (Format-Number (Get-Median $entry.Ns)),
+        (Format-Number (Get-CVPercent $entry.Ns)),
         (Format-Number (Get-Median $entry.Bytes)),
         (Format-Number (Get-Median $entry.Allocs)),
+        $peakText,
         $entry.Ns.Count
     )
 }

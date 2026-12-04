@@ -14,6 +14,10 @@ type CollectiveExecutor interface {
 	AllGather(ctx context.Context, tensor *Tensor) (*Tensor, error)
 	// ReduceScatter menjumlahkan tensor semua rank lalu mengembalikan bagian rank ini.
 	ReduceScatter(ctx context.Context, tensor *Tensor) (*Tensor, error)
+	// Reduce menjumlahkan tensor semua rank; hanya root yang menerima hasil.
+	Reduce(ctx context.Context, tensor *Tensor, root uint32) (*Tensor, error)
+	// Barrier menunggu semua rank mencapai titik yang sama.
+	Barrier(ctx context.Context) error
 }
 
 var (

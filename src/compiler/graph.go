@@ -70,6 +70,12 @@ type Value struct {
 	Shape  []int64
 	From   *Node              // node that produces this value; nil for placeholder inputs
 	Device accelerator.Device // explicit device placement for execution
+	// AliasConstraint marks values that must not be reused or overwritten by
+	// compiler-owned storage while live (views, shared tensors, externally
+	// owned memory). Values with a producer that set this flag keep the
+	// constraint; placeholder inputs (From == nil) are always externally owned
+	// and therefore never reusable by the compiler allocator.
+	AliasConstraint bool
 }
 
 // Node is a computation node in the graph.
@@ -86,6 +92,7 @@ type Node struct {
 // removed or reused. The graph is safe for concurrent read after construction.
 type Graph struct {
 	graphID        GraphID
+	irVersion      int
 	name           string
 	nodes          map[NodeID]*Node
 	values         map[ValueID]*Value
@@ -103,6 +110,17 @@ func (g *Graph) GraphID() GraphID {
 	return g.graphID
 }
 
+// IRVersion returns the graph IR schema version this graph conforms to.
+// Graphs created in memory always use the current package IRVersion; the
+// accessor makes the contract explicit for diagnostics, cache keys, and any
+// future deserialization path. A nil graph reports 0.
+func (g *Graph) IRVersion() int {
+	if g == nil {
+		return 0
+	}
+	return g.irVersion
+}
+
 // Clone returns a deep copy of g. The clone shares no mutable state with g:
 // values, nodes, orders, attributes, and constant values are all copied. Node
 // and value IDs are preserved so references remain valid within the clone.
@@ -116,6 +134,7 @@ func (g *Graph) Clone() (*Graph, error) {
 	}
 	clone := &Graph{
 		graphID:     g.graphID,
+		irVersion:   g.irVersion,
 		name:        g.name,
 		nodes:       make(map[NodeID]*Node, len(g.nodes)),
 		values:      make(map[ValueID]*Value, len(g.values)),
@@ -138,6 +157,7 @@ func (g *Graph) Clone() (*Graph, error) {
 			Device: v.Device,
 			From:   nil,
 		}
+		cv.AliasConstraint = v.AliasConstraint
 		clone.values[v.ID] = cv
 	}
 	for _, n := range g.nodes {
@@ -174,6 +194,7 @@ func (g *Graph) Clone() (*Graph, error) {
 func NewGraph(name string) *Graph {
 	return &Graph{
 		graphID:     newGraphID(),
+		irVersion:   IRVersion,
 		name:        name,
 		nodes:       make(map[NodeID]*Node),
 		values:      make(map[ValueID]*Value),
@@ -222,6 +243,19 @@ func (g *Graph) addValueUnchecked(dType dtype.DType, shape []int64) *Value {
 	g.valueOrder = append(g.valueOrder, v.ID)
 	g.nextValueID++
 	return v
+}
+
+// SetAliasConstraint marks a value as alias-constrained: its storage must not
+// be reused or overwritten by compiler-owned buffers while the value is live
+// (views, shared tensors, externally owned memory). Placeholder inputs
+// (From == nil) are always externally owned and effectively alias-constrained.
+func (g *Graph) SetAliasConstraint(id ValueID, constrained bool) error {
+	v, ok := g.values[id]
+	if !ok {
+		return fmt.Errorf("%w: value %d not found", errs.ErrValueNotFound, id)
+	}
+	v.AliasConstraint = constrained
+	return nil
 }
 
 // AddNode creates and registers a new computation node with the given op and

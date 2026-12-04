@@ -72,7 +72,7 @@ func decodeCollectivePayload(payload []byte) (collectiveWireHeader, []byte, erro
 		DType:      payload[12],
 		ChunkSize:  binary.LittleEndian.Uint32(payload[13:17]),
 	}
-	if header.Op < CollectiveTypeBroadcast || header.Op > CollectiveTypeReduceScatter {
+	if header.Op < CollectiveTypeBroadcast || header.Op > CollectiveTypeBarrier {
 		return collectiveWireHeader{}, nil, fmt.Errorf("%w: unknown collective operation %d", errs.ErrInvalidSerialization, header.Op)
 	}
 	if header.DType < collectiveDTypeFloat32 || header.DType > collectiveDTypeRaw {

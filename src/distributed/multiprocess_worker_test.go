@@ -153,9 +153,10 @@ func newMPTransport(t *testing.T, cfg mpConfig) (*TCPTransport, []WorkerID) {
 	}
 	self := WorkerID(fmt.Sprintf("w%d", cfg.Rank))
 	transport, err := NewTCPTransport(TCPTransportConfig{
-		Self:   self,
-		Listen: cfg.Addrs[cfg.Rank],
-		Peers:  peerAddrs,
+		Self:          self,
+		Listen:        cfg.Addrs[cfg.Rank],
+		Peers:         peerAddrs,
+		AllowInsecure: true, // loopback multi-process test
 	})
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)

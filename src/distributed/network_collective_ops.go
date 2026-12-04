@@ -131,6 +131,81 @@ func (e *NetworkCollectiveEngine) ReduceScatter(ctx context.Context, tensor *Ten
 	})
 }
 
+// Reduce menjumlahkan tensor semua rank dan hanya mengirim hasilnya ke root.
+// Rank non-root menerima nil sebagai hasil.
+func (e *NetworkCollectiveEngine) Reduce(ctx context.Context, tensor *Tensor, root uint32) (*Tensor, error) {
+	if e == nil {
+		return nil, fmt.Errorf("%w: nil network collective engine", errs.ErrInvalidArgument)
+	}
+	if root >= e.cfg.WorldSize {
+		return nil, fmt.Errorf("%w: root %d must be less than world size %d", errs.ErrInvalidDistributedID, root, e.cfg.WorldSize)
+	}
+	if err := e.validateTensor(tensor); err != nil {
+		return nil, err
+	}
+	if _, _, err := e.requireReducible(tensor); err != nil {
+		return nil, err
+	}
+	isRoot := e.cfg.Rank == root
+	return e.run(ctx, func(opCtx context.Context, seq uint64) (*Tensor, error) {
+		if isRoot {
+			byRank, err := e.collect(opCtx, seq, CollectiveTypeReduce, e.peerRanks)
+			if err != nil {
+				return nil, err
+			}
+			reduced, err := reduceCollectiveData(e.cfg.Rank, e.cfg.WorldSize, tensor.DType, tensor, byRank)
+			if err != nil {
+				return nil, err
+			}
+			code, _, err := collectiveDType(tensor.DType)
+			if err != nil {
+				return nil, err
+			}
+			for _, rank := range e.peerRanks {
+				if err := e.sendAck(opCtx, seq, CollectiveTypeReduce, e.cfg.Workers[rank], code); err != nil {
+					return nil, err
+				}
+			}
+			return &Tensor{Data: reduced, DType: tensor.DType, Shape: append([]int64(nil), tensor.Shape...)}, nil
+		}
+		code, _, err := collectiveDType(tensor.DType)
+		if err != nil {
+			return nil, err
+		}
+		if err := e.sendTensor(opCtx, seq, CollectiveTypeReduce, e.cfg.Workers[root], tensor, code); err != nil {
+			return nil, err
+		}
+		if err := e.collectAcks(opCtx, seq, CollectiveTypeReduce, []uint32{root}); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	})
+}
+
+// Barrier menunggu sampai semua rank mengirim sinyal barrier untuk sequence ini.
+func (e *NetworkCollectiveEngine) Barrier(ctx context.Context) error {
+	if e == nil {
+		return fmt.Errorf("%w: nil network collective engine", errs.ErrInvalidArgument)
+	}
+	_, err := e.run(ctx, func(opCtx context.Context, seq uint64) (*Tensor, error) {
+		payload := encodeCollectivePayload(collectiveWireHeader{
+			Op:    CollectiveTypeBarrier,
+			Kind:  collectiveMessageData,
+			DType: collectiveDTypeRaw,
+		}, nil)
+		for _, rank := range e.peerRanks {
+			if err := e.transport.Send(opCtx, e.cfg.Workers[rank], e.message(seq, payload)); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := e.collect(opCtx, seq, CollectiveTypeBarrier, e.peerRanks); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	})
+	return err
+}
+
 func (e *NetworkCollectiveEngine) exchange(ctx context.Context, seq uint64, op CollectiveType, tensor *Tensor) ([]*Tensor, error) {
 	sendCtx, cancel := context.WithCancel(ctx)
 	defer cancel()

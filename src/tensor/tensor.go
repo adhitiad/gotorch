@@ -86,6 +86,22 @@ func (t *Tensor) Metadata() (Metadata, error) {
 	return t.metadata, nil
 }
 
+// Storage returns the borrowed storage handle and base byte offset for backend
+// dispatch. The caller must not retain the handle beyond the operation that
+// borrows it and must treat it as read/write only according to the operation's
+// contract.
+func (t *Tensor) Storage() (storage.Storage, int64, error) {
+	if t == nil {
+		return nil, 0, errs.ErrInvalidArgument
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.closed || nilDependency(t.storage) {
+		return nil, 0, errs.ErrInvalidState
+	}
+	return t.storage, t.offset, nil
+}
+
 // Retain returns a new Tensor handle that shares the same allocation but has
 // an independent Close lifecycle. Neither handle owns the other's lifetime.
 func (t *Tensor) Retain() (*Tensor, error) {

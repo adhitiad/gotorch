@@ -53,13 +53,13 @@ func main {
 - `Identity` は `(RunID, WorkerID, rank, worldSize, epoch)` の組です。`Validate` は空または矛盾する値を `errs.ErrInvalidDistributedID` で拒否します。
 - `Membership` は変更ごとにバージョンを記録します。`Snapshot` は変更によって反復処理が壊れないよう、識別子を返します。
 - `ResourceLimits` はメッセージ/テンソルのサイズ、rank 数、タイムアウトを制限します。`IsResourceLimit` は `ResourceLimitError` を識別します。
-- 集合操作（`Broadcast`、`AllReduce`、`AllGather`、`ReduceScatter`）は明示的な rank/worldSize と締切用の `context.Context` を持つ `CollectiveEngine` を使用します。
-- 本番環境ではピアとメッセージの認証が必須です。`NoopAuthenticator` と `NoopTransport` はテスト用のみです。
+- 集合操作（`Broadcast`、`AllReduce`、`Reduce`、`AllGather`、`ReduceScatter`、`Barrier`）は明示的な rank/worldSize と締切用の `context.Context` を持つ `CollectiveEngine` を使用します。
+- ネットワーク endpoint にはクライアント証明書検証付き TLS が必須です。`AllowInsecure`、`NoopAuthenticator`、`NoopTransport` はテスト専用です。
 - チェックポイントはマニフェストとともに書き出され（`SaveWithManifest`）、再開時に検証されます（`ValidateForResume`）。
 
 ## 制限
 
-- このパッケージには本番用の TCP トランスポートはありません。`Transport` 契約とテスト用の no-op 実装のみがあります。
+- `TCPTransport` はネットワーク制御メッセージと集合操作に利用できます。ネットワーク endpoint にはクライアント証明書検証付き TLS が必須で、`AllowInsecure` はローカルテスト専用です。
 - パラメータのシャーディングは実験的であり、収集（gathering）の制限を設定する必要があります（`ShardRecoveryLimits`）。
 - ローカル操作が暗黙にネットワークを使用することはありません。
 

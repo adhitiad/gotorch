@@ -17,14 +17,14 @@ import (
 	gotorch "github.com/adhitiad/gotorch"
 )
 
-func main {
-	fmt.Println(gotorch.Version) // 0.1.2
+func main() {
+	fmt.Println(gotorch.Version) // 1.0.0
 }
 ```
 
 ## Kontrak
 
-- `Version` adalah versi sumber dari commit yang sedang dipakai, bukan jaminan kompatibilitas API. Proyek masih pre-1.0.
+- `Version` adalah versi sumber dari commit yang sedang dipakai; jaminan kompatibilitas API mengikuti [kebijakan stabilitas API](../../guides/API_STABILITY.md).
 - Jangan menambahkan implementasi tensor, kernel atau wiring aplikasi ke paket root. Tambahkan paket baru di `src/<nama>/`.
 - Untuk memakai kemampuan framework, impor paket `src/` yang bersangkutan, misalnya `src/tensor`.
 

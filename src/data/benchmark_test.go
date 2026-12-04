@@ -8,7 +8,29 @@ import (
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"runtime"
 )
+
+// benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
+// benchmark dan melaporkannya sebagai metrik peak-heap-bytes. Nilainya adalah
+// heap global proses (bukan per-operasi), mengandung noise dan overhead
+// sampling, sehingga hanya dapat dibandingkan dalam konteks run/lingkungan yang
+// sama dan bukan pengganti profiling heap per-operasi.
+func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
+	b.Helper()
+	var peak uint64
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	peak = ms.HeapInuse
+	sample = func() {
+		runtime.ReadMemStats(&ms)
+		if ms.HeapInuse > peak {
+			peak = ms.HeapInuse
+		}
+	}
+	report = func() { b.ReportMetric(float64(peak), "peak-heap-bytes") }
+	return sample, report
+}
 
 func benchDataset(length int64) *sliceDataset {
 	samples := make([]Sample, length)
@@ -29,6 +51,7 @@ func BenchmarkSequentialSamplerIndex(b *testing.B) {
 	}
 	position := int64(0)
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		index, err := sampler.Index(context.Background(), position)
@@ -40,7 +63,9 @@ func BenchmarkSequentialSamplerIndex(b *testing.B) {
 		}
 		position = (position + 1) % sampler.Len()
 		b.SetBytes(1)
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkRandomSamplerIndex(b *testing.B) {
@@ -50,6 +75,7 @@ func BenchmarkRandomSamplerIndex(b *testing.B) {
 	}
 	position := int64(0)
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		index, err := sampler.Index(context.Background(), position)
@@ -61,7 +87,9 @@ func BenchmarkRandomSamplerIndex(b *testing.B) {
 		}
 		position = (position + 1) % sampler.Len()
 		b.SetBytes(1)
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkBatchConstruction(b *testing.B) {
@@ -78,6 +106,7 @@ func BenchmarkBatchConstruction(b *testing.B) {
 		indices[index] = int64(index)
 	}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		batch, err := NewBatch(samples, indices)
@@ -88,7 +117,9 @@ func BenchmarkBatchConstruction(b *testing.B) {
 			b.Fatalf("Len = %d", batch.Len())
 		}
 		b.SetBytes(32)
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkBatchAt(b *testing.B) {
@@ -105,6 +136,7 @@ func BenchmarkBatchAt(b *testing.B) {
 		b.Fatalf("NewBatch: %v", err)
 	}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		for position := 0; position < batch.Len(); position++ {
@@ -113,7 +145,9 @@ func BenchmarkBatchAt(b *testing.B) {
 			}
 		}
 		b.SetBytes(32)
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkTransformChainApply(b *testing.B) {
@@ -131,6 +165,7 @@ func BenchmarkTransformChainApply(b *testing.B) {
 	}
 	sample := benchTraceSample()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		result, err := chain.Apply(context.Background(), sample)
@@ -141,7 +176,9 @@ func BenchmarkTransformChainApply(b *testing.B) {
 			b.Fatalf("Len = %d", result.Len())
 		}
 		b.SetBytes(int64(result.Len()))
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func benchTraceSample() Sample {
@@ -164,6 +201,7 @@ func BenchmarkCacheGet(b *testing.B) {
 	}
 	key := 0
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		value, ok, err := cache.Get(context.Background(), fmt.Sprintf("key-%d", key))
@@ -175,7 +213,9 @@ func BenchmarkCacheGet(b *testing.B) {
 		}
 		key = (key + 1) % 1024
 		b.SetBytes(1)
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkCachePut(b *testing.B) {
@@ -185,6 +225,7 @@ func BenchmarkCachePut(b *testing.B) {
 	}
 	key := 0
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := cache.Put(context.Background(), string(rune('a'+key%26)), int64(key)); err != nil {
@@ -192,7 +233,9 @@ func BenchmarkCachePut(b *testing.B) {
 		}
 		key = (key + 1) % 26
 		b.SetBytes(1)
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkBatcherPipeline(b *testing.B) {
@@ -207,6 +250,7 @@ func BenchmarkBatcherPipeline(b *testing.B) {
 	}
 	batchIndex := int64(0)
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		batch, err := batcher.Batch(context.Background(), dataset, sampler, batchIndex)
@@ -225,7 +269,9 @@ func BenchmarkBatcherPipeline(b *testing.B) {
 		}
 		batchIndex++
 		b.SetBytes(int64(batch.Len()))
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkDataLoaderThroughput(b *testing.B) {
@@ -248,6 +294,7 @@ func BenchmarkDataLoaderThroughput(b *testing.B) {
 	}
 	samples := 0
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		batch, err := iterator.Next(context.Background())
@@ -270,17 +317,20 @@ func BenchmarkDataLoaderThroughput(b *testing.B) {
 		}
 		samples += batch.Len()
 		b.SetBytes(int64(batch.Len()))
+		samplePeak()
 	}
 	if err := iterator.Close(); err != nil {
 		b.Fatalf("Close: %v", err)
 	}
 	b.StopTimer()
+	reportPeak()
 	_ = samples
 }
 
 func BenchmarkSampleClone(b *testing.B) {
 	sample := benchTraceSample()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		clone := sample.Clone()
@@ -288,11 +338,14 @@ func BenchmarkSampleClone(b *testing.B) {
 			b.Fatalf("clone Len = %d", clone.Len())
 		}
 		b.SetBytes(int64(clone.Len()))
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkNewSample(b *testing.B) {
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		sample, err := NewSample(map[string]any{"id": int64(i), "value": float64(i)})
@@ -303,5 +356,7 @@ func BenchmarkNewSample(b *testing.B) {
 			b.Fatalf("Len = %d", sample.Len())
 		}
 		b.SetBytes(2)
+		samplePeak()
 	}
+	reportPeak()
 }

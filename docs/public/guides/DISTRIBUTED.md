@@ -9,9 +9,9 @@ Distributed computing is a core architectural capability, but local execution re
 - Coordinator: run lifecycle, membership, and orchestration.
 - Worker: executes assigned work and reports health/results.
 - Transport: authenticated, bounded, deadline-aware communication.
-- Collective engine: Broadcast, AllReduce, AllGather, ReduceScatter, implemented locally as the in-process `CollectiveEngine` and over the network as the public `NetworkCollectiveEngine`.
+- Collective engine: Broadcast, AllReduce, Reduce, AllGather, ReduceScatter, and Barrier, implemented locally as the in-process `CollectiveEngine` and over the network as the public `NetworkCollectiveEngine`.
 - Placement: maps tensors, parameters, and work to ranks.
-- Distributed training: initially data parallel/DDP; later tensor/model/pipeline parallelism. `DDPTrainer` accepts any `CollectiveExecutor`, so the local or network-backed collective can be used interchangeably.
+- Distributed training: initially data parallel/DDP; later tensor/model/pipeline parallelism. `DDPTrainer` accepts any `CollectiveExecutor`, so the local or network-backed collective can be used interchangeably. `GradientSynchronizer` captures autograd gradients from `nn.Context`, runs `AllReduce`, applies optional averaging/post-scale, and writes the global gradients back before `optimizer.Step`. `NewDDPTrainerWithResources` provides the tape/context-per-step integration path for this synchronization.
 - Checkpoint: captures model, optimizer, scheduler, RNG, and progress state as applicable.
 - Recovery: detects failure and applies documented restart/rejoin policy.
 
@@ -25,12 +25,37 @@ Distributed computing is a core architectural capability, but local execution re
 - Gradient reduction precision and determinism.
 - Checkpoint consistency and atomic publication.
 
+## Execution model
+
+The current implementation is a library contract, not an auto-scheduled cluster runtime. It defines these roles and identities:
+
+- **Coordinator:** the process that owns membership and run lifecycle through `WorkerManager` (`Register`, `Activate`, `Heartbeat`, `Leave`, `Fail`, `CheckStale`). It is a role, not a separate binary; there is no coordinator election or failover in this implementation.
+- **Worker:** a process identified by `WorkerID` that executes assigned work and reports heartbeats. `Identity` binds a worker to `RunID`, `Epoch`, `Rank`, and `WorldSize`.
+- **Rank:** unique index in `[0, WorldSize)`. `ValidateMembership` rejects duplicate ranks or worker IDs and inconsistent run metadata.
+- **World size:** the fixed number of ranks in one world epoch, bounded by `ResourceLimits.MaxWorldSize`.
+- **Topology:** `ProcessLaunchConfig`, `BuildTopologyFromEnv`, and `RankIdentity` derive node/local rank and world rank from explicit configuration or `RANK`/`WORLD_SIZE`/`LOCAL_RANK`/`NODE_RANK`. `ValidateTopology` rejects inconsistent node layouts.
+- **Lifecycle:** `StateMachine` enforces transitions from `init` through `registering`, `registered`, `ready`, `active`, `shutting_down` to `left`; `failed` is terminal until the next epoch. `MemberState` is the coordinator-side view, `WorkerStatus` the worker-side view.
+
+An epoch change creates a new world identity. Membership changes bump `Membership.Version`, and `Identity.Epoch` prevents stale workers from rejoining the wrong epoch.
+
+## TCP transport
+
+`TCPTransport` is the network transport for worker control messages and collectives.
+
+- **Framing:** each message is one length-prefixed frame written with a single `Write`, so concurrent `Send` calls to the same peer cannot interleave header and payload.
+- **Timeouts:** `ResourceLimits.DialTimeout` bounds connection establishment and `ResourceLimits.RPCTimeout` bounds each frame write/read. A context deadline shortens the write deadline when it is earlier.
+- **Cancellation:** `Send` and `Recv` observe `context.Context` cancellation and deadlines; `Close` is idempotent and unblocks both.
+- **Retry:** `TCPTransportConfig.Retry` applies only to transient dial or frame-write failures. Validation, unknown-peer, authentication, closed-transport, and context errors are never retried. Backoff is bounded by `RetryPolicy.MaxAttempts`, `InitialBackoff`, `MaxBackoff`, and `Multiplier`; a zero policy uses `DefaultRetryPolicy`, and `MaxAttempts: 1` disables retries. An incomplete frame is discarded by the receiver, so a retry cannot deliver a partially decoded message. The transport does not provide exactly-once delivery; higher layers use `Message.Sequence` for duplicate suppression.
+- **Backpressure:** received messages enter a bounded queue (`QueueSize`, default 128). When the queue is full the read loop blocks, which propagates backpressure through TCP.
+- **Connection management:** one outbound connection per peer is reused, re-dialed after failure, and closed by `Close`. Inbound connections are bounded by `MaxInboundConnections` (default 256); excess connections are closed without stalling the accept loop, and `Close` terminates both inbound and outbound connections.
+- **Security:** a network endpoint refuses to start without access control. Unless `AllowInsecure` is set, the transport requires `TLSPolicyRequired`, a certificate/key pair, a CA bundle, and `tls.RequireAndVerifyClientCert`; plaintext or one-way TLS is only available through the explicit `AllowInsecure` test opt-in. Inbound connections complete the TLS handshake and pass `Authenticator.AuthenticatePeer` before any frame is read, every message passes `AuthenticateMessage`, and `ClientCAs` is populated from the CA bundle so client certificates are verified. mTLS authenticates the peer node; `NoopAuthenticator` adds no application-level checks and must only be used where mTLS or a trusted local transport already authenticates peers.
+
 ## Public network collective engine
 
 `NetworkCollectiveEngine` is the network-backed implementation of the public collective API. It satisfies the `CollectiveExecutor` contract together with the in-process `CollectiveEngine`, which keeps local execution network-free.
 
 - **Backend:** any `Transport` provided through `NetworkCollectiveConfig`. The engine owns the transport exclusively for the duration of a run and expects no other reader on the same transport.
-- **Operations:** `Broadcast`, `AllReduce`, `AllGather`, and `ReduceScatter`, backed by the same semantics as the local collective engine: AllReduce and ReduceScatter sum values (they do not average); callers that need an average divide by the world size after the reduce.
+- **Operations:** `Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, and `Barrier`, backed by the same semantics as the local collective engine: AllReduce, Reduce, and ReduceScatter sum values (they do not average); callers that need an average divide by the world size after the reduce. `Reduce` delivers its result only to the root rank and returns `nil` elsewhere; `Barrier` exchanges a synchronization message with every peer.
 - **Scope:** collectives operate on one-dimensional tensors with float32 or float64 elements (uint8 byte payloads for AllGather). The engine validates dtype, shape, tensor size limits, and reduction support before exchanging payloads.
 - **Protocol:** operations are serial and ordered within a run. Sequence numbers start at 1 and advance by one per collective. Out-of-order delivery from the transport is buffered for the expected sequence while stale or too-far-ahead sequences are rejected.
 - **Limits:** payloads are split into chunks sized from `ResourceLimits.MaxMessageSize`, the package-level `MaxMessageSize`, and the collective chunk size. Tensor byte and element limits, duplicate chunk rejection, chunk metadata consistency, and dtype/shape validation are enforced before delivery.
@@ -60,12 +85,12 @@ engine, err := distributed.NewNetworkCollectiveEngine(distributed.NetworkCollect
 
 Recovery limits are intentionally narrow and are exposed by `ShardRecoveryLimits`: elastic world resize, missing-shard recovery, and replication are not supported. Resume requires the same world size, rank, layout, and membership epoch; losing any shard requires a complete checkpoint and a full restart. A gather temporarily materialises the full state in memory, bounded by `MaxGatheredElements`.
 
-## Checkpoint manifests
+## Checkpoint, recovery, and rescheduling
 
-`CheckpointManager.SaveWithManifest` writes the rank checkpoint together with a versioned JSON sidecar (`<checkpoint>.manifest.json`). `LoadForResume` loads both and treats the manifest as the resume gate.
+`CheckpointManager.SaveWithManifest` writes the rank checkpoint together with a versioned JSON sidecar (`<checkpoint>.manifest.json`). `LoadForResume` loads both and treats the manifest as the resume gate. `RecoverForRank`/`RecoverFromDeadWorker` load the latest checkpoint for a dead rank. `TaskAssigner.RescheduleFailedWorker` atomically moves pending tasks from a failed worker to healthy workers, increments `RetryCount`, and returns tasks that exceeded `MaxRetries` as dead-lettered. These are library primitives; automatic multi-host process restart/orchestration is not yet implemented.
 
 - Manifest fields: version, run ID, training epoch, membership epoch, batch, world size, rank, sharding strategy, total parameter/optimizer element counts, per-rank shard offsets/lengths/strides, resumability flag, and recovery limits.
-- Validation: `Validate` checks internal shard coverage and ordering; `ValidateForResume` additionally checks run ID, world size, rank, membership epoch, and optional expected layout. Unknown versions use `errs.ErrUnsupportedSerializationVersion`; identity mismatches use `errs.ErrInvalidDistributedID` or `errs.ErrInvalidState`.
+- Validation: `Validate` checks internal shard coverage and ordering; `ValidateForResume` additionally checks run ID, world size, rank, membership epoch, and optional expected layout. Only `CheckpointManifestVersion` (currently 1) is accepted; older or newer versions fail with `errs.ErrUnsupportedSerializationVersion`, and there is no automatic migration. Identity mismatches use `errs.ErrInvalidDistributedID` or `errs.ErrInvalidState`.
 - File safety: manifests are written atomically and read with a fixed byte limit. The checkpoint binary format now writes an explicit null-terminated run ID and bounds-checks every field; truncated or malformed input fails with `errs.ErrInvalidSerialization` instead of panicking.
 - Failure policy: a missing, malformed, or inconsistent manifest rejects resume. There is no partial resume from a checkpoint whose manifest cannot be validated.
 
@@ -73,7 +98,7 @@ Recovery limits are intentionally narrow and are exposed by `ShardRecoveryLimits
 
 Three integration tests launch real OS processes on one machine and communicate over TCP loopback:
 
-- `TestMultiProcessNetworkCollectives` verifies all four public collective operations (`Broadcast`, `AllReduce`, `AllGather`, `ReduceScatter`) through the real `NetworkCollectiveEngine` and TCP transport, for two and three worker processes, including chunked payload delivery and expected reduction order.
+- `TestMultiProcessNetworkCollectives` verifies all six public collective operations (`Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, `Barrier`) through the real `NetworkCollectiveEngine` and TCP transport, for two and three worker processes, including chunked payload delivery and expected reduction order.
 - `TestMultiProcessDDPWithNetworkEngine` runs a two-worker data-parallel training loop through `DDPTrainer` wired to the `NetworkCollectiveEngine`, covering parameter broadcast and gradient all-reduce through the network transport.
 - `TestMultiProcessDDPNetworkTransport` trains a two-worker DDP example over TCP and checks that both workers converge.
 - `TestMultiProcessAllReduceOnOneMachine` verifies N-way all-reduce for two and three worker processes, including payload validation and sequence ordering.
@@ -173,8 +198,22 @@ The measurement uses a fixed total compute workload, eight steps, a 1024-element
 
 Efficiency is `T1 / (N * TN)`, where `T1` is the single-worker elapsed time and `TN` is the slowest worker elapsed time for `N` workers. Sync time and efficiency vary with host load; treat these values as samples, not bounds. These samples show that loopback TCP synchronization is a small fraction of the measured workload on this host. They do not measure cross-machine latency, packet loss, bandwidth limits, or heterogeneous hardware.
 
+## Observability and failure handling
+
+`WorkerManager` exposes `HealthSnapshot` and optional structured `Logger`/`Metrics`. `Event` carries component, level, run/worker/rank/epoch/sequence, and error fields for log correlation. `MessageDedupe` provides receiver-side duplicate suppression for at-least-once delivery. `CheckStale` marks workers failed after heartbeat timeout; `TaskAssigner.RescheduleFailedWorker` and checkpoint recovery provide rescheduling/restart primitives. Network partition is surfaced as degraded/unhealthy health; automatic quorum reconfiguration and exactly-once delivery are not implemented.
+
+## Limits and support boundaries
+
+- **Topology:** static rank/world-size membership for a run epoch. The `WorkerManager` is an in-process coordinator primitive; there is no leader election, automatic failover, quorum reconfiguration, or elastic resize.
+- **Transport:** `TCPTransport` provides framed TCP with optional mTLS. Secure network endpoints require `TLSPolicyRequired`, certificate/key pair, CA bundle, and `tls.RequireAndVerifyClientCert`; `AllowInsecure` is local-test only. Delivery is at-least-once at the transport boundary; duplicate suppression must be handled by sequence/idempotency (`MessageDedupe`, collective sequence checks).
+- **Collectives:** `Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, `Barrier` are implemented for local and network engines. Reduction correctness is validated on loopback/local process tests; multi-machine evidence is opt-in and not part of default CI.
+- **Workload/size:** payloads are bounded by `ResourceLimits` (message/tensor/queue/timeout). Large payloads are chunked by `NetworkCollectiveEngine`, but memory/throughput limits depend on host RAM, NIC, and configured limits. `DDPTrainerWithResources` is the supported autograd gradient-sync path for data parallel training.
+- **Recovery:** checkpoint manifests and `RecoverForRank`/`RescheduleFailedWorker` are primitives. Full deterministic restart across failed multi-host processes requires external orchestration and has not been demonstrated in CI.
+
 ## Security
 
 Authenticate workers, protect control-plane endpoints, validate message sizes, and never trust peer-provided tensor metadata without validation.
+
+`TCPTransport` enforces the transport policy at construction: without `AllowInsecure`, it requires `TLSPolicyRequired`, a certificate/key pair, a CA bundle, and `tls.RequireAndVerifyClientCert`. The listener is a TLS listener, inbound handshakes and `AuthenticatePeer` complete before the first frame is read, and the CA bundle is used for both `RootCAs` and `ClientCAs`. `AllowInsecure` is a local/test escape hatch and must not be used for network endpoints. mTLS authenticates the peer node; application-specific authorization can be added by replacing `NoopAuthenticator`, which performs no checks of its own.
 
 On top of transport-level validation, the `NetworkCollectiveEngine` rejects malformed wire headers, unknown collective operations/kinds/dtypes, inconsistent chunk metadata, duplicate chunks, stale or out-of-order sequences, and out-of-limit tensor payloads before applying the collective result. Errors keep the `errs` error taxonomy and preserve context through `errors.Is`/`errors.As`.

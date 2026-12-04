@@ -1,10 +1,13 @@
-// Package gotorch is the module-root entry point for the GoTorch framework.
+// Package gotorch adalah titik masuk root modul untuk framework GoTorch.
 //
-// Reusable framework packages are organized under
-// github.com/adhitiad/gotorch/src. The pre-1.0 framework currently includes
-// the P0 foundation, P1 tensor engine, P2 automatic differentiation and P3
-// CPU compute paths. Higher-level neural-network, training, compiler and
-// distributed execution capabilities remain under development.
+// Paket framework yang dapat digunakan ulang berada di bawah
+// github.com/adhitiad/gotorch/src. Rilis v1.0.0 mencakup fondasi P0-P13
+// yang terdokumentasi: tensor, autograd, compute CPU, scheduler/memory,
+// neural network, data, compiler, training/inference, quantization,
+// distributed, dan interop. Dukungan accelerator GPU/TPU/NPU bersifat
+// opsional/eksperimental sesuai matriks dukungan yang dipublikasikan;
+// lihat docs/public/guides/KOMPATIBILITAS.md dan CHANGELOG.md untuk
+// batas dukungan dan keterbatasan yang diketahui.
 package gotorch
 
 // Version is the semantic version of the source release represented by this commit.

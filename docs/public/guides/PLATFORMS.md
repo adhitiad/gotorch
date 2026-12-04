@@ -2,9 +2,9 @@
 
 | Platform | Role | Required validation |
 |---|---|---|
-| Windows AMD64 | Primary production | Native build and tests on Windows runner |
-| Linux AMD64 | Compatibility | Native build and tests |
-| Linux ARM64 | Compatibility | Native ARM64 tests when runner exists; otherwise cross-build clearly marked |
+| Windows AMD64 | Primary production | Native build and tests on `windows-latest` |
+| Linux AMD64 | Compatibility | Native build and tests on `ubuntu-latest` |
+| Linux ARM64 | Compatibility | Native build and tests on `ubuntu-24.04-arm` |
 
 Release verification runs this matrix on native runners and builds checksummed command binaries for each target; see [release engineering](RELEASE_ENGINEERING.md).
 

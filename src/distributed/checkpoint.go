@@ -367,6 +367,7 @@ func (m *CheckpointManager) Save(batch int64, modelParams []float32, optimizerPa
 		Rank:            m.rank,
 		Batch:           batch,
 		Timestamp:       time.Now(),
+		DType:           dtype.Float32,
 		ModelParams:     modelParams,
 		OptimizerParams: optimizerParams,
 		Metadata:        metadata,
@@ -419,18 +420,31 @@ func (m *CheckpointManager) LatestBatch() (int64, error) {
 }
 
 // RecoverFromDeadWorker mencoba memulihkan checkpoint dari worker yang mati.
-// Jika checkpoint ditemukan, fungsi ini akan mengembalikan checkpoint tersebut
-// sehingga worker lain dapat melanjutkan dari titik terakhir yang tersimpan.
-// Jika tidak ada checkpoint yang ditemukan, mengembalikan nil tanpa error.
+// WorkerID harus mengikuti konvensi "w<rank>"; gunakan RecoverForRank bila
+// identitas worker tidak mengikuti konvensi tersebut.
 func (m *CheckpointManager) RecoverFromDeadWorker(deadWorkerID WorkerID) (*DistributedCheckpoint, error) {
+	var rank uint32
+	if _, err := fmt.Sscanf(string(deadWorkerID), "w%d", &rank); err != nil {
+		return nil, fmt.Errorf("%w: worker ID %q does not encode a rank", errs.ErrInvalidDistributedID, deadWorkerID)
+	}
+	return m.RecoverForRank(rank)
+}
+
+// RecoverForRank memulihkan checkpoint terbaru milik rank tertentu.
+func (m *CheckpointManager) RecoverForRank(rank uint32) (*DistributedCheckpoint, error) {
+	if m == nil {
+		return nil, fmt.Errorf("%w: nil checkpoint manager", errs.ErrInvalidArgument)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.dir == "" {
 		return nil, fmt.Errorf("%w: checkpoint directory not set", errs.ErrInvalidArgument)
 	}
+	if rank >= m.worldSize {
+		return nil, fmt.Errorf("%w: rank %d must be less than world size %d", errs.ErrInvalidDistributedID, rank, m.worldSize)
+	}
 
-	// Cari semua checkpoint yang terkait dengan worker yang mati
 	entries, err := os.ReadDir(m.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -439,41 +453,34 @@ func (m *CheckpointManager) RecoverFromDeadWorker(deadWorkerID WorkerID) (*Distr
 		return nil, fmt.Errorf("read checkpoint dir: %w", err)
 	}
 
-	var latestBatch int64 = -1
-	var latestPath string
-
+	latest := int64(-1)
+	latestPath := ""
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-
 		var batch int64
 		var foundRank uint32
 		if _, err := fmt.Sscanf(entry.Name(), "checkpoint_rank%d_batch%d.bin", &foundRank, &batch); err != nil {
 			continue
 		}
-
-		// Hanya pertimbangkan checkpoint dari worker yang mati
-		if fmt.Sprintf("w%d", foundRank) != string(deadWorkerID) {
+		if foundRank != rank {
 			continue
 		}
-
-		if batch > latestBatch {
-			latestBatch = batch
+		if batch > latest {
+			latest = batch
 			latestPath = filepath.Join(m.dir, entry.Name())
 		}
 	}
-
-	if latestBatch < 0 {
+	if latest < 0 {
 		return nil, nil
 	}
 
-	cp, err := Load(latestPath)
+	checkpoint, err := Load(latestPath)
 	if err != nil {
-		return nil, fmt.Errorf("load checkpoint for dead worker %s: %w", WorkerID(deadWorkerID), err)
+		return nil, fmt.Errorf("load checkpoint for rank %d: %w", rank, err)
 	}
-
-	return cp, nil
+	return checkpoint, nil
 }
 
 // RecoverFromDeadWorkerWithValidation mirip RecoverFromDeadWorker tetapi juga

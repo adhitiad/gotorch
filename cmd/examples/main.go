@@ -15,6 +15,9 @@ Usage:
   go run ./cmd/examples inference
   go run ./cmd/examples training
   go run ./cmd/examples distributed
+  go run ./cmd/examples compiled
+  go run ./cmd/examples interop
+  go run ./cmd/examples backend
   go run ./cmd/examples help
 `
 
@@ -41,6 +44,12 @@ func run(args []string, out io.Writer) error {
 		return runTraining(out)
 	case "distributed":
 		return runDistributed(out)
+	case "compiled":
+		return runCompiled(out)
+	case "interop":
+		return runInterop(out)
+	case "backend":
+		return runBackend(out)
 	default:
 		return fmt.Errorf("unknown example %q", args[0])
 	}

@@ -123,7 +123,15 @@ func CanFuse(op1, op2 OpType) bool {
 //   - The output of node1 is consumed only by node2
 //   - node1 and node2 have compatible dtypes
 func CanFuseNode(g *Graph, n1, n2 *Node) bool {
-	if n1 == nil || n2 == nil {
+	if g == nil || n1 == nil || n2 == nil {
+		return false
+	}
+	// Both nodes must belong to this graph and have the single-output shape
+	// fusion assumes. Foreign or malformed nodes are rejected, not trusted.
+	if g.nodes[n1.ID] != n1 || g.nodes[n2.ID] != n2 {
+		return false
+	}
+	if len(n1.Outputs) != 1 || len(n2.Inputs) == 0 || len(n2.Outputs) != 1 {
 		return false
 	}
 	if !CanFuse(n1.Op, n2.Op) {
@@ -134,11 +142,12 @@ func CanFuseNode(g *Graph, n1, n2 *Node) bool {
 		return false
 	}
 
-	// Check that n1's output is consumed only by n2
+	// Check that n1's output is consumed only by n2.
+	n1OutID := n1.Outputs[0].ID
 	consumerCount := 0
 	for _, consumer := range g.Nodes() {
 		for _, in := range consumer.Inputs {
-			if in.ID == n1.Outputs[0].ID {
+			if in.ID == n1OutID {
 				consumerCount++
 				if consumer.ID != n2.ID {
 					return false // output is consumed by another node
@@ -150,12 +159,17 @@ func CanFuseNode(g *Graph, n1, n2 *Node) bool {
 		return false // output is not consumed by anyone
 	}
 
-	// Check dtype compatibility
-	if n1.Outputs[0].DType != n2.Inputs[0].DType {
-		return false
+	// Check dtype compatibility on the input that actually carries n1's output.
+	for _, in := range n2.Inputs {
+		if in.ID != n1OutID {
+			continue
+		}
+		if in.DType != n1.Outputs[0].DType {
+			return false
+		}
+		return true
 	}
-
-	return true
+	return false
 }
 
 // FuseNodes fuses node2 into node1, creating a fused node that replaces both.
@@ -191,71 +205,81 @@ func (g *Graph) FuseNodes(n1, n2 *Node) (*Node, error) {
 			fusedInputs = append(fusedInputs, in)
 		}
 	}
+	fusedOut := n2.Outputs[0]
 
-	// Create fused node
+	// Compute the insertion position from real dependencies, not node IDs:
+	// the fused node must come after every producer of its inputs and before
+	// every consumer of its output. ID-based placement is wrong after earlier
+	// fusions, whose new IDs no longer reflect topological position.
+	remaining := make([]NodeID, 0, len(g.nodeOrder)-2)
+	for _, id := range g.nodeOrder {
+		if id != n1.ID && id != n2.ID {
+			remaining = append(remaining, id)
+		}
+	}
+	pos := make(map[NodeID]int, len(remaining))
+	for i, id := range remaining {
+		pos[id] = i
+	}
+	lastProducer := -1
+	for _, in := range fusedInputs {
+		if in.From == nil {
+			continue
+		}
+		if in.From.ID == n1.ID || in.From.ID == n2.ID {
+			return nil, fmt.Errorf("%w: fused input %d is produced by a fused node", errs.ErrInvalidGraph, in.ID)
+		}
+		if p, ok := pos[in.From.ID]; ok && p > lastProducer {
+			lastProducer = p
+		}
+	}
+	firstConsumer := len(remaining)
+	for i, id := range remaining {
+		node := g.nodes[id]
+		for _, in := range node.Inputs {
+			if in.ID == fusedOut.ID {
+				firstConsumer = i
+				break
+			}
+		}
+		if firstConsumer != len(remaining) {
+			break
+		}
+	}
+	if lastProducer >= firstConsumer {
+		return nil, fmt.Errorf("%w: cannot place fused node %d after producers and before consumers", errs.ErrInvalidGraph, n1.ID)
+	}
+
+	// Create fused node.
 	fused := &Node{
 		ID:      g.nextNodeID,
 		Op:      OpType(fusedOp),
 		Inputs:  fusedInputs,
-		Outputs: []*Value{n2.Outputs[0]},
+		Outputs: []*Value{fusedOut},
 		Attrs: map[string]any{
 			"fused_ops": []OpType{n1.Op, n2.Op},
 		},
 	}
+	fusedOut.From = fused
 
-	// Replace n2's output with fused node's output
-	fused.Outputs[0].From = fused
-
-	// Update consumers of n2's output to point to fused
+	// Update consumers of n2's output to point to fused.
 	for _, consumer := range g.Nodes() {
 		for i, in := range consumer.Inputs {
-			if in.ID == n2.Outputs[0].ID {
-				consumer.Inputs[i] = fused.Outputs[0]
+			if in.ID == fusedOut.ID {
+				consumer.Inputs[i] = fusedOut
 			}
 		}
 	}
 
-	// Remove n1 and n2 from graph
+	// Remove n1 and n2 from the graph and insert the fused node at the
+	// dependency-derived position.
 	delete(g.nodes, n1.ID)
 	delete(g.nodes, n2.ID)
-	newNodeOrder := make([]NodeID, 0, len(g.nodeOrder)-2)
-	for _, id := range g.nodeOrder {
-		if id != n1.ID && id != n2.ID {
-			newNodeOrder = append(newNodeOrder, id)
-		}
-	}
-	g.nodeOrder = newNodeOrder
-
-	// Remove n1's output value (no longer needed)
-	delete(g.values, n1.Outputs[0].ID)
-	newValueOrder := make([]ValueID, 0, len(g.valueOrder)-1)
-	for _, id := range g.valueOrder {
-		if id != n1.Outputs[0].ID {
-			newValueOrder = append(newValueOrder, id)
-		}
-	}
-	g.valueOrder = newValueOrder
-	if g.constantValues != nil {
-		delete(g.constantValues, n1.Outputs[0].ID)
-	}
-
-	// Add fused node at n1's original position to maintain topological order.
-	// The fused node takes n1's inputs and produces n2's output, so it must
-	// execute before any consumer of n2's output (e.g. OpOutput).
-	fusedPos := len(g.nodeOrder)
-	for i, id := range g.nodeOrder {
-		if id > n1.ID {
-			fusedPos = i
-			break
-		}
-	}
-	newNodeOrder = make([]NodeID, 0, len(g.nodeOrder)+1)
-	newNodeOrder = append(newNodeOrder, g.nodeOrder[:fusedPos]...)
-	newNodeOrder = append(newNodeOrder, fused.ID)
-	newNodeOrder = append(newNodeOrder, g.nodeOrder[fusedPos:]...)
-	g.nodeOrder = newNodeOrder
-
-	// Add fused node
+	removeValue(g, n1OutID)
+	remaining = append(remaining, 0)
+	copy(remaining[firstConsumer+1:], remaining[firstConsumer:])
+	remaining[firstConsumer] = fused.ID
+	g.nodeOrder = remaining
 	g.nodes[fused.ID] = fused
 	g.nextNodeID++
 
@@ -312,7 +336,7 @@ func FuseGraph(g *Graph) (int, error) {
 				if CanFuseNode(g, n1, n2) {
 					_, err := g.FuseNodes(n1, n2)
 					if err != nil {
-						return 0, fmt.Errorf("%w: fuse %d -> %d: %w", errs.ErrInvalidArgument, n1.ID, n2.ID, err)
+						return fusedCount, fmt.Errorf("%w: fuse %d -> %d: %w", errs.ErrInvalidArgument, n1.ID, n2.ID, err)
 					}
 					fusedCount++
 					changed = true
@@ -323,6 +347,9 @@ func FuseGraph(g *Graph) (int, error) {
 				break
 			}
 		}
+	}
+	if err := g.ValidateWithArity(); err != nil {
+		return fusedCount, err
 	}
 	return fusedCount, nil
 }

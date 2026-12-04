@@ -53,13 +53,13 @@ func main {
 - `Identity` adalah pasangan `(RunID, WorkerID, rank, worldSize, epoch)`; `Validate` menolak nilai kosong atau inkonsisten dengan `errs.ErrInvalidDistributedID`.
 - `Membership` mencatat versi untuk setiap perubahan; `Snapshot` mengembalikan identitas agar perubahan tidak merusak iterasi.
 - `ResourceLimits` membatasi ukuran pesan/tensor, jumlah rank, dan timeout. `IsResourceLimit` mengenali `ResourceLimitError`.
-- Kolektif (`Broadcast`, `AllReduce`, `AllGather`, `ReduceScatter`) memakai `CollectiveEngine` dengan rank/worldSize eksplisit dan `context.Context` untuk deadline.
-- Autentikasi peer dan pesan wajib pada jalur produksi; `NoopAuthenticator` dan `NoopTransport` hanya untuk pengujian.
+- Kolektif (`Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, `Barrier`) memakai `CollectiveEngine` dengan rank/worldSize eksplisit dan `context.Context` untuk deadline.
+- Endpoint jaringan mewajibkan TLS dengan verifikasi sertifikat klien; `AllowInsecure`, `NoopAuthenticator`, dan `NoopTransport` hanya untuk pengujian.
 - Checkpoint dapat ditulis dengan manifest (`SaveWithManifest`) dan divalidasi saat resume (`ValidateForResume`).
 
 ## Batasan
 
-- Tidak ada transport TCP produksi di paket ini; yang ada adalah kontrak `Transport` dan implementasi no-op untuk tes.
+- `TCPTransport` tersedia untuk pesan kontrol dan kolektif jaringan; endpoint jaringan mewajibkan TLS dengan verifikasi sertifikat klien, dan `AllowInsecure` hanya untuk pengujian lokal.
 - Sharding parameter bersifat eksperimen dengan batas gathering yang harus dikonfigurasi (`ShardRecoveryLimits`).
 - Operasi lokal tidak boleh diam-diam memakai jaringan.
 

@@ -17,14 +17,14 @@ import (
 	gotorch "github.com/adhitiad/gotorch"
 )
 
-func main {
-	fmt.Println(gotorch.Version) // 0.1.2
+func main() {
+	fmt.Println(gotorch.Version) // 1.0.0
 }
 ```
 
 ## Contracts
 
-- `Version` is the source version of the commit in use, not an API compatibility guarantee. The project is still pre-1.0.
+- `Version` is the source version of the current commit; API compatibility follows the [API stability policy](../../guides/API_STABILITY.md).
 - Do not add tensor implementations, kernels, or application wiring to the root package. Add new packages under `src/<name>/`.
 - To use framework capabilities, import the relevant `src/` package, for example `src/tensor`.
 

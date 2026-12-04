@@ -123,11 +123,15 @@ func (c *CompileCache) Put(key CompileCacheKey, plan *ExecutionPlan) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Evict entries to make room.
-	for c.currentBytes+size > c.maxBytes && len(c.entries) > 0 {
+	keyString := key.CompileCacheKeyString()
+	if existing, ok := c.entries[keyString]; ok {
+		c.currentBytes -= existing.sizeBytes
+	}
+	// Evict entries to make room. Zero maxBytes means no limit.
+	for c.maxBytes > 0 && c.currentBytes+size > c.maxBytes && len(c.entries) > 0 {
 		c.evictOne()
 	}
-	c.entries[key.CompileCacheKeyString()] = &compileCacheEntry{
+	c.entries[keyString] = &compileCacheEntry{
 		key:       key,
 		plan:      plan,
 		sizeBytes: size,
@@ -143,7 +147,37 @@ func (c *CompileCache) Invalidate(key CompileCacheKey) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.entries, key.CompileCacheKeyString())
+	keyString := key.CompileCacheKeyString()
+	if e, ok := c.entries[keyString]; ok {
+		c.currentBytes -= e.sizeBytes
+		delete(c.entries, keyString)
+	}
+}
+
+// InvalidateGraph removes all cached entries for a graph ID.
+func (c *CompileCache) InvalidateGraph(graphID GraphID) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.entries {
+		if e.key.GraphID == graphID {
+			c.currentBytes -= e.sizeBytes
+			delete(c.entries, k)
+		}
+	}
+}
+
+// Clear removes all cached entries.
+func (c *CompileCache) Clear() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.entries = make(map[string]*compileCacheEntry)
+	c.currentBytes = 0
 }
 
 // Len returns the number of cached entries.

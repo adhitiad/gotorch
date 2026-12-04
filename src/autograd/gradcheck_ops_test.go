@@ -2,7 +2,6 @@ package autograd
 
 import (
 	"context"
-	"math"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -277,4 +276,160 @@ func TestGradcheckRejectsUnsupportedDType(t *testing.T) {
 	}
 }
 
-var _ = math.Abs
+func TestGradcheckComposedOps(t *testing.T) {
+	dtypes := []dtype.DType{dtype.Float32, dtype.Float64}
+	for _, dt := range dtypes {
+		dt := dt
+		t.Run(dt.String(), func(t *testing.T) {
+			x := gradcheckTensor(t, dt, []int64{2, 3}, func(i int) float64 { return 0.4 + float64(i)*0.07 })
+			defer x.Close()
+			w := gradcheckTensor(t, dt, []int64{3, 2}, func(i int) float64 { return -0.3 + float64(i)*0.11 })
+			defer w.Close()
+			bias := gradcheckTensor(t, dt, []int64{2, 2}, func(i int) float64 { return 0.1 * float64(i+1) })
+			defer bias.Close()
+
+			t.Run("matmul_add_sum", func(t *testing.T) {
+				runGradcheckOp(t, dt, x, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					wv, err := tape.NewVariable(w, false)
+					if err != nil {
+						return nil, err
+					}
+					bv, err := tape.NewVariable(bias, false)
+					if err != nil {
+						return nil, err
+					}
+					mm, err := tape.MatMul(xv, wv)
+					if err != nil {
+						return nil, err
+					}
+					added, err := tape.Add(mm, bv)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Sum(added)
+				})
+			})
+
+			t.Run("exp_mul_mean", func(t *testing.T) {
+				small := gradcheckTensor(t, dt, []int64{2, 3}, func(i int) float64 { return -0.2 + float64(i)*0.05 })
+				defer small.Close()
+				runGradcheckOp(t, dt, small, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					ex, err := tape.Exp(xv)
+					if err != nil {
+						return nil, err
+					}
+					sq, err := tape.Mul(ex, ex)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Mean(sq)
+				})
+			})
+
+			t.Run("reshape_transpose_sum", func(t *testing.T) {
+				runGradcheckOp(t, dt, x, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					r, err := tape.Reshape(xv, 3, 2)
+					if err != nil {
+						return nil, err
+					}
+					tr, err := tape.Transpose(r, 1, 0)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Sum(tr)
+				})
+			})
+
+			t.Run("neg_log_div_sum", func(t *testing.T) {
+				pos := gradcheckTensor(t, dt, []int64{2, 3}, func(i int) float64 { return 0.5 + float64(i)*0.1 })
+				defer pos.Close()
+				den := gradcheckTensor(t, dt, []int64{2, 3}, func(i int) float64 { return 1.2 + float64(i)*0.05 })
+				defer den.Close()
+				runGradcheckOp(t, dt, pos, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					dv, err := tape.NewVariable(den, false)
+					if err != nil {
+						return nil, err
+					}
+					logv, err := tape.Log(xv)
+					if err != nil {
+						return nil, err
+					}
+					divv, err := tape.Div(logv, dv)
+					if err != nil {
+						return nil, err
+					}
+					negv, err := tape.Neg(divv)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Sum(negv)
+				})
+			})
+		})
+	}
+}
+
+func TestGradcheckBroadcastingComposition(t *testing.T) {
+	dtypes := []dtype.DType{dtype.Float32, dtype.Float64}
+	for _, dt := range dtypes {
+		dt := dt
+		t.Run(dt.String(), func(t *testing.T) {
+			x := gradcheckTensor(t, dt, []int64{2, 3}, func(i int) float64 { return 0.3 + float64(i)*0.1 })
+			defer x.Close()
+			bias := gradcheckTensor(t, dt, []int64{1, 3}, func(i int) float64 { return 0.2 - float64(i)*0.05 })
+			defer bias.Close()
+			scale := gradcheckTensor(t, dt, []int64{2, 1}, func(i int) float64 { return 1.1 + float64(i)*0.2 })
+			defer scale.Close()
+
+			t.Run("add_broadcast", func(t *testing.T) {
+				runGradcheckOp(t, dt, x, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					bv, err := tape.NewVariable(bias, false)
+					if err != nil {
+						return nil, err
+					}
+					y, err := tape.Add(xv, bv)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Sum(y)
+				})
+			})
+
+			t.Run("mul_broadcast", func(t *testing.T) {
+				runGradcheckOp(t, dt, x, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					sv, err := tape.NewVariable(scale, false)
+					if err != nil {
+						return nil, err
+					}
+					y, err := tape.Mul(xv, sv)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Sum(y)
+				})
+			})
+
+			t.Run("add_mul_broadcast_composed", func(t *testing.T) {
+				runGradcheckOp(t, dt, x, func(_ context.Context, tape *Tape, xv *Variable) (*Variable, error) {
+					bv, err := tape.NewVariable(bias, false)
+					if err != nil {
+						return nil, err
+					}
+					sv, err := tape.NewVariable(scale, false)
+					if err != nil {
+						return nil, err
+					}
+					added, err := tape.Add(xv, bv)
+					if err != nil {
+						return nil, err
+					}
+					scaled, err := tape.Mul(added, sv)
+					if err != nil {
+						return nil, err
+					}
+					return tape.Mean(scaled)
+				})
+			})
+		})
+	}
+}

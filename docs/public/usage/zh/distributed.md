@@ -53,13 +53,13 @@ func main {
 - `Identity` 是 `(RunID, WorkerID, rank, worldSize, epoch)` 组合；`Validate` 会用 `errs.ErrInvalidDistributedID` 拒绝空值或不一致的值。
 - `Membership` 每次变更都会记录版本；`Snapshot` 返回标识，使变更不会破坏迭代。
 - `ResourceLimits` 限制消息/张量大小、rank 数量和超时时间。`IsResourceLimit` 可识别 `ResourceLimitError`。
-- collective（`Broadcast`、`AllReduce`、`AllGather`、`ReduceScatter`）使用 `CollectiveEngine`，带有显式的 rank/worldSize，并用 `context.Context` 控制 deadline。
-- 生产路径必须对 peer 和消息进行认证；`NoopAuthenticator` 和 `NoopTransport` 仅用于测试。
+- collective（`Broadcast`、`AllReduce`、`Reduce`、`AllGather`、`ReduceScatter`、`Barrier`）使用 `CollectiveEngine`，带有显式的 rank/worldSize，并用 `context.Context` 控制 deadline。
+- 网络 endpoint 必须使用带客户端证书校验的 TLS；`AllowInsecure`、`NoopAuthenticator` 和 `NoopTransport` 仅用于测试。
 - checkpoint 可附带 manifest 写入（`SaveWithManifest`），恢复时进行校验（`ValidateForResume`）。
 
 ## 限制
 
-- 本包没有生产可用的 TCP 传输；只有 `Transport` 契约和用于测试的 no-op 实现。
+- `TCPTransport` 可用于网络控制消息和集合操作；网络 endpoint 必须使用带客户端证书校验的 TLS，`AllowInsecure` 仅用于本地测试。
 - 参数分片仍是实验性功能，必须配置 gathering 上限（`ShardRecoveryLimits`）。
 - 本地操作不得静默使用网络。
 

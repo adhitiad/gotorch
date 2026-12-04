@@ -1,6 +1,7 @@
 package distributed
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -180,6 +181,28 @@ func TestCheckpointManifestSaveLoad(t *testing.T) {
 	}
 	if _, err := LoadManifest(malformed); !errors.Is(err, errs.ErrInvalidSerialization) {
 		t.Fatalf("malformed manifest should fail, got %v", err)
+	}
+}
+
+func TestParseManifestRejectsUnsupportedVersion(t *testing.T) {
+	manifest := newTestManifest(t)
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshal manifest: %v", err)
+	}
+	for _, version := range []uint32{0, CheckpointManifestVersion + 1, 999} {
+		raw["version"] = version
+		mutated, err := json.Marshal(raw)
+		if err != nil {
+			t.Fatalf("marshal version %d: %v", version, err)
+		}
+		if _, err := ParseManifest(mutated); !errors.Is(err, errs.ErrUnsupportedSerializationVersion) {
+			t.Fatalf("ParseManifest version %d error = %v, want ErrUnsupportedSerializationVersion", version, err)
+		}
 	}
 }
 

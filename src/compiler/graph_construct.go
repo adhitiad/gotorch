@@ -147,47 +147,38 @@ func validatePlaceholderConstant(n *Node) error {
 	return nil
 }
 
-func isFusedOp(op OpType) bool {
-	return len(op) >= 6 && op[:6] == "fused_"
-}
-
 func validateElementwiseOp(n *Node) error {
 	if len(n.Inputs) < 2 || len(n.Outputs) != 1 {
 		return fmt.Errorf("%w: node %d (%s) expects at least 2 inputs and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
 	}
-	a, b, out := n.Inputs[0], n.Inputs[1], n.Outputs[0]
-	if knownDType(a.DType) && knownDType(b.DType) && a.DType != b.DType {
-		return fmt.Errorf("%w: node %d (%s) input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
-	}
-	// Fused ops combine multiple operations with potentially different shapes
-	// (e.g. matmul+relu fuses A(2,3) and B(3,2)), so shape match is only
-	// enforced for non-fused elementwise ops.
-	if !isFusedOp(n.Op) {
+	a := n.Inputs[0]
+	for i := 1; i < len(n.Inputs); i++ {
+		b := n.Inputs[i]
+		if knownDType(a.DType) && knownDType(b.DType) && a.DType != b.DType {
+			return fmt.Errorf("%w: node %d (%s) input %d dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, i, a.DType, b.DType)
+		}
 		if knownShape(a.Shape) && knownShape(b.Shape) {
 			if len(a.Shape) != len(b.Shape) {
-				return fmt.Errorf("%w: node %d (%s) rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
+				return fmt.Errorf("%w: node %d (%s) input %d rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, i, len(a.Shape), len(b.Shape))
 			}
-			for i := range a.Shape {
-				if a.Shape[i] != b.Shape[i] {
-					return fmt.Errorf("%w: node %d (%s) shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, i, a.Shape[i], b.Shape[i])
+			for j := range a.Shape {
+				if a.Shape[j] != b.Shape[j] {
+					return fmt.Errorf("%w: node %d (%s) input %d shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, i, j, a.Shape[j], b.Shape[j])
 				}
 			}
 		}
 	}
-	if knownDType(out.DType) {
-		if knownDType(a.DType) && out.DType != a.DType {
-			return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, a.DType)
-		}
-		if knownDType(b.DType) && out.DType != b.DType {
-			return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, b.DType)
-		}
+	out := n.Outputs[0]
+	if knownDType(out.DType) && knownDType(a.DType) && out.DType != a.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, a.DType)
 	}
-	if !isFusedOp(n.Op) {
-		if knownShape(out.Shape) && knownShape(a.Shape) && len(out.Shape) == len(a.Shape) {
-			for i := range a.Shape {
-				if out.Shape[i] != a.Shape[i] {
-					return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], a.Shape[i])
-				}
+	if knownShape(out.Shape) && knownShape(a.Shape) {
+		if len(out.Shape) != len(a.Shape) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(a.Shape))
+		}
+		for i := range a.Shape {
+			if out.Shape[i] != a.Shape[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], a.Shape[i])
 			}
 		}
 	}
@@ -202,20 +193,19 @@ func validateMatMulOp(n *Node) error {
 	if knownDType(a.DType) && knownDType(b.DType) && a.DType != b.DType {
 		return fmt.Errorf("%w: node %d (%s) input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
 	}
-	if knownShape(a.Shape) && len(a.Shape) < 2 {
-		return fmt.Errorf("%w: node %d (%s) input 0 rank must be >=2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape))
+	if knownShape(a.Shape) && len(a.Shape) != 2 {
+		return fmt.Errorf("%w: node %d (%s) input 0 rank must be 2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape))
 	}
-	if knownShape(b.Shape) && len(b.Shape) < 2 {
-		return fmt.Errorf("%w: node %d (%s) input 1 rank must be >=2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(b.Shape))
+	if knownShape(b.Shape) && len(b.Shape) != 2 {
+		return fmt.Errorf("%w: node %d (%s) input 1 rank must be 2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(b.Shape))
 	}
-	if knownShape(a.Shape) && knownShape(b.Shape) && len(a.Shape) >= 2 && len(b.Shape) >= 2 {
-		kA, kB := a.Shape[len(a.Shape)-1], b.Shape[len(b.Shape)-2]
+	if knownShape(a.Shape) && knownShape(b.Shape) {
+		kA, kB := a.Shape[1], b.Shape[0]
 		if kA != kB {
 			return fmt.Errorf("%w: node %d (%s) inner dimension mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, kA, kB)
 		}
 		if knownShape(out.Shape) {
-			want := append([]int64(nil), a.Shape...)
-			want[len(want)-1] = b.Shape[len(b.Shape)-1]
+			want := []int64{a.Shape[0], b.Shape[1]}
 			if len(out.Shape) != len(want) {
 				return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
 			}

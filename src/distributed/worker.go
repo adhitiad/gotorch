@@ -78,6 +78,8 @@ type WorkerManager struct {
 	worldID WorldID
 	nextSeq uint64
 	version uint64
+	metrics *Metrics
+	logger  Logger
 }
 
 // NewWorkerManager membuat WorkerManager baru.
@@ -88,7 +90,32 @@ func NewWorkerManager(worldID WorldID, limits ResourceLimits) *WorkerManager {
 		byRank:  make(map[uint32]*Member),
 		worldID: worldID,
 		version: 0,
+		metrics: &Metrics{},
+		logger:  NopLogger{},
 	}
+}
+
+// SetObserver mengatur logger dan metrics opsional. Nilai nil diabaikan.
+func (w *WorkerManager) SetObserver(logger Logger, metrics *Metrics) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if logger != nil {
+		w.logger = logger
+	}
+	if metrics != nil {
+		w.metrics = metrics
+	}
+}
+
+// MetricsSnapshot mengembalikan salinan metrics worker manager.
+func (w *WorkerManager) MetricsSnapshot() MetricsSnapshot {
+	if w == nil || w.metrics == nil {
+		return MetricsSnapshot{}
+	}
+	return w.metrics.Snapshot()
 }
 
 // WorldID mengembalikan world identifier saat ini.
@@ -176,28 +203,42 @@ func (w *WorkerManager) Activate(workerID WorkerID) error {
 // Heartbeat memperbarui detak jadi worker dan penggunaan sumber daya.
 func (w *WorkerManager) Heartbeat(hb Heartbeat) error {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-
 	member, ok := w.members[hb.WorkerID]
-	if !ok {
-		return fmt.Errorf("%w: worker %q not registered", errs.ErrInvalidDistributedID, hb.WorkerID)
+	logger := w.logger
+	metrics := w.metrics
+	worldID := w.worldID
+	var err error
+	switch {
+	case !ok:
+		err = fmt.Errorf("%w: worker %q not registered", errs.ErrInvalidDistributedID, hb.WorkerID)
+	case member.State == MemberStateLeft || member.State == MemberStateFailed:
+		err = fmt.Errorf("%w: worker %q is in terminal state %s", errs.ErrInvalidState, hb.WorkerID, member.State)
+	case hb.Rank != member.Rank:
+		err = fmt.Errorf("%w: heartbeat rank %d does not match registered rank %d", errs.ErrInvalidDistributedID, hb.Rank, member.Rank)
+	case hb.Epoch != member.Epoch:
+		err = fmt.Errorf("%w: heartbeat epoch %d does not match registered epoch %d", errs.ErrInvalidDistributedID, hb.Epoch, member.Epoch)
+	default:
+		member.LastSeen = hb.Timestamp
+		if member.State == MemberStateRegistered {
+			member.State = MemberStateActive
+		}
+		w.version++
 	}
-	if member.State == MemberStateLeft || member.State == MemberStateFailed {
-		return fmt.Errorf("%w: worker %q is in terminal state %s", errs.ErrInvalidState, hb.WorkerID, member.State)
-	}
-	if hb.Rank != member.Rank {
-		return fmt.Errorf("%w: heartbeat rank %d does not match registered rank %d", errs.ErrInvalidDistributedID, hb.Rank, member.Rank)
-	}
-	if hb.Epoch != member.Epoch {
-		return fmt.Errorf("%w: heartbeat epoch %d does not match registered epoch %d", errs.ErrInvalidDistributedID, hb.Epoch, member.Epoch)
-	}
+	w.mu.Unlock()
 
-	member.LastSeen = hb.Timestamp
-	if member.State == MemberStateRegistered {
-		member.State = MemberStateActive
+	metrics.incHeartbeat(err == nil)
+	level := EventLevelDebug
+	if err != nil {
+		level = EventLevelWarn
 	}
-	w.version++
-	return nil
+	if logger == nil {
+		logger = NopLogger{}
+	}
+	logger.LogEvent(Event{
+		Time: time.Now(), Level: level, Component: "worker_manager", Name: "heartbeat",
+		RunID: worldID.RunID, WorkerID: hb.WorkerID, Rank: hb.Rank, Epoch: hb.Epoch, Sequence: hb.Sequence, Err: err,
+	})
+	return err
 }
 
 // Leave mengubah status worker menjadi Left dan menghapusnya dari daftar rank.
@@ -293,9 +334,10 @@ func (w *WorkerManager) Snapshot() []Identity {
 // batas HeartbeatTimeout dan menandai mereka sebagai Failed.
 func (w *WorkerManager) CheckStale(now time.Time) []WorkerID {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	var stale []WorkerID
+	stale := make([]WorkerID, 0)
+	logger := w.logger
+	metrics := w.metrics
+	worldID := w.worldID
 	for _, member := range w.members {
 		if member.State == MemberStateFailed || member.State == MemberStateLeft {
 			continue
@@ -304,9 +346,61 @@ func (w *WorkerManager) CheckStale(now time.Time) []WorkerID {
 			member.State = MemberStateFailed
 			stale = append(stale, WorkerID(member.WorkerID))
 			w.version++
+			if metrics != nil {
+				metrics.staleDetected.Add(1)
+			}
+			if logger == nil {
+				logger = NopLogger{}
+			}
+			logger.LogEvent(Event{
+				Time: now, Level: EventLevelWarn, Component: "worker_manager", Name: "worker_stale",
+				RunID: worldID.RunID, WorkerID: WorkerID(member.WorkerID), Rank: member.Rank, Epoch: member.Epoch,
+				Fields: map[string]any{"last_seen": member.LastSeen, "timeout": w.limits.HeartbeatTimeout.String()},
+			})
 		}
 	}
+	w.mu.Unlock()
 	return stale
+}
+
+// HealthSnapshot mengembalikan ringkasan kesehatan cluster saat ini.
+func (w *WorkerManager) HealthSnapshot(now time.Time) ClusterHealth {
+	if w == nil {
+		return ClusterHealth{Status: HealthStatusUnknown, GeneratedAt: now}
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	health := ClusterHealth{
+		RunID: w.worldID.RunID, Epoch: w.worldID.Epoch, WorldSize: w.worldID.WorldSize,
+		GeneratedAt: now, Metrics: w.metrics.Snapshot(),
+	}
+	for _, member := range w.members {
+		stale := member.State != MemberStateFailed && member.State != MemberStateLeft && now.Sub(member.LastSeen) > w.limits.HeartbeatTimeout
+		if member.State == MemberStateActive || member.State == MemberStateRegistered || member.State == MemberStateReady {
+			if stale {
+				health.Stale++
+			} else {
+				health.Active++
+			}
+		}
+		if member.State == MemberStateFailed || stale {
+			health.Failed++
+		}
+		health.Workers = append(health.Workers, WorkerHealth{
+			WorkerID: WorkerID(member.WorkerID), Rank: member.Rank, State: member.State, LastSeen: member.LastSeen, Stale: stale,
+		})
+	}
+	switch {
+	case health.Failed > 0:
+		health.Status = HealthStatusUnhealthy
+	case len(health.Workers) == 0:
+		health.Status = HealthStatusUnknown
+	case health.Active == len(health.Workers):
+		health.Status = HealthStatusHealthy
+	default:
+		health.Status = HealthStatusDegraded
+	}
+	return health
 }
 
 // NextSequence mengembalikan sequence number berikutnya untuk pesan keluar.

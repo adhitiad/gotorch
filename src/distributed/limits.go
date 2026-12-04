@@ -42,8 +42,8 @@ func DefaultResourceLimits() ResourceLimits {
 		MaxTensorElements: 1 << 20, // 1 juta elemen
 		MaxTensorBytes:    1 << 30, // 1 GiB
 		MaxWorldSize:      64,
-		DialTimeout:       10 * time.Second,
-		RPCTimeout:        30 * time.Second,
+		DialTimeout:       DefaultDialTimeout,
+		RPCTimeout:        DefaultRPCTimeout,
 		CollectiveTimeout: 60 * time.Second,
 		HeartbeatInterval: 5 * time.Second,
 		HeartbeatTimeout:  15 * time.Second,

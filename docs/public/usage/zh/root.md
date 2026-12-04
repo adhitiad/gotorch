@@ -17,14 +17,14 @@ import (
 	gotorch "github.com/adhitiad/gotorch"
 )
 
-func main {
-	fmt.Println(gotorch.Version) // 0.1.2
+func main() {
+	fmt.Println(gotorch.Version) // 1.0.0
 }
 ```
 
 ## 契约
 
-- `Version` 是当前所用 commit 的源码版本，不代表 API 兼容性保证。项目仍为 1.0 之前版本。
+- `Version` 是当前所用 commit 的源码版本；API 兼容性遵循 [API 稳定性策略](../../guides/API_STABILITY.md)。
 - 不要向根包添加 tensor 实现、kernel 或应用 wiring。新的包应放在 `src/<nama>/` 下。
 - 要使用框架能力，请导入相应的 `src/` 包，例如 `src/tensor`。
 

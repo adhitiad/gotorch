@@ -1,12 +1,13 @@
 // Package compiler defines the typed graph intermediate representation (IR)
-// for P7. This file implements execution planning and kernel selection:
-// converting a validated graph into an executable plan with bounded worker
-// scheduling and kernel selection based on dtype/layout/backend compatibility.
+// for P7. This file implements execution planning, per-value metadata, and the
+// serial execution engine: converting a validated graph into an executable
+// plan with bounded worker scheduling.
 package compiler
 
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/compute"
@@ -14,74 +15,6 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
-
-// BackendPreference is the preferred backend kind for execution. Lower values
-// are preferred first. The default order is Reference -> SIMD -> BLAS.
-type BackendPreference []compute.BackendKind
-
-// DefaultBackendPreference returns the default backend preference order.
-func DefaultBackendPreference() BackendPreference {
-	return BackendPreference{
-		compute.BackendReference,
-		compute.BackendSIMD,
-		compute.BackendBLAS,
-	}
-}
-
-// KernelSelector selects the optimal backend kernel for each operation based on
-// dtype/layout/backend compatibility and device placement. It is stateless and
-// safe for concurrent calls after construction.
-type KernelSelector struct {
-	preference BackendPreference
-}
-
-// NewKernelSelector creates a kernel selector with the given backend preference.
-func NewKernelSelector(preference BackendPreference) *KernelSelector {
-	if preference == nil {
-		preference = DefaultBackendPreference()
-	}
-	return &KernelSelector{preference: preference}
-}
-
-// Select selects the best backend for the given kernel spec and device placement.
-// It returns the first supported backend in preference order whose capabilities
-// match the operation's dtype/layout and the target device.
-func (s *KernelSelector) Select(spec compute.KernelSpec, device accelerator.Device) (compute.BackendKind, error) {
-	if err := spec.Validate(); err != nil {
-		return compute.BackendInvalid, err
-	}
-	for _, bk := range s.preference {
-		if !bk.Valid() {
-			continue
-		}
-		if s.supports(bk, spec, device) {
-			return bk, nil
-		}
-	}
-	return compute.BackendInvalid, fmt.Errorf("%w: no backend supports op=%q dtype=%v layout=%v on device=%v", errs.ErrUnsupportedBackend, spec.Operation, spec.DType, spec.Layout, device)
-}
-
-// supports reports whether backend bk can execute the given kernel spec on the target device.
-func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpec, device accelerator.Device) bool {
-	// GPU backend only available for non-CPU devices with gotorch_gpu build tag
-	if bk == gpuBackendKind() {
-		return device.Kind != accelerator.DeviceKindCPU &&
-			(spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
-	}
-	// Zero device (invalid) defaults to CPU for backward compatibility
-	isCPU := device.Kind == accelerator.DeviceKindCPU || !device.Kind.Valid()
-	switch bk {
-	case compute.BackendReference:
-		// Reference backend supports all dtypes/layouts on CPU.
-		return isCPU
-	case compute.BackendSIMD:
-		return isCPU && (spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
-	case compute.BackendBLAS:
-		return isCPU && (spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
-	default:
-		return false
-	}
-}
 
 // ExecutionStep is a single executable unit: a node (or fused node) with its
 // resolved kernel backend and input/output value bindings.
@@ -219,13 +152,35 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 	}, nil
 }
 
-// Steps returns the execution steps in order.
+// LowerGraph is the single-entry lowering path for a structurally valid graph
+// whose node outputs may still have unknown dtype/shape. It runs shape/type
+// inference, commits the inferred metadata atomically, validates the graph, and
+// builds an execution plan. Use NewExecutionPlan directly only when the graph
+// has already been inferred and validated.
+func LowerGraph(g *Graph, selector *KernelSelector, maxWorkers int) (*ExecutionPlan, error) {
+	if g == nil {
+		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
+	}
+	if err := AssignInferredOutputs(g); err != nil {
+		return nil, err
+	}
+	return NewExecutionPlan(g, selector, maxWorkers)
+}
+
+// Steps returns the execution steps in order. Each call returns a defensive
+// copy of the step and its input/output ID slices, so callers cannot mutate the
+// immutable plan through the result.
 func (p *ExecutionPlan) Steps() []ExecutionStep {
 	if p == nil {
 		return nil
 	}
 	out := make([]ExecutionStep, 0, len(p.steps))
-	out = append(out, p.steps...)
+	for _, step := range p.steps {
+		copied := step
+		copied.Inputs = append([]ValueID(nil), step.Inputs...)
+		copied.Outputs = append([]ValueID(nil), step.Outputs...)
+		out = append(out, copied)
+	}
 	return out
 }
 
@@ -301,12 +256,15 @@ type Executor interface {
 }
 
 // ExecutionEngine executes an ExecutionPlan using the provided executor. It
-// honors context cancellation and bounds concurrent execution to maxWorkers.
+// honors context cancellation and executes steps sequentially in plan order.
+// The plan's worker bound is exposed for parallel executors; this engine keeps
+// executor calls serial so non-thread-safe executors remain valid.
 type ExecutionEngine struct {
 	plan       *ExecutionPlan
 	executor   Executor
 	maxWorkers int
 	inputs     map[ValueID]any
+	outputs    map[ValueID]any
 }
 
 // NewExecutionEngine creates an execution engine for the given plan and
@@ -329,43 +287,76 @@ func (e *ExecutionEngine) SetInputValue(id ValueID, value any) {
 	e.inputs[id] = value
 }
 
+// StepProfile records execution timing for a single step.
+type StepProfile struct {
+	StepID   NodeID
+	Op       OpType
+	Backend  compute.BackendKind
+	Duration time.Duration
+}
+
+// ExecutionProfile records execution timings for a plan run.
+type ExecutionProfile struct {
+	Steps []StepProfile
+	Total time.Duration
+}
+
 // Run executes the plan step-by-step in order. Context cancellation aborts
 // execution and returns the error. Results are sent to results channel if
 // non-nil.
 func (e *ExecutionEngine) Run(ctx context.Context, results chan<- ExecutionResult) error {
+	_, err := e.run(ctx, results, nil)
+	return err
+}
+
+// RunProfiled executes the plan and returns per-step execution timings.
+func (e *ExecutionEngine) RunProfiled(ctx context.Context, results chan<- ExecutionResult) (ExecutionProfile, error) {
+	var profile ExecutionProfile
+	_, err := e.run(ctx, results, &profile)
+	return profile, err
+}
+
+func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResult, profile *ExecutionProfile) (map[ValueID]any, error) {
 	if e == nil || e.plan == nil {
-		return fmt.Errorf("%w: nil engine", errs.ErrInvalidArgument)
+		return nil, fmt.Errorf("%w: nil engine", errs.ErrInvalidArgument)
 	}
 	if e.executor == nil {
-		return fmt.Errorf("%w: nil executor", errs.ErrInvalidArgument)
+		return nil, fmt.Errorf("%w: nil executor", errs.ErrInvalidArgument)
 	}
 
 	stepResults := make(map[ValueID]any) // value id -> result value
-	// Initialize step results with input values
 	for id, val := range e.inputs {
 		stepResults[id] = val
 	}
+	startAll := time.Now()
 	for _, step := range e.plan.Steps() {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 
-		// Build input map from previously computed results.
 		inputs := make(map[ValueID]any)
 		for _, inID := range step.Inputs {
 			val, ok := stepResults[inID]
 			if !ok {
-				return fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID)
+				return nil, fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID)
 			}
 			inputs[inID] = val
 		}
 
 		outputs := make(map[ValueID]any)
+		start := time.Now()
 		if err := e.executor.Execute(ctx, &step, inputs, outputs); err != nil {
-			return fmt.Errorf("%w: step %d (%s): %w", errs.ErrInvalidArgument, step.ID, step.Op, err)
+			return nil, fmt.Errorf("%w: step %d (%s): %w", errs.ErrInvalidArgument, step.ID, step.Op, err)
+		}
+		if profile != nil {
+			profile.Steps = append(profile.Steps, StepProfile{
+				StepID:   step.ID,
+				Op:       step.Op,
+				Backend:  step.Backend,
+				Duration: time.Since(start),
+			})
 		}
 
-		// Store outputs for downstream consumers.
 		for _, outID := range step.Outputs {
 			if val, ok := outputs[outID]; ok {
 				stepResults[outID] = val
@@ -376,5 +367,56 @@ func (e *ExecutionEngine) Run(ctx context.Context, results chan<- ExecutionResul
 			results <- ExecutionResult{StepID: step.ID, Outputs: step.Outputs, Err: nil}
 		}
 	}
-	return nil
+	if profile != nil {
+		profile.Total = time.Since(startAll)
+	}
+	e.outputs = stepResults
+	return stepResults, nil
+}
+
+// Outputs returns the value map from the last successful Run. The map is owned
+// by the engine and must be treated as read-only by callers.
+func (e *ExecutionEngine) Outputs() map[ValueID]any {
+	if e == nil || e.outputs == nil {
+		return nil
+	}
+	out := make(map[ValueID]any, len(e.outputs))
+	for k, v := range e.outputs {
+		out[k] = v
+	}
+	return out
+}
+
+// StepExplanation is a data-safe explanation of one execution step.
+type StepExplanation struct {
+	StepID  NodeID              `json:"step_id"`
+	Op      OpType              `json:"op"`
+	Backend compute.BackendKind `json:"backend"`
+	Inputs  []ValueID           `json:"inputs"`
+	Outputs []ValueID           `json:"outputs"`
+}
+
+// PlanExplanation is a data-safe execution plan explanation.
+type PlanExplanation struct {
+	GraphID    GraphID           `json:"graph_id"`
+	MaxWorkers int               `json:"max_workers"`
+	Steps      []StepExplanation `json:"steps"`
+}
+
+// Explain returns a data-safe explanation of the execution plan.
+func (p *ExecutionPlan) Explain() PlanExplanation {
+	if p == nil {
+		return PlanExplanation{}
+	}
+	out := PlanExplanation{GraphID: p.graphID, MaxWorkers: p.maxWorkers, Steps: make([]StepExplanation, 0, len(p.steps))}
+	for _, s := range p.steps {
+		out.Steps = append(out.Steps, StepExplanation{
+			StepID:  s.ID,
+			Op:      s.Op,
+			Backend: s.Backend,
+			Inputs:  append([]ValueID(nil), s.Inputs...),
+			Outputs: append([]ValueID(nil), s.Outputs...),
+		})
+	}
+	return out
 }

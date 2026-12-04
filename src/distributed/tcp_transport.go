@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,15 @@ import (
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
+
+const defaultMaxInboundConnections = 256
+
+// transientSendError menandai kegagalan dial/tulis yang aman diulang:
+// tidak ada frame lengkap yang terkirim sebelum error terjadi.
+type transientSendError struct{ err error }
+
+func (e *transientSendError) Error() string { return e.err.Error() }
+func (e *transientSendError) Unwrap() error { return e.err }
 
 // TCPTransport adalah transport jaringan berbasis TCP untuk komunikasi antar worker.
 // Setiap worker mendengarkan pada satu alamat dan terhubung ke peer berdasarkan
@@ -22,15 +32,18 @@ type TCPTransport struct {
 	auth      Authenticator
 	limits    ResourceLimits
 	tlsConfig *tls.Config
+	retry     RetryPolicy
 
-	mu     sync.RWMutex
-	peers  map[WorkerID]string   // workerID -> address
-	conns  map[WorkerID]net.Conn // workerID -> outbound connection
-	closed bool
+	mu           sync.RWMutex
+	peers        map[WorkerID]string   // workerID -> address
+	conns        map[WorkerID]net.Conn // workerID -> outbound connection
+	inboundConns map[net.Conn]struct{}
+	closed       bool
 
-	incoming chan *Message
-	done     chan struct{}
-	wg       sync.WaitGroup
+	incoming  chan *Message
+	connSlots chan struct{}
+	done      chan struct{}
+	wg        sync.WaitGroup
 }
 
 // TCPTransportConfig adalah konfigurasi untuk TCPTransport.
@@ -42,6 +55,15 @@ type TCPTransportConfig struct {
 	Limits    ResourceLimits
 	QueueSize int
 	TLS       TLSConfig
+	// Retry membatasi pengulangan pengiriman saat dial/tulis gagal.
+	// Nilai nol memakai DefaultRetryPolicy; MaxAttempts=1 menonaktifkan retry.
+	Retry RetryPolicy
+	// MaxInboundConnections membatasi koneksi masuk yang dilayani bersamaan.
+	// Nilai nol memakai default 256; koneksi di atas batas langsung ditutup.
+	MaxInboundConnections int
+	// AllowInsecure mengizinkan transport plaintext atau TLS tanpa verifikasi
+	// identitas peer. Hanya untuk pengujian lokal; endpoint jaringan wajib TLS+mTLS.
+	AllowInsecure bool
 }
 
 // NewTCPTransport membuat TCP transport baru yang mendengarkan pada alamat yang ditentukan.
@@ -52,6 +74,9 @@ func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
 	if cfg.Listen == "" {
 		return nil, fmt.Errorf("%w: listen address must not be empty", errs.ErrInvalidArgument)
 	}
+	if err := validateTransportSecurity(cfg); err != nil {
+		return nil, err
+	}
 	if cfg.Auth == nil {
 		cfg.Auth = NoopAuthenticator{}
 	}
@@ -60,6 +85,17 @@ func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
 	}
 	if cfg.QueueSize <= 0 {
 		cfg.QueueSize = 128
+	}
+	retry, err := normalizeTransportRetry(cfg.Retry)
+	if err != nil {
+		return nil, err
+	}
+	maxInbound := cfg.MaxInboundConnections
+	if maxInbound == 0 {
+		maxInbound = defaultMaxInboundConnections
+	}
+	if maxInbound < 0 {
+		return nil, fmt.Errorf("%w: max inbound connections must not be negative", errs.ErrInvalidArgument)
 	}
 
 	var tlsCfg *tls.Config
@@ -72,7 +108,6 @@ func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
 	}
 
 	var ln net.Listener
-	var err error
 	if tlsCfg != nil {
 		ln, err = tls.Listen("tcp", cfg.Listen, tlsCfg)
 		if err != nil {
@@ -86,15 +121,18 @@ func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
 	}
 
 	t := &TCPTransport{
-		self:      cfg.Self,
-		ln:        ln,
-		auth:      cfg.Auth,
-		limits:    cfg.Limits,
-		tlsConfig: tlsCfg,
-		peers:     make(map[WorkerID]string, len(cfg.Peers)),
-		conns:     make(map[WorkerID]net.Conn),
-		incoming:  make(chan *Message, cfg.QueueSize),
-		done:      make(chan struct{}),
+		self:         cfg.Self,
+		ln:           ln,
+		auth:         cfg.Auth,
+		limits:       cfg.Limits,
+		tlsConfig:    tlsCfg,
+		retry:        retry,
+		peers:        make(map[WorkerID]string, len(cfg.Peers)),
+		conns:        make(map[WorkerID]net.Conn),
+		inboundConns: make(map[net.Conn]struct{}, maxInbound),
+		incoming:     make(chan *Message, cfg.QueueSize),
+		connSlots:    make(chan struct{}, maxInbound),
+		done:         make(chan struct{}),
 	}
 	for id, addr := range cfg.Peers {
 		if id == "" || addr == "" {
@@ -136,7 +174,8 @@ func (t *TCPTransport) RegisterPeer(id WorkerID, addr string) error {
 	return nil
 }
 
-// Send mengirim pesan ke worker target melalui TCP.
+// Send mengirim pesan ke worker target melalui TCP. Pengiriman diulang untuk
+// kegagalan dial/tulis yang bersifat sementara, dibatasi RetryPolicy dan context.
 func (t *TCPTransport) Send(ctx context.Context, target WorkerID, msg *Message) error {
 	if t == nil {
 		return fmt.Errorf("%w: nil transport", errs.ErrInvalidArgument)
@@ -161,11 +200,6 @@ func (t *TCPTransport) Send(ctx context.Context, target WorkerID, msg *Message) 
 		return fmt.Errorf("%w: transport closed", errs.ErrInvalidState)
 	}
 
-	conn, err := t.getOrDial(ctx, target)
-	if err != nil {
-		return err
-	}
-
 	wire, err := msg.MarshalBinary()
 	if err != nil {
 		return err
@@ -174,24 +208,121 @@ func (t *TCPTransport) Send(ctx context.Context, target WorkerID, msg *Message) 
 		return fmt.Errorf("%w: wire message too large", errs.ErrInvalidArgument)
 	}
 
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetWriteDeadline(dl)
-	} else {
-		_ = conn.SetWriteDeadline(time.Now().Add(DefaultRPCTimeout))
+	attempts := t.retry.MaxAttempts
+	if attempts < 1 {
+		attempts = 1
 	}
-	defer conn.SetWriteDeadline(time.Time{})
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		lastErr = t.sendFrame(ctx, target, wire)
+		if lastErr == nil {
+			return nil
+		}
+		var transient *transientSendError
+		if !errors.As(lastErr, &transient) || attempt == attempts {
+			break
+		}
+		if err := t.waitRetry(ctx, t.retry.ComputeBackoff(attempt)); err != nil {
+			return err
+		}
+	}
+	return lastErr
+}
 
-	var hdr [4]byte
-	binary.LittleEndian.PutUint32(hdr[:], uint32(len(wire)))
-	if _, err := conn.Write(hdr[:]); err != nil {
-		t.dropConn(target, conn)
-		return fmt.Errorf("write tcp header to %s: %w", target, err)
+// sendFrame menulis satu frame utuh (header+payload) dalam satu Write agar
+// pengiriman konkuren ke peer yang sama tidak saling menyisip.
+func (t *TCPTransport) sendFrame(ctx context.Context, target WorkerID, wire []byte) error {
+	conn, err := t.getOrDial(ctx, target)
+	if err != nil {
+		return err
 	}
-	if _, err := conn.Write(wire); err != nil {
+
+	deadline := time.Now().Add(t.limits.RPCTimeout)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+		deadline = dl
+	}
+	_ = conn.SetWriteDeadline(deadline)
+
+	frame := make([]byte, 4+len(wire))
+	binary.LittleEndian.PutUint32(frame[:4], uint32(len(wire)))
+	copy(frame[4:], wire)
+	if _, err := conn.Write(frame); err != nil {
 		t.dropConn(target, conn)
-		return fmt.Errorf("write tcp payload to %s: %w", target, err)
+		return &transientSendError{err: fmt.Errorf("write tcp frame to %s: %w", target, err)}
 	}
 	return nil
+}
+
+func (t *TCPTransport) waitRetry(ctx context.Context, backoff time.Duration) error {
+	if backoff <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.done:
+		return fmt.Errorf("%w: transport closed", errs.ErrInvalidState)
+	case <-timer.C:
+		return nil
+	}
+}
+
+// validateTransportSecurity menolak endpoint jaringan yang tidak punya
+// kontrol akses. Plaintext atau TLS satu arah hanya boleh lewat opt-in eksplisit.
+func validateTransportSecurity(cfg TCPTransportConfig) error {
+	if cfg.AllowInsecure {
+		return nil
+	}
+	if !cfg.TLS.IsTLSEnabled() {
+		return fmt.Errorf("%w: plaintext transport requires AllowInsecure", errs.ErrInvalidArgument)
+	}
+	if cfg.TLS.Policy != TLSPolicyRequired {
+		return fmt.Errorf("%w: secure transport requires TLSPolicyRequired", errs.ErrInvalidArgument)
+	}
+	if cfg.TLS.InsecureSkipVerify {
+		return fmt.Errorf("%w: InsecureSkipVerify is not allowed for a secure transport", errs.ErrInvalidArgument)
+	}
+	if cfg.TLS.ClientAuth != tls.RequireAndVerifyClientCert {
+		return fmt.Errorf("%w: secure transport requires tls.RequireAndVerifyClientCert", errs.ErrInvalidArgument)
+	}
+	if cfg.TLS.CertFile == "" || cfg.TLS.KeyFile == "" {
+		return fmt.Errorf("%w: secure transport requires a certificate and key", errs.ErrInvalidArgument)
+	}
+	if cfg.TLS.CAFile == "" {
+		return fmt.Errorf("%w: secure transport requires a CA file for peer verification", errs.ErrInvalidArgument)
+	}
+	return nil
+}
+
+func normalizeTransportRetry(policy RetryPolicy) (RetryPolicy, error) {
+	if policy == (RetryPolicy{}) {
+		return DefaultRetryPolicy(), nil
+	}
+	defaults := DefaultRetryPolicy()
+	if policy.MaxAttempts <= 0 {
+		policy.MaxAttempts = defaults.MaxAttempts
+	}
+	if policy.InitialBackoff <= 0 {
+		policy.InitialBackoff = defaults.InitialBackoff
+	}
+	if policy.MaxBackoff <= 0 {
+		policy.MaxBackoff = defaults.MaxBackoff
+	}
+	if policy.Multiplier <= 0 {
+		policy.Multiplier = defaults.Multiplier
+	}
+	if policy.MaxBackoff < policy.InitialBackoff {
+		policy.MaxBackoff = policy.InitialBackoff
+	}
+	if policy.Jitter < 0 || policy.Jitter > 1 {
+		return RetryPolicy{}, fmt.Errorf("%w: retry jitter must be within [0,1]", errs.ErrInvalidArgument)
+	}
+	return policy, nil
 }
 
 // Recv menerima pesan berikutnya dari peer mana pun.
@@ -231,6 +362,10 @@ func (t *TCPTransport) Close() error {
 		_ = conn.Close()
 		delete(t.conns, id)
 	}
+	for conn := range t.inboundConns {
+		_ = conn.Close()
+		delete(t.inboundConns, conn)
+	}
 	t.mu.Unlock()
 
 	t.wg.Wait()
@@ -249,14 +384,59 @@ func (t *TCPTransport) acceptLoop() {
 			}
 			continue
 		}
+		select {
+		case t.connSlots <- struct{}{}:
+		default:
+			// Batas koneksi masuk tercapai; tolak tanpa memblokir accept loop.
+			_ = conn.Close()
+			continue
+		}
+		t.mu.Lock()
+		if t.closed {
+			t.mu.Unlock()
+			<-t.connSlots
+			_ = conn.Close()
+			return
+		}
+		t.inboundConns[conn] = struct{}{}
+		t.mu.Unlock()
 		t.wg.Add(1)
-		go t.readLoop(conn)
+		go t.handleInbound(conn)
 	}
 }
 
-func (t *TCPTransport) readLoop(conn net.Conn) {
+func (t *TCPTransport) handleInbound(conn net.Conn) {
 	defer t.wg.Done()
+	defer func() { <-t.connSlots }()
+	defer func() {
+		t.mu.Lock()
+		delete(t.inboundConns, conn)
+		t.mu.Unlock()
+	}()
 	defer conn.Close()
+	if err := t.authenticateInbound(conn); err != nil {
+		return
+	}
+	t.readLoop(conn)
+}
+
+// authenticateInbound menyelesaikan handshake TLS (termasuk verifikasi
+// sertifikat klien) dan menjalankan Authenticator sebelum pesan apa pun dibaca.
+func (t *TCPTransport) authenticateInbound(conn net.Conn) error {
+	ctx, cancel := context.WithTimeout(context.Background(), t.limits.DialTimeout)
+	defer cancel()
+	if tlsConn, ok := conn.(*tls.Conn); ok {
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			return fmt.Errorf("tls handshake from %s: %w", conn.RemoteAddr(), err)
+		}
+	}
+	if _, err := t.auth.AuthenticatePeer(ctx, conn.RemoteAddr().String()); err != nil {
+		return fmt.Errorf("authenticate inbound peer %s: %w", conn.RemoteAddr(), err)
+	}
+	return nil
+}
+
+func (t *TCPTransport) readLoop(conn net.Conn) {
 	for {
 		select {
 		case <-t.done:
@@ -283,7 +463,7 @@ func (t *TCPTransport) readLoop(conn net.Conn) {
 			return
 		}
 		buf := make([]byte, int(n))
-		_ = conn.SetReadDeadline(time.Now().Add(DefaultRPCTimeout))
+		_ = conn.SetReadDeadline(time.Now().Add(t.limits.RPCTimeout))
 		if _, err := io.ReadFull(conn, buf); err != nil {
 			return
 		}
@@ -324,6 +504,7 @@ func (t *TCPTransport) getOrDial(ctx context.Context, target WorkerID) (net.Conn
 		conn net.Conn
 		err  error
 	)
+	dialer := net.Dialer{Timeout: t.limits.DialTimeout}
 	if t.tlsConfig != nil {
 		cfg := t.tlsConfig.Clone()
 		if cfg.ServerName == "" && !cfg.InsecureSkipVerify {
@@ -332,16 +513,15 @@ func (t *TCPTransport) getOrDial(ctx context.Context, target WorkerID) (net.Conn
 				cfg.ServerName = host
 			}
 		}
-		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: DefaultDialTimeout}, Config: cfg}
+		d := tls.Dialer{NetDialer: &dialer, Config: cfg}
 		conn, err = d.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			return nil, fmt.Errorf("dial tls peer %s (%s): %w", target, addr, err)
+			return nil, &transientSendError{err: fmt.Errorf("dial tls peer %s (%s): %w", target, addr, err)}
 		}
 	} else {
-		d := net.Dialer{Timeout: DefaultDialTimeout}
-		conn, err = d.DialContext(ctx, "tcp", addr)
+		conn, err = dialer.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			return nil, fmt.Errorf("dial peer %s (%s): %w", target, addr, err)
+			return nil, &transientSendError{err: fmt.Errorf("dial peer %s (%s): %w", target, addr, err)}
 		}
 	}
 

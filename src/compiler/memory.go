@@ -6,6 +6,7 @@ package compiler
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -19,6 +20,7 @@ type ValuePlan struct {
 	Shape       []int64
 	ElementSize int64
 	Numel       int64
+	Bytes       int64
 	Producer    NodeID
 	Consumers   []NodeID
 	IsOutput    bool
@@ -26,33 +28,58 @@ type ValuePlan struct {
 	AllocatorID int64
 	ReuseFrom   ValueID
 	LiveRange   [2]int64 // [firstUse, lastUse] step indices
-	// AliasConstraint marks values that must not share a buffer with other
-	// live values (e.g. views, shared tensors, or externally owned memory).
+	// AliasConstraint marks values that must not be reused or overwritten by
+	// compiler-owned storage while live (views, shared tensors, externally
+	// owned memory). Values with a producer that set this flag keep the
+	// constraint; placeholder inputs (From == nil) are always externally owned
+	// and therefore never reusable by the compiler allocator.
 	AliasConstraint bool
 }
 
 // MemoryPlan describes the memory layout and reuse plan for a graph.
 type MemoryPlan struct {
-	graphID    GraphID
-	values     map[ValueID]*ValuePlan
-	steps      []ExecutionStep
-	maxWorkers int
+	graphID       GraphID
+	values        map[ValueID]*ValuePlan
+	steps         []ExecutionStep
+	maxWorkers    int
+	totalBytes    int64
+	peakBytes     int64
+	maxAllocators int
+}
+
+// memSlot is a compiler allocator slot. A slot may be reused once its previous
+// value is no longer live (lastUse < next value's firstUse) and the slot
+// capacity covers the new value's byte size. Alias-constrained values never
+// reuse a slot (reusable stays false).
+type memSlot struct {
+	allocatorID int64
+	capacity    int64
+	lastUse     int64
+	reusable    bool
+	lastValue   ValueID
 }
 
 // NewMemoryPlan builds a memory plan from an execution plan. It assigns each
-// value an allocator slot; values whose live ranges do not overlap may share
-// the same allocator slot. Values with alias constraints are never assigned
-// to a shared slot.
+// value an allocator slot; values whose live ranges do not overlap and whose
+// byte sizes fit may share the same allocator slot (buffer reuse). Values with
+// alias constraints (and externally owned placeholder inputs) never share a
+// slot and keep their own storage.
 //
 // Precondition:
 //   - Graph is structurally valid (ValidateWithArity).
-//   - Execution plan is built from a validated graph.
+//   - Execution plan is built from a validated graph with the same graph ID.
 //
 // Postcondition:
 //   - Every value with a live range has an AllocatorID >= 0.
-//   - Two values with overlapping live ranges and no alias constraint may
-//     share an allocator slot only if their live ranges do not overlap.
+//   - Two values with overlapping live ranges use different slots; values
+//     without overlap may share a slot only when the later value fits.
 //   - Values with alias constraints never share a slot with any other value.
+//   - Live ranges run from producer step (first use) to the step of the last
+//     consumer, so a buffer is not released before its final consumer.
+//
+// Postcondition on errors:
+//   - An execution plan built from a different graph is rejected.
+//   - Aggregate byte accounting that overflows int64 is rejected.
 //
 // Invariant:
 //   - No tensor data is read or leaked.
@@ -63,12 +90,18 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 	if plan == nil {
 		return nil, fmt.Errorf("%w: nil plan", errs.ErrInvalidArgument)
 	}
+	if plan.GraphID() != g.GraphID() {
+		return nil, fmt.Errorf("%w: execution plan graph %d does not match graph %d", errs.ErrInvalidArgument, plan.GraphID(), g.GraphID())
+	}
 	if err := g.ValidateWithArity(); err != nil {
 		return nil, err
 	}
+	steps := plan.Steps()
 
 	values := make(map[ValueID]*ValuePlan, len(g.Values()))
+	var valueOrder []ValueID
 	for _, v := range g.Values() {
+		valueOrder = append(valueOrder, v.ID)
 		elemSize, err := v.DType.Size()
 		if err != nil {
 			return nil, fmt.Errorf("%w: value %d: %w", errs.ErrInvalidArgument, v.ID, err)
@@ -80,86 +113,255 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 		if elemSize > 0 && numel > 0 && numel > (1<<63-1)/elemSize {
 			return nil, fmt.Errorf("%w: value %d size overflows int64 bytes", errs.ErrShapeOverflow, v.ID)
 		}
+		bytes := int64(0)
+		if elemSize > 0 && numel > 0 {
+			bytes = elemSize * numel
+		}
 		var producer NodeID
 		if v.From != nil {
 			producer = v.From.ID
 		}
 		values[v.ID] = &ValuePlan{
-			ID:          v.ID,
-			DType:       v.DType,
-			Shape:       append([]int64(nil), v.Shape...),
-			ElementSize: elemSize,
-			Numel:       numel,
-			Producer:    producer,
-			Consumers:   nil,
-			IsOutput:    false,
-			RefCount:    0, // filled during step iteration below
-			AllocatorID: -1,
-			ReuseFrom:   -1,
-			LiveRange:   [2]int64{-1, -1},
+			ID:              v.ID,
+			DType:           v.DType,
+			Shape:           append([]int64(nil), v.Shape...),
+			ElementSize:     elemSize,
+			Numel:           numel,
+			Bytes:           bytes,
+			Producer:        producer,
+			Consumers:       nil,
+			IsOutput:        false,
+			RefCount:        0,
+			AllocatorID:     -1,
+			ReuseFrom:       -1,
+			LiveRange:       [2]int64{-1, -1},
+			AliasConstraint: v.AliasConstraint || v.From == nil,
 		}
 	}
 
-	// Collect consumers and live ranges from steps.
-	for _, step := range plan.Steps() {
-		stepIdx := int64(step.ID)
+	// Collect consumers and mark outputs from steps.
+	producerPos := make(map[NodeID]int64, len(steps))
+	for i, step := range steps {
+		producerPos[step.ID] = int64(i)
+		seen := make(map[ValueID]bool, len(step.Inputs))
+		for _, inID := range step.Inputs {
+			if seen[inID] {
+				continue
+			}
+			seen[inID] = true
+			if vi, ok := values[inID]; ok {
+				vi.Consumers = append(vi.Consumers, step.ID)
+				vi.RefCount++
+				if vi.LiveRange[0] == -1 || int64(i) < vi.LiveRange[0] {
+					vi.LiveRange[0] = int64(i)
+				}
+				if int64(i) > vi.LiveRange[1] {
+					vi.LiveRange[1] = int64(i)
+				}
+			}
+		}
+		if step.Op == OpOutput {
+			for _, inID := range step.Inputs {
+				if vi, ok := values[inID]; ok {
+					vi.IsOutput = true
+				}
+			}
+		}
 		for _, outID := range step.Outputs {
 			if vi, ok := values[outID]; ok {
 				vi.Producer = step.ID
-				if vi.LiveRange[0] == -1 || stepIdx < vi.LiveRange[0] {
-					vi.LiveRange[0] = stepIdx
+				if vi.LiveRange[0] == -1 || int64(i) < vi.LiveRange[0] {
+					vi.LiveRange[0] = int64(i)
 				}
-				if stepIdx > vi.LiveRange[1] {
-					vi.LiveRange[1] = stepIdx
+				if int64(i) > vi.LiveRange[1] {
+					vi.LiveRange[1] = int64(i)
 				}
 			}
 		}
-		for _, inID := range step.Inputs {
-			if vi, ok := values[inID]; ok {
-				vi.Consumers = append(vi.Consumers, step.ID)
+	}
+	for _, id := range valueOrder {
+		vi := values[id]
+		if vi.Producer != 0 && !vi.IsOutput && len(vi.Consumers) == 0 {
+			vi.IsOutput = true
+		}
+	}
+
+	// Resolve live ranges. Produced values are live from producer step to the
+	// last consumer step; externally owned values are live from their first to
+	// their last consumer step.
+	for _, id := range valueOrder {
+		vi := values[id]
+		if vi.LiveRange[0] == -1 {
+			continue
+		}
+		if vi.Producer != 0 {
+			last := vi.LiveRange[0]
+			for _, c := range vi.Consumers {
+				if pos, ok := producerPos[c]; ok && pos > last {
+					last = pos
+				}
+			}
+			if len(vi.Consumers) == 0 {
+				last = vi.LiveRange[0]
+			}
+			vi.LiveRange[1] = last
+			continue
+		}
+		if vi.RefCount > 0 {
+			first, last := int64(-1), int64(-1)
+			for _, c := range vi.Consumers {
+				pos, ok := producerPos[c]
+				if !ok {
+					continue
+				}
+				if first == -1 || pos < first {
+					first = pos
+				}
+				if pos > last {
+					last = pos
+				}
+			}
+			if first != -1 {
+				vi.LiveRange = [2]int64{first, last}
 			}
 		}
 	}
 
-	// Assign allocator IDs via greedy interval graph coloring: values whose
-	// live ranges overlap must use different slots. Alias-constrained values
-	// always get their own slot.
-	order := make([]ValueID, 0, len(values))
-	for id := range values {
-		order = append(order, id)
-	}
+	// Deterministic allocator: process values ordered by live start (then ID)
+	// and reuse a freed slot when it is reusable, released before this value's
+	// first use, and large enough for this value.
+	order := append([]ValueID(nil), valueOrder...)
 	sort.Slice(order, func(i, j int) bool {
-		return values[order[i]].LiveRange[0] < values[order[j]].LiveRange[0]
+		a, b := values[order[i]], values[order[j]]
+		if a.LiveRange[0] != b.LiveRange[0] {
+			return a.LiveRange[0] < b.LiveRange[0]
+		}
+		return order[i] < order[j]
 	})
-
-	allocatorID := int64(0)
-	activeAllocators := make(map[int64]int64) // allocatorID -> lastUse
+	slots := make([]*memSlot, 0, len(order))
 	for _, id := range order {
 		vi := values[id]
 		if vi.LiveRange[0] == -1 {
-			continue // no live range
+			continue
 		}
-		assigned := int64(-1)
-		for aid, lastUse := range activeAllocators {
-			if vi.LiveRange[0] > lastUse {
-				assigned = aid
-				break
+		var reused *memSlot
+		if !vi.AliasConstraint {
+			for _, slot := range slots {
+				if slot.reusable && slot.lastUse < vi.LiveRange[0] && slot.capacity >= vi.Bytes {
+					reused = slot
+					break
+				}
 			}
 		}
-		if assigned == -1 {
-			assigned = allocatorID
-			allocatorID++
+		if reused != nil {
+			assigned := reused.allocatorID
+			vi.AllocatorID = assigned
+			vi.ReuseFrom = reused.lastValue
+			reused.lastUse = vi.LiveRange[1]
+			reused.lastValue = vi.ID
+			continue
 		}
+		assigned := int64(len(slots))
+		slots = append(slots, &memSlot{
+			allocatorID: assigned,
+			capacity:    vi.Bytes,
+			lastUse:     vi.LiveRange[1],
+			reusable:    !vi.AliasConstraint,
+			lastValue:   vi.ID,
+		})
 		vi.AllocatorID = assigned
-		activeAllocators[assigned] = vi.LiveRange[1]
+	}
+	maxAlloc, err := computeMaxAllocators(steps, values)
+	if err != nil {
+		return nil, err
+	}
+
+	total := int64(0)
+	for _, id := range valueOrder {
+		v := values[id]
+		if total > math.MaxInt64-v.Bytes {
+			return nil, fmt.Errorf("%w: total byte size overflows int64", errs.ErrShapeOverflow)
+		}
+		total += v.Bytes
+	}
+	peak, err := computePeakBytes(steps, values)
+	if err != nil {
+		return nil, err
 	}
 
 	return &MemoryPlan{
-		graphID:    g.GraphID(),
-		values:     values,
-		steps:      plan.Steps(),
-		maxWorkers: plan.MaxWorkers(),
+		graphID:       g.GraphID(),
+		values:        values,
+		steps:         steps,
+		maxWorkers:    plan.MaxWorkers(),
+		totalBytes:    total,
+		peakBytes:     peak,
+		maxAllocators: int(maxAlloc),
 	}, nil
+}
+
+// computePeakBytes sums the byte sizes of simultaneously live values and
+// returns the maximum over all steps. Dead values (no live range) are ignored.
+func computePeakBytes(steps []ExecutionStep, values map[ValueID]*ValuePlan) (int64, error) {
+	if len(steps) == 0 {
+		return 0, nil
+	}
+	delta := make([]int64, len(steps)+1)
+	for _, v := range values {
+		vi := v
+		if vi == nil || vi.LiveRange[0] == -1 {
+			continue
+		}
+		if vi.LiveRange[0] >= int64(len(steps)) || vi.LiveRange[1] >= int64(len(steps)) {
+			return 0, fmt.Errorf("%w: value %d live range exceeds step count", errs.ErrInvalidArgument, vi.ID)
+		}
+		d := vi.Bytes
+		start := int(vi.LiveRange[0])
+		end := int(vi.LiveRange[1])
+		if delta[start] > math.MaxInt64-d {
+			return 0, fmt.Errorf("%w: peak byte accounting overflows int64", errs.ErrShapeOverflow)
+		}
+		delta[start] += d
+		if delta[end+1] < math.MinInt64+d {
+			return 0, fmt.Errorf("%w: peak byte accounting overflows int64", errs.ErrShapeOverflow)
+		}
+		delta[end+1] -= d
+	}
+	current := int64(0)
+	peak := int64(0)
+	for i := 0; i < len(steps); i++ {
+		current += delta[i]
+		if current > peak {
+			peak = current
+		}
+	}
+	return peak, nil
+}
+
+// computeMaxAllocators returns the peak number of simultaneously live
+// allocator slots over the execution steps.
+func computeMaxAllocators(steps []ExecutionStep, values map[ValueID]*ValuePlan) (int64, error) {
+	if len(steps) == 0 {
+		return 0, nil
+	}
+	max := int64(0)
+	for i := range steps {
+		used := make(map[int64]bool, len(values))
+		for _, v := range values {
+			vi := v
+			if vi == nil || vi.LiveRange[0] == -1 || int(vi.LiveRange[0]) > i || int(vi.LiveRange[1]) < i {
+				continue
+			}
+			if vi.AllocatorID == -1 {
+				return 0, fmt.Errorf("%w: value %d has no allocator slot", errs.ErrInvalidArgument, vi.ID)
+			}
+			used[vi.AllocatorID] = true
+		}
+		if count := int64(len(used)); count > max {
+			max = count
+		}
+	}
+	return max, nil
 }
 
 // AllocatorID returns the allocator slot assigned to the given value ID.
@@ -184,18 +386,12 @@ func (p *MemoryPlan) LiveRange(id ValueID) [2]int64 {
 	return [2]int64{-1, -1}
 }
 
-// MaxAllocators returns the maximum number of simultaneously live allocators.
+// MaxAllocators returns the maximum number of simultaneously live allocator slots.
 func (p *MemoryPlan) MaxAllocators() int {
 	if p == nil {
 		return 0
 	}
-	inUse := make(map[int64]bool)
-	for _, v := range p.values {
-		if vi, ok := p.values[v.ID]; ok && vi.LiveRange[0] != -1 {
-			inUse[vi.AllocatorID] = true
-		}
-	}
-	return len(inUse)
+	return int(p.maxAllocators)
 }
 
 // TotalBytes returns the sum of byte sizes across all values.
@@ -203,77 +399,50 @@ func (p *MemoryPlan) TotalBytes() int64 {
 	if p == nil {
 		return 0
 	}
-	total := int64(0)
-	for _, v := range p.values {
-		total += v.ElementSize * v.Numel
-	}
-	return total
+	return p.totalBytes
 }
 
 // PeakBytes returns an upper bound on memory usage at peak concurrency. It
 // sums the byte sizes of all values that are simultaneously live at any step,
-// which is a safe upper bound for buffer allocation planning.
+// which is a safe upper bound for buffer allocation planning. A value produced
+// by a step is live through its last consumer's step, never before the producer
+// step.
 func (p *MemoryPlan) PeakBytes() int64 {
 	if p == nil {
 		return 0
 	}
-	// Build per-step live value sets.
-	type liveEntry struct {
-		id      ValueID
-		lastUse int64
-	}
-	stepLive := make(map[int64][]liveEntry)
-	for _, v := range p.values {
-		vi, ok := p.values[v.ID]
-		if !ok || vi.LiveRange[0] == -1 {
-			continue
-		}
-		for step := vi.LiveRange[0]; step <= vi.LiveRange[1]; step++ {
-			stepLive[step] = append(stepLive[step], liveEntry{id: vi.ID, lastUse: vi.LiveRange[1]})
-		}
-	}
-	peak := int64(0)
-	for _, entries := range stepLive {
-		stepTotal := int64(0)
-		for _, e := range entries {
-			if vi, ok := p.values[e.id]; ok {
-				stepTotal += vi.ElementSize * vi.Numel
-			}
-		}
-		if stepTotal > peak {
-			peak = stepTotal
-		}
-	}
-	return peak
+	return p.peakBytes
 }
 
 // AliasViolation reports whether any two simultaneously live values share an
-// allocator slot while at least one has an alias constraint. This is a
-// safety check: live values with overlapping ranges must not share mutable
-// storage if either is alias-constrained.
+// allocator slot while at least one has an alias constraint. A shared slot is
+// only legal when the values' live ranges are disjoint.
 func (p *MemoryPlan) AliasViolation() bool {
 	if p == nil || p.values == nil {
 		return false
 	}
-	// Group values by allocator ID.
-	byAllocator := make(map[int64][]*ValuePlan)
+	live := make([]*ValuePlan, 0, len(p.values))
 	for _, v := range p.values {
-		vi, ok := p.values[v.ID]
-		if !ok || vi.LiveRange[0] == -1 {
-			continue
+		if v != nil && v.LiveRange[0] != -1 {
+			live = append(live, v)
 		}
-		byAllocator[vi.AllocatorID] = append(byAllocator[vi.AllocatorID], vi)
 	}
-	for _, group := range byAllocator {
-		for i := 0; i < len(group); i++ {
-			for j := i + 1; j < len(group); j++ {
-				a, b := group[i], group[j]
-				// Overlapping live ranges.
-				if a.LiveRange[0] <= b.LiveRange[1] && b.LiveRange[0] <= a.LiveRange[1] {
-					if a.AliasConstraint || b.AliasConstraint {
-						return true
-					}
-				}
+	sort.Slice(live, func(i, j int) bool {
+		if live[i].LiveRange[0] != live[j].LiveRange[0] {
+			return live[i].LiveRange[0] < live[j].LiveRange[0]
+		}
+		return live[i].ID < live[j].ID
+	})
+	for i := 0; i < len(live); i++ {
+		a := live[i]
+		for j := i + 1; j < len(live); j++ {
+			b := live[j]
+			if a.AllocatorID != b.AllocatorID {
+				continue
+			}
+			overlapping := a.LiveRange[0] <= b.LiveRange[1] && b.LiveRange[0] <= a.LiveRange[1]
+			if overlapping && (a.AliasConstraint || b.AliasConstraint) {
+				return true
 			}
 		}
 	}

@@ -74,19 +74,22 @@ func init() {
 		Infer:    inferOutput,
 		Validate: validateOutputOp,
 	})
-	// Fused ops with 2 inputs: op1(a, b) -> op2(result). Fused node inputs
-	// are op1's inputs only (e.g. fused_add_relu: relu(a+b) has inputs a, b).
-	for _, op := range []OpType{
-		OpType(FusedAddRelu), OpType(FusedMatMulRelu),
-	} {
-		registerOpSchema(OpSchema{
-			Op: op, MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
-			SameInputDType: true, SameOutputDTypeAs: 0,
-			Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},
-			Infer:    inferElementwise,
-			Validate: validateElementwiseOp,
-		})
-	}
+	// Fused add+relu is elementwise: relu(a+b) has the same dtype/shape as a
+	// and b. Fused matmul+relu follows matmul shape rules instead.
+	registerOpSchema(OpSchema{
+		Op: OpType(FusedAddRelu), MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},
+		Infer:    inferElementwise,
+		Validate: validateElementwiseOp,
+	})
+	registerOpSchema(OpSchema{
+		Op: OpType(FusedMatMulRelu), MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},
+		Infer:    inferMatMul,
+		Validate: validateMatMulOp,
+	})
 	// Fused ops with 3 inputs: op1(a, b) then op2(result, c).
 	// Fused node inputs are op1's inputs plus op2's extra input (e.g.
 	// fused_add_add: (a+b)+c has inputs a, b, c).

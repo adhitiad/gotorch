@@ -46,6 +46,25 @@ When mixed precision is enabled, a declared compute dtype must use a distinct fl
 
 Unsupported GPU compute dtypes therefore fail explicitly instead of silently falling back to another backend.
 
+## Physical backend contract stubs
+
+Kontrak backend fisik opt-in disediakan sebagai package terpisah; semuanya **contract stub** (bukan eksekusi hardware fisik, tidak memuat vendor SDK/runtime):
+
+| Package | Build tag | Catatan |
+|---|---|---|
+| `src/gpu/cuda` | `gotorch_cuda` | CUDA/NVIDIA. Tidak cocok untuk host AMD lokal; butuh NVIDIA driver/SDK/toolchain yang sesuai. |
+| `src/gpu/directml` | `gotorch_directml` | DirectML, kandidat Windows/AMD-friendly. Perlu konfirmasi integrasi toolchain (purego/CGo/binding), lisensi/runtime, dan strategi Linux/ARM64. |
+| `src/gpu/vulkan` | `gotorch_vulkan` | Vulkan compute lintas vendor/OS. Perlu evaluasi loader/driver/toolchain dan beban maintenance. |
+| `src/gpu/opencl` | `gotorch_opencl` | OpenCL lintas vendor. Portabilitas bergantung ICD/driver; perlu evaluasi runtime dan dukungan platform. `RuntimeDetected()`/`ProbeGPUDevices()` melakukan probing nyata via OpenCL.dll pada Windows (stub kosong di non-Windows); ini bukti discovery runtime, bukan bukti eksekusi kernel fisik. |
+
+`Discover` pada package contract stub ini hanya mengembalikan deklarasi descriptor saat build tag dan config aktif; `Available()` saat ini `false` (belum ada eksekusi kernel fisik).
+
+## Runtime contract (progres, bukan bukti hardware)
+
+`src/gpu/runtime.go` (build default) mendefinisikan kontrak untuk integrasi runtime fisik/vendor: `Runtime` (`Discover/Capabilities/Allocate/Free/CopyH2D/CopyD2H/NewStream/NewEvent/Synchronize/LaunchElementwise/LaunchReduce/LaunchMatMul/Close`), `DeviceBuffer`, `Stream`, `Event`. `src/gpu/runtime_backend.go` (`-tags gotorch_gpu`) mengadaptasi `Runtime` ke `compute.Backend` untuk op prioritas elementwise/reduction/matmul.
+
+Ini adalah kontrak/wiring; tes `runtime_contract_test.go` memakai fake in-memory runtime dan **bukan bukti eksekusi GPU fisik**. Harness hardware-gated: `runtime_hardware_test.go` (skip kecuali `GOTORCH_GPU_HARDWARE=1` dan runtime nyata terdaftar).
+
 ## Coverage and unsupported operations
 
 - No physical GPU kernel is executed by this reference path; the reference kernel set runs scalar math on adapter-owned host byte buffers. Capability declarations are metadata, not execution proof.

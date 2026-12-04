@@ -1,91 +1,68 @@
 # AGENTS.md — GoTorch Project Instructions
 
-These instructions are the repository-wide contract for every human or coding agent working in GoTorch. Read this file first, then read the canonical checklists (`docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_**.md`) before selecting or implementing a task. More-specific nested `AGENTS.md` files may add rules but must not weaken these instructions.
+Repository-wide contract for humans and coding agents. Read this first, then the canonical checklists before selecting or implementing work. More-specific nested `AGENTS.md` files may add rules but must not weaken these.
 
-## 1. Project identity and architecture
+## 1. Project identity
 
-- GoTorch is a Go-native **full deep-learning and numerical-computing framework**: tensors, autograd, neural networks, optimizers, data, CPU compute, compiler, training, inference, quantization, model interoperability and distributed compute.
-- Module: `github.com/adhitiad/gotorch`; Go version is declared in `go.mod` (currently `go 1.27.4`).
-- **Hybrid CPU:** Pure Go is the correctness/portability reference. SIMD and BLAS/LAPACK are optional optimized paths.
+- GoTorch is a Go-native full deep-learning/numerical-computing framework: tensors, autograd, NN, optimizers, data, CPU compute, compiler, training, inference, quantization, interop, distributed compute.
+- Module: `github.com/adhitiad/gotorch`; Go version is in `go.mod` (`go 1.27.4`). Root `gotorch.go`/`gotorch_test.go` are a small compatibility facade for `github.com/adhitiad/gotorch`; do not put framework internals there.
+- **Hybrid CPU:** Pure Go is the correctness/portability reference. SIMD and BLAS/LAPACK are optional optimized paths; optimized kernels must be differentially tested against Pure Go.
 - **Distributed by design:** distributed contracts are first-class; ordinary local operations must not incur network overhead.
 - Platforms: **Windows AMD64 primary**; Linux AMD64 and Linux ARM64 compatibility.
-- No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core.
-- Do not claim a capability is implemented merely because an interface, package, config entry or document exists. For implementation status, use `docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_**.md` as canonical sources.
+- No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core. Do not claim a capability is implemented because an interface, package, config, mock, reference kernel, or doc exists. Status comes from `docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_**.md`, backed by code/tests/evidence.
 
-## 2. Canonical task and instruction sources
+## 2. Canonical sources (read in order)
 
-For agent-specific discovery paths and first-run setup, see the local maintainer setup notes.
+1. `AGENTS.md`
+2. **All `.agent/rules/*.md` — mandatory before executing any task.** These are binding engineering rules; do not skip them.
+3. `docs/internal/planning/TASK.md` — canonical phase/task checklist (P0–P17), dependencies, acceptance criteria.
+4. `docs/internal/planning/TASK_**.md` — canonical detailed engineering/gap-closure checklists (e.g. `TASK_2.md` cross-subsystem, `TASK_3.md` production-readiness gap closure). If an item maps to a `TASK.md` ID, keep statuses consistent; if not, track it there as canonical gap.
+5. Relevant docs under `docs/public/` and `docs/README.md`.
+6. Matching `.agents/skills/<skill>/SKILL.md`, and `.agent/workflows|templates` as needed.
 
-Read in this order:
+Do not create competing roadmaps or duplicate task statuses outside `TASK.md`/`TASK_**.md`. `docs/internal/process/off-task.md` is an event log for work with no TASK.md ID and no applicable TASK_** item; never a roadmap, never invent task IDs/status there.
 
-1. `AGENTS.md` (this file).
-2. `docs/internal/planning/TASK.md` — canonical phase/task checklist with task IDs, dependencies, checklists and acceptance criteria (P0–P17).
-3. `docs/internal/planning/TASK_**.md` — canonical detailed engineering checklist for cross-subsystem and subsystem gap closure. Items here are canonical technical gaps; when an item maps to a `TASK.md` task ID, record that mapping and keep statuses consistent.
-4. The relevant published documents under `docs/public/` and `docs/README.md`.
-5. Relevant `.agent/rules/*.md`.
-6. The matching portable skill under `.agents/skills/<skill>/SKILL.md`.
-7. Related workflows/templates under `.agent/`.
+## 3. Layout and boundaries
 
-Do not create a competing roadmap or maintain duplicate task statuses outside `TASK.md` and `TASK_**.md`. When scope/status changes, update the relevant canonical checklist(s) in the same change. `docs/internal/process/off-task.md` records work that has no task ID in `TASK.md` and no applicable item in `TASK_**.md`; it is an event log, not a roadmap and never carries task status.
-
-## 3. Repository layout — mandatory
-
-- `src/<package>/`: all reusable Go framework implementation packages and their `*_test.go` files. New core packages must live under `src/`.
-- Package import paths therefore start with `github.com/adhitiad/gotorch/src/...`.
-- `cmd/<name>/main.go`: executable entry points and `package main` programs.
-- `app/<name>/`: application composition roots, service wiring, external adapters and app-specific orchestration.
-- Root `gotorch.go` and `gotorch_test.go`: the deliberately small public root-package facade retained for compatibility with imports of `github.com/adhitiad/gotorch`. Do not put framework internals here.
-- `docs/public/`: published API references, guides, usage guides and decisions. Maintainer records are kept locally and are not part of the published tree.
-- `go.mod`, `AGENTS.md`, documentation, community policies, CI and repository metadata stay at their current repository-level locations.
-- Do not create empty future-phase directories. Create a package when a real implementation task owns it.
-- Go test fixtures belong in the relevant package's `testdata/` directory.
-
-The repository layout and task plan are described in the canonical checklists (`docs/internal/planning/TASK.md` and `docs/internal/planning/TASK_**.md`).
+- `src/<package>/`: reusable Go framework packages and `*_test.go`; import paths are `github.com/adhitiad/gotorch/src/...`. New core packages live under `src/`.
+- `cmd/<name>/main.go`: `package main` executables only. Current cmds: `dpo`, `examples`, `gotorch`, `inference`, `lora`, `sft`.
+- `app/<name>/`: app composition/adapters/wiring; keep out of reusable packages.
+- `docs/public/`: published docs. `docs/internal/`: maintainer planning/process/audit records; do not publish internal maintainer notes to `docs/public/`.
+- `go.mod`, `AGENTS.md`, docs, CI, governance metadata stay at repo-level locations. Do not create empty future-phase dirs; create packages when a real task owns them. Test fixtures go in package `testdata/`.
 
 ## 4. Task execution protocol
 
-- Before starting work, classify it: **TASK.md** (canonical task ID Pxx-yyy), **TASK_**.md** (canonical detailed engineering item), or **off-task** (neither). If it maps to TASK.md, prefer the TASK.md ID; if it only maps to TASK_**, track it in TASK_**; if neither, log as off-task.
-- Select one unchecked task/item from `TASK.md` or `TASK_**.md`; verify dependencies first.
-- Check existing issues and repository state before changing files. Do not duplicate another agent's active task.
-- Do not run `git commit` or `git push` until the repository owner explicitly instructs it in the current conversation. Prepare and verify changes locally first.
-- When instructed, commit and push only to `main`. Do not commit or push to `adhitiad_gpt`, feature branches or any other branch.
-- Never force-push, rewrite history or overwrite other agent work.
-- Keep changes scoped to the selected task/item. State public API, numerical, memory, concurrency, portability and security impacts.
-- Update tests, published documentation and the relevant canonical checklist(s) with implementation changes.
-- Mark the matching checkbox in `TASK.md` and/or `TASK_**.md` complete in the same change, and only after the relevant implementation and verification pass. An in-progress task remains unchecked.
-- If completed work does not map to any task ID in `TASK.md` or any applicable item in `TASK_**.md`, record it in `docs/internal/process/off-task.md` with scope, files, verification and status. Never invent task IDs or duplicate task status there.
-- When reporting, state classification: `Kanonik TASK.md: ... / TASK_**.md: ... / Off-task: ...`.
-- Report exact paths, commit, commands, results, limitations and next unblocked task/item.
+- Classify before work: **TASK.md** (Pxx-yyy), **TASK_**.md** (canonical detailed item), or **off-task**. Prefer TASK.md ID when mapped; report `Kanonik TASK.md: ... / TASK_**.md: ... / Off-task: ...`.
+- Select one unchecked task/item; verify dependencies and existing issues/state before changing files. Do not duplicate another agent's active task.
+- **No git commit/push unless the repository owner explicitly instructs it in the current conversation.** When instructed, follow the owner-specified branch/workstream. Default repo policy is push only to `main`; never force-push/rewrite history/overwrite other work. If an activated workstream (e.g. TASK_3 production readiness) specifies an execution branch such as `adhitiad_gpt`, follow that owner-activated constraint and do not change `main` directly; sync to `main` only after review, green CI, and diff verification.
+- Keep changes scoped. State public API, numerical, memory, concurrency, portability, and security impacts. Update tests, published docs, and canonical checklist(s) in the same change.
+- Mark checkbox complete only after implementation and relevant verification pass; in-progress remains unchecked. Off-task completed work goes to `docs/internal/process/off-task.md` with scope, files, verification, status.
+- **Production-readiness rules (honor when active):** no fake implementation claims (interface/stub/mock/reference kernel/capability declaration != hardware/distributed production); no silent regressions; explicit, inspectable backend/fallback selection; reproducible benchmarks/tests with Go/OS/arch/CPU/backend/thread config recorded; cross-platform minimum Linux AMD64, Linux ARM64, Windows AMD64 for relevant CPU paths; build success alone is not done; changes incremental.
 
 ### Language policy
 
-- All agent-authored prose outside `.md` files must be written in Indonesian: chat replies, commit messages, pull-request and issue text, review comments and code comments.
-- Go identifiers, public API names, package names, error strings and other program-facing text remain in English for compatibility.
-- `.md` files are exempt and may remain in English.
+- Agent-authored prose outside `.md` files must be Indonesian: chat replies, commit messages, PR/issue text, review comments, code comments.
+- Go identifiers, public API names, package names, error strings, and program-facing text remain English for compatibility. `.md` files may remain English.
 
 ## 5. Engineering constraints
 
-- Keep public APIs small, typed, explicit and documented. Avoid unnecessary exported internals and premature abstractions.
-- Validate dimensions, strides, offsets, allocation sizes and all multiplication/addition overflow before allocation or slicing.
-- Define dtype, layout, shape, aliasing, mutability, ownership, lifetime and concurrency semantics explicitly.
-- Every supported core operation must have a Pure Go reference implementation. Optimized kernels must be differentially tested against it.
-- Detect CPU features safely at runtime; never assume a host's SIMD support.
-- Bound goroutines, queues and memory. No goroutine-per-element or unbounded task fan-out.
-- Coordinate Go worker parallelism with BLAS threads. Never silently mutate process-wide `GOMAXPROCS`.
-- Honor `context.Context` cancellation at safe boundaries.
-- Distributed operations must define run/rank/world identity, collective ordering, deadlines, bounded payloads, retry/idempotency and failure/recovery semantics.
-- Authenticate remote worker control paths. Treat model files, checkpoints, datasets, graphs and remote messages as untrusted data.
-- Errors must preserve context and support `errors.Is`/`errors.As`. Do not panic for ordinary invalid user input.
-- Keep source files under 395 lines where practical; exceed only with a clear reason recorded in review.
+- Keep public APIs small, typed, explicit, documented. Avoid unnecessary exported internals/premature abstractions.
+- Validate dimensions, strides, offsets, allocation sizes, and mul/add overflow before allocation/slicing. Treat model files, checkpoints, datasets, graphs, and remote messages as untrusted data.
+- Define dtype, layout, shape, aliasing, mutability, ownership, lifetime, concurrency semantics explicitly. Failed operations must not expose partially committed tensor/gradient/model/checkpoint state.
+- Every supported core operation needs a Pure Go reference implementation. Detect CPU features safely at runtime; never assume host SIMD.
+- Bound goroutines, queues, memory; no goroutine-per-element/unbounded fan-out. Coordinate Go workers with BLAS threads; never silently mutate process-wide `GOMAXPROCS`. Honor `context.Context` cancellation at safe boundaries.
+- Distributed ops define run/rank/world identity, collective ordering, deadlines, bounded payloads, retry/idempotency, failure/recovery semantics. Authenticate remote worker control paths.
+- Errors preserve context and support `errors.Is`/`errors.As`. Do not panic for ordinary invalid user input.
+- Keep source files under 395 lines where practical; exceed only with clear reason recorded in review.
 
 ## 6. Verification commands
 
-Run focused tests while iterating; run all relevant checks before reporting completion.
+Run focused checks while iterating; run all relevant checks before reporting completion. Report checks not run.
 
 ```bash
 gofmt -w .
 go test ./...
-go test -race ./...           # concurrency-sensitive; CI runs race on Linux only
+go test -race ./...                  # concurrency-sensitive; CI runs race on Linux only
 go vet ./...
 go test -bench=. -benchmem ./...
 GOOS=windows GOARCH=amd64 go build ./...
@@ -93,10 +70,10 @@ GOOS=linux GOARCH=amd64 go build ./...
 GOOS=linux GOARCH=arm64 go build ./...
 ```
 
-- `Makefile` wrappers: `make fmt|test|race|vet|check|bench` (`check=test+vet`).
-- No `golangci-lint`, typecheck, or codegen config is present; do not invent them.
-- CI (`.github/workflows/ci.yml`) is the native verification source of truth: Windows AMD64, Linux AMD64, Linux ARM64 (`ubuntu-24.04-arm`), Go `1.27.x`; runs `go test ./...`, `go vet ./...`, and `go test -race ./...` on Linux. Agent push branch: `main` only. Local cross-builds do not replace native CI.
+- `Makefile`: `make fmt|test|race|vet|check|bench|stress|examples|docs-check|supply-chain-check|release-verify` (`check=test+vet`; Makefile uses `pwsh` scripts for release/docs/supply-chain/stress).
+- Build tags / CI matrix: optional OpenBLAS uses `-tags=gotorch_blas` (CI also verifies with `CGO_ENABLED=0`); SIMD job uses `GOEXPERIMENT=simd`; accelerator contract tests use `-tags gotorch_tpu|gotorch_npu|gotorch_gpu` on `./src/tpu|npu|gpu`. No `golangci-lint`/typecheck/codegen config; do not invent.
+- CI (`.github/workflows/ci.yml`) is native verification source of truth: Windows AMD64, Linux AMD64, Linux ARM64 (`ubuntu-24.04-arm`), Go `1.27.x`; runs fmt check, tests, examples, vet, blas tag checks, Linux race, simd job, accel-contract job, openblas bench. Local cross-builds do not replace native CI.
 
 ## 7. Definition of done
 
-A task/item is not done because code compiles once. Implementation, tests, docs, API impact, platform compatibility and exact verification evidence must be accounted for. Report checks not run. A task/item is complete only when its checkboxes and exit gates in the relevant canonical checklist (`TASK.md` and/or `TASK_**.md`) have been reviewed and satisfied.
+Not done because it compiles once. Account for implementation, tests, docs, API impact, platform compatibility, and exact verification evidence. Complete only when relevant checkboxes and exit gates in canonical `TASK.md` and/or `TASK_**.md` are satisfied/reviewed.

@@ -88,9 +88,20 @@ func (tc TLSConfig) BuildTLSConfig() (*tls.Config, error) {
 	if tc.Policy == TLSPolicyDisabled {
 		return nil, nil
 	}
+	if (tc.CertFile == "") != (tc.KeyFile == "") {
+		return nil, fmt.Errorf("tls certificate and key must be provided together")
+	}
+
+	minVersion := tc.MinVersion
+	if minVersion == 0 {
+		minVersion = tls.VersionTLS12
+	}
+	if tc.MaxVersion != 0 && tc.MaxVersion < minVersion {
+		return nil, fmt.Errorf("tls max version %x is lower than min version %x", tc.MaxVersion, minVersion)
+	}
 
 	tlsConfig := &tls.Config{
-		MinVersion:         tc.MinVersion,
+		MinVersion:         minVersion,
 		MaxVersion:         tc.MaxVersion,
 		InsecureSkipVerify: tc.InsecureSkipVerify,
 		ClientAuth:         tc.ClientAuth,
@@ -114,6 +125,9 @@ func (tc TLSConfig) BuildTLSConfig() (*tls.Config, error) {
 			return nil, fmt.Errorf("failed to append CA certificates from %q", tc.CAFile)
 		}
 		tlsConfig.RootCAs = caPool
+		if tc.ClientAuth != tls.NoClientCert {
+			tlsConfig.ClientCAs = caPool
+		}
 	}
 
 	return tlsConfig, nil

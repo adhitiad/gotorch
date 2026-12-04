@@ -81,6 +81,18 @@ result, err := registry.Discover(context.Background(), opts)
 | npu:0 | npu-v1 | ref-1.0 | 512 | 8 GiB |
 | npu:1 | npu-v1 | ref-1.0 | 256 | 4 GiB |
 
+## Dukungan perangkat fisik (saat ini)
+
+| Aspek | Status |
+|---|---|
+| Perangkat fisik tervalidasi | Belum ada. |
+| Runtime/vendor SDK | Belum terintegrasi. |
+| Driver | Belum tervalidasi. |
+| OS tervalidasi hardware | Belum ada (kontrak referensi: Linux AMD64 target deklaratif). |
+| Eksekusi kernel fisik | Belum ada. |
+
+TPU/NPU **tidak boleh ditandai implemented** sebelum eksekusi fisik pada perangkat nyata dibuktikan dengan tes dan bukti.
+
 ## Limitations
 
 - No hardware probing, no vendor SDK loading, no kernel execution

@@ -63,6 +63,6 @@ These modes should share tensor semantics and operator definitions while allowin
 
 ## Implementation checkpoint
 
-The current implementation covers the documented contracts across tensor, storage, dtype, shape, Pure Go compute, opt-in SIMD, the optional OpenBLAS adapter, autograd, compiler, runtime, scheduler, memory, data, neural networks, optimizers, training, inference, interop, quantization, distributed identity and collectives, and platform detection. It remains CPU-first and pre-1.0; GPU, CGo and vendor SDKs are not core dependencies. Capability status must be read from the published compatibility matrices and [known limitations](KNOWN_LIMITATIONS.md), not from package presence.
+The current implementation covers the documented contracts across tensor, storage, dtype, shape, Pure Go compute, opt-in SIMD, the optional OpenBLAS adapter, autograd, compiler, runtime, scheduler, memory, data, neural networks, optimizers, training, inference, interop, quantization, distributed identity and collectives, and platform detection. It remains CPU-first; GPU/TPU/NPU backends are optional and opt-in (see [known limitations](KNOWN_LIMITATIONS.md)), and core has no mandatory CGo/vendor SDKs. Capability status must be read from the published compatibility matrices and [known limitations](KNOWN_LIMITATIONS.md), not from package presence.
 
 See the [architecture review](ARCHITECTURE_REVIEW.md), [dependency inventory](DEPENDENCIES.md) and [public documentation index](../README.md) for the reviewed boundaries and published contract set.

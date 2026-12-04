@@ -25,6 +25,9 @@ func BenchmarkGPUTransferRoundTrip(b *testing.B) {
 	}
 	defer source.Close()
 
+	b.SetBytes(8 * 4 * 2) // float32 2x4 round-trip
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {
 		buffer, _, err := transferer.ToDevice(context.Background(), source)
@@ -40,5 +43,7 @@ func BenchmarkGPUTransferRoundTrip(b *testing.B) {
 		if err := buffer.Close(); err != nil {
 			b.Fatal(err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }

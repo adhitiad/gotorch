@@ -77,6 +77,18 @@ result, err := registry.Discover(context.Background(), opts)
 | tpu:0 | tpu-v2 | ref-1.0 | 256 | 16 GiB |
 | tpu:1 | tpu-v2 | ref-1.0 | 128 | 8 GiB |
 
+## Dukungan perangkat fisik (saat ini)
+
+| Aspek | Status |
+|---|---|
+| Perangkat fisik tervalidasi | Belum ada. |
+| Runtime/vendor SDK | Belum terintegrasi. |
+| Driver | Belum tervalidasi. |
+| OS tervalidasi hardware | Belum ada (kontrak referensi: Linux AMD64 target deklaratif). |
+| Eksekusi kernel fisik | Belum ada. |
+
+TPU/NPU **tidak boleh ditandai implemented** sebelum eksekusi fisik pada perangkat nyata dibuktikan dengan tes dan bukti.
+
 ## Limitations
 
 - No hardware probing, no vendor SDK loading, no kernel execution

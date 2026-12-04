@@ -90,3 +90,62 @@ func TestRunRejectsInvalidArguments(t *testing.T) {
 		})
 	}
 }
+
+func TestCompiledExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"compiled"}, &out); err != nil {
+		t.Fatalf("run(compiled): %v", err)
+	}
+	want := "stage=1 graph=compiled-example nodes=4\n" +
+		"stage=2 compiled_output_id=7 values=[0 0]\n" +
+		"stage=3 eager_values=[0 0] match=true\n"
+	if got := out.String(); got != want {
+		t.Fatalf("unexpected output\nwant:\n%s\n got:\n%s", want, got)
+	}
+}
+
+func TestInteropExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"interop"}, &out); err != nil {
+		t.Fatalf("run(interop): %v", err)
+	}
+	want := "stage=1 format=onnx bytes=96\n" +
+		"stage=2 graph=interop-example inputs=2 outputs=1 nodes=1\n" +
+		"stage=3 node[0]=Add\n"
+	if got := out.String(); got != want {
+		t.Fatalf("unexpected output\nwant:\n%s\n got:\n%s", want, got)
+	}
+}
+
+func TestBackendExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"backend"}, &out); err != nil {
+		t.Fatalf("run(backend): %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"stage=1 backends=",
+		"stage=1 backend[0]=",
+		"stage=2 op=add selected=",
+		"stage=3 output=[6 8 10 12]\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output missing %q\n%s", want, got)
+		}
+	}
+}
+
+func TestAllAdvertisedExamplesRun(t *testing.T) {
+	// Compatibility smoke: setiap contoh yang diiklankan di help harus dapat dijalankan.
+	for _, name := range []string{"inference", "training", "distributed", "compiled", "interop", "backend"} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := run([]string{name}, &out); err != nil {
+				t.Fatalf("run(%s): %v", name, err)
+			}
+			if out.Len() == 0 {
+				t.Fatalf("example %s produced empty output", name)
+			}
+		})
+	}
+}

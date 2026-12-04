@@ -51,9 +51,10 @@ func TestMultiMachineAllReduce(t *testing.T) {
 		peers[WorkerID(id)] = addr
 	}
 	transport, err := NewTCPTransport(TCPTransportConfig{
-		Self:   WorkerID(cfg.Self),
-		Listen: cfg.Listen,
-		Peers:  peers,
+		Self:          WorkerID(cfg.Self),
+		Listen:        cfg.Listen,
+		Peers:         peers,
+		AllowInsecure: true, // harness manual opt-in; bukan endpoint produksi
 	})
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)

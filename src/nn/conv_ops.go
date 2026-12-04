@@ -2,6 +2,8 @@ package nn
 
 import (
 	"context"
+	"runtime"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -64,32 +66,65 @@ func conv2DData(input, weight, bias tensorData, config []int64) (tensorData, err
 	inputStride := shape.inChannels * shape.height * shape.width
 	weightStride := shape.inChannels * shape.kernelH * shape.kernelW
 	outputStride := shape.outChannels * shape.outHeight * shape.outWidth
-	for batch := 0; batch < shape.batch; batch++ {
-		for channel := 0; channel < shape.outChannels; channel++ {
-			for outRow := 0; outRow < shape.outHeight; outRow++ {
-				for outColumn := 0; outColumn < shape.outWidth; outColumn++ {
-					var total float64
-					for inChannel := 0; inChannel < shape.inChannels; inChannel++ {
-						for kernelRow := 0; kernelRow < shape.kernelH; kernelRow++ {
-							for kernelColumn := 0; kernelColumn < shape.kernelW; kernelColumn++ {
-								inputRow := outRow*shape.stride + kernelRow - shape.padding
-								inputColumn := outColumn*shape.stride + kernelColumn - shape.padding
-								if inputRow < 0 || inputRow >= shape.height || inputColumn < 0 || inputColumn >= shape.width {
-									continue
-								}
-								inputIndex := batch*inputStride + inChannel*shape.height*shape.width + inputRow*shape.width + inputColumn
-								weightIndex := channel*weightStride + inChannel*shape.kernelH*shape.kernelW + kernelRow*shape.kernelW + kernelColumn
-								total += input.values[inputIndex] * weight.values[weightIndex]
-							}
-						}
-					}
-					outputIndex := batch*outputStride + channel*shape.outHeight*shape.outWidth + outRow*shape.outWidth + outColumn
-					output[outputIndex] = total + bias.values[channel]
-				}
-			}
+	tasks := shape.batch * shape.outChannels
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > tasks {
+		workers = tasks
+	}
+	if workers <= 1 || tasks == 0 {
+		for task := 0; task < tasks; task++ {
+			batch := task / shape.outChannels
+			channel := task % shape.outChannels
+			conv2DDataTask(&shape, input, weight, bias, output, inputStride, weightStride, outputStride, batch, channel)
 		}
+	} else {
+		ch := make(chan int, workers)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for task := range ch {
+					batch := task / shape.outChannels
+					channel := task % shape.outChannels
+					conv2DDataTask(&shape, input, weight, bias, output, inputStride, weightStride, outputStride, batch, channel)
+				}
+			}()
+		}
+		for task := 0; task < tasks; task++ {
+			ch <- task
+		}
+		close(ch)
+		wg.Wait()
 	}
 	return input.withValues(output).withDims([]int64{int64(shape.batch), int64(shape.outChannels), int64(shape.outHeight), int64(shape.outWidth)}), nil
+}
+
+func conv2DDataTask(shape *convShape, input, weight, bias tensorData, output []float64, inputStride, weightStride, outputStride, batch, channel int) {
+	for outRow := 0; outRow < shape.outHeight; outRow++ {
+		for outColumn := 0; outColumn < shape.outWidth; outColumn++ {
+			var total float64
+			for inChannel := 0; inChannel < shape.inChannels; inChannel++ {
+				for kernelRow := 0; kernelRow < shape.kernelH; kernelRow++ {
+					for kernelColumn := 0; kernelColumn < shape.kernelW; kernelColumn++ {
+						inputRow := outRow*shape.stride + kernelRow - shape.padding
+						inputColumn := outColumn*shape.stride + kernelColumn - shape.padding
+						if inputRow < 0 || inputRow >= shape.height || inputColumn < 0 || inputColumn >= shape.width {
+							continue
+						}
+						inputIndex := batch*inputStride + inChannel*shape.height*shape.width + inputRow*shape.width + inputColumn
+						weightIndex := channel*weightStride + inChannel*shape.kernelH*shape.kernelW + kernelRow*shape.kernelW + kernelColumn
+						total += input.values[inputIndex] * weight.values[weightIndex]
+					}
+				}
+			}
+			outputIndex := batch*outputStride + channel*shape.outHeight*shape.outWidth + outRow*shape.outWidth + outColumn
+			output[outputIndex] = total + bias.values[channel]
+		}
+	}
 }
 
 func conv2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {

@@ -65,3 +65,23 @@ jobs:
           go mod init example.com/gotorch-publish-check
           GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org \
             go mod download -json "${MODULE_PATH}@${version}"
+
+  smoke-test-module:
+    name: Smoke test module install (${{ matrix.os }})
+    needs: request-proxy-index
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Smoke test instalasi modul dari tag rilis
+        shell: pwsh
+        run: .github/scripts/smoke-test-module.ps1 -Version "${{ github.ref_name }}"

@@ -9,11 +9,9 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/autograd"
-	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
 	"github.com/adhitiad/gotorch/src/optim"
-	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/training"
 )
 
@@ -92,20 +90,24 @@ type DDPStepSample struct {
 // DDPTrainer adalah trainer data-parallel dengan sinkronisasi gradien
 // menggunakan all-reduce. Cocok untuk CPU-first multi-process training.
 type DDPTrainer struct {
-	config     *DDPConfig
-	model      nn.Module
-	optimizer  optim.Optimizer
-	tape       *autograd.Tape
-	ctx        *nn.Context
-	stepFn     DDPStepFn
-	dist       *DistributedSampler
-	callback   training.Callback
-	numBatches int64
-	accumSteps int
-	accumStep  int
-	rank       uint32
-	worldSize  uint32
-	engine     CollectiveExecutor
+	config        *DDPConfig
+	model         nn.Module
+	optimizer     optim.Optimizer
+	tape          *autograd.Tape
+	ctx           *nn.Context
+	stepFn        DDPStepFn
+	stepWithRes   DDPStepWithResourcesFn
+	resourcesFn   func() (DDPStepResources, error)
+	ownsResources bool
+	dist          *DistributedSampler
+	callback      training.Callback
+	numBatches    int64
+	accumSteps    int
+	accumStep     int
+	rank          uint32
+	worldSize     uint32
+	engine        CollectiveExecutor
+	gradSync      *GradientSynchronizer
 }
 
 // NewDDPTrainer membuat trainer DDP baru.
@@ -148,19 +150,33 @@ func NewDDPTrainer(
 		callback = training.CallbackFunc(func(context.Context, string, ...any) error { return nil })
 	}
 
+	worldSize := uint32(dist.WorldSize)
+	gradSync, err := NewGradientSynchronizer(engine, worldSize, GradientSyncConfig{
+		Averaging:             config.Averaging,
+		AllowMissingGradients: true,
+		PostScale:             1 / float64(config.GradientAccumulationSteps),
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &DDPTrainer{
-		config:     config,
-		model:      model,
-		optimizer:  optimizer,
-		tape:       tape,
-		ctx:        ctx,
-		stepFn:     stepFn,
+		config:    config,
+		model:     model,
+		optimizer: optimizer,
+		tape:      tape,
+		ctx:       ctx,
+		stepFn:    stepFn,
+		resourcesFn: func() (DDPStepResources, error) {
+			return DDPStepResources{Tape: tape, Context: ctx}, nil
+		},
 		dist:       dist,
 		callback:   callback,
 		accumSteps: config.GradientAccumulationSteps,
 		rank:       uint32(dist.Rank),
-		worldSize:  uint32(dist.WorldSize),
+		worldSize:  worldSize,
 		engine:     engine,
+		gradSync:   gradSync,
 	}, nil
 }
 
@@ -195,31 +211,48 @@ func (d *DDPTrainer) Train(ctx context.Context, samples []DDPSample) (*training.
 
 		var epochLoss float64
 		var batchCount int64
+		var active *DDPStepResources
+		var activeOwned bool
 
-		numSamples := int64(d.dist.NumSamples())
-		for batchIndex := int64(0); batchIndex < numSamples; batchIndex++ {
+		indices := d.dist.Indices()
+		if len(indices) > 0 && len(samples) == 0 {
+			result.Error = fmt.Errorf("%w: samples must not be empty when the sampler has data", errs.ErrInvalidArgument)
+			break
+		}
+		for batchIndex, dataIndex := range indices {
 			if err := ctx.Err(); err != nil {
 				result.Error = err
 				break
 			}
-			if err := d.callback.OnBatchStart(ctx, epoch, batchIndex); err != nil {
+			if err := d.callback.OnBatchStart(ctx, epoch, int64(batchIndex)); err != nil {
+				if active != nil {
+					d.releaseStepResources(*active, activeOwned)
+					active = nil
+				}
 				return result, err
 			}
 
-			// Dapatkan indeks data untuk worker ini
-			sampleIdx := batchIndex
-			if len(samples) > 0 {
-				sampleIdx = sampleIdx % int64(len(samples))
+			if active == nil {
+				resources, owned, err := d.acquireStepResources()
+				if err != nil {
+					result.Error = err
+					epochResult.Error = err
+					break
+				}
+				active = &resources
+				activeOwned = owned
 			}
-			sample := samples[sampleIdx]
 
-			loss, err := d.stepFn(ctx, d.model, DDPStepSample{
+			sample := samples[dataIndex%len(samples)]
+			loss, err := d.runStep(ctx, *active, DDPStepSample{
 				Input:  sample.InputIDs,
 				Target: sample.TargetIDs,
 				Label:  sample.Target,
 			})
 			if err != nil {
-				if cbErr := d.callback.OnBatchEnd(ctx, epoch, batchIndex, 0, err); cbErr != nil {
+				d.releaseStepResources(*active, activeOwned)
+				active = nil
+				if cbErr := d.callback.OnBatchEnd(ctx, epoch, int64(batchIndex), 0, err); cbErr != nil {
 					return result, cbErr
 				}
 				result.Error = err
@@ -227,19 +260,35 @@ func (d *DDPTrainer) Train(ctx context.Context, samples []DDPSample) (*training.
 				break
 			}
 
-			// Sinkronisasi gradien antar worker menggunakan all-reduce
+			// Sinkronisasi gradien dan optimizer step terjadi setelah window
+			// gradient accumulation selesai.
 			if d.config.GradientAccumulationSteps <= 1 || d.accumStep >= d.config.GradientAccumulationSteps-1 {
-				if err := d.syncGradients(ctx); err != nil {
-					if cbErr := d.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, err); cbErr != nil {
+				if err := d.syncGradientsWith(ctx, active.Context); err != nil {
+					d.releaseStepResources(*active, activeOwned)
+					active = nil
+					if cbErr := d.callback.OnBatchEnd(ctx, epoch, int64(batchIndex), loss, err); cbErr != nil {
 						return result, cbErr
 					}
 					result.Error = err
 					epochResult.Error = err
 					break
 				}
+				if err := d.optimizer.Step(active.Context, optim.Parameters(d.model)); err != nil {
+					d.releaseStepResources(*active, activeOwned)
+					active = nil
+					if cbErr := d.callback.OnBatchEnd(ctx, epoch, int64(batchIndex), loss, err); cbErr != nil {
+						return result, cbErr
+					}
+					result.Error = err
+					epochResult.Error = err
+					break
+				}
+				d.releaseStepResources(*active, activeOwned)
+				active = nil
+				activeOwned = false
 			}
 
-			if err := d.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, nil); err != nil {
+			if err := d.callback.OnBatchEnd(ctx, epoch, int64(batchIndex), loss, nil); err != nil {
 				return result, err
 			}
 
@@ -250,6 +299,10 @@ func (d *DDPTrainer) Train(ctx context.Context, samples []DDPSample) (*training.
 			if d.config.GradientAccumulationSteps > 1 && d.accumStep >= d.config.GradientAccumulationSteps {
 				d.accumStep = 0
 			}
+		}
+		if active != nil {
+			d.releaseStepResources(*active, activeOwned)
+			active = nil
 		}
 
 		if result.Error != nil {
@@ -287,101 +340,23 @@ func (d *DDPTrainer) Train(ctx context.Context, samples []DDPSample) (*training.
 	return result, result.Error
 }
 
-// syncGradients melakukan all-reduce gradien dari semua parameter model.
+// syncGradients melakukan all-reduce gradien dari semua parameter model pada
+// Context yang tersimpan di trainer. Dipertahankan untuk loop pelatihan kustom
+// yang mengelola Context sendiri.
 func (d *DDPTrainer) syncGradients(ctx context.Context) error {
-	if d.tape == nil {
-		return fmt.Errorf("%w: tape is nil", errs.ErrInvalidArgument)
-	}
-	if d.engine == nil {
-		if d.worldSize <= 1 {
-			return nil
-		}
-		return fmt.Errorf("%w: collective engine is nil for world size %d", errs.ErrInvalidArgument, d.worldSize)
-	}
+	return d.syncGradientsWith(ctx, d.ctx)
+}
 
-	// Kumpulkan gradien dari semua parameter
-	var allGrads []float32
-	for _, named := range d.model.Parameters() {
-		variable, err := d.ctx.Variable(named.Parameter)
-		if err != nil {
-			continue
-		}
-		grad, err := variable.Grad()
-		if err != nil {
-			if err == errs.ErrNoGradient {
-				continue
-			}
-			return err
-		}
-		values, err := tensor.Read[float32](grad)
-		grad.Close()
-		if err != nil {
-			return err
-		}
-		allGrads = append(allGrads, values...)
+// syncGradientsWith melakukan all-reduce gradien autograd dari nn.Context yang
+// diberikan, lalu menulis gradien global kembali ke Context tersebut.
+func (d *DDPTrainer) syncGradientsWith(ctx context.Context, nnCtx *nn.Context) error {
+	if d.gradSync == nil {
+		return fmt.Errorf("%w: gradient synchronizer is nil", errs.ErrInvalidArgument)
 	}
-
-	if len(allGrads) == 0 {
-		return nil
+	if nnCtx == nil {
+		return fmt.Errorf("%w: nn context is nil", errs.ErrInvalidArgument)
 	}
-
-	// Lakukan all-reduce
-	result, err := d.engine.AllReduce(ctx, &Tensor{
-		Data:  float32sToBytes(allGrads),
-		DType: "float32",
-		Shape: []int64{int64(len(allGrads))},
-	})
-	if err != nil {
-		return fmt.Errorf("all reduce gradients: %w", err)
-	}
-
-	// Konversi hasil kembali
-	resultGrads := bytesToFloat32s(result.Data)
-	if d.config.Averaging {
-		worldSize := float32(d.worldSize)
-		for i := range resultGrads {
-			resultGrads[i] /= worldSize
-		}
-	}
-
-	// Terapkan gradien kembali ke parameter
-	idx := 0
-	for _, named := range d.model.Parameters() {
-		variable, err := d.ctx.Variable(named.Parameter)
-		if err != nil {
-			continue
-		}
-		grad, err := variable.Grad()
-		if err != nil {
-			if err == errs.ErrNoGradient {
-				continue
-			}
-			return err
-		}
-		values, err := tensor.Read[float32](grad)
-		grad.Close()
-		if err != nil {
-			return err
-		}
-		for i := 0; i < len(values); i++ {
-			values[i] = resultGrads[idx]
-			idx++
-		}
-		gradTensor, err := tensor.NewTensor(dtype.Float32, int64(len(values)))
-		if err != nil {
-			return err
-		}
-		if err := tensor.Write(gradTensor, values); err != nil {
-			gradTensor.Close()
-			return err
-		}
-		if err := variable.SetGrad(gradTensor); err != nil {
-			gradTensor.Close()
-			return err
-		}
-	}
-
-	return nil
+	return d.gradSync.Sync(ctx, nnCtx, d.model.Parameters())
 }
 
 // WeightedLoss menghitung loss rata-rata tertimbang dari total loss dan total count.
@@ -423,58 +398,39 @@ func (d *DDPTrainer) aggregateLoss(ctx context.Context, localLoss float64, local
 
 // SyncParameters sinkronisasi parameter model dari root ke semua worker.
 func (d *DDPTrainer) SyncParameters(ctx context.Context, root uint32) error {
+	if ctx == nil {
+		return fmt.Errorf("%w: context must not be nil", errs.ErrInvalidArgument)
+	}
+	if d.worldSize <= 1 && d.engine == nil {
+		return nil
+	}
 	if d.engine == nil {
 		return fmt.Errorf("%w: collective engine is nil", errs.ErrInvalidArgument)
 	}
 
-	// Kumpulkan semua parameter
-	var allParams []float32
-	for _, named := range d.model.Parameters() {
-		value := named.Parameter.Value()
-		values, err := tensor.Read[float32](value)
-		if err != nil {
-			return err
-		}
-		allParams = append(allParams, values...)
+	layout, err := newParameterLayout(d.model.Parameters())
+	if err != nil {
+		return err
 	}
-
-	if len(allParams) == 0 {
-		return nil
+	payload, err := layout.captureValues()
+	if err != nil {
+		return err
 	}
 
 	result, err := d.engine.Broadcast(ctx, &Tensor{
-		Data:  float32sToBytes(allParams),
-		DType: "float32",
-		Shape: []int64{int64(len(allParams))},
+		Data:  payload,
+		DType: layout.dtype.String(),
+		Shape: []int64{int64(layout.total)},
 	}, root)
 	if err != nil {
 		return fmt.Errorf("broadcast parameters: %w", err)
 	}
-
-	// Terapkan hasil kembali ke parameter
-	resultParams := bytesToFloat32s(result.Data)
-	idx := 0
-	for _, named := range d.model.Parameters() {
-		value := named.Parameter.Value()
-		values, err := tensor.Read[float32](value)
-		if err != nil {
-			return err
-		}
-		for i := 0; i < len(values); i++ {
-			values[i] = resultParams[idx]
-			idx++
-		}
-		if err := named.Parameter.Update(func(vals []float64) ([]float64, error) {
-			newVals := make([]float64, len(vals))
-			for i := 0; i < len(vals); i++ {
-				newVals[i] = float64(values[i])
-			}
-			return newVals, nil
-		}); err != nil {
-			return err
-		}
+	if result == nil || result.DType != layout.dtype.String() || len(result.Data) != len(payload) {
+		return fmt.Errorf("%w: parameter broadcast returned an inconsistent payload", errs.ErrInvalidState)
 	}
-
+	if err := layout.applyValues(result.Data); err != nil {
+		return fmt.Errorf("apply broadcast parameters: %w", err)
+	}
 	return nil
 }
 

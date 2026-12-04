@@ -8,7 +8,7 @@ import (
 )
 
 // TestMultiProcessNetworkCollectives menjalankan NetworkCollectiveEngine
-// sebagai proses OS terpisah melalui TCP loopback dan memverifikasi keempat
+// sebagai proses OS terpisah melalui TCP loopback dan memverifikasi keenam
 // operasi kolektif yang didukung API publik.
 func TestMultiProcessNetworkCollectives(t *testing.T) {
 	if testing.Short() {
@@ -129,6 +129,25 @@ func runMPNetworkWorker(t *testing.T, cfg mpConfig) {
 		}
 		if err := checkFloat64s("reduce-scatter", bytesToFloat64s(scattered.Data), wantScattered, 1e-9); err != nil {
 			t.Fatalf("step %d: %v", step, err)
+		}
+
+		rootReduced, err := engine.Reduce(ctx, float64Tensor(local), root)
+		if err != nil {
+			t.Fatalf("reduce step %d: %v", step, err)
+		}
+		if rank == root {
+			if rootReduced == nil {
+				t.Fatalf("reduce step %d: root received nil", step)
+			}
+			if err := checkFloat64s("reduce", bytesToFloat64s(rootReduced.Data), wantReduced, 1e-9); err != nil {
+				t.Fatalf("step %d: %v", step, err)
+			}
+		} else if rootReduced != nil {
+			t.Fatalf("reduce step %d: non-root rank %d received a result", step, rank)
+		}
+
+		if err := engine.Barrier(ctx); err != nil {
+			t.Fatalf("barrier step %d: %v", step, err)
 		}
 	}
 	writeMPResult(t, cfg.ResultFile, mpResult{Rank: cfg.Rank, OK: true, Elapsed: time.Since(started)})

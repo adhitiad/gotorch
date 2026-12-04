@@ -29,7 +29,7 @@ Use the unmodified call on a release tag. `-AllowDirty` is only for local verifi
 
 ```powershell
 powershell -NoProfile -File .github/scripts/generate-changelog.ps1 `
-  -Version v0.1.2 -OutputPath RELEASE_NOTES.md
+  -Version v1.0.0 -OutputPath RELEASE_NOTES.md
 ```
 
 ## Artifacts and checksums
@@ -53,7 +53,7 @@ Each command under `cmd/` is built for every target with `CGO_ENABLED=0`, `-trim
 
 ```powershell
 powershell -NoProfile -File .github/scripts/build-release-artifacts.ps1 `
-  -OutputDir release-artifacts -Version v0.1.2 -AllowDirty
+  -OutputDir release-artifacts -Version v1.0.0 -AllowDirty
 ```
 
 Consumers can verify a downloaded artifact set on Linux or macOS:
@@ -70,7 +70,7 @@ On Windows, compare the expected line from `SHA256SUMS` with:
 
 ## Automation
 
-Pushing an immutable `v*` tag starts the release workflow. The native verification matrix runs first. Only after it passes does the workflow build the artifact set, generate release notes, upload the artifact bundle and create a GitHub release carrying the binaries, checksum files and manifest. The separate module publication workflow requests the same tag from the Go module proxy.
+Pushing an immutable `v*` tag starts the release workflow. Required checks run before any artifact is published: native verification matrix (`verify-release.ps1` on Windows AMD64, Linux AMD64, Linux ARM64), documentation validation, SIMD experiment tests/vet on all supported platforms, and accelerator contract/fallback tests (TPU/NPU/GPU build tags) on all supported platforms. The `release-gate` job aggregates these required checks; only after it passes does the workflow build the artifact set, generate release notes, upload the artifact bundle and create a GitHub release carrying the binaries, checksum files and manifest. The separate module publication workflow verifies the same native matrix before requesting the tag from the Go module proxy.
 
 ## Limits
 

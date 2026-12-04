@@ -1,8 +1,12 @@
 package distributed
 
 import (
+	"encoding/binary"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/adhitiad/gotorch/src/errs"
 )
 
 const fuzzDistributedCheckpointMaxBytes = 4096
@@ -46,4 +50,21 @@ func FuzzDistributedCheckpointUnmarshalBinary(f *testing.F) {
 			t.Fatalf("distributed checkpoint world size/rank tidak konsisten: world=%d rank=%d", decoded.WorldSize, decoded.Rank)
 		}
 	})
+}
+
+// TestDistributedCheckpointUnmarshalRejectsUnsupportedVersion memastikan
+// UnmarshalBinary menolak format versi yang tidak didukung (kebijakan
+// penolakan versi lintas versi).
+func TestDistributedCheckpointUnmarshalRejectsUnsupportedVersion(t *testing.T) {
+	// Minimal biner: version(4) = 999 (tidak didukung). UnmarshalBinary
+	// harus menolak sebelum membaca run ID.
+	data := make([]byte, 4)
+	binary.LittleEndian.PutUint32(data, 999)
+
+	var decoded DistributedCheckpoint
+	if err := decoded.UnmarshalBinary(data); err == nil {
+		t.Fatal("expected error for unsupported distributed checkpoint version")
+	} else if !errors.Is(err, errs.ErrUnsupportedSerializationVersion) {
+		t.Fatalf("expected ErrUnsupportedSerializationVersion, got %v", err)
+	}
 }

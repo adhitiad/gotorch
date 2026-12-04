@@ -35,9 +35,78 @@ jobs:
         shell: pwsh
         run: .github/scripts/verify-release.ps1 -GOOS '${{ matrix.goos }}' -GOARCH '${{ matrix.goarch }}'
 
+  docs:
+    name: Validasi dokumentasi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validasi dokumentasi, tautan, dan cakupan API
+        shell: bash
+        run: pwsh -NoProfile -File .github/scripts/validate-docs.ps1
+
+  simd:
+    name: SIMD experiment (${{ matrix.os }}, ${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goarch: amd64
+          - os: ubuntu-latest
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    env:
+      GOEXPERIMENT: simd
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test SIMD and scalar differential paths
+        run: go test ./...
+      - name: Vet SIMD build
+        run: go vet ./...
+
+  accel-contract:
+    name: Accelerator contract/fallback tests (${{ matrix.os }}, ${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            goarch: amd64
+          - os: ubuntu-latest
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test TPU adapter contract (no hardware required)
+        run: go test -tags gotorch_tpu ./src/tpu -count=1
+      - name: Test NPU adapter contract (no hardware required)
+        run: go test -tags gotorch_npu ./src/npu -count=1
+      - name: Test GPU adapter contract (no hardware required)
+        run: go test -tags gotorch_gpu ./src/gpu -count=1
+
+  release-gate:
+    name: Release gate
+    needs: [verify, docs, simd, accel-contract]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Semua required checks lulus
+        run: echo "Release gate lulus"
+
   artifacts:
     name: Bangun artifact rilis
-    needs: verify
+    needs: release-gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

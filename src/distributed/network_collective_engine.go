@@ -154,9 +154,9 @@ func (e *NetworkCollectiveEngine) takePending(seq uint64) *Message {
 	return message
 }
 
-// nextMessage mengambil pesan untuk sequence yang diminta. Pesan dari satu
-// operasi berikutnya disimpan karena rank lain dapat maju lebih cepat setelah
-// menyelesaikan bagiannya. Sequence yang lebih jauh ditolak agar buffer bounded.
+// nextMessage mengambil pesan untuk sequence yang diminta. Pesan dari operasi
+// berikutnya dalam jendela lookahead terbatas disimpan karena rank/peer lain
+// dapat maju lebih cepat. Sequence di luar jendela ditolak agar buffer tetap bounded.
 func (e *NetworkCollectiveEngine) nextMessage(ctx context.Context, seq uint64) (*Message, error) {
 	if message := e.takePending(seq); message != nil {
 		return message, nil
@@ -171,9 +171,14 @@ func (e *NetworkCollectiveEngine) nextMessage(ctx context.Context, seq uint64) (
 			return nil, fmt.Errorf("%w: collective got stale sequence %d, want %d", errs.ErrInvalidSerialization, message.Sequence, seq)
 		case message.Sequence == seq:
 			return message, nil
-		case seq < ^uint64(0) && message.Sequence > seq+1:
-			return nil, fmt.Errorf("%w: collective sequence %d is ahead of %d", errs.ErrInvalidSerialization, message.Sequence, seq)
 		default:
+			maxAhead := uint64(e.cfg.WorldSize) * 4
+			if maxAhead < 16 {
+				maxAhead = 16
+			}
+			if seq < ^uint64(0)-maxAhead && message.Sequence > seq+maxAhead {
+				return nil, fmt.Errorf("%w: collective sequence %d is ahead of %d", errs.ErrInvalidSerialization, message.Sequence, seq)
+			}
 			e.recvMu.Lock()
 			e.pending[message.Sequence] = append(e.pending[message.Sequence], message)
 			e.recvMu.Unlock()

@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"runtime"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -15,7 +17,9 @@ import (
 
 const simdMinElements = 32
 
-type simdCPUBackend struct{}
+type simdCPUBackend struct {
+	workers int
+}
 
 func (*simdCPUBackend) Name() string      { return "archsimd-cpu" }
 func (*simdCPUBackend) Kind() BackendKind { return BackendSIMD }
@@ -25,28 +29,103 @@ func NewSIMDCPUBackend() Backend {
 	switch features.Architecture {
 	case "amd64":
 		if features.Initialized && features.AVX2 {
-			return &simdCPUBackend{}
+			return &simdCPUBackend{workers: 1}
 		}
 	case "arm64":
 		if features.Initialized && features.ASIMD {
-			return &simdCPUBackend{}
+			return &simdCPUBackend{workers: 1}
 		}
 	}
 	return nil
 }
 
+// NewSIMDCPUBackendWithWorkers membuat backend SIMD dengan batas worker paralel.
+// Mengembalikan nil jika SIMD tidak tersedia pada CPU/build saat ini.
+func NewSIMDCPUBackendWithWorkers(workers int) Backend {
+	if workers < 1 {
+		workers = 1
+	}
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		return nil
+	}
+	if b, ok := backend.(*simdCPUBackend); ok {
+		b.workers = workers
+	}
+	return backend
+}
+
+func simdBinaryOp(op string) bool {
+	return op == OpAdd || op == OpSub || op == OpMul || op == OpDiv
+}
+
+func simdUnaryOp(op string) bool {
+	return op == OpNeg || op == OpReLU || op == OpExp || op == OpLog
+}
+
+func simdReductionOp(op string) bool {
+	return op == OpSum || op == OpMean
+}
+
+func simdMatMulOp(op string) bool {
+	return op == OpMatMul
+}
+
 func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 	if spec.Layout != tensor.LayoutContiguous ||
 		(spec.DType != dtype.Float32 && spec.DType != dtype.Float64) ||
-		len(call.Outputs) != 1 || len(call.Inputs) != 2 {
+		len(call.Outputs) != 1 {
 		return false
 	}
-	if spec.Operation != OpAdd && spec.Operation != OpSub && spec.Operation != OpMul {
+	binary := simdBinaryOp(spec.Operation)
+	unary := simdUnaryOp(spec.Operation)
+	reduction := simdReductionOp(spec.Operation)
+	matmul := simdMatMulOp(spec.Operation)
+	if !binary && !unary && !reduction && !matmul {
+		return false
+	}
+	if (binary || matmul) && len(call.Inputs) != 2 {
+		return false
+	}
+	if (unary || reduction) && len(call.Inputs) != 1 {
 		return false
 	}
 	out := call.Outputs[0].Metadata
 	if out.DType() != spec.DType || out.Layout() != tensor.LayoutContiguous {
 		return false
+	}
+	if reduction {
+		outNumel, err := out.Numel()
+		if err != nil || outNumel != 1 {
+			return false
+		}
+		in := call.Inputs[0].Metadata
+		if in.DType() != spec.DType || in.Layout() != tensor.LayoutContiguous {
+			return false
+		}
+		count, err := in.Numel()
+		if err != nil || count < simdMinElements {
+			return false
+		}
+		return true
+	}
+	if matmul {
+		a, b := call.Inputs[0].Metadata, call.Inputs[1].Metadata
+		if a.DType() != spec.DType || b.DType() != spec.DType || a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
+			return false
+		}
+		if a.Shape().Rank() != 2 || b.Shape().Rank() != 2 || out.Shape().Rank() != 2 {
+			return false
+		}
+		ad, bd, od := a.Shape().Dims(), b.Shape().Dims(), out.Shape().Dims()
+		if ad[1] != bd[0] || od[0] != ad[0] || od[1] != bd[1] {
+			return false
+		}
+		count, err := out.Numel()
+		if err != nil || count < simdMinElements {
+			return false
+		}
+		return true
 	}
 	for _, in := range call.Inputs {
 		if in.Metadata.DType() != spec.DType ||
@@ -54,6 +133,10 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 			!sameShape(in.Metadata, out) {
 			return false
 		}
+	}
+	count, err := out.Numel()
+	if err != nil || count < simdMinElements {
+		return false
 	}
 	return true
 }
@@ -64,6 +147,83 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 	}
 	if !backend.Supports(spec, call) {
 		return errs.ErrUnsupportedBackend
+	}
+	if simdReductionOp(spec.Operation) {
+		count, err := call.Inputs[0].Metadata.Numel()
+		if err != nil {
+			return err
+		}
+		if count < simdMinElements {
+			return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+		}
+		if spec.DType == dtype.Float32 {
+			a, err := readSIMDFloat32(call.Inputs[0], count)
+			if err != nil {
+				return err
+			}
+			sum, err := simdReduceSumFloat32(ctx, a)
+			if err != nil {
+				return err
+			}
+			if spec.Operation == OpMean {
+				sum /= float32(len(a))
+			}
+			return writeSIMDFloat32(call.Outputs[0], []float32{sum})
+		}
+		a, err := readSIMDFloat64(call.Inputs[0], count)
+		if err != nil {
+			return err
+		}
+		sum, err := simdReduceSumFloat64(ctx, a)
+		if err != nil {
+			return err
+		}
+		if spec.Operation == OpMean {
+			sum /= float64(len(a))
+		}
+		return writeSIMDFloat64(call.Outputs[0], []float64{sum})
+	}
+	if simdMatMulOp(spec.Operation) {
+		m, k, n := call.Inputs[0].Metadata.Shape().Dims()[0], call.Inputs[0].Metadata.Shape().Dims()[1], call.Inputs[1].Metadata.Shape().Dims()[1]
+		outCount, err := call.Outputs[0].Metadata.Numel()
+		if err != nil {
+			return err
+		}
+		if outCount < simdMinElements {
+			return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+		}
+		if spec.DType == dtype.Float32 {
+			a, err := readSIMDFloat32(call.Inputs[0], m*k)
+			if err != nil {
+				return err
+			}
+			bb, err := readSIMDFloat32(call.Inputs[1], k*n)
+			if err != nil {
+				return err
+			}
+			dst := make([]float32, int(m*n))
+			if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+				return simdMatMulFloat32(ctx, dst, a, bb, rowStart, rowEnd, m, k, n)
+			}); err != nil {
+				return err
+			}
+			return writeSIMDFloat32(call.Outputs[0], dst)
+		}
+		a, err := readSIMDFloat64(call.Inputs[0], m*k)
+		if err != nil {
+			return err
+		}
+		bb, err := readSIMDFloat64(call.Inputs[1], k*n)
+		if err != nil {
+			return err
+		}
+		dst := make([]float64, int(m*n))
+		if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			return simdMatMulFloat64(ctx, dst, a, bb, rowStart, rowEnd, m, k, n)
+		}); err != nil {
+			return err
+		}
+		return writeSIMDFloat64(call.Outputs[0], dst)
 	}
 	count, err := call.Outputs[0].Metadata.Numel()
 	if err != nil {
@@ -77,13 +237,23 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		if err != nil {
 			return err
 		}
-		b, err := readSIMDFloat32(call.Inputs[1], count)
-		if err != nil {
-			return err
-		}
 		dst := make([]float32, int(count))
-		if err := simdBinaryFloat32(ctx, dst, a, b, spec.Operation); err != nil {
-			return err
+		if simdUnaryOp(spec.Operation) {
+			if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+				return simdUnaryFloat32(ctx, dst[start:end], a[start:end], spec.Operation)
+			}); err != nil {
+				return err
+			}
+		} else {
+			bb, err := readSIMDFloat32(call.Inputs[1], count)
+			if err != nil {
+				return err
+			}
+			if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+				return simdBinaryFloat32(ctx, dst[start:end], a[start:end], bb[start:end], spec.Operation)
+			}); err != nil {
+				return err
+			}
 		}
 		return writeSIMDFloat32(call.Outputs[0], dst)
 	}
@@ -91,13 +261,23 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 	if err != nil {
 		return err
 	}
-	b, err := readSIMDFloat64(call.Inputs[1], count)
-	if err != nil {
-		return err
-	}
 	dst := make([]float64, int(count))
-	if err := simdBinaryFloat64(ctx, dst, a, b, spec.Operation); err != nil {
-		return err
+	if simdUnaryOp(spec.Operation) {
+		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			return simdUnaryFloat64(ctx, dst[start:end], a[start:end], spec.Operation)
+		}); err != nil {
+			return err
+		}
+	} else {
+		bb, err := readSIMDFloat64(call.Inputs[1], count)
+		if err != nil {
+			return err
+		}
+		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			return simdBinaryFloat64(ctx, dst[start:end], a[start:end], bb[start:end], spec.Operation)
+		}); err != nil {
+			return err
+		}
 	}
 	return writeSIMDFloat64(call.Outputs[0], dst)
 }
@@ -190,4 +370,65 @@ func writeSIMDFloat64(arg Argument, values []float64) error {
 		binary.LittleEndian.PutUint64(raw[i*8:], math.Float64bits(value))
 	}
 	return writeSIMDBytes(arg, raw)
+}
+
+func (b *simdCPUBackend) parallelFor(ctx context.Context, total int64, fn func(int64, int64) error) error {
+	if total <= 0 {
+		return nil
+	}
+	workers := b.workers
+	if workers < 1 {
+		workers = 1
+	}
+	procs := runtime.GOMAXPROCS(0)
+	if workers > procs {
+		workers = procs
+	}
+	if workers == 1 || total == 1 {
+		return fn(0, total)
+	}
+	if int64(workers) > total {
+		workers = int(total)
+	}
+	chunk := (total + int64(workers) - 1) / int64(workers)
+	if chunk < 1 {
+		chunk = 1
+	}
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
+	setErr := func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		if firstErr == nil {
+			firstErr = err
+		}
+		mu.Unlock()
+	}
+	for start := int64(0); start < total; start += chunk {
+		end := start + chunk
+		if end > total {
+			end = total
+		}
+		if err := ctx.Err(); err != nil {
+			setErr(err)
+			break
+		}
+		s, e := start, end
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := ctx.Err(); err != nil {
+				setErr(err)
+				return
+			}
+			setErr(fn(s, e))
+		}()
+	}
+	wg.Wait()
+	return firstErr
 }

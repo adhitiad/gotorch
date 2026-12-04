@@ -84,7 +84,7 @@ func TestExitCode(t *testing.T) {
 func ExampleNewEnvelope() {
 	env, err := cli.NewEnvelope("version", struct {
 		Version string `json:"version"`
-	}{Version: "0.1.2"})
+	}{Version: "1.0.0"})
 	if err != nil {
 		panic(err)
 	}

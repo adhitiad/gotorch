@@ -53,13 +53,13 @@ func main {
 - `Identity` is the tuple `(RunID, WorkerID, rank, worldSize, epoch)`; `Validate` rejects empty or inconsistent values with `errs.ErrInvalidDistributedID`.
 - `Membership` versions every change; `Snapshot` returns identities so changes cannot corrupt iteration.
 - `ResourceLimits` bounds message/tensor sizes, rank counts, and timeouts. `IsResourceLimit` recognizes `ResourceLimitError`.
-- Collectives (`Broadcast`, `AllReduce`, `AllGather`, `ReduceScatter`) use `CollectiveEngine` with explicit rank/worldSize and `context.Context` for deadlines.
-- Peer and message authentication is mandatory on production paths; `NoopAuthenticator` and `NoopTransport` are for testing only.
+- Collectives (`Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, `Barrier`) use `CollectiveEngine` with explicit rank/worldSize and `context.Context` for deadlines.
+- Network endpoints require TLS with client-certificate verification; `AllowInsecure`, `NoopAuthenticator`, and `NoopTransport` are for testing only.
 - Checkpoints can be written with a manifest (`SaveWithManifest`) and validated on resume (`ValidateForResume`).
 
 ## Limitations
 
-- There is no production TCP transport in this package; it provides the `Transport` contract and a no-op implementation for tests.
+- `TCPTransport` is available for network control messages and collectives; network endpoints require TLS with client-certificate verification, and `AllowInsecure` is only for local tests.
 - Parameter sharding is experimental, with configurable gathering bounds (`ShardRecoveryLimits`).
 - Local operations must not silently use the network.
 

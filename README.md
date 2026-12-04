@@ -1,72 +1,108 @@
-# GoTorch v1.0.0 — First Stable Release
+# GoTorch
 
-GoTorch reaches its first stable major release.
+<p align="center">
+  <strong>A Go-native framework for deep learning and numerical computing.</strong>  
+  CPU-first by design, with Pure Go as the portable correctness baseline.
+</p>
 
-**GoTorch is a Go-native deep learning and numerical computing framework**, designed to bring a complete, modular AI computing ecosystem to the Go programming language.
+<p align="center">
+  <a href="https://github.com/adhitiad/gotorch/actions/workflows/ci.yml">
+    <img src="https://github.com/adhitiad/gotorch/actions/workflows/ci.yml/badge.svg?branch=main" alt="Go CI" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white" alt="Go 1.27.4" />
+  <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux-0078D4?logo=linux&logoColor=white" alt="Windows AMD64 and Linux AMD64/ARM64" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/adhitiad/gotorch?color=blue" alt="MIT License" />
+  </a>
+</p>
 
-Version 1.0.0 establishes the project's public API stability policy, core architecture, compute abstractions, testing standards, and cross-platform compatibility foundation.
+GoTorch brings tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts to Go.
 
-## What's Included
+> **Status:** v1.0.0. The core is CPU-first. Accelerator packages are optional and experimental; their presence does not mean physical GPU, TPU, or NPU execution is supported.
 
-### Core Deep Learning Framework
+## At a glance
 
-- Tensor operations and numerical computing.
-- Automatic differentiation (Autograd).
-- Neural networks and optimization algorithms.
-- Data pipelines and model training.
-- Model inference and quantization.
-- Graph compiler and execution infrastructure.
-- Memory management, scheduling, and profiling.
-- Model interoperability and serialization.
-- Distributed computing architecture.
+| Area                      | GoTorch stack                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| Language                  | Go 1.27.4                                                                       |
+| Core compute              | Pure Go reference kernels                                                       |
+| Optional CPU acceleration | Experimental SIMD; opt-in OpenBLAS adapter                                      |
+| Framework                 | Tensors, autograd, neural networks, optimizers, data, training, and inference   |
+| Execution                 | Graph compiler, runtime, scheduler, memory management, and profiler             |
+| Interoperability          | Quantization, model formats, and extensions                                     |
+| Platforms                 | Windows AMD64 (primary), Linux AMD64 and Linux ARM64 (compatibility)            |
+| Module                    | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch) |
 
-### Hybrid CPU Computing
+The default core build does not require CGo, CUDA, DirectML, or a vendor accelerator SDK. Optional optimized backends retain a Pure Go correctness path.
 
-- Pure Go reference implementations.
-- Experimental SIMD acceleration.
-- Optional OpenBLAS integration.
-- Explicit backend selection and execution contracts.
+## What you can build
 
-The Pure Go backend remains the correctness reference and requires no native accelerator dependencies.
+- **Numerical workloads** — tensors, shapes, dtypes, storage, and CPU operations.
+- **Differentiable models** — autograd, neural-network building blocks, and optimizers.
+- **End-to-end workflows** — data loading, training, inference, and quantization.
+- **Compiled execution** — graph validation and optimization, runtime planning, and scheduling.
+- **Distributed applications** — explicit worker and collective contracts; see the limitations below.
+- **Developer tooling** — command-line tools, examples, profiling, and model interoperability.
 
-### Experimental Accelerator Architecture
+## Compute and accelerator status
 
-Version 1.0.0 introduces opt-in GPU, TPU, and NPU reference implementations.
+| Backend     | Status                                                                   |
+| ----------- | ------------------------------------------------------------------------ |
+| Pure Go CPU | Supported reference and portability path                                 |
+| SIMD        | Experimental, opt-in, and limited to documented operations               |
+| OpenBLAS    | Optional build-tag adapter for a documented matrix-multiplication subset |
+| GPU         | Optional host-memory reference path; does not execute on a physical GPU  |
+| TPU / NPU   | Optional adapter and placement contracts; no physical kernel execution   |
 
-- GPU: Experimental reference kernels operating on host memory buffers.
-- TPU: Experimental adapter, capability discovery, and placement contracts.
-- NPU: Experimental adapter, capability discovery, and placement contracts.
+GoTorch's ordinary local tensor operations do not require network access. Distributed APIs require applications to provide transport and membership; see [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) before relying on them.
 
-**Important:** These implementations do not provide physical GPU, TPU, or NPU kernel execution. Vendor runtimes and accelerator SDKs are not required.
+## Quick start
 
-### Platform Support
+Install the stable module:
 
-- Windows AMD64 — Primary platform.
-- Linux AMD64 — Compatibility platform.
-- Linux ARM64 — Compatibility platform.
+```bash
+go get github.com/adhitiad/gotorch@v1.0.0
+```
 
-The core framework supports hardware-independent execution with `CGO_ENABLED=0`.
+Run the inference example:
 
-### Engineering and Verification
+```bash
+go run ./cmd/examples inference
+```
 
-- Cross-platform CI verification.
-- Unit and integration tests.
-- Race detection on Linux CI runners.
-- Compiler and static analysis checks.
-- Fuzzing and bounded stress testing.
-- Benchmark methodology and performance baselines.
-- Supply-chain and dependency verification.
+See the available examples:
 
-The release verification matrix includes 15/15 successful platform and accelerator-tag build combinations.
+```bash
+go run ./cmd/examples help
+```
+
+## Platform support
+
+| Platform      | Role          |
+| ------------- | ------------- |
+| Windows AMD64 | Primary       |
+| Linux AMD64   | Compatibility |
+| Linux ARM64   | Compatibility |
+
+See the [platform support policy](docs/public/guides/PLATFORMS.md) for validation details.
+
+## Documentation
+
+- [Documentation index](docs/public/README.md)
+- [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md)
+- [Architecture](docs/public/guides/ARCHITECTURE.md)
+- [CPU compute](docs/public/guides/CPU_COMPUTE.md)
+- [API stability and versioning](docs/public/guides/API_STABILITY.md)
+- [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
 
 ## Support GoTorch
 
-GoTorch is an open-source project. Contributions help support ongoing development, maintenance, documentation, and testing.
-
-Scan the QR code below to support GoTorch via Saweria.
+GoTorch is open source. Contributions help sustain development, maintenance, documentation, and testing.
 
 <p align="center">
-  <img src="docs/assets/saweria-qr.png" alt="Saweria donation QR code for GoTorch" width="290" />
+  <img src="docs/assets/saweria-qr.png" alt="Saweria donation QR code for GoTorch" width="240" />
 </p>
 
 - [View the Saweria supporter leaderboard](https://saweria.co/widgets/leaderboard?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
@@ -74,52 +110,19 @@ Scan the QR code below to support GoTorch via Saweria.
 Support GoTorch through Trakteer:
 
 <p align="center">
-  <a href="https://trakteer.id/dhitiaD" target="_blank" rel="noopener noreferrer">
+  <a href="https://trakteer.id/dhitiaD">
     <img
       src="https://edge-cdn.trakteer.id/images/embed/trbtn-red-1.png?v=14-05-2025"
       height="40"
-      alt="Trakteer Saya"
+      alt="Support GoTorch on Trakteer"
     />
   </a>
 </p>
 
-## Getting Started
+## Versioning
 
-Install GoTorch:
+GoTorch follows [Semantic Versioning](docs/public/guides/API_STABILITY.md) for supported exported APIs. Breaking changes require a new major version; see the [migration notes](docs/public/guides/MIGRATION.md) when upgrading.
 
-```bash
-go get github.com/adhitiad/gotorch@v1.0.0
-```
-
-Import the framework:
-
-```go
-import (
-    "github.com/adhitiad/gotorch/src/dtype"
-    "github.com/adhitiad/gotorch/src/shape"
-    "github.com/adhitiad/gotorch/src/tensor"
-)
-```
-
-## Compatibility and Versioning
-
-GoTorch v1.0.0 establishes Semantic Versioning for exported public APIs.
-
-- Bug fixes and backward-compatible improvements follow the existing major version.
-- Breaking public API changes require a new major version.
-- Earlier release tags remain available for rollback and migration reference.
-
-## Documentation
-
-- [Project Documentation](https://github.com/adhitiad/gotorch/tree/main/docs/public)
-- [Getting Started — Tutorials](https://github.com/adhitiad/gotorch/blob/main/docs/public/guides/PROGRESSIVE_TUTORIALS.md)
-- [API Stability Policy](https://github.com/adhitiad/gotorch/blob/main/docs/public/guides/API_STABILITY.md)
-- [Known Limitations](https://github.com/adhitiad/gotorch/blob/main/docs/public/guides/KNOWN_LIMITATIONS.md)
-- [Contributing Guide](https://github.com/adhitiad/gotorch/blob/main/CONTRIBUTING.md)
-- [Changelog](https://github.com/adhitiad/gotorch/blob/main/CHANGELOG.md)
-
----
-
-**GoTorch v1.0.0 marks the beginning of a stable foundation for building deep learning, numerical computing, and distributed AI systems in Go.**
-
-Built with Go. Designed for scalable AI computing.
+<p align="center">
+  <sub>Built with Go · Designed for portable AI computing</sub>
+</p>

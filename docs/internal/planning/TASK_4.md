@@ -2,7 +2,7 @@
 
 > **Status:** Planned  
 > **Target branch:** `main`  
-> **Baseline:** GoTorch v1.0.0  
+> **Baseline:** GoTorch v1.1.3  
 > **Related published contracts:** `docs/public/api/TENSOR_API.md`, `AUTOGRAD_API.md`, `COMPUTE_OPS.md`, `docs/public/guides/CORE_CONTRACTS.md`, `CPU_COMPUTE.md`  
 > **Related phase areas:** Tensor, autograd, CPU compute, scheduler/memory, quantization.
 
@@ -41,6 +41,7 @@ The detailed published contracts and compatibility matrices take precedence over
 ## 4. Work breakdown
 
 ### T4.0 — Source and API audit
+
 - [ ] Audit `src/tensor`, `dtype`, `shape`, `storage`, `memory`, `compute`, `autograd`, `quantization`, and relevant `nn` operations on `main`.
 - [ ] Create an operation matrix: inputs, outputs, shapes, dtypes, layout, aliasing, errors, determinism, backend coverage, and gradient support.
 - [ ] Separate supported, experimental, reference-only, partial, and missing behavior.
@@ -50,6 +51,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** audit is source-based, references exact files/tests, and does not infer implementation from interfaces alone.
 
 ### T4.1 — Tensor metadata, view, and ownership completeness
+
 - [ ] Verify checked arithmetic for rank, numel, byte size, strides, offsets, and allocation lengths.
 - [ ] Verify view semantics for Slice, Narrow, Select, Reshape, Transpose, BroadcastTo, Copy, and Contiguous.
 - [ ] Define mutation and alias guarantees for overlapping and zero-stride views.
@@ -60,6 +62,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** no overflow, use-after-release, double release, or ambiguous overlapping-write behavior in supported paths.
 
 ### T4.2 — Dtype and numerical policy
+
 - [ ] Publish the authoritative dtype matrix: storage representation, compute support, accumulation dtype, conversion support, backend support, and gradient support.
 - [ ] Define conversion and rounding semantics for every supported dtype pair.
 - [ ] Define handling of NaN, Inf, signed zero, subnormal, underflow, overflow, and division by zero per operation.
@@ -71,6 +74,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** golden tests cover conversion and edge cases; no float16/bfloat16 compute support is claimed from bit-preserving interchange alone.
 
 ### T4.3 — Dense tensor operation coverage
+
 - [ ] Audit current `src/compute` operation coverage and complete the operation registry for declared support.
 - [ ] Prioritize unary, binary, comparison, activation, reduction, and indexing/shape operations needed by ML/DL.
 - [ ] Add axis-aware reductions with keep-dimensions, negative-axis normalization, and empty-input semantics.
@@ -82,6 +86,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** each declared operation has positive, negative, empty, overflow, layout, and dtype tests plus an operation support entry.
 
 ### T4.4 — Linear algebra and numerical algorithms
+
 - [ ] Establish a dedicated linear-algebra contract boundary without making Pure Go core depend on CGo.
 - [ ] Complete rank-2 and batched matmul shape semantics, including batch broadcasting where supported.
 - [ ] Add dot, vector/matrix products, outer product, transpose, diagonal, and norm operations as prioritized primitives.
@@ -94,6 +99,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** numerical algorithms report residual/tolerance results across representative well-conditioned and ill-conditioned fixtures.
 
 ### T4.5 — Sparse, ragged, and nested tensor representations
+
 - [ ] Define the initial sparse formats and invariants; prioritize COO and CSR.
 - [ ] Validate index bounds, ordering, duplicate entries, coalescing, empty rows, shape, dtype, and overflow.
 - [ ] Implement construction, conversion, serialization, and a small operation subset before expanding the format matrix.
@@ -105,6 +111,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** no sparse/ragged format is advertised as generally supported when only its container type exists.
 
 ### T4.6 — Autograd coverage and numerical validation
+
 - [ ] Maintain an operation-to-VJP/JVP support registry.
 - [ ] Add gradient rules for the dense, reduction, layout, indexing, and linear algebra operations selected for support.
 - [ ] Define duplicate-index accumulation for gather/scatter gradients.
@@ -116,6 +123,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** differentiability is claimed per operator and dtype only after gradient parity tests pass.
 
 ### T4.7 — Random number generation and reproducibility
+
 - [ ] Define per-run and per-component RNG ownership; avoid hidden global mutable RNG state.
 - [ ] Implement deterministic uniform/normal/Bernoulli and sampling primitives required by initialization, dropout, and training.
 - [ ] Define seed/state serialization and checkpoint restore semantics.
@@ -125,6 +133,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** RNG state can be saved/restored and concurrent execution does not introduce races or hidden global coupling.
 
 ### T4.8 — Memory efficiency and storage integration
+
 - [ ] Profile allocations and bytes/op for core tensor and compute operations.
 - [ ] Reduce unnecessary copies and temporary allocations while retaining explicit ownership semantics.
 - [ ] Add reusable buffers/arena paths only with safe lifetime and alias analysis.
@@ -135,6 +144,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** memory improvements are measured against the current baseline; no pooling change weakens lifetime safety.
 
 ### T4.9 — Quantization and reduced-precision numerics
+
 - [ ] Specify affine quantization metadata: scale, zero point, axis, granularity, signedness, and rounding.
 - [ ] Verify INT8 and current INT4/NF4/FP4 behavior against the published quantization contract.
 - [ ] Separate per-tensor, per-channel, and blockwise formats.
@@ -145,6 +155,7 @@ The detailed published contracts and compatibility matrices take precedence over
 **Acceptance:** every quantized format has explicit metadata/versioning and measured error bounds; format presence does not imply kernel coverage.
 
 ### T4.10 — Verification and published contract alignment
+
 - [ ] Add property-based/fuzz tests for shapes, strides, indices, views, conversions, and serialization.
 - [ ] Add cross-backend differential tests against Pure Go reference.
 - [ ] Add race/stress tests for ownership and buffer reuse.
@@ -156,16 +167,16 @@ The detailed published contracts and compatibility matrices take precedence over
 
 ## 5. Dependencies and mapping
 
-| Downstream workstream | Required TASK_4 output |
-|---|---|
+| Downstream workstream                  | Required TASK_4 output                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------- |
 | TASK_5 — Compiler & Kernel Engineering | Stable operation schemas, dtype/shape/layout inference, alias and reference semantics |
-| TASK_6 — Transformer/LLM/Multimodal | Batched ops, attention-friendly tensor shapes, low-precision contracts, linalg |
-| TASK_7 — Training/Distributed Learning | Correct gradients, RNG/state, optimizer-safe tensor lifecycle |
-| TASK_8 — Data Engine | Batch tensor construction, ragged sequences, serialization and ownership |
-| TASK_9 — Inference/Deployment | Stable tensor snapshots, quantized tensors, bounded memory |
-| TASK_11 — PyTorch Migration | Explicit dtype, broadcasting, layout and operator semantics |
-| TASK_12 — Benchmarks | Correctness fixtures and stable reference kernels |
-| TASK_13 — Production Hardening | API contracts, fuzz/race coverage and support matrix |
+| TASK_6 — Transformer/LLM/Multimodal    | Batched ops, attention-friendly tensor shapes, low-precision contracts, linalg        |
+| TASK_7 — Training/Distributed Learning | Correct gradients, RNG/state, optimizer-safe tensor lifecycle                         |
+| TASK_8 — Data Engine                   | Batch tensor construction, ragged sequences, serialization and ownership              |
+| TASK_9 — Inference/Deployment          | Stable tensor snapshots, quantized tensors, bounded memory                            |
+| TASK_11 — PyTorch Migration            | Explicit dtype, broadcasting, layout and operator semantics                           |
+| TASK_12 — Benchmarks                   | Correctness fixtures and stable reference kernels                                     |
+| TASK_13 — Production Hardening         | API contracts, fuzz/race coverage and support matrix                                  |
 
 ## 6. Definition of Done
 
@@ -180,17 +191,17 @@ The detailed published contracts and compatibility matrices take precedence over
 
 ## 7. Progress
 
-| Area | Status | Evidence |
-|---|---|---|
-| Tensor metadata and ownership | Existing baseline; audit required | Tensor API/Core Contracts |
-| Dtype/numerical policy | Partial; expand | Dtype and compute matrices |
-| Dense operations | Partial; expand | Compute operations matrix |
-| Linear algebra | Partial; expand | CPU Compute / benchmark artifacts |
-| Sparse/ragged/nested | Planned | Tests and operation matrix |
-| Advanced autograd | Partial; expand | Autograd API and gradient checks |
-| RNG/reproducibility | Partial; expand | Seed/state tests |
-| Memory efficiency | Existing baseline; optimize | CPU/memory benchmarks |
-| Quantization semantics | Partial; expand | Quantization compatibility |
-| Verification/docs | Ongoing | Main CI and published docs |
+| Area                          | Status                            | Evidence                          |
+| ----------------------------- | --------------------------------- | --------------------------------- |
+| Tensor metadata and ownership | Existing baseline; audit required | Tensor API/Core Contracts         |
+| Dtype/numerical policy        | Partial; expand                   | Dtype and compute matrices        |
+| Dense operations              | Partial; expand                   | Compute operations matrix         |
+| Linear algebra                | Partial; expand                   | CPU Compute / benchmark artifacts |
+| Sparse/ragged/nested          | Planned                           | Tests and operation matrix        |
+| Advanced autograd             | Partial; expand                   | Autograd API and gradient checks  |
+| RNG/reproducibility           | Partial; expand                   | Seed/state tests                  |
+| Memory efficiency             | Existing baseline; optimize       | CPU/memory benchmarks             |
+| Quantization semantics        | Partial; expand                   | Quantization compatibility        |
+| Verification/docs             | Ongoing                           | Main CI and published docs        |
 
 **Guardrail:** TASK_4 is complete only when numerical behavior is dependable for the declared support matrix. A large count of tensor operators is not a substitute for correctness.

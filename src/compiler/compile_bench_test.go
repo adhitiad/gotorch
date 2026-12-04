@@ -7,7 +7,29 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"runtime"
 )
+
+// benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
+// benchmark dan melaporkannya sebagai metrik peak-heap-bytes. Nilainya adalah
+// heap global proses (bukan per-operasi), mengandung noise dan overhead
+// sampling, sehingga hanya dapat dibandingkan dalam konteks run/lingkungan yang
+// sama dan bukan pengganti profiling heap per-operasi.
+func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
+	b.Helper()
+	var peak uint64
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	peak = ms.HeapInuse
+	sample = func() {
+		runtime.ReadMemStats(&ms)
+		if ms.HeapInuse > peak {
+			peak = ms.HeapInuse
+		}
+	}
+	report = func() { b.ReportMetric(float64(peak), "peak-heap-bytes") }
+	return sample, report
+}
 
 // benchGraph builds a small linear graph: a + b -> c, c * d -> e, e -> relu(f).
 // It returns the graph plus the placeholder values for execution input.
@@ -32,26 +54,32 @@ func benchGraph() (*Graph, *Value, *Value, *Value, *Value) {
 func BenchmarkNewExecutionPlan(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, err := NewExecutionPlan(g, nil, 4)
 		if err != nil {
 			b.Fatalf("NewExecutionPlan: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkInferGraph measures the cost of dtype/shape inference only.
 func BenchmarkInferGraph(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, err := InferGraph(g)
 		if err != nil {
 			b.Fatalf("InferGraph: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkAssignInferredOutputs measures the cost of assigning inferred
@@ -59,49 +87,61 @@ func BenchmarkInferGraph(b *testing.B) {
 func BenchmarkAssignInferredOutputs(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := AssignInferredOutputs(g); err != nil {
 			b.Fatalf("AssignInferredOutputs: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkConstantFold measures the cost of constant folding only.
 func BenchmarkConstantFold(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := ConstantFold(g); err != nil {
 			b.Fatalf("ConstantFold: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkEliminateDeadCode measures the cost of dead-code elimination only.
 func BenchmarkEliminateDeadCode(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := EliminateDeadCode(g); err != nil {
 			b.Fatalf("EliminateDeadCode: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkFuseGraph measures the cost of operation fusion only.
 func BenchmarkFuseGraph(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, err := FuseGraph(g)
 		if err != nil {
 			b.Fatalf("FuseGraph: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkFullCompilePipeline measures the cost of running the complete
@@ -109,6 +149,7 @@ func BenchmarkFuseGraph(b *testing.B) {
 func BenchmarkFullCompilePipeline(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := InferGraph(g); err != nil {
@@ -129,7 +170,9 @@ func BenchmarkFullCompilePipeline(b *testing.B) {
 		if _, err := NewExecutionPlan(g, nil, 4); err != nil {
 			b.Fatalf("NewExecutionPlan: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // benchExecutor is a minimal Executor that records execution without
@@ -337,12 +380,15 @@ func BenchmarkEagerExecution(b *testing.B) {
 		}
 	}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := runEager(context.Background(), g, inputs); err != nil {
 			b.Fatalf("runEager: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkCompiledExecution measures compiled execution: build plan once,
@@ -361,12 +407,15 @@ func BenchmarkCompiledExecution(b *testing.B) {
 		}
 	}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkOptimizedExecution measures optimized execution: fusion + CSE
@@ -394,12 +443,15 @@ func BenchmarkOptimizedExecution(b *testing.B) {
 		}
 	}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // ---------------------------------------------------------------------------
@@ -410,12 +462,15 @@ func BenchmarkOptimizedExecution(b *testing.B) {
 func BenchmarkCompileTime(b *testing.B) {
 	g := benchElementwiseGraph(b, 64)
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := NewExecutionPlan(g, nil, 4); err != nil {
 			b.Fatalf("NewExecutionPlan: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkFirstRunVsSteadyState separates first-run latency from steady-state
@@ -435,6 +490,7 @@ func BenchmarkFirstRunVsSteadyState(b *testing.B) {
 		}
 	}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	if err := engine.Run(context.Background(), nil); err != nil {
 		b.Fatalf("first run: %v", err)
@@ -446,7 +502,9 @@ func BenchmarkFirstRunVsSteadyState(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("steady-state run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // ---------------------------------------------------------------------------
@@ -499,6 +557,7 @@ func BenchmarkFusionBenefitLarge(b *testing.B) {
 func BenchmarkFusionOverhead(b *testing.B) {
 	g := benchElementwiseGraph(b, 64)
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		g2, err := g.Clone()
@@ -508,7 +567,9 @@ func BenchmarkFusionOverhead(b *testing.B) {
 		if _, err := FuseGraph(g2); err != nil {
 			b.Fatalf("FuseGraph: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // ---------------------------------------------------------------------------
@@ -530,11 +591,14 @@ func BenchmarkMemoryBranchAndReuse(b *testing.B) {
 	b.ReportMetric(float64(mp.PeakBytes()), "peak-bytes")
 	b.ReportMetric(float64(mp.MaxAllocators()), "max-allocators")
 	b.ReportMetric(float64(mp.TotalBytes()), "total-bytes")
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = mp.AllocatorID
 		_ = mp.PeakBytes()
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // ---------------------------------------------------------------------------
@@ -547,6 +611,7 @@ func BenchmarkElementwiseCompileExecute(b *testing.B) {
 	g := benchElementwiseGraph(b, 128)
 	exec := &benchExecutor{}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		plan, err := NewExecutionPlan(g, nil, 4)
@@ -562,7 +627,9 @@ func BenchmarkElementwiseCompileExecute(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkReductionCompileExecute measures compile+execute for a reduction
@@ -571,6 +638,7 @@ func BenchmarkReductionCompileExecute(b *testing.B) {
 	g := benchReductionGraph(b, 128)
 	exec := &benchExecutor{}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		plan, err := NewExecutionPlan(g, nil, 4)
@@ -586,7 +654,9 @@ func BenchmarkReductionCompileExecute(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkMatMulCompileExecute measures compile+execute for a matmul workload.
@@ -594,6 +664,7 @@ func BenchmarkMatMulCompileExecute(b *testing.B) {
 	g := benchMatMulGraph(b, 64, 64, 64)
 	exec := &benchExecutor{}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		plan, err := NewExecutionPlan(g, nil, 4)
@@ -609,7 +680,9 @@ func BenchmarkMatMulCompileExecute(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkNNCompileExecute measures compile+execute for a small neural
@@ -618,6 +691,7 @@ func BenchmarkNNCompileExecute(b *testing.B) {
 	g := benchNNGraph(b, 64, 128, 10)
 	exec := &benchExecutor{}
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		plan, err := NewExecutionPlan(g, nil, 4)
@@ -633,7 +707,9 @@ func BenchmarkNNCompileExecute(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkExecutionEngineRun measures the cost of executing a pre-built plan
@@ -653,12 +729,15 @@ func BenchmarkExecutionEngineRun(b *testing.B) {
 	_ = outVal
 
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkExecutionEngineColdStart measures first-execution latency after the
@@ -679,6 +758,7 @@ func BenchmarkExecutionEngineColdStart(b *testing.B) {
 	_ = outVal
 
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	if err := engine.Run(context.Background(), nil); err != nil {
 		b.Fatalf("engine.Run: %v", err)
@@ -690,7 +770,9 @@ func BenchmarkExecutionEngineColdStart(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 // BenchmarkCompileAndExecute measures combined compile + execute cost for
@@ -700,6 +782,7 @@ func BenchmarkCompileAndExecute(b *testing.B) {
 	exec := &benchExecutor{}
 
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		plan, err := NewExecutionPlan(g, nil, 4)
@@ -713,5 +796,7 @@ func BenchmarkCompileAndExecute(b *testing.B) {
 		if err := engine.Run(context.Background(), nil); err != nil {
 			b.Fatalf("engine.Run: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }

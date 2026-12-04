@@ -257,6 +257,10 @@ const (
 	CollectiveTypeAllGather
 	// CollectiveTypeReduceScatter is a reduce-scatter operation.
 	CollectiveTypeReduceScatter
+	// CollectiveTypeReduce is a reduction whose result is delivered to one root rank.
+	CollectiveTypeReduce
+	// CollectiveTypeBarrier is a synchronization-only operation.
+	CollectiveTypeBarrier
 )
 
 // String returns a human-readable collective type name.
@@ -270,6 +274,10 @@ func (c CollectiveType) String() string {
 		return "all_gather"
 	case CollectiveTypeReduceScatter:
 		return "reduce_scatter"
+	case CollectiveTypeReduce:
+		return "reduce"
+	case CollectiveTypeBarrier:
+		return "barrier"
 	default:
 		return fmt.Sprintf("collective(%d)", c)
 	}

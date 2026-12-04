@@ -4,8 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"testing"
 )
+
+// benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
+// benchmark dan melaporkannya sebagai metrik peak-heap-bytes. Nilainya adalah
+// heap global proses (bukan per-operasi), mengandung noise dan overhead
+// sampling, sehingga hanya dapat dibandingkan dalam konteks run/lingkungan yang
+// sama dan bukan pengganti profiling heap per-operasi.
+func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
+	b.Helper()
+	var peak uint64
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	peak = ms.HeapInuse
+	sample = func() {
+		runtime.ReadMemStats(&ms)
+		if ms.HeapInuse > peak {
+			peak = ms.HeapInuse
+		}
+	}
+	report = func() { b.ReportMetric(float64(peak), "peak-heap-bytes") }
+	return sample, report
+}
 
 func BenchmarkPoolAllocateRelease(b *testing.B) {
 	for _, size := range []int64{64, 4096} {
@@ -20,6 +42,9 @@ func BenchmarkPoolAllocateRelease(b *testing.B) {
 				}
 			}()
 			ctx := context.Background()
+			b.SetBytes(size)
+			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
 			b.ResetTimer()
 			for index := 0; index < b.N; index++ {
 				handle, err := pool.Allocate(ctx, size)
@@ -29,7 +54,9 @@ func BenchmarkPoolAllocateRelease(b *testing.B) {
 				if err := handle.Release(); err != nil {
 					b.Fatalf("Release: %v", err)
 				}
+				samplePeak()
 			}
+			reportPeak()
 		})
 	}
 }
@@ -45,6 +72,9 @@ func BenchmarkArenaAllocateRelease(b *testing.B) {
 		}
 	}()
 	ctx := context.Background()
+	b.SetBytes(64)
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for index := 0; index < b.N; index++ {
 		handle, err := arena.Allocate(ctx, 64)
@@ -60,7 +90,9 @@ func BenchmarkArenaAllocateRelease(b *testing.B) {
 		if err := handle.Release(); err != nil {
 			b.Fatalf("Release: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkWorkspaceReset(b *testing.B) {
@@ -75,10 +107,14 @@ func BenchmarkWorkspaceReset(b *testing.B) {
 			b.Fatalf("Close: %v", err)
 		}
 	}()
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for index := 0; index < b.N; index++ {
 		if err := workspace.Reset(); err != nil {
 			b.Fatalf("Reset: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }

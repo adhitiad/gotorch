@@ -8,15 +8,37 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/dtype"
+	"runtime"
 )
+
+// benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
+// benchmark dan melaporkannya sebagai metrik peak-heap-bytes. Nilainya adalah
+// heap global proses (bukan per-operasi), mengandung noise dan overhead
+// sampling, sehingga hanya dapat dibandingkan dalam konteks run/lingkungan yang
+// sama dan bukan pengganti profiling heap per-operasi.
+func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
+	b.Helper()
+	var peak uint64
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	peak = ms.HeapInuse
+	sample = func() {
+		runtime.ReadMemStats(&ms)
+		if ms.HeapInuse > peak {
+			peak = ms.HeapInuse
+		}
+	}
+	report = func() { b.ReportMetric(float64(peak), "peak-heap-bytes") }
+	return sample, report
+}
 
 func newBenchTransportPair(b *testing.B) (*TCPTransport, *TCPTransport) {
 	b.Helper()
-	first, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0"})
+	first, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0", AllowInsecure: true})
 	if err != nil {
 		b.Fatalf("NewTCPTransport w0: %v", err)
 	}
-	second, err := NewTCPTransport(TCPTransportConfig{Self: "w1", Listen: "127.0.0.1:0"})
+	second, err := NewTCPTransport(TCPTransportConfig{Self: "w1", Listen: "127.0.0.1:0", AllowInsecure: true})
 	if err != nil {
 		first.Close()
 		b.Fatalf("NewTCPTransport w1: %v", err)
@@ -63,6 +85,7 @@ func BenchmarkTCPTransportRoundTrip(b *testing.B) {
 			message := benchmarkMessage(make([]byte, size))
 			b.SetBytes(int64(size))
 			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := first.Send(ctx, "w1", message); err != nil {
@@ -71,7 +94,9 @@ func BenchmarkTCPTransportRoundTrip(b *testing.B) {
 				if _, err := second.Recv(ctx); err != nil {
 					b.Fatalf("Recv: %v", err)
 				}
+				samplePeak()
 			}
+			reportPeak()
 		})
 	}
 }
@@ -94,6 +119,7 @@ func BenchmarkTCPTransportAllReduceTwoWorkers(b *testing.B) {
 
 	b.SetBytes(int64(len(payload) * 2))
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := first.Send(ctx, "w1", toSecond); err != nil {
@@ -108,7 +134,9 @@ func BenchmarkTCPTransportAllReduceTwoWorkers(b *testing.B) {
 		if _, err := first.Recv(ctx); err != nil {
 			b.Fatalf("Recv w0: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func benchmarkCheckpoint(params int) *DistributedCheckpoint {
@@ -146,12 +174,15 @@ func BenchmarkDistributedCheckpointSave(b *testing.B) {
 			path := filepath.Join(dir, "checkpoint.bin")
 			b.SetBytes(int64((len(checkpoint.ModelParams) + len(checkpoint.OptimizerParams)) * 4))
 			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := checkpoint.Save(path); err != nil {
 					b.Fatalf("Save: %v", err)
 				}
+				samplePeak()
 			}
+			reportPeak()
 		})
 	}
 }
@@ -169,12 +200,15 @@ func BenchmarkDistributedCheckpointLoad(b *testing.B) {
 			}
 			b.SetBytes(int64((len(checkpoint.ModelParams) + len(checkpoint.OptimizerParams)) * 4))
 			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if _, err := Load(path); err != nil {
 					b.Fatalf("Load: %v", err)
 				}
+				samplePeak()
 			}
+			reportPeak()
 		})
 	}
 }
@@ -192,10 +226,13 @@ func BenchmarkRecoverFromDeadWorker(b *testing.B) {
 	manager := NewCheckpointManager(dir, 0, 2)
 	b.SetBytes(int64((len(checkpoint.ModelParams) + len(checkpoint.OptimizerParams)) * 4))
 	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if _, err := manager.RecoverFromDeadWorker("w1"); err != nil {
 			b.Fatalf("RecoverFromDeadWorker: %v", err)
 		}
+		samplePeak()
 	}
+	reportPeak()
 }

@@ -13,6 +13,35 @@ The mandatory baseline is a Pure Go scalar implementation. SIMD and BLAS are opt
 3. BLAS/LAPACK adapters: optional dense linear algebra acceleration.
 4. Specialized fused kernels: workload-specific implementations selected by measured benefit.
 
+## Konfigurasi backend dan cara memeriksa backend aktif
+
+### Konfigurasi
+
+| Backend | Cara aktifkan | Catatan |
+|---|---|---|
+| Pure Go reference | Selalu tersedia (default) | Fallback wajib, terdaftar terakhir di registry CPU default. |
+| SIMD (`archsimd-cpu`) | Build dengan `GOEXPERIMENT=simd` dan CPU mendukung AVX2 (AMD64) / ASIMD (ARM64) | Opsional, eksperimental; tidak aktif di build normal. |
+| OpenBLAS | Build dengan `-tags=gotorch_blas` dan set `GOTORCH_OPENBLAS_LIBRARY=/path/to/libopenblas.*` | Opsional; tanpa env/lib, registry tetap fallback ke reference. |
+| GPU reference (host-memory) | Build dengan `-tags gotorch_gpu` dan config runtime enabled | Bukan eksekusi GPU fisik; lihat `GPU_BACKEND.md`. |
+
+### Memeriksa backend aktif
+
+Gunakan registry CPU default dan `Explain`/`Backends()`:
+
+```go
+reg, err := compute.NewDefaultCPURegistry()
+if err != nil { /* handle */ }
+defer reg.Close()
+
+for i, name := range reg.Backends() {
+    fmt.Println(i, name)
+}
+decision, err := reg.Explain(spec, call)
+fmt.Println(decision.Selected, decision.Fallback)
+```
+
+Contoh CLI: `go run ./cmd/examples backend` menampilkan backend terdaftar, backend terpilih untuk op `add float32 contiguous`, dan hasil eksekusi. Output tergantung build tag, env, dan fitur CPU yang terdeteksi.
+
 ## Go 1.27 SIMD
 
 Go 1.27 provides experimental `simd` and `simd/archsimd` APIs, enabled with `GOEXPERIMENT=simd`. The API is not stable yet.
@@ -42,6 +71,19 @@ The first experimental SIMD backend is opt-in at build time with `GOEXPERIMENT=s
 - The initial optimized operation set is contiguous float32/float64 add, subtract and multiply. Other operations, strided layouts, unsupported dtypes and workloads smaller than 32 elements stay on the scalar backend.
 - The initial storage abstraction requires staging bytes into typed slices before SIMD execution. This prioritizes safe, architecture-isolated correctness; benchmark and storage-mapping work must measure whether the staging cost is worthwhile before widening dispatch.
 - SIMD types never appear in GoTorch's public API. The Go standard-library SIMD API is experimental and is not enabled for ordinary builds.
+
+### Matriks dukungan SIMD eksplisit
+
+| Dimensi | Didukung | Tidak didukung / fallback |
+| --- | --- | --- |
+| Build | `GOEXPERIMENT=simd` dengan tag build Go SIMD archsimd | Build normal tanpa `GOEXPERIMENT=simd` |
+| Arsitektur/CPU | AMD64 dengan AVX2 terdeteksi saat runtime; ARM64 dengan ASIMD terdeteksi saat runtime | CPU/fitur tidak tersedia, arsitektur lain, snapshot fitur belum terinisialisasi |
+| DType | `float32`, `float64` | DType lain |
+| Layout | `tensor.LayoutContiguous` untuk input dan output | Strided/non-contiguous layout |
+| Operasi | `add`, `sub`, `mul`, `div` (biner, 2 input, 1 output); `neg`, `relu`, `exp`, `log` (uner, 1 input, 1 output, bentuk sama); `sum`, `mean` (reduksi, 1 input, 1 output skalar rank-0); `matmul` (2D contiguous, `[m,k]x[k,n]->[m,n]`) | transpose/conv/memcpy (bukan KernelSpec compute saat ini), strided/broadcast, dtype lain |
+| Ukuran | `numel >= 32` elemen | `numel < 32` elemen (scalar fallback/reference path) |
+
+Klaim dukungan SIMD hanya berlaku untuk kombinasi di kolom "Didukung". Jalur lain harus tetap benar melalui Pure Go reference.
 
 The CI matrix runs both the normal build and a separate `GOEXPERIMENT=simd` build on Windows AMD64, Linux AMD64 and Linux ARM64. Differential tests compare every implemented SIMD operation against the Pure Go reference using `DefaultTolerance`, including a non-vector-aligned tail.
 ## BLAS / LAPACK
@@ -136,11 +178,11 @@ Floating-point reduction order can change results. Define operation-specific tol
 
 ## Benchmarks
 
-Benchmarks must report shape, dtype, layout, architecture, Go version, build flags (including whether `GOEXPERIMENT=simd` is enabled), allocations and throughput. Compare scalar and optimized paths using the same workload and verify output before reporting speedup.
+Benchmarks must report shape, dtype, layout, architecture, Go version, build flags (including whether `GOEXPERIMENT=simd` is enabled), allocations and throughput. Compare scalar and optimized paths using the same workload and verify output before reporting speedup. Threshold SIMD `simdMinElements=32` adalah kebijakan berbasis bukti microbenchmark; SIMD dapat lebih cepat pada throughput tetapi memiliki biaya staging/alokasi lebih tinggi, sehingga klaim performa harus menyertakan konteks workload dan metrik alokasi.
 
 ## Benchmark protocol
 
-The compute benchmarks live beside the kernels in src/compute/compute_benchmark_test.go. They report Go version, OS/architecture, GOMAXPROCS and the runtime CPU feature snapshot in verbose benchmark logs. Use -benchmem to capture allocations and bytes/op; benchmark names encode backend, operation, dtype, layout, shape and (for OpenBLAS) worker/thread settings.
+The compute benchmarks live beside the kernels in src/compute/compute_benchmark_test.go. They report Go version, OS/architecture, GOMAXPROCS, GOAMD64, GOEXPERIMENT, CGO_ENABLED, build tags and the runtime CPU feature snapshot in verbose benchmark logs. Use -benchmem to capture allocations and bytes/op; benchmark names encode backend, operation, dtype, layout, shape and (for OpenBLAS) worker/thread settings.
 
 Representative commands:
 
@@ -157,11 +199,28 @@ GOTORCH_OPENBLAS_LIBRARY=/absolute/path/to/libopenblas.so go test -tags=gotorch_
 # Compare repeated runs statistically.
 # Save outputs separately and use benchstat when it is installed.
 ```
+
+The same workload can compare every backend available in one run:
+
+```sh
+# Reference + SIMD + OpenBLAS, identical shapes/inputs and differential check.
+GOEXPERIMENT=simd GOTORCH_OPENBLAS_LIBRARY=/absolute/path/to/libopenblas.so \
+  go test -tags=gotorch_blas -run='^$' -bench='BenchmarkCPUComparativeMatMul' -benchmem -count=5 ./src/compute
+```
+
+Backends unavailable in the current build/CPU are omitted; the Pure Go reference is always present. Use this single-run comparison, not separate runs on different hosts, for any speed statement.
+
+| Backend | Reproducible benchmarks | Gate |
+|---|---|---|
+| Pure Go reference (`purego-reference`) | `BenchmarkCPUElementwise`, `BenchmarkCPUMatMulReference`, `BenchmarkCPUModelLevel`, `BenchmarkCPUWorkerScaling` | always available |
+| SIMD (`archsimd-cpu`) | `BenchmarkCPUElementwise`, `BenchmarkCPUSIMDThreshold`, `BenchmarkCPUComparativeMatMul`, `BenchmarkCPUWorkerScaling` | `GOEXPERIMENT=simd` and AVX2 (AMD64) or ASIMD (ARM64) |
+| OpenBLAS | `BenchmarkCPUOpenBLASMatMul`, `BenchmarkCPUComparativeMatMul` | `-tags=gotorch_blas` and `GOTORCH_OPENBLAS_LIBRARY` pointing to a loadable library |
+
 The elementwise suite covers add/mul, float32/float64, contiguous and strided inputs, and 256/4K/64K elements. SIMD is naturally skipped for strided inputs it does not support. Reference matmul covers contiguous and padded-row strided inputs at 8x8, 32x32 and 64x64. The optional real OpenBLAS suite covers 32x32, 128x128 and 256x256 GEMM with 1, 2 or 4 actual concurrent Go worker goroutines and configured BLAS thread counts of 1, 2 and 4; each goroutine has its own output buffer, and the suite records the effective thread count after the execution-policy cap. This exercises contention around OpenBLAS process-global thread configuration, not only the arithmetic call.
 
 Every benchmark verifies one untimed result against the Pure Go reference using the operation/dtype tolerance before starting the timer. Setup, allocation of input/output tensors, and differential checking are excluded from timed iterations. Timed iterations include the backend's real storage staging and output writes. Thus these results measure the current storage contract end-to-end, not an isolated vendor-kernel peak.
 
-Do not compare numbers across different machines without recording CPU model, memory, OS, Go version, build flags, power policy and thermal state. The benchmark logs include the Go/runtime and CPU feature metadata available to GoTorch; record the physical CPU model and machine details alongside archived results. CI runs a one-iteration smoke benchmark only; it is not a performance baseline. No automatic dispatch threshold or speedup claim should be changed until repeated target-machine measurements show a stable crossover.
+Do not compare numbers across different machines without recording CPU model, memory, OS, Go version, build flags, power policy and thermal state. The benchmark logs include Go/runtime, build settings (`GOAMD64`, `GOEXPERIMENT`, `CGO_ENABLED`, build tags) and CPU feature metadata available to GoTorch; record the physical CPU model and machine details alongside archived results. CI runs a one-iteration smoke benchmark only; it is not a performance baseline. No automatic dispatch threshold or speedup claim should be changed until repeated target-machine measurements show a stable crossover.
 
 ### Sample benchmark results
 

@@ -29,10 +29,10 @@ func InferNodeOutput(n *Node) (*InferenceResult, error) {
 	return schema.Infer(n)
 }
 
-// inferElementwise infers output for elementwise ops: all inputs must have
-// identical dtype; output matches the first input's shape. For fused ops
-// (e.g. fused_matmul_relu, fused_elementwise_chain) shape match is not
-// enforced because they combine operations with different internal shapes.
+// inferElementwise infers output for elementwise ops: every input must have
+// the same dtype and shape; the output matches the first input. This rule also
+// applies to fused elementwise chains such as fused_add_relu and
+// fused_add_add: their inputs are the original elementwise operands.
 func inferElementwise(n *Node) (*InferenceResult, error) {
 	if len(n.Inputs) < 2 {
 		return nil, fmt.Errorf("%w: node %d op %q expects at least 2 inputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(n.Inputs))
@@ -41,35 +41,28 @@ func inferElementwise(n *Node) (*InferenceResult, error) {
 	if a.DType == dtype.Invalid {
 		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, a.ID)
 	}
+	if a.Shape == nil {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, a.ID)
+	}
 	for i := 1; i < len(n.Inputs); i++ {
 		b := n.Inputs[i]
 		if b.DType == dtype.Invalid {
 			return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, b.ID)
 		}
+		if b.Shape == nil {
+			return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, b.ID)
+		}
 		if a.DType != b.DType {
 			return nil, fmt.Errorf("%w: node %d op %q input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
 		}
-		if !isFusedOp(n.Op) {
-			if len(a.Shape) != len(b.Shape) {
-				return nil, fmt.Errorf("%w: node %d op %q input rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
-			}
-			for j := 0; j < len(a.Shape); j++ {
-				if a.Shape[j] != b.Shape[j] {
-					return nil, fmt.Errorf("%w: node %d op %q input shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, j, a.Shape[j], b.Shape[j])
-				}
+		if len(a.Shape) != len(b.Shape) {
+			return nil, fmt.Errorf("%w: node %d op %q input rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
+		}
+		for j := 0; j < len(a.Shape); j++ {
+			if a.Shape[j] != b.Shape[j] {
+				return nil, fmt.Errorf("%w: node %d op %q input shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, j, a.Shape[j], b.Shape[j])
 			}
 		}
-	}
-	// For fused_matmul_relu, output shape follows matmul semantics:
-	// input[0] (..., M, K) @ input[1] (..., K, N) -> (..., M, N).
-	if isFusedOp(n.Op) && string(n.Op) == string(FusedMatMulRelu) {
-		if len(a.Shape) < 2 || len(n.Inputs[1].Shape) < 2 {
-			return nil, fmt.Errorf("%w: node %d op %q inputs must have rank >= 2", errs.ErrInvalidArgument, n.ID, n.Op)
-		}
-		outShape := make([]int64, len(a.Shape))
-		copy(outShape, a.Shape)
-		outShape[len(outShape)-1] = n.Inputs[1].Shape[len(n.Inputs[1].Shape)-1]
-		return &InferenceResult{DType: a.DType, Shape: outShape}, nil
 	}
 	return &InferenceResult{
 		DType: a.DType,
@@ -77,8 +70,9 @@ func inferElementwise(n *Node) (*InferenceResult, error) {
 	}, nil
 }
 
-// inferMatMul infers output for matmul: input A (..., M, K), input B (..., K, N),
-// output (..., M, N). Requires at least rank 2 for both.
+// inferMatMul infers output for matmul: input A (M, K), input B (K, N),
+// output (M, N). Rank-2 is the current execution contract; batched matmul is
+// not implemented and is rejected explicitly rather than planned optimistically.
 func inferMatMul(n *Node) (*InferenceResult, error) {
 	if len(n.Inputs) != 2 {
 		return nil, fmt.Errorf("%w: node %d op %q expects 2 inputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(n.Inputs))
@@ -90,20 +84,17 @@ func inferMatMul(n *Node) (*InferenceResult, error) {
 	if a.DType != b.DType {
 		return nil, fmt.Errorf("%w: node %d op %q input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
 	}
-	if len(a.Shape) < 2 || len(b.Shape) < 2 {
-		return nil, fmt.Errorf("%w: node %d op %q inputs must have rank >= 2, got %d and %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
+	if len(a.Shape) != 2 || len(b.Shape) != 2 {
+		return nil, fmt.Errorf("%w: node %d op %q requires rank-2 inputs, got %d and %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape), len(b.Shape))
 	}
-	kA := a.Shape[len(a.Shape)-1]
-	kB := b.Shape[len(b.Shape)-2]
+	kA := a.Shape[1]
+	kB := b.Shape[0]
 	if kA != kB {
 		return nil, fmt.Errorf("%w: node %d op %q inner dimension mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, kA, kB)
 	}
-	outShape := make([]int64, len(a.Shape))
-	copy(outShape, a.Shape)
-	outShape[len(outShape)-1] = b.Shape[len(b.Shape)-1]
 	return &InferenceResult{
 		DType: a.DType,
-		Shape: outShape,
+		Shape: []int64{a.Shape[0], b.Shape[1]},
 	}, nil
 }
 
@@ -116,16 +107,20 @@ func inferPassThrough(n *Node) (*InferenceResult, error) {
 	if in.DType == dtype.Invalid {
 		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, in.ID)
 	}
+	if in.Shape == nil {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, in.ID)
+	}
 	return &InferenceResult{
 		DType: in.DType,
 		Shape: append([]int64(nil), in.Shape...),
 	}, nil
 }
 
-// InferGraph walks the graph in topological order and infers the dtype/shape
-// of every node output. It returns a map from ValueID to InferenceResult for
-// all node outputs. If any node fails inference, it returns the first error
-// encountered with the node ID included.
+// InferGraph infers the dtype/shape of every node output without mutating g.
+// It validates structural/arity contracts, runs inference against a private
+// clone, then validates the fully inferred clone with ValidateSemantics. The
+// returned map is keyed by the original value IDs. On any error the caller's
+// graph is left untouched; use AssignInferredOutputs to commit the result.
 func InferGraph(g *Graph) (map[ValueID]*InferenceResult, error) {
 	if g == nil {
 		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
@@ -133,7 +128,25 @@ func InferGraph(g *Graph) (map[ValueID]*InferenceResult, error) {
 	if err := g.ValidateWithArity(); err != nil {
 		return nil, err
 	}
-	results := make(map[ValueID]*InferenceResult)
+	work, err := g.Clone()
+	if err != nil {
+		return nil, fmt.Errorf("%w: clone graph for inference: %w", errs.ErrInvalidArgument, err)
+	}
+	results, err := inferGraphInPlace(work)
+	if err != nil {
+		return nil, err
+	}
+	if err := work.ValidateSemantics(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// inferGraphInPlace walks a private graph clone in insertion order and writes
+// inferred metadata onto its outputs. Insertion order is topological because
+// AddNode only accepts already-registered input values.
+func inferGraphInPlace(g *Graph) (map[ValueID]*InferenceResult, error) {
+	results := make(map[ValueID]*InferenceResult, g.ValueLen())
 	for _, n := range g.Nodes() {
 		res, err := InferNodeOutput(n)
 		if err != nil {
@@ -142,18 +155,19 @@ func InferGraph(g *Graph) (map[ValueID]*InferenceResult, error) {
 		for _, out := range n.Outputs {
 			out.DType = res.DType
 			out.Shape = append([]int64(nil), res.Shape...)
-			results[out.ID] = res
+			results[out.ID] = &InferenceResult{
+				DType: res.DType,
+				Shape: append([]int64(nil), res.Shape...),
+			}
 		}
-	}
-	if err := g.ValidateSemantics(); err != nil {
-		return nil, err
 	}
 	return results, nil
 }
 
-// AssignInferredOutputs runs InferGraph and writes the inferred dtype/shape
-// back onto each node's output values. It returns an error if any inference
-// fails; no partial writes are made on failure.
+// AssignInferredOutputs runs InferGraph and commits the inferred dtype/shape
+// onto each node's output values. The commit is atomic: inference and semantic
+// validation complete before any output metadata is written, so a failed call
+// leaves the graph unchanged.
 func AssignInferredOutputs(g *Graph) error {
 	if g == nil {
 		return fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
@@ -161,6 +175,15 @@ func AssignInferredOutputs(g *Graph) error {
 	results, err := InferGraph(g)
 	if err != nil {
 		return err
+	}
+	// Verify coverage before mutating anything; this cannot fail for a graph
+	// that passed inference, but keeps the commit all-or-nothing.
+	for _, n := range g.Nodes() {
+		for _, out := range n.Outputs {
+			if _, ok := results[out.ID]; !ok {
+				return fmt.Errorf("%w: node %d output %d has no inference result", errs.ErrInvalidArgument, n.ID, out.ID)
+			}
+		}
 	}
 	for _, n := range g.Nodes() {
 		for _, out := range n.Outputs {

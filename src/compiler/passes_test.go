@@ -40,6 +40,34 @@ func TestShapePropagationNilGraph(t *testing.T) {
 	}
 }
 
+func TestShapePropagationReportsMetadataChange(t *testing.T) {
+	g := NewGraph("shape-prop-changed")
+	in1, _ := g.AddValue(dtype.Float32, []int64{2, 3})
+	in2, _ := g.AddValue(dtype.Float32, []int64{2, 3})
+	n, _ := g.AddNode(OpAdd, in1, in2)
+	n.Outputs[0].DType = dtype.Invalid
+	n.Outputs[0].Shape = nil
+
+	diag, err := RunShapePropagation(g)
+	if err != nil {
+		t.Fatalf("first RunShapePropagation: %v", err)
+	}
+	if !diag.Changed {
+		t.Fatal("first propagation should report changed metadata")
+	}
+	if n.Outputs[0].DType != dtype.Float32 || len(n.Outputs[0].Shape) != 2 {
+		t.Fatalf("output metadata not committed: dtype=%v shape=%v", n.Outputs[0].DType, n.Outputs[0].Shape)
+	}
+
+	diag, err = RunShapePropagation(g)
+	if err != nil {
+		t.Fatalf("second RunShapePropagation: %v", err)
+	}
+	if diag.Changed {
+		t.Fatal("second propagation should report no metadata change")
+	}
+}
+
 func TestCommonSubexpressionElimination(t *testing.T) {
 	g := NewGraph("cse")
 	in1, _ := g.AddValue(dtype.Float32, []int64{2})
@@ -280,6 +308,45 @@ func TestLayoutPropagation(t *testing.T) {
 	}
 	if diag.Pass != "layout_propagation" {
 		t.Fatalf("diag.Pass = %q", diag.Pass)
+	}
+}
+
+func TestLayoutPropagationKeepsGraphValidAndPlannable(t *testing.T) {
+	g := NewGraph("layout-valid")
+	in1, _ := g.AddValue(dtype.Float32, []int64{2})
+	in2, _ := g.AddValue(dtype.Float32, []int64{2})
+	n1, _ := g.AddNode(OpAdd, in1, in2)
+	n1.Outputs[0].DType = dtype.Float32
+	n1.Outputs[0].Shape = []int64{2}
+	n2, _ := g.AddNode(OpMul, n1.Outputs[0], in2)
+	n2.Outputs[0].DType = dtype.Float32
+	n2.Outputs[0].Shape = []int64{2}
+	outNode, err := g.AddNode(OpOutput, n2.Outputs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	outNode.Outputs[0].DType = dtype.Float32
+	outNode.Outputs[0].Shape = []int64{2}
+	diag2, err := RunLayoutPropagation(g)
+	if err != nil {
+		t.Fatalf("RunLayoutPropagation: %v", err)
+	}
+	if diag2.Pass != "layout_propagation" {
+		t.Fatalf("diag2.Pass = %q", diag2.Pass)
+	}
+	if err := g.ValidateWithArity(); err != nil {
+		t.Fatalf("layout propagation broke graph validity: %v", err)
+	}
+	plan, err := NewExecutionPlan(g, NewKernelSelector(nil), 2)
+	if err != nil {
+		t.Fatalf("NewExecutionPlan after layout propagation: %v", err)
+	}
+	memoryPlan, err := NewMemoryPlan(g, plan)
+	if err != nil {
+		t.Fatalf("NewMemoryPlan after layout propagation: %v", err)
+	}
+	if memoryPlan.PeakBytes() <= 0 {
+		t.Fatalf("PeakBytes = %d, want > 0 after layout propagation", memoryPlan.PeakBytes())
 	}
 }
 

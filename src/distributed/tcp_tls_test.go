@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"os"
@@ -17,15 +18,47 @@ import (
 	"time"
 )
 
-func writeTestCerts(t *testing.T) (certFile, keyFile string) {
+type testPKI struct {
+	caFile   string
+	certFile string
+	keyFile  string
+}
+
+// writeMutualTLSCerts membuat CA, sertifikat leaf dengan EKU server+client,
+// dan menulis ketiganya sebagai PEM.
+func writeMutualTLSCerts(t *testing.T) testPKI {
 	t.Helper()
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	dir := t.TempDir()
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatalf("generate key: %v", err)
+		t.Fatalf("generate CA key: %v", err)
 	}
-	tmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "gotorch-test"},
+	caTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "gotorch-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatalf("create CA certificate: %v", err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatalf("parse CA certificate: %v", err)
+	}
+
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate leaf key: %v", err)
+	}
+	leafTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "gotorch-worker"},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
 		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
@@ -33,126 +66,125 @@ func writeTestCerts(t *testing.T) (certFile, keyFile string) {
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 		DNSNames:     []string{"localhost"},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, caCert, &leafKey.PublicKey, caKey)
 	if err != nil {
-		t.Fatalf("create cert: %v", err)
+		t.Fatalf("create leaf certificate: %v", err)
 	}
-	dir := t.TempDir()
-	certFile = filepath.Join(dir, "cert.pem")
-	keyFile = filepath.Join(dir, "key.pem")
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyDER, err := x509.MarshalECPrivateKey(priv)
+	leafKeyDER, err := x509.MarshalECPrivateKey(leafKey)
 	if err != nil {
-		t.Fatalf("marshal key: %v", err)
+		t.Fatalf("marshal leaf key: %v", err)
 	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
-	if err := os.WriteFile(certFile, certPEM, 0o600); err != nil {
-		t.Fatalf("write cert: %v", err)
+
+	pki := testPKI{
+		caFile:   filepath.Join(dir, "ca.pem"),
+		certFile: filepath.Join(dir, "cert.pem"),
+		keyFile:  filepath.Join(dir, "key.pem"),
 	}
-	if err := os.WriteFile(keyFile, keyPEM, 0o600); err != nil {
-		t.Fatalf("write key: %v", err)
+	writePEM := func(path, blockType string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: data}), 0o600); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
 	}
-	return certFile, keyFile
+	writePEM(pki.caFile, "CERTIFICATE", caDER)
+	writePEM(pki.certFile, "CERTIFICATE", leafDER)
+	writePEM(pki.keyFile, "EC PRIVATE KEY", leafKeyDER)
+	return pki
 }
 
-func TestTCPTransportTLSIntegration(t *testing.T) {
-	certFile, keyFile := writeTestCerts(t)
-	serverTLS := TLSConfig{
+func mutualTLSConfig(pki testPKI) TLSConfig {
+	return TLSConfig{
 		Policy:     TLSPolicyRequired,
-		CertFile:   certFile,
-		KeyFile:    keyFile,
+		CertFile:   pki.certFile,
+		KeyFile:    pki.keyFile,
+		CAFile:     pki.caFile,
 		MinVersion: tls.VersionTLS12,
 		MaxVersion: tls.VersionTLS13,
+		ClientAuth: tls.RequireAndVerifyClientCert,
 	}
-	clientTLS := TLSConfig{
-		Policy:             TLSPolicyRequired,
-		MinVersion:         tls.VersionTLS12,
-		MaxVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true, // self-signed test cert
-	}
+}
 
-	// Alokasikan port
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	addr1 := ln.Addr().String()
-	ln.Close()
-	ln2, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	addr2 := ln2.Addr().String()
-	ln2.Close()
+func TestTCPTransportMutualTLSIntegration(t *testing.T) {
+	pki := writeMutualTLSCerts(t)
+	tlsCfg := mutualTLSConfig(pki)
 
-	tr1, err := NewTCPTransport(TCPTransportConfig{
-		Self:   "w0",
-		Listen: addr1,
-		Peers:  map[WorkerID]string{"w1": addr2},
-		TLS:    serverTLS,
-	})
+	first, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0", TLS: tlsCfg})
 	if err != nil {
 		t.Fatalf("NewTCPTransport w0: %v", err)
 	}
-	defer tr1.Close()
-
-	tr2, err := NewTCPTransport(TCPTransportConfig{
-		Self:   "w1",
-		Listen: addr2,
-		Peers:  map[WorkerID]string{"w0": addr1},
-		TLS:    serverTLS,
-	})
+	defer first.Close()
+	second, err := NewTCPTransport(TCPTransportConfig{Self: "w1", Listen: "127.0.0.1:0", TLS: tlsCfg})
 	if err != nil {
 		t.Fatalf("NewTCPTransport w1: %v", err)
 	}
-	defer tr2.Close()
-
-	// Client side of tr1 dialing tr2 needs to trust/skip verify; easiest: use same TLS config
-	// with InsecureSkipVerify for dialing by setting tlsConfig on transport is internal.
-	// Instead, create transports where server has cert and client dialing uses InsecureSkipVerify.
-	// For simplicity, rebuild tr1/tr2 with InsecureSkipVerify in their config for dialing.
-	_ = tr1.Close()
-	_ = tr2.Close()
-
-	serverTLS.InsecureSkipVerify = true
-	clientTLS.CertFile = certFile
-	clientTLS.KeyFile = keyFile
-
-	tr1, err = NewTCPTransport(TCPTransportConfig{
-		Self:   "w0",
-		Listen: addr1,
-		Peers:  map[WorkerID]string{"w1": addr2},
-		TLS:    serverTLS,
-	})
-	if err != nil {
-		t.Fatalf("NewTCPTransport w0: %v", err)
+	defer second.Close()
+	if err := first.RegisterPeer("w1", second.Addr()); err != nil {
+		t.Fatalf("RegisterPeer w1: %v", err)
 	}
-	defer tr1.Close()
-
-	tr2, err = NewTCPTransport(TCPTransportConfig{
-		Self:   "w1",
-		Listen: addr2,
-		Peers:  map[WorkerID]string{"w0": addr1},
-		TLS:    serverTLS,
-	})
-	if err != nil {
-		t.Fatalf("NewTCPTransport w1: %v", err)
+	if err := second.RegisterPeer("w0", first.Addr()); err != nil {
+		t.Fatalf("RegisterPeer w0: %v", err)
 	}
-	defer tr2.Close()
 
-	msg := &Message{Version: 1, Type: MsgTypeHeartbeat, RunID: "r1", WorkerID: "w0", Rank: 0, Epoch: 1, Sequence: 1, Timestamp: time.Now(), Payload: []byte("ping")}
-	sendCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	msg := testTransportMessage("w0", 1, []byte("ping"))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := tr1.Send(sendCtx, "w1", msg); err != nil {
-		t.Fatalf("Send: %v", err)
+	if err := first.Send(ctx, "w1", msg); err != nil {
+		t.Fatalf("Send over mutual TLS: %v", err)
 	}
-	recvCtx, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel2()
-	got, err := tr2.Recv(recvCtx)
+	got, err := second.Recv(ctx)
 	if err != nil {
-		t.Fatalf("Recv: %v", err)
+		t.Fatalf("Recv over mutual TLS: %v", err)
 	}
 	if string(got.Payload) != "ping" {
-		t.Fatalf("payload=%q", got.Payload)
+		t.Fatalf("payload = %q", got.Payload)
+	}
+}
+
+func TestTCPTransportMutualTLSRejectsAnonymousClient(t *testing.T) {
+	pki := writeMutualTLSCerts(t)
+	server, err := NewTCPTransport(TCPTransportConfig{
+		Self:   "w0",
+		Listen: "127.0.0.1:0",
+		TLS:    mutualTLSConfig(pki),
+	})
+	if err != nil {
+		t.Fatalf("NewTCPTransport: %v", err)
+	}
+	defer server.Close()
+
+	client, err := tls.Dial("tcp", server.Addr(), &tls.Config{
+		InsecureSkipVerify: true, // sengaja tidak memverifikasi server; tidak ada client cert
+		MinVersion:         tls.VersionTLS12,
+	})
+	if err != nil {
+		return // TLS 1.2 menolak langsung saat handshake
+	}
+	defer client.Close()
+	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	_, _ = client.Write([]byte{0, 0, 0, 0})
+	if _, err := client.Read(make([]byte, 1)); err == nil {
+		t.Fatal("anonymous TLS client should not be served")
+	} else {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			t.Fatal("server kept the anonymous TLS connection open")
+		}
+	}
+}
+
+func TestTLSConfigBuildSetsClientCAsAndValidatesPair(t *testing.T) {
+	pki := writeMutualTLSCerts(t)
+	built, err := mutualTLSConfig(pki).BuildTLSConfig()
+	if err != nil {
+		t.Fatalf("BuildTLSConfig: %v", err)
+	}
+	if built.ClientCAs == nil {
+		t.Fatal("mTLS config must set ClientCAs for client certificate verification")
+	}
+	if built.MinVersion != tls.VersionTLS12 {
+		t.Fatalf("MinVersion = %x", built.MinVersion)
+	}
+	if _, err := (TLSConfig{Policy: TLSPolicyRequired, CertFile: pki.certFile}).BuildTLSConfig(); err == nil {
+		t.Fatal("certificate without key must be rejected")
 	}
 }

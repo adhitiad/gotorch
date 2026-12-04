@@ -247,6 +247,9 @@ func (p *DoubleQuantParams) UnmarshalBinary(data []byte) error {
 	offset := 0
 	p.Version = binary.LittleEndian.Uint32(data[offset:])
 	offset += 4
+	if p.Version != DoubleQuantVersion {
+		return fmt.Errorf("%w: unsupported double quant version %d, want %d", errs.ErrUnsupportedSerializationVersion, p.Version, DoubleQuantVersion)
+	}
 	p.BlockSize = int64(binary.LittleEndian.Uint64(data[offset:]))
 	offset += 8
 	p.NumBlocks = int64(binary.LittleEndian.Uint64(data[offset:]))
@@ -254,10 +257,14 @@ func (p *DoubleQuantParams) UnmarshalBinary(data []byte) error {
 	p.ScaleAbsmax = math.Float32frombits(binary.LittleEndian.Uint32(data[offset:]))
 	offset += 4
 
-	expectedScaleLen := int(p.NumBlocks)
-	if len(data)-offset < expectedScaleLen {
+	if p.BlockSize <= 0 || p.NumBlocks < 0 {
+		return fmt.Errorf("%w: invalid double quant header", errs.ErrInvalidSerialization)
+	}
+	remaining := int64(len(data) - offset)
+	if p.NumBlocks > remaining {
 		return fmt.Errorf("%w: truncated scale quantized data", errs.ErrInvalidSerialization)
 	}
+	expectedScaleLen := int(p.NumBlocks)
 	p.ScaleQuantized = make([]uint8, expectedScaleLen)
 	copy(p.ScaleQuantized, data[offset:offset+expectedScaleLen])
 	offset += expectedScaleLen

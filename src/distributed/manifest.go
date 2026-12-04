@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
@@ -324,6 +325,7 @@ type CheckpointWriteRequest struct {
 	Epoch           uint64
 	MembershipEpoch uint64
 	Metadata        map[string]string
+	DType           dtype.DType
 	Sharding        CheckpointSharding
 	RecoveryLimits  ShardRecoveryLimits
 }
@@ -338,6 +340,13 @@ func (m *CheckpointManager) SaveWithManifest(req CheckpointWriteRequest) error {
 	}
 	if err := req.RecoveryLimits.Validate(); err != nil {
 		return err
+	}
+	elementType := req.DType
+	if elementType == dtype.Invalid {
+		elementType = dtype.Float32
+	}
+	if elementType != dtype.Float32 && elementType != dtype.Float64 {
+		return fmt.Errorf("%w: checkpoint dtype %s", errs.ErrUnsupportedDType, elementType)
 	}
 
 	m.mu.Lock()
@@ -354,6 +363,7 @@ func (m *CheckpointManager) SaveWithManifest(req CheckpointWriteRequest) error {
 		Rank:            m.rank,
 		Batch:           req.Batch,
 		Timestamp:       time.Now(),
+		DType:           elementType,
 		ModelParams:     req.ModelParams,
 		OptimizerParams: req.OptimizerParams,
 		Metadata:        req.Metadata,

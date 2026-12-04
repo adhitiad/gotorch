@@ -13,14 +13,16 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// GPUBackend implements compute.Backend for the opt-in GPU reference path.
-// It delegates to KernelSet for elementwise, reduction, and matmul operations.
+// GPUBackend mengimplementasikan compute.Backend untuk jalur referensi GPU
+// host-memory yang opt-in. Backend ini tidak mengeksekusi kernel pada hardware
+// GPU fisik; KernelSet menjalankan matematika referensi skalar pada buffer byte
+// host yang dimiliki adapter.
 type GPUBackend struct {
 	kernels *KernelSet
 }
 
-// NewGPUBackend creates a GPU backend. It is only available with the
-// gotorch_gpu build tag.
+// NewGPUBackend membuat backend referensi GPU host-memory. Hanya tersedia
+// dengan build tag gotorch_gpu.
 func NewGPUBackend() *GPUBackend {
 	return &GPUBackend{kernels: NewKernelSet()}
 }
@@ -66,9 +68,9 @@ func (b *GPUBackend) Supports(spec compute.KernelSpec, call compute.Invocation) 
 	}
 }
 
-// Execute executes the kernel on GPU device buffers. The inputs and outputs
-// must be DeviceTensor instances (adapter-owned buffers). This is a thin
-// wrapper that translates compute.Invocation to KernelSet calls.
+// Execute menjalankan kernel referensi pada buffer DeviceTensor host-memory.
+// Input dan output harus DeviceTensor (buffer adapter-owned), bukan memori
+// perangkat GPU fisik. Metode ini menerjemahkan compute.Invocation ke KernelSet.
 func (b *GPUBackend) Execute(ctx context.Context, spec compute.KernelSpec, call compute.Invocation) error {
 	if err := ctx.Err(); err != nil {
 		return err

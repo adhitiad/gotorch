@@ -1,11 +1,33 @@
 package quantization
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
+// benchmark dan melaporkannya sebagai metrik peak-heap-bytes. Nilainya adalah
+// heap global proses (bukan per-operasi), mengandung noise dan overhead
+// sampling, sehingga hanya dapat dibandingkan dalam konteks run/lingkungan yang
+// sama dan bukan pengganti profiling heap per-operasi.
+func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
+	b.Helper()
+	var peak uint64
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	peak = ms.HeapInuse
+	sample = func() {
+		runtime.ReadMemStats(&ms)
+		if ms.HeapInuse > peak {
+			peak = ms.HeapInuse
+		}
+	}
+	report = func() { b.ReportMetric(float64(peak), "peak-heap-bytes") }
+	return sample, report
+}
 
 func benchQuantizeInt8(b *testing.B, scheme Scheme, numel int64) {
 	values := make([]float32, numel)
@@ -40,6 +62,9 @@ func benchQuantizeInt8(b *testing.B, scheme Scheme, numel int64) {
 		params.BlockSize = 64
 	}
 
+	b.SetBytes(numel * 4)
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		out, err := QuantizeInt8(ts, params)
@@ -47,7 +72,9 @@ func benchQuantizeInt8(b *testing.B, scheme Scheme, numel int64) {
 			b.Fatalf("QuantizeInt8: %v", err)
 		}
 		out.Close()
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkQuantizeInt8PerTensor(b *testing.B) {
@@ -98,6 +125,9 @@ func benchDequantizeInt8(b *testing.B, scheme Scheme, numel int64) {
 		params.BlockSize = 64
 	}
 
+	b.SetBytes(numel * 4)
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		out, err := DequantizeInt8(ts, params)
@@ -105,7 +135,9 @@ func benchDequantizeInt8(b *testing.B, scheme Scheme, numel int64) {
 			b.Fatalf("DequantizeInt8: %v", err)
 		}
 		out.Close()
+		samplePeak()
 	}
+	reportPeak()
 }
 
 func BenchmarkDequantizeInt8PerTensor(b *testing.B) {
@@ -141,6 +173,9 @@ func BenchmarkQuantizedMatMul(b *testing.B) {
 
 	params := perTensorParams(0.1)
 
+	b.SetBytes((M*K + K*N + M*N) * 1)
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		out, err := QuantizedMatMul(a, bMat, params, params)
@@ -148,5 +183,7 @@ func BenchmarkQuantizedMatMul(b *testing.B) {
 			b.Fatalf("QuantizedMatMul: %v", err)
 		}
 		out.Close()
+		samplePeak()
 	}
+	reportPeak()
 }

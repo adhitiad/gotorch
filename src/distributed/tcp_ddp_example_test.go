@@ -96,6 +96,7 @@ func TestDDPWorkerProcess(t *testing.T) {
 		Peers: map[WorkerID]string{
 			peer: peerAddr,
 		},
+		AllowInsecure: true, // loopback example test
 	})
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)
@@ -179,9 +180,10 @@ func TestDDPWorkerProcess(t *testing.T) {
 }
 func TestTCPTransportCloseAndCancel(t *testing.T) {
 	tr, err := NewTCPTransport(TCPTransportConfig{
-		Self:   "w0",
-		Listen: "127.0.0.1:0",
-		Peers:  map[WorkerID]string{"w1": "127.0.0.1:1"},
+		Self:          "w0",
+		Listen:        "127.0.0.1:0",
+		Peers:         map[WorkerID]string{"w1": "127.0.0.1:1"},
+		AllowInsecure: true, // loopback example test
 	})
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)
@@ -205,7 +207,7 @@ func TestTCPTransportCloseAndCancel(t *testing.T) {
 	}
 
 	// Recv respects cancellation
-	tr2, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0"})
+	tr2, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0", AllowInsecure: true})
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)
 	}

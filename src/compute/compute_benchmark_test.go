@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,6 +14,27 @@ import (
 	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
+// benchmark dan melaporkannya sebagai metrik peak-heap-bytes. Nilainya adalah
+// heap global proses (bukan per-operasi), mengandung noise dan overhead
+// sampling, sehingga hanya dapat dibandingkan dalam konteks run/lingkungan yang
+// sama dan bukan pengganti profiling heap per-operasi.
+func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
+	b.Helper()
+	var peak uint64
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	peak = ms.HeapInuse
+	sample = func() {
+		runtime.ReadMemStats(&ms)
+		if ms.HeapInuse > peak {
+			peak = ms.HeapInuse
+		}
+	}
+	report = func() { b.ReportMetric(float64(peak), "peak-heap-bytes") }
+	return sample, report
+}
 
 func benchmarkMeta(b *testing.B, dt dtype.DType, dims, strides []int64) tensor.Metadata {
 	b.Helper()
@@ -65,8 +87,24 @@ func benchmarkOutput(b *testing.B, dt dtype.DType, dims ...int64) Argument {
 func benchmarkEnvironment(b *testing.B) {
 	b.Helper()
 	features := DetectCPUFeatures()
-	b.Logf("go=%s os=%s arch=%s gomaxprocs=%d cpu_features={initialized:%t avx2:%t asimd:%t aes:%t}",
+	var tags, goamd64, goexperiment, cgo string
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			switch setting.Key {
+			case "-tags":
+				tags = setting.Value
+			case "GOAMD64":
+				goamd64 = setting.Value
+			case "GOEXPERIMENT":
+				goexperiment = setting.Value
+			case "CGO_ENABLED":
+				cgo = setting.Value
+			}
+		}
+	}
+	b.Logf("go=%s os=%s arch=%s gomaxprocs=%d goamd64=%s goexperiment=%s cgo=%s tags=%q cpu_features={initialized:%t avx2:%t asimd:%t aes:%t}",
 		runtime.Version(), runtime.GOOS, runtime.GOARCH, runtime.GOMAXPROCS(0),
+		goamd64, goexperiment, cgo, tags,
 		features.Initialized, features.AVX2, features.ASIMD, features.AES)
 }
 
@@ -130,13 +168,16 @@ func BenchmarkCPUElementwise(b *testing.B) {
 							width, _ := dt.Size()
 							b.SetBytes(size * width * 3)
 							b.ReportAllocs()
+							samplePeak, reportPeak := benchPeakHeapBytes(b)
 							b.ResetTimer()
 							for i := 0; i < b.N; i++ {
 								if err := Run(context.Background(), backend, spec, call); err != nil {
 									b.Fatal(err)
 								}
+								samplePeak()
 							}
 							b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+							reportPeak()
 						})
 					}
 				}
@@ -166,13 +207,16 @@ func BenchmarkCPUSIMDThreshold(b *testing.B) {
 					width, _ := dt.Size()
 					b.SetBytes(size * width * 3)
 					b.ReportAllocs()
+					samplePeak, reportPeak := benchPeakHeapBytes(b)
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						if err := Run(context.Background(), backend, spec, call); err != nil {
 							b.Fatal(err)
 						}
+						samplePeak()
 					}
 					b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+					reportPeak()
 				})
 			}
 		}
@@ -203,13 +247,16 @@ func BenchmarkCPUMatMulReference(b *testing.B) {
 					width, _ := dt.Size()
 					b.SetBytes(2*n*n*width + n*n*width)
 					b.ReportAllocs()
+					samplePeak, reportPeak := benchPeakHeapBytes(b)
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						if err := Run(context.Background(), backend, spec, call); err != nil {
 							b.Fatal(err)
 						}
+						samplePeak()
 					}
 					b.ReportMetric(2*float64(n*n*n)*float64(b.N)/b.Elapsed().Seconds(), "FLOP/s")
+					reportPeak()
 				})
 			}
 		}
@@ -257,11 +304,14 @@ func BenchmarkCPUOpenBLASMatMul(b *testing.B) {
 						width, _ := dt.Size()
 						b.SetBytes(2*n*n*width + n*n*width)
 						effectiveThreads := (ExecutionPolicy{GoWorkers: workers, BLASThreads: threads}).EffectiveBLASThreads()
+						b.Logf("openblas library=%s go-workers=%d configured-blas-threads=%d effective-blas-threads=%d",
+							config.LibraryPath, workers, threads, effectiveThreads)
 						b.ReportAllocs()
 						ctx := context.Background()
 						var next atomic.Int64
 						var wg sync.WaitGroup
 						errCh := make(chan error, workers)
+						samplePeak, reportPeak := benchPeakHeapBytes(b)
 						b.ResetTimer()
 						for _, call := range calls {
 							wg.Add(1)
@@ -275,6 +325,7 @@ func BenchmarkCPUOpenBLASMatMul(b *testing.B) {
 										errCh <- err
 										return
 									}
+									samplePeak()
 								}
 							}(call)
 						}
@@ -286,7 +337,10 @@ func BenchmarkCPUOpenBLASMatMul(b *testing.B) {
 						default:
 						}
 						b.ReportMetric(float64(effectiveThreads), "effective-blas-threads")
+						b.ReportMetric(float64(workers), "go-workers")
+						b.ReportMetric(float64(threads), "configured-blas-threads")
 						b.ReportMetric(2*float64(n*n*n)*float64(b.N)/b.Elapsed().Seconds(), "FLOP/s")
+						reportPeak()
 					})
 				}
 			}
@@ -379,6 +433,7 @@ func BenchmarkCPUNeuralNetwork(b *testing.B) {
 	b.ReportAllocs()
 	width, _ := dtype.Float32.Size()
 	b.SetBytes(2*64*64*width + 2*64*10*width + 4*64*width)
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		if err := Run(context.Background(), backend,
@@ -411,8 +466,10 @@ func BenchmarkCPUNeuralNetwork(b *testing.B) {
 			Invocation{Inputs: []Argument{outAdd2}, Outputs: []Argument{outRelu2}}); err != nil {
 			b.Fatal(err)
 		}
+		samplePeak()
 	}
 	b.ReportMetric(float64(b.N), "mlp-iterations/s")
+	reportPeak()
 }
 
 // BenchmarkCPUReduction benchmarks sum and mean reductions.
@@ -432,13 +489,16 @@ func BenchmarkCPUReduction(b *testing.B) {
 					width, _ := dt.Size()
 					b.SetBytes(size * width)
 					b.ReportAllocs()
+					samplePeak, reportPeak := benchPeakHeapBytes(b)
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
 						if err := Run(context.Background(), backend, spec, call); err != nil {
 							b.Fatal(err)
 						}
+						samplePeak()
 					}
 					b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+					reportPeak()
 				})
 			}
 		}
@@ -498,12 +558,14 @@ func BenchmarkRegressionBudget(b *testing.B) {
 			benchmarkCheckDifferential(b, ref, spec, call.Inputs, out)
 
 			// Time reference run 1.
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
 			b.ResetTimer()
 			t0 := b.Elapsed()
 			for i := 0; i < b.N; i++ {
 				if err := Run(context.Background(), ref, spec, call); err != nil {
 					b.Fatal(err)
 				}
+				samplePeak()
 			}
 			t1 := b.Elapsed()
 			refNsPerOp := float64(t1-t0) / float64(b.N)
@@ -515,6 +577,7 @@ func BenchmarkRegressionBudget(b *testing.B) {
 				if err := Run(context.Background(), ref, spec, call2); err != nil {
 					b.Fatal(err)
 				}
+				samplePeak()
 			}
 			t1 = b.Elapsed()
 			ref2NsPerOp := float64(t1-t0) / float64(b.N)
@@ -525,6 +588,7 @@ func BenchmarkRegressionBudget(b *testing.B) {
 			if ratio > 2.0 {
 				b.Fatalf("reference self-ratio %g exceeds budget 2.0", ratio)
 			}
+			reportPeak()
 		})
 	}
 }
@@ -550,13 +614,212 @@ func BenchmarkSmallWorkloadNotDegraded(b *testing.B) {
 			width, _ := dtype.Float64.Size()
 			b.SetBytes(size * width * 3)
 			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := Run(context.Background(), backend, spec, call); err != nil {
 					b.Fatal(err)
 				}
+				samplePeak()
 			}
 			b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+			reportPeak()
+		})
+	}
+}
+
+func BenchmarkCPUComparativeMatMul(b *testing.B) {
+	benchmarkEnvironment(b)
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		for _, n := range []int64{32, 128, 256} {
+			spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+			backends := []Backend{NewReferenceCPUBackend()}
+			if simd := NewSIMDCPUBackend(); simd != nil && simd.Supports(spec, Invocation{
+				Inputs:  []Argument{benchmarkArgument(b, benchmarkMeta(b, dt, []int64{n, n}, nil), 1), benchmarkArgument(b, benchmarkMeta(b, dt, []int64{n, n}, nil), 2)},
+				Outputs: []Argument{benchmarkOutput(b, dt, n, n)},
+			}) {
+				backends = append(backends, simd)
+			}
+			if cfg := DefaultOpenBLASConfig(); cfg.LibraryPath != "" {
+				blas, err := NewOpenBLASCPUBackend(cfg)
+				if err == nil && blas != nil {
+					if closer, ok := blas.(interface{ Close() error }); ok {
+						b.Cleanup(func() { _ = closer.Close() })
+					}
+					backends = append(backends, blas)
+				}
+			}
+			for _, backend := range backends {
+				backend := backend
+				b.Run(fmt.Sprintf("%s/%s/n=%d", backend.Name(), dt, n), func(b *testing.B) {
+					a := benchmarkArgument(b, benchmarkMeta(b, dt, []int64{n, n}, nil), 1)
+					bb := benchmarkArgument(b, benchmarkMeta(b, dt, []int64{n, n}, nil), 2)
+					out := benchmarkOutput(b, dt, n, n)
+					call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
+					if !backend.Supports(spec, call) {
+						b.Skip("backend does not support this case")
+					}
+					benchmarkCheckDifferential(b, backend, spec, call.Inputs, out)
+					width, _ := dt.Size()
+					b.SetBytes((2*n*n + n*n) * width)
+					b.ReportAllocs()
+					ctx := context.Background()
+					samplePeak, reportPeak := benchPeakHeapBytes(b)
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						if err := Run(ctx, backend, spec, call); err != nil {
+							b.Fatal(err)
+						}
+						samplePeak()
+					}
+					b.StopTimer()
+					b.ReportMetric(2*float64(n*n*n)*float64(b.N)/b.Elapsed().Seconds(), "FLOP/s")
+					reportPeak()
+				})
+			}
+		}
+	}
+}
+
+// BenchmarkCPUWorkerScaling measures latency and throughput across configured
+// CPU worker counts for the same workload. Effective workers are capped by
+// GOMAXPROCS and reported explicitly. SIMD runs only when its backend is
+// available; elementwise (memory-bound) and matmul (compute-bound) cases use
+// identical inputs and are differential-checked before timing.
+func BenchmarkCPUWorkerScaling(b *testing.B) {
+	benchmarkEnvironment(b)
+	dt := dtype.Float32
+	type backendFactory struct {
+		name string
+		make func(int) Backend
+	}
+	backends := []backendFactory{
+		{name: "purego-reference", make: func(w int) Backend { return NewReferenceCPUBackendWithWorkers(w) }},
+	}
+	if NewSIMDCPUBackend() != nil {
+		backends = append(backends, backendFactory{name: "archsimd-cpu", make: func(w int) Backend { return NewSIMDCPUBackendWithWorkers(w) }})
+	}
+	const elementwiseN = int64(65536)
+	const matmulN = int64(128)
+	workloads := []struct {
+		name    string
+		spec    KernelSpec
+		dims    [][]int64
+		outDims []int64
+		bytes   int64
+	}{
+		{
+			name:    "elementwise-add",
+			spec:    KernelSpec{Operation: OpAdd, DType: dt, Layout: tensor.LayoutContiguous},
+			dims:    [][]int64{{elementwiseN}, {elementwiseN}},
+			outDims: []int64{elementwiseN},
+			bytes:   elementwiseN * 3 * 4,
+		},
+		{
+			name:    "matmul",
+			spec:    KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous},
+			dims:    [][]int64{{matmulN, matmulN}, {matmulN, matmulN}},
+			outDims: []int64{matmulN, matmulN},
+			bytes:   3 * matmulN * matmulN * 4,
+		},
+	}
+	for _, workload := range workloads {
+		for _, backendDef := range backends {
+			for _, workers := range []int{1, 2, 4} {
+				b.Run(fmt.Sprintf("%s/float32/%s/workers=%d", workload.name, backendDef.name, workers), func(b *testing.B) {
+					backend := backendDef.make(workers)
+					inputs := make([]Argument, len(workload.dims))
+					for i, dims := range workload.dims {
+						inputs[i] = benchmarkArgument(b, benchmarkMeta(b, dt, dims, nil), float64(i+1))
+					}
+					out := benchmarkOutput(b, dt, workload.outDims...)
+					call := Invocation{Inputs: inputs, Outputs: []Argument{out}}
+					if !backend.Supports(workload.spec, call) {
+						b.Skip("backend does not support workload")
+					}
+					benchmarkCheckDifferential(b, backend, workload.spec, inputs, out)
+					effective := workers
+					if max := runtime.GOMAXPROCS(0); effective > max {
+						effective = max
+					}
+					b.SetBytes(workload.bytes)
+					b.ReportAllocs()
+					b.ReportMetric(float64(effective), "effective-workers")
+					samplePeak, reportPeak := benchPeakHeapBytes(b)
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						if err := Run(context.Background(), backend, workload.spec, call); err != nil {
+							b.Fatal(err)
+						}
+						samplePeak()
+					}
+					reportPeak()
+				})
+			}
+		}
+	}
+}
+
+func BenchmarkCPUModelLevel(b *testing.B) {
+	benchmarkEnvironment(b)
+	backend := NewReferenceCPUBackend()
+	type layer struct{ in, out int64 }
+	workloads := []struct {
+		name   string
+		batch  int64
+		layers []layer
+		class  string // compute-bound / memory-bound / mixed
+	}{
+		{"mlp-small", 1, []layer{{64, 64}, {64, 10}}, "mixed"},
+		{"mlp-medium", 4, []layer{{256, 256}, {256, 128}, {128, 10}}, "compute-bound"},
+		{"mlp-large", 8, []layer{{512, 512}, {512, 256}, {256, 64}}, "compute-bound"},
+	}
+	for _, wl := range workloads {
+		wl := wl
+		b.Run(fmt.Sprintf("%s/batch=%d/%s", wl.name, wl.batch, wl.class), func(b *testing.B) {
+			dt := dtype.Float32
+			specMM := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+			specAdd := KernelSpec{Operation: OpAdd, DType: dt, Layout: tensor.LayoutContiguous}
+			specRelu := KernelSpec{Operation: OpReLU, DType: dt, Layout: tensor.LayoutContiguous}
+			cur := benchmarkArgument(b, benchmarkMeta(b, dt, []int64{wl.batch, wl.layers[0].in}, nil), 1)
+			type step struct {
+				spec KernelSpec
+				call Invocation
+			}
+			var steps []step
+			var bytes int64
+			width, _ := dt.Size()
+			in := cur
+			for i, l := range wl.layers {
+				w := benchmarkArgument(b, benchmarkMeta(b, dt, []int64{l.in, l.out}, nil), float64(i+2))
+				bias := benchmarkArgument(b, benchmarkMeta(b, dt, []int64{wl.batch, l.out}, nil), float64(i+20))
+				mmOut := benchmarkOutput(b, dt, wl.batch, l.out)
+				addOut := benchmarkOutput(b, dt, wl.batch, l.out)
+				reluOut := benchmarkOutput(b, dt, wl.batch, l.out)
+				mmCall := Invocation{Inputs: []Argument{in, w}, Outputs: []Argument{mmOut}}
+				addCall := Invocation{Inputs: []Argument{mmOut, bias}, Outputs: []Argument{addOut}}
+				reluCall := Invocation{Inputs: []Argument{addOut}, Outputs: []Argument{reluOut}}
+				if !backend.Supports(specMM, mmCall) || !backend.Supports(specAdd, addCall) || !backend.Supports(specRelu, reluCall) {
+					b.Skip("backend does not support model workload")
+				}
+				steps = append(steps, step{specMM, mmCall}, step{specAdd, addCall}, step{specRelu, reluCall})
+				bytes += (wl.batch*l.in + l.in*l.out + wl.batch*l.out*3) * width
+				in = reluOut
+			}
+			b.SetBytes(bytes)
+			b.ReportAllocs()
+			ctx := context.Background()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				for _, s := range steps {
+					if err := Run(ctx, backend, s.spec, s.call); err != nil {
+						b.Fatal(err)
+					}
+				}
+				samplePeak()
+			}
+			reportPeak()
 		})
 	}
 }

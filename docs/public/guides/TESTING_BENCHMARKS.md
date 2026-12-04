@@ -17,6 +17,13 @@ Bounded stress and leak checks use the `stress` build tag and `GOTORCH_STRESS_IT
 
 Use operation-specific absolute and relative tolerances. Account for floating-point reduction order and precision changes. Record determinism guarantees.
 
+## Numerical tolerances
+
+- **Float64 exact/near-exact**: untuk operasi deterministik sederhana pada float64, expected-value test dapat menggunakan perbandingan eksak atau toleransi ketat (`abs <= 1e-12` atau `abs <= 1e-10` sesuai operasi). Contoh: `src/compute/cpu_reference_test.go`, `src/optim/determinism_e2e_test.go`.
+- **Gradcheck (finite difference)**: default `src/autograd/gradcheck.go` — float32: `step=1e-3, abs=1e-3, rel=1e-2`; float64: `step=1e-6, abs=1e-6, rel=1e-4`. Operasi dengan error numerik lebih besar harus mendeklarasikan `GradientCheckOptions` eksplisit dan alasan.
+- **Float16/BFloat16/kuantisasi**: gunakan toleransi yang didokumentasikan per operasi/format; uji nilai expected dengan batas error yang jelas dan catat sumber error (pembulatan, akumulasi, format).
+- **Reduksi/parallel/SIMD**: urutan reduksi dapat berubah; jangan mengasumsikan bit-identik kecuali kontrak menjaminnya. Dokumentasikan kapan bit-identik dijamin dan kapan hanya dalam toleransi.
+
 ## Benchmark dimensions
 
 - Tensor shapes: small, medium, large, contiguous and non-contiguous.
