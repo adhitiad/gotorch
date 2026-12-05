@@ -1,4 +1,4 @@
-# GoTorch Engineering Task Plan — P0 to P27
+# GoTorch Engineering Task Plan — P0 to P28
 
 > **This is the canonical phase checklist for humans and coding agents.**
 > Root instructions: [`AGENTS.md`](../../../AGENTS.md) · Public architecture: [`ARCHITECTURE.md`](../../public/guides/ARCHITECTURE.md) · Core contracts: [`CORE_CONTRACTS.md`](../../public/guides/CORE_CONTRACTS.md)
@@ -6,8 +6,8 @@
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Authoritative branch:** `main`
 - **Current published version:** `v1.0.0`
-- **Planning model:** P0–P27 are the canonical implementation phases. TASK_4–TASK_23 are detailed strategic workstreams mapped to those phases.
-- **Current main baseline:** P0–P13 core framework foundations are present in the shipped v1.0.0 tree, with the exact support boundaries documented under `docs/public/`. P14 accelerator contracts and hardware-free parity policies are present. The opt-in GPU implementation is a host-memory reference path; TPU/NPU packages are adapter/placement contracts and do not run physical kernels. Consequently, physical GPU/TPU/NPU execution and promotion to hardware-supported status remain open work. The Go-native AI Runtime & Orchestration and follow-on operations roadmap is planned across P18–P27 / TASK_14–TASK_23; this planning-only update does not add GGUF or quantized ONNX execution, agent/RAG orchestration, a production inference gateway, model registry lifecycle, advanced serving scheduling, operational telemetry, multi-tenant governance or worker fleet orchestration.
+- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed strategic workstreams mapped to those phases.
+- **Current main baseline:** P0–P13 core framework foundations are present in the shipped v1.0.0 tree, with the exact support boundaries documented under `docs/public/`. P14 accelerator contracts and hardware-free parity policies are present. The opt-in GPU implementation is a host-memory reference path; TPU/NPU packages are adapter/placement contracts and do not run physical kernels. Consequently, physical GPU/TPU/NPU execution and promotion to hardware-supported status remain open work. The Go-native AI Runtime & Orchestration and follow-on operations roadmap is planned across P18–P28 / TASK_14–TASK_24; this planning-only update does not add GGUF or quantized ONNX execution, agent/RAG orchestration, a production inference gateway, model registry lifecycle, advanced serving scheduling, operational telemetry, multi-tenant governance, worker fleet orchestration or cross-language adapter/worker implementations.
 - **Current status:** P12-001/P12-002/P12-003/P12-004/P12-005/P12-006/P12-007/P12-008 are implemented and none remain open. P13-001/P13-002/P13-003/P13-004/P13-005/P13-006/P13-007/P13-008/P13-009/P13-010 are implemented and none remain open. P14-001/P14-002/P14-003/P14-004/P14-005/P14-006/P14-007 are implemented and none remain open. P15-001/P15-002/P15-003/P15-004/P15-005/P15-006 remain open. P16-001/P16-002/P16-003/P16-004/P16-005/P16-006 remain open. P17-001/P17-002/P17-003/P17-004/P17-005/P17-006 remain open.
 - **Important:** a release tag, package, interface, mock, reference adapter, capability bit, or passing hardware-free test does not prove production hardware execution. P-phase checkboxes must be backed by source/test evidence and public support documentation.
 
@@ -28,7 +28,7 @@ GoTorch is a Go-native, full deep-learning and numerical-computing framework. It
 
 ### Why GoTorch is organized in phases
 
-Deep-learning frameworks have tightly coupled subsystems. Tensor layout affects kernels; kernels affect scheduling; scheduling affects memory lifetime; autograd depends on tensor semantics; training depends on autograd and data input; distributed training depends on all of those. The P0–P27 sequence makes those dependencies explicit so agents do not build isolated modules that later conflict.
+Deep-learning frameworks have tightly coupled subsystems. Tensor layout affects kernels; kernels affect scheduling; scheduling affects memory lifetime; autograd depends on tensor semantics; training depends on autograd and data input; distributed training depends on all of those. The P0–P28 sequence makes those dependencies explicit so agents do not build isolated modules that later conflict.
 
 ### Task workflow branch routing
 
@@ -137,6 +137,7 @@ The folders shown for future phases are **planned locations**, not a requirement
 | P25 | Runtime Observability & Operational Reliability | Bounded metrics, traces, redacted logs, diagnostics, profiling and SLO evidence | P12, P13, P18–P22 |
 | P26 | Multi-Tenant Governance & Resource Accounting | Trusted identity, policy enforcement, quotas, usage metering, isolation and audit | P13, P20, P21, P23, P25 |
 | P27 | Worker Fleet Lifecycle & Deployment Orchestration | Secure enrollment, desired-state reconciliation, rollout, drain, rollback and recovery | P10, P13, P21, P23, P25, P26 |
+| P28 | Polyglot Interoperability & Optional Backend Adapters | Versioned language-neutral artifacts and protocols; optional Python tooling and Rust compute adapters; Pure Go fallback | P11, P18, P19, P21, P23, P24, P27 |
 
 **Dependency rule:** Do not implement a phase by bypassing an unfinished dependency. A narrow prototype may be proposed as an experiment, but it must be labelled experimental and must not silently become a public contract.
 
@@ -144,7 +145,7 @@ The folders shown for future phases are **planned locations**, not a requirement
 
 GoTorch targets first-party Go implementations of workflows commonly associated with Transformers, PEFT, bitsandbytes, TRL and Accelerate. This is **functional capability coverage**, not a promise to clone Python APIs or provide drop-in compatibility with those projects.
 
-**Hard language constraint:** GoTorch-owned model architecture, tokenizers, file parsers, kernels, optimizers, trainers and runtime orchestration must be implemented in Go. The supported CPU path must not require Python, Python subprocesses, CGo, Rust, C or C++ components. Pure Go scalar kernels are the reference path; optional SIMD implementations must have a tested scalar fallback. Do not add Python bindings or shell-outs as a hidden implementation shortcut.
+**Hard language constraint:** GoTorch-owned model architecture, tokenizers, file parsers, kernels, optimizers, trainers and runtime orchestration must be implemented in Go. The supported CPU path must not require Python, Python subprocesses, CGo, Rust, C or C++ components. Pure Go scalar kernels are the reference path; optional SIMD implementations must have a tested scalar fallback. Do not add Python bindings or shell-outs as a hidden implementation shortcut. P28 allows only external Python authoring/training/export workflows and optional isolated Rust compute adapters; neither changes the Go-only core requirement or the Pure Go reference path.
 
 | Capability | Native Go deliverables | Phase ownership |
 | --- | --- | --- |
@@ -723,6 +724,23 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Exit gates:** local operation remains independent of a controller; worker lifecycle is authenticated and auditable; multi-host claims are backed by separate-host test evidence.
 
+### P28 — Polyglot Interoperability & Optional Backend Adapters
+
+**Purpose:** establish versioned, language-neutral artifact and process boundaries for external Python research/training workflows and optional Rust compute adapters without weakening the Go-native core or Pure Go reference path.
+
+**Deliverables:** language responsibility/support matrix, model artifact exchange profiles, typed adapter/worker protocol, Python-produced import fixtures, optional Rust compute worker contract, explicit ownership/resource/security rules, conformance tests and end-to-end benchmarks.
+
+- [ ] P28-001 Audit existing interop, model artifact, backend, extension, gateway and worker contracts; map reuse points and gaps.
+- [ ] P28-002 Define Go/Python/Rust responsibilities, integration levels, capability/version negotiation and Go-only fallback guarantees.
+- [ ] P28-003 Define versioned artifact metadata and supported import/export profiles for architecture, tensors, tokenizer, quantization, adapters and provenance.
+- [ ] P28-004 Define authenticated, typed and bounded adapter/worker protocol with deadlines, cancellation, streaming and failure semantics.
+- [ ] P28-005 Publish a reproducible external Python training/export workflow and validate its artifacts through the Go runtime.
+- [ ] P28-006 Specify and qualify an optional Rust compute adapter only for operations with benchmark-proven end-to-end benefit.
+- [ ] P28-007 Define cross-process ownership, memory, resource, tenant-isolation and security boundaries; do not assume zero-copy.
+- [ ] P28-008 Add artifact/protocol conformance, Pure Go differential parity, platform compatibility and full-cost benchmark evidence.
+
+**Exit gates:** Go-only build and supported local CPU execution work without Python or Rust installed; a declared Python-produced artifact is validated without Python at inference time; every optional Rust operation preserves Pure Go fallback and demonstrates end-to-end benefit; interoperability claims are backed by conformance, security and platform evidence.
+
 ## 5. Agent handoff protocol
 
 This process is intentionally tool-agnostic. Agents should not maintain separate copies of the roadmap or invent their own phase status.
@@ -794,9 +812,9 @@ A task is done only when all applicable conditions are true:
 
 **Important:** this section is a template for each task, not a global completion stamp. Check these items in a task-specific issue/PR or implementation record; do not check this generic list just because one phase passes.
 
-## 7. Strategic Workstream Documents — TASK_4 to TASK_23
+## 7. Strategic Workstream Documents — TASK_4 to TASK_24
 
-The P0–P27 phase IDs above remain the canonical implementation checklist. TASK_4–TASK_23 are detailed engineering workstreams; they do not replace or renumber P-phase task IDs. Each workstream must map implementation changes back to the relevant P-phase items and keep the status/evidence consistent.
+The P0–P28 phase IDs above remain the canonical implementation checklist. TASK_4–TASK_24 are detailed engineering workstreams; they do not replace or renumber P-phase task IDs. Each workstream must map implementation changes back to the relevant P-phase items and keep the status/evidence consistent.
 
 | Workstream | Scope | Detailed document | Status |
 |---|---|---|---|
@@ -820,6 +838,7 @@ The P0–P27 phase IDs above remain the canonical implementation checklist. TASK
 | TASK_21 | Runtime Observability & Operational Reliability | [TASK_21.md](TASK_21.md) | Planning added; implementation not started |
 | TASK_22 | Multi-Tenant Governance & Resource Accounting | [TASK_22.md](TASK_22.md) | Planning added; implementation not started |
 | TASK_23 | Worker Fleet Lifecycle & Deployment Orchestration | [TASK_23.md](TASK_23.md) | Planning added; implementation not started |
+| TASK_24 | Polyglot Interoperability & Optional Backend Adapter Contracts | [TASK_24.md](TASK_24.md) | Planning added; implementation not started |
 
 ### Workstream dependency order
 
@@ -843,6 +862,7 @@ The P0–P27 phase IDs above remain the canonical implementation checklist. TASK
 - TASK_21 provides privacy-preserving metrics, traces, logs, diagnostics and operational evidence.
 - TASK_22 enforces tenant identity, authorization, resource budgets, isolation and usage accounting.
 - TASK_23 manages worker enrollment, deployment lifecycle, drain, rollback and fleet recovery.
+- TASK_24 defines language-neutral artifact and adapter protocols for external Python workflows and optional Rust compute workers; it preserves Go-native execution and the Pure Go fallback.
 
 These workstreams may proceed in parallel only when their dependency contracts are stable. A new workstream item must not contradict P-phase scope or public compatibility contracts.
 
@@ -853,9 +873,9 @@ These workstreams may proceed in parallel only when their dependency contracts a
 | Concern | Canonical location |
 |---|---|
 | Repository-wide instructions and branch authorization | `AGENTS.md` |
-| P0–P27 phase IDs, dependencies, checklists and exit gates | `docs/internal/planning/TASK.md` (this file) |
+| P0–P28 phase IDs, dependencies, checklists and exit gates | `docs/internal/planning/TASK.md` (this file) |
 | Cross-subsystem implementation readiness and release gaps | `docs/internal/planning/TASK_2.md` |
-| Advanced subsystem workstreams | `docs/internal/planning/TASK_4.md` through `TASK_23.md` |
+| Advanced subsystem workstreams | `docs/internal/planning/TASK_4.md` through `TASK_24.md` |
 | Public architecture and contracts | `docs/public/guides/ARCHITECTURE.md`, `CORE_CONTRACTS.md`, API references |
 | Public support limitations and compatibility | `docs/public/guides/KNOWN_LIMITATIONS.md`, `API_STABILITY.md`, subsystem matrices |
 | Release verification and support policy | `docs/public/guides/RELEASE_ENGINEERING.md`, `SUPPORT_POLICY.md` |
