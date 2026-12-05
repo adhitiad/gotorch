@@ -10,14 +10,16 @@ import (
 )
 
 type graphNode struct {
-	value        *tensor.Tensor
-	grad         *tensor.Tensor
-	requiresGrad bool
-	inputs       []int
-	opName       string
-	backward     BackwardFunc
-	forward      ForwardFunc
-	recompute    RecomputeFunc
+	value         *tensor.Tensor
+	grad          *tensor.Tensor
+	requiresGrad  bool
+	inputs        []int
+	opName        string
+	backward      BackwardFunc
+	forward       ForwardFunc
+	recompute     RecomputeFunc
+	graphForward  GraphForwardFunc
+	graphBackward GraphBackwardFunc
 	// checkpointed menandai node activation checkpointing: output forward
 	// tidak disimpan (value nil), dan akan di-recompute saat backward.
 	checkpointed bool
@@ -179,13 +181,15 @@ func (t *Tape) applyResolvedLocked(operation Operation, inputs []*Variable, outp
 	}
 	id := len(t.nodes)
 	t.nodes = append(t.nodes, &graphNode{
-		value:        snapshot,
-		requiresGrad: requiresGrad,
-		inputs:       parentIDs,
-		opName:       name,
-		backward:     operation.Backward,
-		forward:      operation.Forward,
-		recompute:    operation.Recompute,
+		value:         snapshot,
+		requiresGrad:  requiresGrad,
+		inputs:        parentIDs,
+		opName:        name,
+		backward:      operation.Backward,
+		forward:       operation.Forward,
+		recompute:     operation.Recompute,
+		graphForward:  operation.GraphForward,
+		graphBackward: operation.GraphBackward,
 	})
 	return &Variable{tape: t, id: id}, nil
 }

@@ -63,8 +63,8 @@ func main {
 
 ## Limitations
 
-- Operations: add, sub, mul, div, neg, exp, log, relu, sum, mean, matmul. Matmul is rank-2 contiguous float32/float64 only for the BLAS path.
-- No broadcasting, batched matmul, LAPACK solve/decomposition, or low-precision/complex arithmetic yet.
+- Operations: add, sub, mul, div, neg, exp, log, relu, abs, sqrt, sigmoid, tanh, gt, lt, eq, max, min, sum, mean, sum_axes, mean_axes, matmul, concat, stack, split, where, gather, scatter. Compute matmul is rank-2; `linalg.MatMul` additionally supports batch broadcasting.
+- Binary operations broadcast. FP16/BF16 are supported by the Pure Go reference backend only; SIMD, BLAS and autograd remain float32/float64. An optional LAPACK adapter (`LAPACKDense`) provides Solve, Cholesky and LeastSquares. Complex arithmetic has no compute path.
 
 ## See also
 

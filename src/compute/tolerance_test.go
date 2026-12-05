@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultToleranceByOperationAndDType(t *testing.T) {
-	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpSum, OpMean, OpMatMul} {
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin, OpSum, OpMean, OpSumAxes, OpMeanAxes, OpMatMul, OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter} {
 		for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 			got, ok := DefaultTolerance(op, dt)
 			if !ok || !got.Valid() {

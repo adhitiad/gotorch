@@ -110,7 +110,7 @@ GoTorch is open source. Contributions help sustain development, maintenance, doc
 Support GoTorch through Trakteer:
 
 <p align="center">
-  <a href="https://trakteer.id/dhitiaD">
+  <a href="https://trakteer.id/dhitiaD/tip" target="_blank">
     <img
       src="https://edge-cdn.trakteer.id/images/embed/trbtn-red-1.png?v=14-05-2025"
       height="40"

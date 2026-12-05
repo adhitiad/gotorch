@@ -14,22 +14,44 @@ type Tolerance struct {
 }
 
 // DefaultTolerance returns the documented comparison budget for an operation and dtype.
+// Float16/BFloat16 memakai anggaran berbasis epsilon format (2^-10 dan 2^-7)
+// karena hasil dibulatkan ke dtype storage setelah akumulasi float64.
 func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
+	if dt == dtype.Float16 || dt == dtype.BFloat16 {
+		eps := 1.0 / 1024
+		if dt == dtype.BFloat16 {
+			eps = 1.0 / 128
+		}
+		switch operation {
+		case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter:
+			return Tolerance{Abs: 0, Rel: 0}, true
+		case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU, OpAbs, OpMax, OpMin, OpGt, OpLt, OpEq:
+			return Tolerance{Abs: 4 * eps, Rel: 8 * eps}, true
+		case OpExp, OpLog, OpSqrt, OpSigmoid, OpTanh:
+			return Tolerance{Abs: 8 * eps, Rel: 16 * eps}, true
+		case OpSum, OpMean, OpSumAxes, OpMeanAxes:
+			return Tolerance{Abs: 16 * eps, Rel: 16 * eps}, true
+		case OpMatMul:
+			return Tolerance{Abs: 32 * eps, Rel: 32 * eps}, true
+		default:
+			return Tolerance{}, false
+		}
+	}
 	if dt != dtype.Float32 && dt != dtype.Float64 {
 		return Tolerance{}, false
 	}
 	switch operation {
-	case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU:
+	case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU, OpAbs, OpMax, OpMin, OpGt, OpLt, OpEq:
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 1e-6, Rel: 1e-5}, true
 		}
 		return Tolerance{Abs: 1e-12, Rel: 1e-10}, true
-	case OpExp, OpLog:
+	case OpExp, OpLog, OpSqrt, OpSigmoid, OpTanh:
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 2e-6, Rel: 2e-5}, true
 		}
 		return Tolerance{Abs: 2e-12, Rel: 2e-10}, true
-	case OpSum, OpMean:
+	case OpSum, OpMean, OpSumAxes, OpMeanAxes:
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 2e-5, Rel: 2e-5}, true
 		}
@@ -39,6 +61,8 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			return Tolerance{Abs: 5e-5, Rel: 5e-5}, true
 		}
 		return Tolerance{Abs: 1e-10, Rel: 1e-9}, true
+	case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter:
+		return Tolerance{Abs: 0, Rel: 0}, true
 	default:
 		return Tolerance{}, false
 	}

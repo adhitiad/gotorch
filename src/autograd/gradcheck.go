@@ -45,7 +45,10 @@ type GradientCheckResult struct {
 
 // CheckGradient compares reverse-mode gradients with central finite differences.
 // The function must return a rank-zero scalar. Only float32/float64 inputs are
-// supported; max-element limits prevent unexpectedly expensive checks.
+// supported; max-element limits prevent unexpectedly expensive checks. The base
+// scalar and both step evaluations must be finite: a NaN or Inf value returns an
+// error wrapping errs.ErrInvalidArgument because central finite differences are
+// undefined on a non-finite or singular stencil.
 func CheckGradient(
 	ctx context.Context,
 	input *tensor.Tensor,
@@ -108,11 +111,18 @@ func CheckGradient(
 		_ = outputValue.Close()
 		return result, fmt.Errorf("%w: gradient check output must be a rank-zero scalar", errs.ErrInvalidShape)
 	}
-	if _, _, _, err := readNumbers(outputValue); err != nil {
+	outputValues, _, _, err := readNumbers(outputValue)
+	if err != nil {
 		_ = outputValue.Close()
 		return result, err
 	}
 	_ = outputValue.Close()
+	if len(outputValues) != 1 {
+		return result, errs.ErrGradientShapeMismatch
+	}
+	if err := requireFiniteCheckValue(outputValues[0], -1); err != nil {
+		return GradientCheckResult{}, err
+	}
 	if err := tape.Backward(ctx, output); err != nil {
 		return result, err
 	}
@@ -157,6 +167,12 @@ func CheckGradient(
 		if minusErr != nil {
 			return GradientCheckResult{}, minusErr
 		}
+		if err := requireFiniteCheckValue(plusOutput, int64(index)); err != nil {
+			return GradientCheckResult{}, err
+		}
+		if err := requireFiniteCheckValue(minusOutput, int64(index)); err != nil {
+			return GradientCheckResult{}, err
+		}
 		numerical := (plusOutput - minusOutput) / (2 * step)
 		analytical := analyticalValues[index]
 		absoluteError := math.Abs(analytical - numerical)
@@ -184,6 +200,20 @@ func CheckGradient(
 	}
 	result.CheckedElements = len(result.Elements)
 	return result, nil
+}
+
+// requireFiniteCheckValue rejects non-finite scalar values. Central finite
+// differences need a finite primal value on both sides of the stencil; NaN/Inf
+// would turn the comparison into a meaningless failure instead of a contract
+// error. element < 0 marks the unperturbed base evaluation.
+func requireFiniteCheckValue(value float64, element int64) error {
+	if !math.IsNaN(value) && !math.IsInf(value, 0) {
+		return nil
+	}
+	if element < 0 {
+		return fmt.Errorf("%w: gradient check output is non-finite (%g); finite differences require a finite, non-singular point", errs.ErrInvalidArgument, value)
+	}
+	return fmt.Errorf("%w: gradient check output is non-finite (%g) for the step stencil of element %d; finite differences require finite primal values on both sides", errs.ErrInvalidArgument, value, element)
 }
 
 func evaluateScalar(ctx context.Context, fn ScalarFunction, input *tensor.Tensor) (float64, error) {

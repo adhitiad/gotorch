@@ -43,6 +43,29 @@ type RecomputeFunc func(
 	inputs []*tensor.Tensor,
 ) (*tensor.Tensor, error)
 
+// GraphForwardFunc replays one operation on a gradient tape. inputs are
+// Variables on g and the result must also belong to g. It is required by
+// BackwardGraph for every non-leaf node in the differentiated region so that
+// intermediate values stay connected to the primal leaves; operations without
+// it are rejected with errs.ErrUnsupportedOperation.
+type GraphForwardFunc func(
+	g *Tape,
+	inputs []*Variable,
+) (*Variable, error)
+
+// GraphBackwardFunc computes the VJP of one operation as differentiable
+// operations on a gradient tape. gradOutput and inputs are Variables on g; the
+// returned Variables must also belong to g. The rule must be written in terms
+// of the primal inputs (not the primal output), so differentiating the returned
+// gradient with respect to the inputs is exact. It is used by BackwardGraph,
+// Hessian and HessianVectorProduct; operations without it are rejected with
+// errs.ErrUnsupportedOperation.
+type GraphBackwardFunc func(
+	g *Tape,
+	gradOutput *Variable,
+	inputs []*Variable,
+) ([]*Variable, error)
+
 // Operation defines the differentiation rules registered under a stable name on
 // one Tape. Registration is local to that Tape; there is no global mutable registry.
 //
@@ -61,8 +84,10 @@ type RecomputeFunc func(
 //     and should honor ctx cancellation.
 //   - Errors are wrapped with operation name; invalid callback results fail backward/JVP.
 type Operation struct {
-	Name      string
-	Backward  BackwardFunc
-	Forward   ForwardFunc
-	Recompute RecomputeFunc
+	Name          string
+	Backward      BackwardFunc
+	Forward       ForwardFunc
+	Recompute     RecomputeFunc
+	GraphForward  GraphForwardFunc
+	GraphBackward GraphBackwardFunc
 }

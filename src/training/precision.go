@@ -4,7 +4,6 @@ package training
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -134,7 +133,7 @@ func castTensor(value *tensor.Tensor, dst dtype.DType) (*tensor.Tensor, error) {
 	case dtype.Float16:
 		bits := make([]tensor.Float16Bits, len(values))
 		for i, v := range values {
-			bits[i] = float32ToFloat16Bits(float32(v))
+			bits[i] = tensor.Float32ToFloat16Bits(float32(v))
 		}
 		if err := tensor.Write(dstTensor, bits); err != nil {
 			dstTensor.Close()
@@ -143,7 +142,7 @@ func castTensor(value *tensor.Tensor, dst dtype.DType) (*tensor.Tensor, error) {
 	case dtype.BFloat16:
 		bits := make([]tensor.BFloat16Bits, len(values))
 		for i, v := range values {
-			bits[i] = float32ToBFloat16Bits(float32(v))
+			bits[i] = tensor.Float32ToBFloat16Bits(float32(v))
 		}
 		if err := tensor.Write(dstTensor, bits); err != nil {
 			dstTensor.Close()
@@ -182,7 +181,7 @@ func readFloatValuesGeneric(value *tensor.Tensor) ([]float64, error) {
 		}
 		result := make([]float64, len(items))
 		for i, item := range items {
-			result[i] = float64(float16BitsToFloat32(item))
+			result[i] = float64(tensor.Float16BitsToFloat32(item))
 		}
 		return result, nil
 	case dtype.BFloat16:
@@ -192,122 +191,10 @@ func readFloatValuesGeneric(value *tensor.Tensor) ([]float64, error) {
 		}
 		result := make([]float64, len(items))
 		for i, item := range items {
-			result[i] = float64(bfloat16BitsToFloat32(item))
+			result[i] = float64(tensor.BFloat16BitsToFloat32(item))
 		}
 		return result, nil
 	default:
 		return nil, fmt.Errorf("%w: cannot read dtype %s as float", errs.ErrUnsupportedDType, meta.DType())
 	}
-}
-
-// float32ToFloat16Bits mengonversi float32 ke bit pattern Float16.
-func float32ToFloat16Bits(v float32) tensor.Float16Bits {
-	// IEEE 754 binary16: 1 sign bit, 5 exponent bits, 10 mantissa bits.
-	bits := float32Bits(v)
-	sign := uint16(bits>>31) & 0x1
-	exp := int((bits>>23)&0xFF) - 127
-	mant := bits & 0x007FFFFF
-
-	var h uint16
-	h |= sign << 15
-
-	switch {
-	case exp > 15:
-		h |= 0x7C00 // infinity
-	case exp < -14:
-		h |= 0 // zero / denormal (diset pendek)
-	case exp == -14:
-		h |= uint16(mant >> 13) // denormal
-	default:
-		h |= uint16(exp+15) << 10
-		h |= uint16(mant >> 13)
-	}
-	return tensor.Float16Bits(h)
-}
-
-// float16BitsToFloat32 mengonversi bit pattern Float16 ke float32.
-func float16BitsToFloat32(b tensor.Float16Bits) float32 {
-	bits := uint32(b)
-	sign := uint32(bits>>15) & 0x1
-	exp := int((bits>>10)&0x1F) - 15
-	mant := bits & 0x3FF
-
-	var f uint32
-	f |= sign << 31
-
-	switch {
-	case exp == 16 && mant != 0:
-		f |= 0x7FFFFFFF // NaN
-	case exp == 16 && mant == 0:
-		f |= 0x7F800000 // infinity
-	case exp == -15 && mant == 0:
-		f |= 0 // zero
-	case exp == -15 && mant != 0:
-		// denormal
-		f |= uint32(mant) << 13
-	default:
-		f |= uint32(exp+127) << 23
-		f |= uint32(mant) << 13
-	}
-	return float32FromBits(f)
-}
-
-// float32ToBFloat16Bits mengonversi float32 ke bit pattern BFloat16.
-func float32ToBFloat16Bits(v float32) tensor.BFloat16Bits {
-	bits := float32Bits(v)
-	sign := uint16(bits>>31) & 0x1
-	exp := int((bits>>23)&0xFF) - 127
-	mant := bits & 0x007FFFFF
-
-	var h uint16
-	h |= sign << 15
-
-	switch {
-	case exp > 127:
-		h |= 0x7C00 // infinity
-	case exp < -126:
-		h |= 0 // zero / denormal
-	default:
-		h |= uint16(exp+127) << 7
-		h |= uint16(mant >> 16)
-	}
-	return tensor.BFloat16Bits(h)
-}
-
-// bfloat16BitsToFloat32 mengonversi bit pattern BFloat16 ke float32.
-func bfloat16BitsToFloat32(b tensor.BFloat16Bits) float32 {
-	bits := uint32(b)
-	sign := uint32(bits>>15) & 0x1
-	exp := int((bits>>7)&0xFF) - 127
-	mant := bits & 0x7F
-
-	var f uint32
-	f |= sign << 31
-
-	switch {
-	case exp == 255:
-		if mant != 0 {
-			f |= 0x7FFFFFFF // NaN
-		} else {
-			f |= 0x7F800000 // infinity
-		}
-	case exp == -127 && mant == 0:
-		f |= 0 // zero
-	case exp == -127 && mant != 0:
-		f |= uint32(mant) << 16 // denormal
-	default:
-		f |= uint32(exp+127) << 23
-		f |= uint32(mant) << 16
-	}
-	return float32FromBits(f)
-}
-
-// float32Bits mengembalikan bit pattern IEEE 754 float32.
-func float32Bits(v float32) uint32 {
-	return math.Float32bits(v)
-}
-
-// float32FromBits mengembalikan float32 dari bit pattern.
-func float32FromBits(b uint32) float32 {
-	return math.Float32frombits(b)
 }

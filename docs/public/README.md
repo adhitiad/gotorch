@@ -5,6 +5,7 @@ This directory contains documentation intended for publication. It describes shi
 ## API references
 - [Tensor API](api/TENSOR_API.md)
 - [Autograd API](api/AUTOGRAD_API.md)
+- [Linear algebra API](api/LINALG_API.md)
 - [Neural networks and adapters](api/NEURAL_NETWORKS.md)
 - [Data engine contracts](api/DATA_ENGINE.md)
 

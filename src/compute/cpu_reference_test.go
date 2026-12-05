@@ -234,7 +234,7 @@ func TestReferenceEdgeCasesShapeMismatchAndUnsupportedDType(t *testing.T) {
 	intArg := Argument{Metadata: intMeta, Storage: intStorage}
 	defer intStorage.Release()
 	intOut := Argument{Metadata: intMeta, Storage: intStorage}
-	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpSum, OpMean, OpMatMul} {
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin, OpSum, OpMean, OpSumAxes, OpMeanAxes, OpMatMul, OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter} {
 		spec := KernelSpec{Operation: op, DType: dtype.Int32, Layout: tensor.LayoutContiguous}
 		if backend.Supports(spec, Invocation{Inputs: []Argument{intArg}, Outputs: []Argument{intOut}}) {
 			t.Fatalf("%s int32 unexpectedly supported", op)
@@ -685,5 +685,83 @@ func TestReferenceParallelConfigurableWorkers(t *testing.T) {
 		if got != want {
 			t.Fatalf("i=%d got=%v want=%v", i, got, want)
 		}
+	}
+}
+
+func TestReferenceErrorIdentity(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+	a := floatArg(t, []float64{1, 2}, 2)
+	badOut := outputArg(t, 3) // shape mismatch
+	err := Run(ctx, backend, KernelSpec{Operation: OpAdd, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{a, a}, Outputs: []Argument{badOut}})
+	if !errors.Is(err, errs.ErrUnsupportedBackend) {
+		t.Fatalf("shape mismatch err=%v", err)
+	}
+
+	_, err = NewReferenceCPUBackendWithPolicy(ExecutionPolicy{GoWorkers: 0, BLASThreads: 1})
+	if !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("bad policy err=%v", err)
+	}
+
+	meanEmpty := floatArg(t, []float64{}, 0)
+	out := outputArg(t)
+	err = Run(ctx, backend, KernelSpec{Operation: OpMean, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{meanEmpty}, Outputs: []Argument{out}})
+	if !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("mean empty err=%v", err)
+	}
+}
+
+func TestReferenceBroadcastBinary(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+	a := floatArg(t, []float64{1, 2, 3}, 1, 3)
+	b := floatArg(t, []float64{10, 20}, 2, 1)
+	out := outputArg(t, 2, 3)
+	err := Run(ctx, backend, KernelSpec{Operation: OpAdd, DType: dtype.Float64, Layout: tensor.LayoutContiguous}, Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{out}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := readFixture(t, out, 6)
+	want := []float64{11, 12, 13, 21, 22, 23}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("i=%d got=%v want=%v all=%v", i, got[i], want[i], got)
+		}
+	}
+}
+func TestReferenceReduceAxes(t *testing.T) {
+	backend := NewReferenceCPUBackend()
+	ctx := context.Background()
+	in := floatArg(t, []float64{1, 2, 3, 4, 5, 6}, 2, 3)
+
+	out0 := outputArg(t, 3)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpSumAxes, DType: dtype.Float64, Layout: tensor.LayoutContiguous, Axes: []int{0}}, Invocation{Inputs: []Argument{in}, Outputs: []Argument{out0}}); err != nil {
+		t.Fatal(err)
+	}
+	got0 := readFixture(t, out0, 3)
+	want0 := []float64{5, 7, 9}
+	for i := range want0 {
+		if got0[i] != want0[i] {
+			t.Fatalf("sum axis0 i=%d got=%v want=%v", i, got0[i], want0[i])
+		}
+	}
+
+	out1k := outputArg(t, 2, 1)
+	if err := Run(ctx, backend, KernelSpec{Operation: OpMeanAxes, DType: dtype.Float64, Layout: tensor.LayoutContiguous, Axes: []int{-1}, KeepDims: true}, Invocation{Inputs: []Argument{in}, Outputs: []Argument{out1k}}); err != nil {
+		t.Fatal(err)
+	}
+	got1k := readFixture(t, out1k, 2)
+	want1k := []float64{2, 5}
+	for i := range want1k {
+		if got1k[i] != want1k[i] {
+			t.Fatalf("mean axis-1 keepdims i=%d got=%v want=%v", i, got1k[i], want1k[i])
+		}
+	}
+
+	empty := floatArg(t, []float64{}, 0, 3)
+	outEmpty := outputArg(t, 3)
+	err := Run(ctx, backend, KernelSpec{Operation: OpMeanAxes, DType: dtype.Float64, Layout: tensor.LayoutContiguous, Axes: []int{0}}, Invocation{Inputs: []Argument{empty}, Outputs: []Argument{outEmpty}})
+	if !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("mean empty err=%v", err)
 	}
 }

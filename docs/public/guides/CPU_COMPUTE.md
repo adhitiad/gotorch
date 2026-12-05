@@ -94,7 +94,7 @@ External OpenBLAS/BLIS/vendor libraries may be integrated behind optional adapte
 
 ## Optional OpenBLAS adapter
 
-The optional OpenBLAS backend is compiled only with `-tags=gotorch_blas` on Linux or Windows. Runtime loading is separately opt-in: set `GOTORCH_OPENBLAS_LIBRARY` to the exact shared-library path. The default build has no dynamic-library dependency and does not search the host for BLAS. The adapter currently maps the supported rank-2 `matmul` kernel to row-major CBLAS SGEMM/DGEMM for contiguous float32/float64 operands; it does not claim LAPACK routines because no LAPACK operation is currently part of the compute kernel contract.
+The optional OpenBLAS backend is compiled only with `-tags=gotorch_blas` on Linux or Windows. Runtime loading is separately opt-in: set `GOTORCH_OPENBLAS_LIBRARY` to the exact shared-library path. The default build has no dynamic-library dependency and does not search the host for BLAS. The adapter maps the supported rank-2 `matmul` kernel to row-major CBLAS SGEMM/DGEMM for contiguous float32/float64 operands. A separate `LAPACKDense` adapter in the same package provides LAPACK-backed dense solve, Cholesky and least squares outside the compute kernel contract; see [LAPACK adapter](#lapack-adapter).
 
 The adapter requires the CBLAS GEMM symbols and OpenBLAS thread getter/setter symbols. Missing symbols or an unloadable library produce an explicit constructor error; the registry does not silently select an uncontrolled native backend. Storage is staged through Go-owned typed slices, so the adapter's performance must be benchmarked against scalar and SIMD paths before making speed claims. Cancellation is checked before and after the native call; an in-flight vendor GEMM cannot be interrupted.
 
@@ -113,7 +113,7 @@ The OpenBLAS adapter calls exactly two CBLAS routines:
 - `cblas_sgemm` — rank-2 single-precision matrix multiplication (`OpMatMul`, `float32`)
 - `cblas_dgemm` — rank-2 double-precision matrix multiplication (`OpMatMul`, `float64`)
 
-No other BLAS or LAPACK routines are called. OpenBLAS is declared as `CoverageCPUExperimental` for `matmul` × `float32/float64` × `contiguous` only. Every other operation, dtype, and layout is unsupported by the adapter and falls back to the Pure Go reference.
+The separate `LAPACKDense` adapter calls only `sgesv_`/`dgesv_`, `spotrf_`/`dpotrf_` and `sgels_`/`dgels_` (see [LAPACK adapter](#lapack-adapter)); no other BLAS or LAPACK routines are called. OpenBLAS is declared as `CoverageCPUExperimental` for `matmul` × `float32/float64` × `contiguous` only. Every other operation, dtype, and layout is unsupported by the compute adapter and falls back to the Pure Go reference.
 
 ### Build tag, library loading, and symbol availability
 
@@ -121,7 +121,7 @@ The native boundary is strictly opt-in:
 
 1. **Build tag**: `gotorch_blas` must be passed to `go build`/`go test`. Without it, `NewOpenBLASCPUBackend` returns `nil, nil` for an empty config and `ErrUnsupportedBackend` for any explicit path. On non-Linux/Windows (`!linux && !windows`), the backend is always unavailable regardless of build tag.
 2. **Library loading**: `loadOpenBLAS` uses `purego.Dlopen` (Linux) or `windows.LoadLibrary` (Windows) on the exact path from `GOTORCH_OPENBLAS_LIBRARY`. The library is never searched for implicitly.
-3. **Symbol availability**: Only `cblas_sgemm`, `cblas_dgemm`, `openblas_get_num_threads`, `openblas_set_num_threads`, and (`Linux`) `dlclose` / (`Windows`) `FreeLibrary` are resolved. Missing symbols produce an explicit constructor error.
+3. **Symbol availability**: `cblas_sgemm`, `cblas_dgemm`, `openblas_get_num_threads`, `openblas_set_num_threads`, and (`Linux`) `dlclose` / (`Windows`) `FreeLibrary` are required for the BLAS adapter; missing symbols produce an explicit constructor error. LAPACK symbols are resolved opportunistically and are required only by `NewOpenBLASLAPACK`.
 4. **Library location**: Configured exclusively through `GOTORCH_OPENBLAS_LIBRARY`. No hard-coded paths, no `LD_LIBRARY_PATH` inspection, no system directory search.
 
 ### Library load failure and fallback policy
@@ -130,9 +130,23 @@ The native boundary is strictly opt-in:
 - If the path is set but the library cannot be loaded or symbols cannot be resolved, `NewOpenBLASCPUBackend` returns an explicit error wrapping the load/resolve failure. The registry does not silently select an uncontrolled native backend.
 - Fallback to the reference backend is always available and is the last backend in registration order.
 
-### LAPACK evaluation
+### LAPACK adapter
 
-LAPACK is evaluated as separate work. GoTorch does not claim LAPACK support merely because OpenBLAS is installed. No LAPACK routine is part of the compute kernel contract. If LAPACK is added later, it must follow the same opt-in build tag, explicit library path, symbol resolution, and fallback policy as OpenBLAS.
+`LAPACKDense` is an optional adapter in `src/compute`, built with the same `gotorch_blas` tag and loaded from the same explicit `GOTORCH_OPENBLAS_LIBRARY` path as the BLAS adapter. It is not part of the compute kernel contract and is never selected implicitly: callers construct it with `NewOpenBLASLAPACK` and must stop dispatching before `Close`.
+
+Covered operations (`float32`/`float64`, row-major tensors converted to LAPACK column-major internally):
+
+| Method | LAPACK routine | Contract |
+|---|---|---|
+| `Solve(a, b)` | `sgesv_`/`dgesv_` | Square rank-2 `a`, rank-1/rank-2 `b`; singular `a` returns `errs.ErrInvalidState`. |
+| `Cholesky(a)` | `spotrf_`/`dpotrf_` | Symmetric positive-definite square `a`; non-symmetric input returns `errs.ErrInvalidArgument`, non-PD `errs.ErrInvalidState`. |
+| `LeastSquares(a, b)` | `sgels_`/`dgels_` | Rank-2 `a`, rank-1/rank-2 `b`; full-rank `a` required, rank-deficient `a` returns `errs.ErrInvalidState`. Underdetermined full-rank systems return the minimum-norm solution. |
+
+- ABI: LP64 gfortran convention (32-bit Fortran integers, trailing-underscore symbols). ILP64 builds are not supported and must not be used through this adapter.
+- `SVD`, `Eigen`, `EigenGeneral`, `QR`, `LU` and `Schur` remain Pure Go; the adapter does not claim them.
+- Error mapping: `info < 0` returns `errs.ErrInvalidArgument`; `info > 0` returns `errs.ErrInvalidState`; a library without the required symbols returns `errs.ErrUnsupportedOperation`.
+- Thread policy: `LAPACKDense` does not mutate OpenBLAS thread settings. The process-global OpenBLAS configuration applies, so callers sharing a process with the BLAS adapter should account for that.
+- Real-library differential tests against the Pure Go implementations are environment-dependent and run only when `GOTORCH_OPENBLAS_LIBRARY` is set.
 
 ### CGo requirement, ABI, distribution, license, and platform limits
 

@@ -90,8 +90,8 @@ Operators not in this table are unsupported by declaration. This includes contro
 |---|---|---|---|
 | `FLOAT` | `float32` | experimental | direct |
 | `DOUBLE` | `float64` | experimental | direct |
-| `FLOAT16` | `float16` | experimental | raw bits preserved; compute conversion later |
-| `BFLOAT16` | `bfloat16` | experimental | raw bits preserved; compute conversion later |
+| `FLOAT16` | `float16` | experimental | raw bits preserved; reference CPU compute decodes to float64 and rounds back |
+| `BFLOAT16` | `bfloat16` | experimental | raw bits preserved; reference CPU compute decodes to float64 and rounds back |
 | `BOOL` | `bool` | experimental | direct |
 | `INT8`, `UINT8`, `INT16`, `UINT16`, `INT32`, `UINT32`, `INT64`, `UINT64` | matching integer dtype | experimental | direct |
 | `COMPLEX64`, `COMPLEX128` | complex dtypes | unsupported | no compute path |
@@ -104,8 +104,8 @@ Operators not in this table are unsupported by declaration. This includes contro
 |---|---|---|---|
 | `BOOL` | `bool` | experimental | direct |
 | `U8`, `I8`, `I16`, `U16`, `I32`, `U32`, `I64`, `U64` | matching integer dtype | experimental | direct |
-| `F16` | `float16` | experimental | expand to float32 for compute |
-| `BF16` | `bfloat16` | experimental | expand to float32 for compute |
+| `F16` | `float16` | experimental | raw bits preserved; reference CPU compute only (SIMD/BLAS/autograd unsupported) |
+| `BF16` | `bfloat16` | experimental | raw bits preserved; reference CPU compute only (SIMD/BLAS/autograd unsupported) |
 | `F32` | `float32` | experimental | direct |
 | `F64` | `float64` | experimental | direct |
 | `F8_E4M3`, `F8_E5M2` | none | unsupported | no GoTorch dtype |

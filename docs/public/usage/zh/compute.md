@@ -63,8 +63,8 @@ func main {
 
 ## 限制
 
-- 支持的操作：add、sub、mul、div、neg、exp、log、relu、sum、mean、matmul。BLAS 路径的 matmul 仅支持 rank-2 contiguous 的 float32/float64。
-- 尚不支持广播、batched matmul、LAPACK solve/分解，或低精度/复数算术。
+- 支持的操作：add、sub、mul、div、neg、exp、log、relu、abs、sqrt、sigmoid、tanh、gt、lt、eq、max、min、sum、mean、sum_axes、mean_axes、matmul、concat、stack、split、where、gather、scatter。compute 中的 matmul 为 rank-2；`linalg.MatMul` 还支持批量广播。
+- 二元运算支持广播。FP16/BF16 仅由 Pure Go 参考后端支持；SIMD、BLAS 和 autograd 仍为 float32/float64。可选的 LAPACK 适配器（`LAPACKDense`）提供 Solve、Cholesky 和 LeastSquares。复数运算没有 compute 路径。
 
 ## 参见
 

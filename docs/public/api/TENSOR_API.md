@@ -39,6 +39,20 @@ The requested Go type must match the Tensor dtype exactly; no implicit numeric c
 
 All index ranks and coordinates are checked. Invalid indices return an error compatible with `errs.ErrOutOfBounds`; arithmetic overflow returns `errs.ErrShapeOverflow`.
 
+## Explicit cast/conversion
+
+```go
+converted, err := tensor.Cast(source, dtype.Float16)
+if err != nil {
+	return err
+}
+defer converted.Close()
+```
+
+`Cast` membuat tensor baru dengan dtype target dan menyalin nilai logis sumber secara eksplisit. Konversi tidak pernah in-place dan tidak mengubah sumber. Konversi lossy (misalnya float64->float16, float->integer truncation/saturation, atau kehilangan presisi representasi) hanya terjadi melalui `Cast`. Konversi dtype yang sama mengembalikan salinan independen. Pasangan dtype yang belum memiliki kontrak jelas ditolak secara eksplisit (`ErrUnsupportedDType`).
+
+Konversi float32<->float16 dan float32<->bfloat16 juga tersedia sebagai fungsi eksplisit `Float32ToFloat16Bits`, `Float16BitsToFloat32`, `Float32ToBFloat16Bits`, dan `BFloat16BitsToFloat32`. Encoding memakai round-to-nearest-even; overflow menjadi +/-Inf, underflow menjadi nol bertanda, dan NaN tetap NaN. Decoding bersifat eksak untuk normal, subnormal, nol, Inf, dan NaN.
+
 ## Views and aliasing
 
 ```go

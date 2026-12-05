@@ -29,6 +29,15 @@ type openBLASAPI struct {
 	getThreads func() int32
 	setThreads func(int32)
 	close      func() error
+
+	// LAPACK (LP64, gfortran underscore mangling). Optional: hanya dipakai
+	// LAPACKDense dan tidak boleh menghalangi adapter BLAS.
+	sgesv  func(n, nrhs *int32, a *float32, lda *int32, ipiv *int32, b *float32, ldb *int32, info *int32)
+	dgesv  func(n, nrhs *int32, a *float64, lda *int32, ipiv *int32, b *float64, ldb *int32, info *int32)
+	spotrf func(uplo *byte, n *int32, a *float32, lda *int32, info *int32)
+	dpotrf func(uplo *byte, n *int32, a *float64, lda *int32, info *int32)
+	sgels  func(trans *byte, m, n, nrhs *int32, a *float32, lda *int32, b *float32, ldb *int32, work *float32, lwork *int32, info *int32)
+	dgels  func(trans *byte, m, n, nrhs *int32, a *float64, lda *int32, b *float64, ldb *int32, work *float64, lwork *int32, info *int32)
 }
 
 type openBLASCPUBackend struct {

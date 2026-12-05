@@ -118,3 +118,30 @@ func TestWorkspaceInvalidReceivers(t *testing.T) {
 		t.Fatalf("nil Stats = %+v", stats)
 	}
 }
+
+func TestWorkspaceBudgetLimits(t *testing.T) {
+	w, err := NewWorkspaceWithConfig(WorkspaceConfig{MaxArenas: 1, MaxTotalCapacity: 64})
+	if err != nil {
+		t.Fatalf("NewWorkspaceWithConfig: %v", err)
+	}
+	if _, err := w.Add("a", 32); err != nil {
+		t.Fatalf("Add a: %v", err)
+	}
+	if _, err := w.Add("b", 8); !errors.Is(err, ErrMemoryLimit) {
+		t.Fatalf("expected arena count budget error, got %v", err)
+	}
+
+	w2, err := NewWorkspaceWithConfig(WorkspaceConfig{MaxTotalCapacity: 16})
+	if err != nil {
+		t.Fatalf("NewWorkspaceWithConfig: %v", err)
+	}
+	if _, err := w2.Add("a", 8); err != nil {
+		t.Fatalf("Add a: %v", err)
+	}
+	if _, err := w2.Add("b", 16); !errors.Is(err, ErrMemoryLimit) {
+		t.Fatalf("expected capacity budget error, got %v", err)
+	}
+	if _, err := NewWorkspaceWithConfig(WorkspaceConfig{MaxArenas: -1}); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("expected invalid config error, got %v", err)
+	}
+}

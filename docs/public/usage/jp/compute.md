@@ -63,8 +63,8 @@ func main {
 
 ## 制限
 
-- 操作: add、sub、mul、div、neg、exp、log、relu、sum、mean、matmul。BLAS パスの matmul は float32/float64 の連続した rank-2 に限られます。
-- broadcast、batched matmul、LAPACK の solve/分解、低精度・複素数の算術はまだありません。
+- 操作: add、sub、mul、div、neg、exp、log、relu、abs、sqrt、sigmoid、tanh、gt、lt、eq、max、min、sum、mean、sum_axes、mean_axes、matmul、concat、stack、split、where、gather、scatter。compute の matmul は rank-2 で、`linalg.MatMul` はバッチ broadcast にも対応します。
+- 二項演算は broadcast に対応します。FP16/BF16 は Pure Go reference バックエンドのみ対応し、SIMD・BLAS・autograd は float32/float64 のままです。任意の LAPACK アダプタ (`LAPACKDense`) が Solve、Cholesky、LeastSquares を提供します。複素数演算の compute パスはありません。
 
 ## 関連項目
 

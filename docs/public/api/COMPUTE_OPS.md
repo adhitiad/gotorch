@@ -19,6 +19,25 @@ Ini adalah spesifikasi referensi untuk implementasi Pure Go. Jalur optimasi (SIM
 | sum | `sum` | Reduksi semua elemen | float32, float64 | ≥0 | 0 (skalar) | Contiguous | Tidak berlaku (output 1 elemen) | Ya | Tidak |
 | mean | `mean` | Reduksi semua elemen | float32, float64 | ≥0 | 0 (skalar) | Contiguous | Tidak berlaku (output 1 elemen) | Ya | Tidak |
 | matmul | `matmul` | Perkalian matriks rank-2 | float32, float64 | 2 (dua input) | 2 | Contiguous | Tidak diizinkan | Ya | Tidak |
+| abs | `abs` | Element-wise unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| sqrt | `sqrt` | Element-wise unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| sigmoid | `sigmoid` | Aktivasi unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| tanh | `tanh` | Aktivasi unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| gt | `gt` | Comparison biner | float32, float64 | ≥0 broadcast | Shape hasil broadcast | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| lt | `lt` | Comparison biner | float32, float64 | ≥0 broadcast | Shape hasil broadcast | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| eq | `eq` | Comparison biner | float32, float64 | ≥0 broadcast | Shape hasil broadcast | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| max | `max` | Element-wise biner | float32, float64 | ≥0 broadcast | Shape hasil broadcast | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| min | `min` | Element-wise biner | float32, float64 | ≥0 broadcast | Shape hasil broadcast | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| sum_axes | `sum_axes` | Reduksi axis-aware | float32, float64 | ≥0 | Bergantung axes/keepDims | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| mean_axes | `mean_axes` | Reduksi axis-aware | float32, float64 | ≥0 | Bergantung axes/keepDims | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| concat | `concat` | Shape/indexing | float32, float64 | sama rank kecuali axis | gabungan axis | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| stack | `stack` | Shape/indexing | float32, float64 | shape sama | rank+1 | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| split | `split` | Shape/indexing | float32, float64 | 1 input | N output | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| where | `where` | Mask/select | float32, float64 | 3 input same-shape | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| gather | `gather` | Indexing | float32, float64 data, int32/int64 index | 2 input | shape index | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| scatter | `scatter` | Indexing | float32, float64 data/src, int32/int64 index | 3 input | shape data | Contiguous output | Tidak diizinkan | Ya | Tidak |
+
+> **Catatan:** Comparison `gt/lt/eq` mengembalikan mask float 0/1 pada dtype yang sama (kontrak bool-mask end-to-end belum tersedia). `gather/scatter` menerima index `int32/int64`; index negatif dinormalisasi dan bounds dicek. Katalog/prioritas: [`docs/internal/planning/TASK_4_OP_CATALOG.md`](../../internal/planning/TASK_4_OP_CATALOG.md).
 
 ---
 
@@ -33,12 +52,12 @@ Ini adalah spesifikasi referensi untuk implementasi Pure Go. Jalur optimasi (SIM
 | **Output** | Satu tensor dengan dtype dan shape yang sama sebagai input |
 | **Dtype** | `float32`, `float64` (keduanya harus sama) |
 | **Rank** | ≥0 (skalar hingga rank sembarang), semua input harus rank yang sama |
-| **Shape** | Semua input dan output harus memiliki shape yang sama persis (equal-shape, tidak ada broadcasting) |
+| **Shape** | Same-shape, atau broadcast-compatible untuk operasi biner yang mendukung broadcasting; output harus shape hasil broadcast |
 | **Layout** | `Contiguous` saja |
 | **Stride** | Input/output harus contiguous (stride standar row-major); non-contiguous ditolak |
 | **Aliasing** | Input dan output tidak boleh alias storage yang sama; output adalah alokasi independen |
 | **Batas ukuran** | `numel` dan byte span dicek overflow sebelum alokasi; `ErrShapeOverflow` jika melebihi `math.MaxInt64` |
-| **Error** | `ErrInvalidArgument` jika arity tidak 2, `ErrUnsupportedBackend` jika shape tidak sama (dilihat oleh `Supens`), `ErrUnsupportedDType` jika bukan float32/float64, `ErrInvalidLayout` jika bukan contiguous |
+| **Error** | `ErrInvalidArgument` jika arity tidak 2, `ErrUnsupportedBackend` jika shape tidak sama (dilihat oleh `Supens`), `ErrUnsupportedDType` jika bukan float16/bfloat16/float32/float64, `ErrInvalidLayout` jika bukan contiguous |
 | **Numerik** | IEEE-754, urutan elemen row-major deterministik |
 | **Toleransi (Abs / Rel)** | float32: 1e-6 / 1e-5; float64: 1e-12 / 1e-10 |
 | **Edge case** | Skalar (rank-0) OK; dimensi nol (numel=0) tidak melakukan komputasi; shape tidak cocok → `ErrUnsupportedBackend`; dtype tidak didukung → `ErrUnsupportedDType` |
@@ -290,6 +309,32 @@ Ini adalah spesifikasi referensi untuk implementasi Pure Go. Jalur optimasi (SIM
 
 ---
 
+## Kontrak final per operasi declared (compute reference)
+
+Kontrak ini berlaku untuk implementasi yang dideklarasikan di `src/compute/cpu_reference.go` dan `DefaultCPUCoverage`. Jika perilaku belum diimplementasikan/dideklarasikan, statusnya bukan supported.
+
+| Op | Arity | Shape input | Shape output | Dtype | Error/domain | Empty/edge case |
+|---|---:|---|---|---|---|---|
+| `add,sub,mul,div,max,min` | 2 | broadcast-compatible | shape hasil broadcast | float16/bfloat16/float32/float64 | shape tidak kompatibel -> `ErrUnsupportedBackend`; dtype/layout tidak didukung -> `ErrUnsupportedBackend` via Supports | numel 0: no-op; `div` by zero mengikuti IEEE-754 (`Inf/NaN`) |
+| `gt,lt,eq` | 2 | broadcast-compatible | shape hasil broadcast, dtype sama dengan input | float16/bfloat16/float32/float64 | sama seperti biner | mask float 0/1; NaN mengikuti perbandingan Go/IEEE-754 (`eq` NaN==NaN false) |
+| `neg,abs,exp,log,sqrt,sigmoid,tanh,relu` | 1 | sama dengan output | sama dengan input | float16/bfloat16/float32/float64 | invalid input/layout/dtype -> error bertipe/unsupported | `log(0)=-Inf`, `log(<0)=NaN`, `sqrt(<0)=NaN`, `relu(NaN)=NaN` (IEEE-754/math) |
+| `sum` | 1 | rank >= 0 | rank-0 scalar | float16/bfloat16/float32/float64 | unsupported/invalid -> error bertipe | sum empty = 0 |
+| `mean` | 1 | rank >= 0 | rank-0 scalar | float16/bfloat16/float32/float64 | empty -> `ErrInvalidArgument` | mean empty error |
+| `sum_axes,mean_axes` | 1 | rank >= 0 | reduced shape berdasarkan `Axes`,`KeepDims` | float16/bfloat16/float32/float64 | axis invalid/duplikat/out-of-range -> `ErrInvalidArgument`; shape mismatch -> `ErrUnsupportedBackend` | `Axes` kosong = semua axis; axis negatif dinormalisasi; mean atas reduksi kosong -> `ErrInvalidArgument` |
+| `matmul` | 2 | rank-2 `[m,k],[k,n]` | `[m,n]` | float16/bfloat16/float32/float64 | inner mismatch/rank mismatch -> `ErrUnsupportedBackend` | dim nol mengikuti aritmatika matriks (hasil nol bila dim reduksi nol) |
+| `concat` | N>=1 | rank sama, semua dim sama kecuali axis | dim axis = jumlah input | float16/bfloat16/float32/float64 | axis/shape mismatch -> `ErrUnsupportedBackend` | N>=1; axis negatif dinormalisasi |
+| `stack` | N>=1 | shape sama persis | rank+1, dim axis = N | float16/bfloat16/float32/float64 | axis/shape mismatch -> `ErrUnsupportedBackend` | axis dalam `[0,rank]` |
+| `split` | 1 in, N>=1 out | rank sama; dim non-axis sama | jumlah dim axis output == dim axis input | float16/bfloat16/float32/float64 | mismatch -> `ErrUnsupportedBackend` | multi-output; output contiguous |
+| `where` | 3 | same-shape cond,x,y | same-shape | float16/bfloat16/float32/float64 | shape mismatch -> `ErrUnsupportedBackend` | mask float: `cond!=0 ? x : y` |
+| `gather` | 2 (data,index) | data/index rank sama; dim non-axis sama | shape index | data float16/bfloat16/float32/float64; index int32/int64 | index out-of-bounds -> `ErrOutOfBounds`; shape/dtype mismatch -> `ErrUnsupportedBackend` | index negatif dinormalisasi; bounds dicek |
+| `scatter` | 3 (data,index,src) | rank sama; index/src shape sama; non-axis cocok data | shape data | data/src float16/bfloat16/float32/float64; index int32/int64 | index out-of-bounds -> `ErrOutOfBounds` | output copy data lalu scatter src; index negatif dinormalisasi |
+
+### Keputusan kontrak comparison bool-mask
+
+- Kontrak compute reference saat ini adalah float16/bfloat16/float32/float64. `gt/lt/eq` mengembalikan **mask float 0/1** pada dtype yang sama.
+- Float16/BFloat16 dibaca ke float64, dioperasikan, lalu dibulatkan **round-to-nearest-even** ke dtype storage satu kali per elemen output (akumulasi float64 untuk reduksi dan matmul). SIMD dan OpenBLAS tetap float32/float64 saja. Autograd, NN, dan tensor arithmetic belum menerima Float16/BFloat16.
+- Bool-mask end-to-end baru bisa menjadi kontrak final setelah output bool didukung oleh compute/tensor/autograd/registry/serialization secara konsisten. Sampai saat itu, bool-mask tidak diklaim.
+
 ## Kontrak lintas semua operasi
 
 ### 1. Input dan output
@@ -320,7 +365,7 @@ Ini adalah spesifikasi referensi untuk implementasi Pure Go. Jalur optimasi (SIM
 
 - Bentuk input dan output ditetapkan per operasi di tabel di atas.
 - Bentuk tidak cocok menghasilkan `errs.ErrUnsupportedBackend` (karena `Backend.Supens` dievaluasi sebelum eksekusi dalam `compute.Run`).
-- Tidak ada broadcasting di jalur referensi saat ini.
+- Operasi biner reference (`add,sub,mul,div,max,min,gt,lt,eq`) mendukung broadcasting multidimensi; output harus shape hasil broadcast. Operasi lain mengikuti kontrak shape spesifiknya.
 
 ### 6. Layout
 

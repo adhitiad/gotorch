@@ -9,18 +9,43 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
+// WorkspaceConfig membatasi ukuran workspace secara eksplisit.
+// Nilai nol berarti tanpa batas untuk dimensi tersebut.
+type WorkspaceConfig struct {
+	MaxArenas        int
+	MaxTotalCapacity int64
+}
+
+// Validate menolak konfigurasi negatif.
+func (c WorkspaceConfig) Validate() error {
+	if c.MaxArenas < 0 || c.MaxTotalCapacity < 0 {
+		return fmt.Errorf("%w: workspace limits must be non-negative", errs.ErrInvalidArgument)
+	}
+	return nil
+}
+
 // Workspace mengelola sejumlah arena bernama dengan reset dan penutupan yang
 // deterministik. Reset menolak operasi bila arena mana pun masih memiliki handle hidup.
 type Workspace struct {
 	mu     sync.Mutex
+	cfg    WorkspaceConfig
 	closed bool
 	arenas map[string]*Arena
 	order  []string
 }
 
-// NewWorkspace membuat workspace kosong.
+// NewWorkspace membuat workspace kosong tanpa batas eksplisit.
 func NewWorkspace() *Workspace {
-	return &Workspace{arenas: make(map[string]*Arena)}
+	w, _ := NewWorkspaceWithConfig(WorkspaceConfig{})
+	return w
+}
+
+// NewWorkspaceWithConfig membuat workspace dengan anggaran eksplisit.
+func NewWorkspaceWithConfig(config WorkspaceConfig) (*Workspace, error) {
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+	return &Workspace{cfg: config, arenas: make(map[string]*Arena)}, nil
 }
 
 // Add membuat arena baru dengan nama unik di workspace.
@@ -39,6 +64,18 @@ func (w *Workspace) Add(name string, capacity int64) (*Arena, error) {
 	}
 	if _, exists := w.arenas[name]; exists {
 		return nil, fmt.Errorf("%w: %q", ErrWorkspaceDuplicate, name)
+	}
+	if w.cfg.MaxArenas > 0 && len(w.order) >= w.cfg.MaxArenas {
+		return nil, fmt.Errorf("%w: workspace arena count budget exceeded", ErrMemoryLimit)
+	}
+	total := int64(0)
+	for _, n := range w.order {
+		total += w.arenas[n].Stats().Capacity
+	}
+	if w.cfg.MaxTotalCapacity > 0 {
+		if capacity > w.cfg.MaxTotalCapacity-total {
+			return nil, fmt.Errorf("%w: workspace capacity budget exceeded", ErrMemoryLimit)
+		}
 	}
 	w.arenas[name] = arena
 	w.order = append(w.order, name)

@@ -528,23 +528,51 @@ func TestSubDivNegExpLogBackward(t *testing.T) {
 	}
 }
 
-func TestDivZeroAndLogDomainErrors(t *testing.T) {
+func TestDivZeroAndLogDomainIEEE754(t *testing.T) {
 	tape := NewTape()
 	defer tape.Close()
 	xv, _ := tensor.From([]float64{1, 2}, 2)
-	zv, _ := tensor.From([]float64{1, 0}, 2)
-	nv, _ := tensor.From([]float64{1, -1}, 2)
+	zv, _ := tensor.From([]float64{0, 0}, 2)
+	nv, _ := tensor.From([]float64{1, -1, 0}, 3)
 	defer xv.Close()
 	defer zv.Close()
 	defer nv.Close()
 	x, _ := tape.NewVariable(xv, true)
 	z, _ := tape.NewVariable(zv, true)
 	n, _ := tape.NewVariable(nv, true)
-	if _, err := tape.Div(x, z); err == nil {
-		t.Fatal("expected div by zero error")
+
+	d, err := tape.Div(x, z)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := tape.Log(n); err == nil {
-		t.Fatal("expected log domain error")
+	dVal, err := d.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dVal.Close()
+	dv, err := tensor.Read[float64](dVal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !math.IsInf(dv[0], 1) || !math.IsInf(dv[1], 1) {
+		t.Fatalf("div by zero got=%v", dv)
+	}
+
+	l, err := tape.Log(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lVal, err := l.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lVal.Close()
+	lv, err := tensor.Read[float64](lVal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lv[0] != 0 || !math.IsNaN(lv[1]) || !math.IsInf(lv[2], -1) {
+		t.Fatalf("log domain got=%v", lv)
 	}
 }
 

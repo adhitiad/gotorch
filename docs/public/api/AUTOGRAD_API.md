@@ -9,12 +9,12 @@ This API provides:
 - An append-only reverse-mode graph (Tape) and immutable Variable handles.
 - requiresGrad state for input and derived variables.
 - Reverse-mode vector-Jacobian products, gradient accumulation and ZeroGrad.
-- Built-in differentiable Add, Sub, Mul, Div, Neg, Exp, Log, Sum, Mean, SumAxis, MeanAxis, SumAxes, and MeanAxes for float32/float64.
+- Built-in differentiable Add, Sub, Mul, Div, Neg, Exp, Log, Sum, Mean, SumAxis, MeanAxis, SumAxes, MeanAxes, MatMul, Solve, ReLU, Abs, Sqrt, Sigmoid, Tanh, Max, Min, Gt, Lt, Eq, Concat, Stack, Split, Where, Gather, Scatter, Cholesky, Eigen, LeastSquares, LU, QR, and SVD for float32/float64.
 - Per-Tape custom operation registration with backward and optional forward-mode rules.
 - Forward-mode Jacobian-vector products (JVP).
 - A central finite-difference CheckGradient helper for scalar-valued functions.
 
-This is not yet a full neural-network/training API. Matrix multiplication (except the current rank-2 MatMul primitive), convolution, complex/low-precision gradients, higher-order differentiation, graph compilation and parallel backward scheduling are not part of autograd. The built-in arithmetic is a small Pure Go reference path; the compute layer owns the general CPU kernel registry, dispatch and optimization strategy.
+This is not yet a full neural-network/training API. Batched matrix multiplication, convolution, complex/low-precision gradients, higher-order differentiation, graph compilation and parallel backward scheduling are not part of autograd. The built-in arithmetic is a small Pure Go reference path; the compute layer owns the general CPU kernel registry, dispatch and optimization strategy.
 
 ## Create variables and record operations
 
@@ -55,11 +55,24 @@ This is not yet a full neural-network/training API. Matrix multiplication (excep
  defer gradient.Close
  values, err := tensor.Read[float64](gradient) // [3, 5, 7]
 ```
-Elementwise Add, Sub, Mul, and Div support same-shape operands and multidimensional broadcasting (trailing-dimension alignment; dimensions equal or one of them 1; missing dimensions treated as 1; rank-0 scalars broadcast with any shape). Backward reduces gradients to input shapes by summing over broadcast dimensions (unbroadcast). Neg, Exp, and Log are elementwise unary ops.
+Elementwise Add, Sub, Mul, dan Div mendukung operand same-shape dan broadcasting multidimensi (trailing-dimension alignment; dimensi sama atau salah satu bernilai 1; dimensi yang hilang diperlakukan sebagai 1; skalar rank-0 broadcast dengan shape apa pun). Backward mereduksi gradien ke shape input dengan menjumlahkan dimensi broadcast (unbroadcast). Neg, Exp, dan Log adalah operasi unar elemen-wise.
 
-Reductions: Sum/Mean reduce all elements to a rank-zero scalar. SumAxis/MeanAxis reduce along a single axis; SumAxes/MeanAxes reduce along one or more axes, or all axes when axes is empty/nil. keepDims=true preserves reduced axes as size 1. Mean denominator is the product of reduced axis sizes (count of reduced elements); mean over an empty reduction returns error. Sum over an empty reduction returns 0.
+Reduksi: Sum/Mean mereduksi semua elemen menjadi skalar rank-0. SumAxis/MeanAxis mereduksi sepanjang satu axis; SumAxes/MeanAxes mereduksi sepanjang satu/lebih axis, atau semua axis jika axes kosong/nil. keepDims=true mempertahankan axis tereduksi sebagai ukuran 1. Denominator Mean adalah produk ukuran axis tereduksi; mean atas reduksi kosong mengembalikan error. Sum atas reduksi kosong mengembalikan 0.
 
-These built-in operations support float32 and float64 only. Div returns error on zero denominator; Log returns error on non-positive input; incompatible broadcast shapes or unsupported dtypes return typed errors. There is no implicit dtype conversion.
+Linear solve: Tape.Solve(A, B) menyelesaikan A X = B untuk A rank-2 persegi dan B rank-1 atau rank-2, dengan eliminasi Gaussian partial pivoting. Matriks singular/near-singular ditolak; tidak memakai inverse eksplisit. VJP: dB = A^{-T} G, dA = -(A^{-T} G) X^T; JVP: dX = A^{-1}(dB - dA X).
+
+Faktorisasi: setiap operasi mengembalikan faktor sebagai Variable terpisah dan mendukung VJP serta JVP pada A yang memenuhi syarat diferensiasi:
+
+- `Cholesky(A)` mengembalikan `L` dengan `A = L*L^T` untuk A simetris positif definit. Gradien disimetriskan karena A dianggap simetris.
+- `Eigen(A)` mengembalikan `(values, vectors)` untuk A simetris, dengan nilai eigen menaik. Nilai eigen berulang atau hampir berulang ditolak dengan `errs.ErrInvalidState` karena tidak terdiferensiasi. Vektor eigen memiliki gauge tanda; gradien dihitung pada gauge output aktual.
+- `LeastSquares(A, B)` mengembalikan solusi minimum-norm. Gradien membutuhkan A full column rank; rank-deficient A ditolak saat backward/JVP dengan `errs.ErrInvalidState`.
+- `LU(A)` mengembalikan `(L, U, P)` dengan `P*A = L*U` untuk A persegi non-singular. `P` adalah leaf tanpa gradien karena permutasi piecewise constant.
+- `QR(A)` mengembalikan `(Q, R)` tereduksi. Gradien membutuhkan `m >= n` dan R non-singular; bentuk lain ditolak dengan `errs.ErrUnsupportedOperation`.
+- `SVD(A)` mengembalikan `(U, S, V^T)` tereduksi. Gradien membutuhkan `m >= n`, singular value positif dan tidak berulang; pelanggaran dilaporkan dengan `errs.ErrInvalidState` atau `errs.ErrUnsupportedOperation`.
+
+Faktorisasi dihitung dengan implementasi Pure Go di `src/linalg` dan diverifikasi dengan finite-difference gradcheck serta perbandingan JVP terhadap turunan arah.
+
+Operasi built-in ini mendukung float32 dan float64 saja. Semantik domain float mengikuti IEEE-754 dan selaras dengan compute reference: Div dengan denominator nol menghasilkan Inf/NaN; Log(0) menghasilkan -Inf; Log(nilai negatif) menghasilkan NaN. Shape broadcast yang tidak kompatibel atau dtype tidak didukung mengembalikan error bertipe. Tidak ada konversi dtype implisit.
 ## Tensor and graph ownership
 
 - `Tape.NewVariable` deep-copies its input. Changing or closing the caller's original Tensor cannot change the value saved by the graph.
@@ -144,7 +157,7 @@ The backward rule is mandatory when registering a custom operation. Forward-mode
 
 Tape.JVP(ctx, target, seeds) propagates tangent tensors in graph order and returns an independently owned tangent for target. The seed map may contain leaf or intermediate Variables from the same Tape. Unseeded values contribute zero tangent. If target has no incoming tangent, JVP returns a zero Tensor with target's shape/dtype.
 
-Each operation reached by a non-zero tangent must have a registered Forward rule. The built-in Add, Mul and Sum operations have both VJP and JVP rules.
+Each operation reached by a non-zero tangent must have a registered Forward rule. All built-in dense, reduction, shape/indexing, and `Solve` operations have both VJP and JVP rules; a custom operation may omit `Forward`, in which case JVP returns `errs.ErrUnsupportedOperation`.
 
 ## Finite-difference gradient checking
 
@@ -154,14 +167,34 @@ autograd.CheckGradient compares reverse-mode gradients to central finite differe
 - Absolute/relative tolerances can be supplied in GradientCheckOptions.
 - The default maximum is 256 input elements to bound the number of function evaluations.
 - The result includes per-element analytical/numerical values and maximum errors. A numerical mismatch sets Passed=false; invalid inputs and execution errors return an error.
+- The base scalar and both step evaluations must be finite. A NaN or Inf primal value returns an error wrapping `errs.ErrInvalidArgument` naming the offending element, because central finite differences are undefined on a non-finite or singular stencil. It is not reported as Passed=false, which would incorrectly suggest a gradient-rule bug.
 
 Finite differences are a development/test tool, not a production training primitive. Non-smooth functions and poorly scaled objectives may need explicit step/tolerance settings.
+
+At singular or non-finite points (`div` by zero, `log(0)`, `log(negative)`, `sqrt(negative)`), do not use CheckGradient. Gradients there follow the IEEE-754 evaluation of the derivative formula and are validated with analytic tests instead: for example `d/dx log(x) = 1/x` yields `+Inf` at zero and `-1` at `-1`, while `div` yields `+Inf` for the numerator and `-Inf` for a zero denominator with a positive dividend. The same values apply to JVP rules.
+
+## Higher-order gradients
+
+`Tape.Hessian(ctx, target, wrt)` returns the full Hessian of a rank-zero scalar `target` with respect to `wrt`. `Tape.HessianVectorProduct(ctx, target, wrt, vector)` returns `H*vector` without forming the full Hessian.
+
+The implementation builds a gradient graph (graph-of-backward): every primal node is replayed on the gradient tape (`GraphForward`), then each backward rule runs as tape operations (`GraphBackward`). The gradient is therefore itself differentiable and is validated against analytic Hessians and against finite differences of the first-order gradient. The gradient graph is also checked for first-order parity with ordinary `Backward`.
+
+Supported for higher order: `add`, `sub`, `mul`, `div`, `neg`, `exp`, `log`, `sum`, `mean`, `matmul`, `relu`, `abs`, `sqrt`, `sigmoid`, `tanh`, `sum_axis`, `sum_axes`, `mean_axis`, `mean_axes`, `reshape`, `view` and `transpose`. Any other operation in the differentiated region returns `errs.ErrUnsupportedOperation`; no approximate or silently wrong gradient is produced. Checkpointed nodes are replayed on the gradient tape. `SupportRegistry` reports higher-order support per operation.
 
 ## Concurrency and cancellation
 
 Tensor snapshots are isolated from external mutation. Each Tape protects graph structure and committed gradient state. Backward and JVP execute one at a time per Tape; graph mutation, ZeroGrad and Close return errs.ErrInvalidState while an execution is active. Custom callbacks should honor ctx cancellation and must not call graph mutation methods on the same Tape. Separate Tapes have independent locks and may be used concurrently.
 
+## Semantics (T4.6)
+
+- **View/mutation:** autograd menyimpan snapshot nilai yang di-copy saat `NewVariable`/`Apply`. Mutasi tensor eksternal atau view setelah direkam tidak mengubah nilai node graph. In-place mutation pada tensor yang sudah berpartisipasi di graph bukan kontrak yang didukung; gunakan operasi yang mengembalikan tensor baru.
+- **Detach:** `Variable.Detach()` mengembalikan leaf baru pada Tape yang sama dengan nilai copy dan `requiresGrad=false`; tidak berbagi riwayat graph.
+- **No-grad:** node dengan `requiresGrad=false` tidak mengakumulasi gradien. `ZeroGrad()`/`ZeroGrad(vars...)` membersihkan gradien yang tersimpan.
+- **Graph retention:** Tape menahan nilai node non-checkpoint dan gradien ter-commit sampai `Close()`/`ZeroGrad()` sesuai aturan. `Close()` melepaskan state graph.
+- **Checkpoint recomputation:** node checkpoint dapat melepaskan output forward dan merekomputasi saat backward melalui `Recompute`; backward gagal atomik (gradien ter-commit tidak berubah parsial).
+- **Gather/scatter duplicate index:** backward `gather` mengakumulasi gradien ke semua posisi sumber yang dirujuk index duplikat. Backward `scatter` mengikuti semantik forward last-write-wins: hanya source writer terakhir pada destination yang menerima gradien; writer sebelumnya menerima grad 0; grad data pada destination yang tertimpa menjadi 0.
+
 ## Limitations
 
-This API does not claim broadcast-gradient reductions, matrix multiplication, convolution, batched/parallel backward, checkpointing, graph pruning, higher-order derivatives or low-precision gradients. Built-in differentiable ops are correctness primitives only. The compute layer defines the general CPU operation registry and Pure Go reference kernels, then optional SIMD/BLAS paths.
+This API does not claim higher-order derivatives beyond the documented graph-of-backward scope, complex or low-precision gradients, batched matmul beyond the rank-2 primitive, parallel/batched backward, graph pruning, convolution, or general non-symmetric eigen decomposition. LU with rectangular A, QR with `m < n` or singular R, SVD with `m < n` or repeated/zero singular values, repeated eigenvalues, and rank-deficient least squares are not differentiable and are rejected explicitly. Broadcast gradients, checkpoint recomputation, rank-2 `MatMul`, dense unary/binary/comparison operations, reductions, shape/indexing operations, `Solve`, and the factorization operations listed above are implemented and documented.
 

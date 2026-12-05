@@ -1,6 +1,3 @@
-// Package quantization menyediakan skema kuantisasi, metadata skala/titik-nol,
-// dan kebijakan pembulatan untuk representasi bobot dan aktivasi dalam presisi
-// rendah. Semua konversi bersifat eksplisit: tidak ada konversi tipe diam-diam.
 package quantization
 
 import (
@@ -45,6 +42,45 @@ func (s Scheme) String() string {
 func (s Scheme) Valid() bool {
 	switch s {
 	case SchemeNone, SchemePerTensor, SchemePerChannel, SchemePerBlock:
+		return true
+	}
+	return false
+}
+
+// Granularity adalah alias kontrak untuk granularitas affine quantization.
+type Granularity = Scheme
+
+const (
+	GranularityNone       = SchemeNone
+	GranularityPerTensor  = SchemePerTensor
+	GranularityPerChannel = SchemePerChannel
+	GranularityPerBlock   = SchemePerBlock
+)
+
+// Signedness menyatakan domain integer hasil kuantisasi affine.
+type Signedness uint8
+
+const (
+	// SignednessSigned berarti domain integer bertanda (default).
+	SignednessSigned Signedness = iota
+	// SignednessUnsigned berarti domain integer tak bertanda.
+	SignednessUnsigned
+)
+
+func (s Signedness) String() string {
+	switch s {
+	case SignednessSigned:
+		return "signed"
+	case SignednessUnsigned:
+		return "unsigned"
+	default:
+		return fmt.Sprintf("signedness(%d)", s)
+	}
+}
+
+func (s Signedness) Valid() bool {
+	switch s {
+	case SignednessSigned, SignednessUnsigned:
 		return true
 	}
 	return false
@@ -108,11 +144,11 @@ func (s ScaleZeroPoint) Valid() error {
 	return nil
 }
 
-// QuantParams mengumpulkan parameter kuantisasi lengkap untuk satu tensor:
-// skema, metadata skala/titik-nol per grup, dimensi axis (untuk per_channel),
-// ukuran blok (untuk per_block), dan kebijakan pembulatan.
+// QuantParams mengumpulkan parameter kuantisasi affine lengkap untuk satu tensor:
+// skema/granularitas, metadata skala/titik-nol per grup, dimensi axis (untuk per_channel),
+// ukuran blok (untuk per_block), signedness, dan kebijakan pembulatan.
 type QuantParams struct {
-	// Scheme adalah skema kuantisasi yang digunakan.
+	// Scheme adalah skema/granularitas kuantisasi yang digunakan.
 	Scheme Scheme
 	// Scales berisi skala per grup (saluran atau blok). Kosong berarti satu
 	// skala untuk seluruh tensor (per_tensor) atau tidak ada (none).
@@ -123,6 +159,8 @@ type QuantParams struct {
 	Axis int64
 	// BlockSize adalah ukuran blok (hanya SchemePerBlock).
 	BlockSize int64
+	// Signedness menyatakan domain integer bertanda/tak bertanda.
+	Signedness Signedness
 	// Rounding adalah kebijakan pembulatan. Nilai nol berarti nearest.
 	Rounding RoundingPolicy
 }
@@ -134,6 +172,9 @@ func (p QuantParams) Validate() error {
 	}
 	if !p.Rounding.Valid() {
 		return fmt.Errorf("%w: invalid rounding policy %q", errs.ErrInvalidArgument, p.Rounding)
+	}
+	if !p.Signedness.Valid() {
+		return fmt.Errorf("%w: invalid signedness %q", errs.ErrInvalidArgument, p.Signedness)
 	}
 	switch p.Scheme {
 	case SchemeNone:
@@ -198,3 +239,6 @@ func (p QuantParams) GroupCount(numElements int64) int64 {
 	}
 	return 0
 }
+
+// EffectiveGranularity mengembalikan granularitas affine (alias dari Scheme).
+func (p QuantParams) EffectiveGranularity() Granularity { return p.Scheme }

@@ -178,6 +178,27 @@ func (t *Tensor) writeAll(data []byte) error {
 	return t.writeLogicalBytesLocked(data)
 }
 
+// String mengembalikan diagnostik tensor yang deterministik dan aman dari data.
+// Metode ini tidak mengekspos pointer storage atau nilai elemen tensor.
+func (t *Tensor) String() string {
+	if t == nil {
+		return "Tensor{nil}"
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.closed || nilDependency(t.storage) {
+		return "Tensor{valid=false}"
+	}
+	return fmt.Sprintf(
+		"Tensor{dtype=%s, shape=%v, strides=%v, layout=%s, offset=%d, valid=true}",
+		t.metadata.DType(),
+		t.metadata.Shape().Dims(),
+		t.metadata.Strides(),
+		t.metadata.Layout(),
+		t.offset,
+	)
+}
+
 func nilDependency(value any) bool {
 	if value == nil {
 		return true

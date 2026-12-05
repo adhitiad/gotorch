@@ -36,6 +36,22 @@ func loadOpenBLAS(path string) (*openBLASAPI, error) {
 			return nil, err
 		}
 	}
+	// LAPACK opsional: library tanpa LAPACK tetap boleh dipakai untuk BLAS.
+	for _, symbol := range []struct {
+		name   string
+		target any
+	}{
+		{"sgesv_", &api.sgesv},
+		{"dgesv_", &api.dgesv},
+		{"spotrf_", &api.spotrf},
+		{"dpotrf_", &api.dpotrf},
+		{"sgels_", &api.sgels},
+		{"dgels_", &api.dgels},
+	} {
+		if address, err := purego.Dlsym(handle, symbol.name); err == nil {
+			purego.RegisterFunc(symbol.target, address)
+		}
+	}
 	api.close = func() error { return purego.Dlclose(handle) }
 	return api, nil
 }

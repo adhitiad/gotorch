@@ -149,7 +149,7 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 	}
 
 	// Reference backend covers all declared ops for float32/float64 contiguous.
-	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpSum, OpMean, OpMatMul} {
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin, OpSum, OpMean, OpSumAxes, OpMeanAxes, OpMatMul, OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter} {
 		for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 			entry, ok := m.Lookup(op, dt, tensor.LayoutContiguous, BackendReference)
 			if !ok {

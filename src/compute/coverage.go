@@ -166,8 +166,9 @@ func (m *CoverageMatrixCPU) Entries() []CoverageEntryCPU {
 // DefaultCPUCoverage returns the initial coverage matrix for CPU compute backends.
 //
 // Reference backend: all declared operations at CoverageCPUReference for
-// float32/float64 contiguous. No implicit dtype promotion; integer, complex,
-// float16 and bfloat16 are unsupported.
+// float16/bfloat16/float32/float64 contiguous. Float16/BFloat16 memakai
+// akumulasi float64 dan pembulatan round-to-nearest-even ke dtype storage.
+// No implicit dtype promotion; integer and complex are unsupported.
 //
 // SIMD backend (opt-in, GOEXPERIMENT=simd): contiguous float32/float64
 // add/sub/mul only at CoverageCPUExperimental. Strided layouts, other dtypes
@@ -188,19 +189,20 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 		}
 	}
 
-	refOps := []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpSum, OpMean, OpMatMul}
-	refDtypes := []dtype.DType{dtype.Float32, dtype.Float64}
+	refOps := []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin, OpSum, OpMean, OpSumAxes, OpMeanAxes, OpMatMul, OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter}
+	refDtypes := []dtype.DType{dtype.Float16, dtype.BFloat16, dtype.Float32, dtype.Float64}
 	for _, op := range refOps {
 		for _, dt := range refDtypes {
 			declare(op, dt, tensor.LayoutContiguous, BackendReference, CoverageCPUReference,
-				"pure go scalar reference; deterministic row-major traversal")
+				"pure go scalar reference; strided inputs accepted; contiguous output required; deterministic row-major traversal")
 		}
 	}
 
 	// SIMD: only add/sub/mul, contiguous, float32/float64, experimental.
 	simdOps := []string{OpAdd, OpSub, OpMul}
+	simdDtypes := []dtype.DType{dtype.Float32, dtype.Float64}
 	for _, op := range simdOps {
-		for _, dt := range refDtypes {
+		for _, dt := range simdDtypes {
 			declare(op, dt, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
 				"opt-in GOEXPERIMENT=simd; requires AVX2 (amd64) or ASIMD (arm64); scalar fallback otherwise")
 		}

@@ -63,8 +63,8 @@ func main {
 
 ## Batasan
 
-- Operasi: add, sub, mul, div, neg, exp, log, relu, sum, mean, matmul. Matmul hanya rank-2 contiguous float32/float64 untuk jalur BLAS.
-- Belum ada broadcast, batched matmul, LAPACK solve/dekomposisi, atau aritmetika presisi rendah/kompleks.
+- Operasi: add, sub, mul, div, neg, exp, log, relu, abs, sqrt, sigmoid, tanh, gt, lt, eq, max, min, sum, mean, sum_axes, mean_axes, matmul, concat, stack, split, where, gather, scatter. Matmul di compute adalah rank-2; `linalg.MatMul` juga mendukung batch broadcast.
+- Operasi biner mendukung broadcast. FP16/BF16 hanya didukung backend reference Pure Go; SIMD, BLAS, dan autograd tetap float32/float64. Adapter LAPACK opsional (`LAPACKDense`) menyediakan Solve, Cholesky, dan LeastSquares. Aritmetika kompleks belum memiliki jalur compute.
 
 ## Lihat juga
 
