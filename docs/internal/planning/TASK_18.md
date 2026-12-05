@@ -1,8 +1,8 @@
 # TASK 18 — AI Runtime Integration, Evaluation & Production Qualification
 
-> **Status:** Planned  
-> **Target branch:** main  
-> **Target implementation phase:** P22  
+> **Status:** Planned
+> **Target branch:** main
+> **Target implementation phase:** P22
 > **Dependencies:** TASK_12 benchmark methodology; TASK_13 production hardening; TASK_14 model runtime; TASK_15 memory residency; TASK_16 agent/RAG workflows; TASK_17 inference gateway.
 
 ## 1. Objective

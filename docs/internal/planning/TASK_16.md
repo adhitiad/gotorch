@@ -1,8 +1,8 @@
 # TASK 16 — Agent Workflow & Retrieval-Augmented Generation Engine
 
-> **Status:** Planned  
-> **Target branch:** main  
-> **Target implementation phase:** P20  
+> **Status:** Planned
+> **Target branch:** main
+> **Target implementation phase:** P20
 > **Dependencies:** TASK_6 model/tokenizer workflows; TASK_8 data contracts; TASK_9 inference sessions; TASK_10 extension policy; TASK_13 security; TASK_14 model runtime; TASK_15 memory/residency.
 
 ## 1. Objective

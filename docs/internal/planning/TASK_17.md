@@ -1,8 +1,8 @@
 # TASK 17 — Distributed Inference Gateway & Serving Control Plane
 
-> **Status:** Planned  
-> **Target branch:** main  
-> **Target implementation phase:** P21  
+> **Status:** Planned
+> **Target branch:** main
+> **Target implementation phase:** P21
 > **Dependencies:** TASK_9 serving lifecycle; TASK_10 CLI/registry; TASK_13 security/operations; TASK_14 model runtime; TASK_15 memory/residency; TASK_16 workflow/RAG; existing distributed identity, transport and worker contracts.
 
 ## 1. Objective

@@ -1,8 +1,8 @@
 # TASK 15 — Off-Heap Memory, Mapped Storage & Model Residency
 
-> **Status:** Planned  
-> **Target branch:** main  
-> **Target implementation phase:** P19  
+> **Status:** Planned
+> **Target branch:** main
+> **Target implementation phase:** P19
 > **Dependencies:** TASK_4 tensor/memory semantics; TASK_9 inference lifecycle; TASK_14 model reader/runtime contracts; TASK_13 resource-safety and security policy.
 
 ## 1. Objective

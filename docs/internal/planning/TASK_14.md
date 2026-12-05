@@ -1,8 +1,8 @@
 # TASK 14 — Go-Native Model Runtime & Quantized Artifact Loading
 
-> **Status:** Planned  
-> **Target branch:** main  
-> **Target implementation phase:** P18  
+> **Status:** Planned
+> **Target branch:** main
+> **Target implementation phase:** P18
 > **Dependencies:** TASK_4 tensor/numerical contracts; TASK_5 compiler and execution contracts; TASK_6 model architecture and Transformer workflows; TASK_8 tokenizer/data infrastructure; TASK_9 inference lifecycle; TASK_11 model-format compatibility; TASK_13 security and API governance.
 
 ## 1. Objective

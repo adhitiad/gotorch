@@ -1,6 +1,6 @@
 # GoTorch Engineering Task Plan — P0 to P22
 
-> **This is the canonical phase checklist for humans and coding agents.**  
+> **This is the canonical phase checklist for humans and coding agents.**
 > Root instructions: [`AGENTS.md`](../../../AGENTS.md) · Public architecture: [`ARCHITECTURE.md`](../../public/guides/ARCHITECTURE.md) · Core contracts: [`CORE_CONTRACTS.md`](../../public/guides/CORE_CONTRACTS.md)
 
 - **Repository:** `github.com/adhitiad/gotorch`
@@ -8,6 +8,7 @@
 - **Current published version:** `v1.0.0`
 - **Planning model:** P0–P22 are the canonical implementation phases. TASK_4–TASK_18 are detailed strategic workstreams mapped to those phases.
 - **Current main baseline:** P0–P13 core framework foundations are present in the shipped v1.0.0 tree, with the exact support boundaries documented under `docs/public/`. P14 accelerator contracts and hardware-free parity policies are present. The opt-in GPU implementation is a host-memory reference path; TPU/NPU packages are adapter/placement contracts and do not run physical kernels. Consequently, physical GPU/TPU/NPU execution and promotion to hardware-supported status remain open work. The additional AI Runtime & Orchestration roadmap is planned in P18–P22 / TASK_14–TASK_18; this planning update does not add GGUF execution, quantized ONNX execution, an agent/RAG engine or a production inference gateway.
+- **Current status:** P12-001/P12-002/P12-003/P12-004/P12-005/P12-006/P12-007/P12-008 are implemented and none remain open. P13-001/P13-002/P13-003/P13-004/P13-005/P13-006/P13-007/P13-008/P13-009/P13-010 are implemented and none remain open. P14-001/P14-002/P14-003/P14-004/P14-005/P14-006/P14-007 are implemented and none remain open. P15-001/P15-002/P15-003/P15-004/P15-005/P15-006 remain open. P16-001/P16-002/P16-003/P16-004/P16-005/P16-006 remain open. P17-001/P17-002/P17-003/P17-004/P17-005/P17-006 remain open.
 - **Important:** a release tag, package, interface, mock, reference adapter, capability bit, or passing hardware-free test does not prove production hardware execution. P-phase checkboxes must be backed by source/test evidence and public support documentation.
 
 ---
