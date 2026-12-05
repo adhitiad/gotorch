@@ -62,4 +62,4 @@ Artifact files, conversion outputs, worker metadata and tensor payloads are untr
 
 ## Validation evidence
 
-This ADR records an accepted architectural direction only. It does not claim that Python workflow tooling, Rust workers, cross-language artifact adapters or interoperability benchmarks are implemented. Those capabilities remain planned under P28 / TASK_24 until their tests, conformance evidence and public compatibility matrices are complete.
+This ADR records an architectural decision only. It does not claim that Python workflow tooling, Rust workers, cross-language artifact adapters or interoperability benchmarks are implemented. A capability may be advertised only after the TASK_24 acceptance criteria, conformance evidence and corresponding public compatibility matrices are complete.
