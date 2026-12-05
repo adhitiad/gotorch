@@ -1,6 +1,6 @@
 # GoTorch usage guide - English
 
-This guide covers 34 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 38 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -28,6 +28,7 @@ This guide covers 34 documented packages in `src/`, the root facade and 6 execut
 | [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
 | [`inspect`](inspect.md) | Implemented | `github.com/adhitiad/gotorch/src/inspect` |
 | [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |
+| [`linalg`](linalg.md) | Implemented | `github.com/adhitiad/gotorch/src/linalg` |
 | [`machine`](machine.md) | Implemented | `github.com/adhitiad/gotorch/src/machine` |
 | [`memory`](memory.md) | Implemented | `github.com/adhitiad/gotorch/src/memory` |
 | [`nn`](nn.md) | Implemented | `github.com/adhitiad/gotorch/src/nn` |
@@ -36,10 +37,13 @@ This guide covers 34 documented packages in `src/`, the root facade and 6 execut
 | [`platform`](platform.md) | Implemented | `github.com/adhitiad/gotorch/src/platform` |
 | [`profiler`](profiler.md) | Implemented | `github.com/adhitiad/gotorch/src/profiler` |
 | [`quantization`](quantization.md) | Implemented | `github.com/adhitiad/gotorch/src/quantization` |
+| [`ragged`](ragged.md) | Partial | `github.com/adhitiad/gotorch/src/ragged` |
 | [`registry`](registry.md) | Implemented | `github.com/adhitiad/gotorch/src/registry` |
+| [`rng`](rng.md) | Implemented | `github.com/adhitiad/gotorch/src/rng` |
 | [`runtime`](runtime.md) | Implemented | `github.com/adhitiad/gotorch/src/runtime` |
 | [`scheduler`](scheduler.md) | Implemented | `github.com/adhitiad/gotorch/src/scheduler` |
 | [`shape`](shape.md) | Implemented | `github.com/adhitiad/gotorch/src/shape` |
+| [`sparse`](sparse.md) | Partial | `github.com/adhitiad/gotorch/src/sparse` |
 | [`storage`](storage.md) | Implemented | `github.com/adhitiad/gotorch/src/storage` |
 | [`tensor`](tensor.md) | Implemented | `github.com/adhitiad/gotorch/src/tensor` |
 | [`training`](training.md) | Implemented | `github.com/adhitiad/gotorch/src/training` |

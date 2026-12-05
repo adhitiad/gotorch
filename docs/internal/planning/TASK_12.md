@@ -1,8 +1,8 @@
 # TASK 12 — Competitive Benchmark & Performance Validation
 
-> **Status:** Planned  
-> **Target branch:** `main`  
-> **Related published contracts:** `docs/public/guides/PERFORMANCE_BASELINES.md`, `TESTING_BENCHMARKS.md`, `CPU_COMPUTE.md`, `ACCELERATOR_EVIDENCE.md`, `COMPILER.md`  
+> **Status:** Planned
+> **Target branch:** `main`
+> **Related published contracts:** `docs/public/guides/PERFORMANCE_BASELINES.md`, `TESTING_BENCHMARKS.md`, `CPU_COMPUTE.md`, `ACCELERATOR_EVIDENCE.md`, `COMPILER.md`
 > **Dependencies:** TASK_4–TASK_11 for representative correctness and workflows.
 
 ## 1. Objective
@@ -24,6 +24,7 @@ The main branch already has CPU performance baselines, a collector that records 
 ## 3. Work breakdown
 
 ### T12.0 — Benchmark audit and reproducibility
+
 - [ ] Audit current benchmark packages, scheduled collector, CPU baselines, profiler, and accelerator evidence.
 - [ ] Define benchmark naming, fixture lifecycle, warm-up, repetitions, statistics, and machine metadata.
 - [ ] Ensure fixture construction and model loading costs are measured separately from timed steady-state operations.
@@ -34,6 +35,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** a benchmark can be reproduced on a compatible runner with the same method and produces an environment-tagged artifact.
 
 ### T12.1 — Tensor and CPU kernel microbenchmarks
+
 - [ ] Benchmark elementwise, reductions, matmul, transpose, copy, layout conversion, and allocations.
 - [ ] Compare Pure Go, SIMD experiment, and OpenBLAS only on matching operations.
 - [ ] Measure allocations/op, bytes/op, throughput, scaling, cache effects, and input-size thresholds.
@@ -43,6 +45,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** each result records exact operation support, dtype, layout, size, backend, and configuration.
 
 ### T12.2 — Compiler and execution benchmarks
+
 - [ ] Measure graph construction, inference, validation, pass pipeline, execution-plan creation, memory planning, cache hit/miss, compile time, cold-start, and steady-state execution.
 - [ ] Compare no-opt/reference and optimized graphs.
 - [ ] Measure fusion benefit and overhead for different graph sizes.
@@ -52,6 +55,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** optimization benefit is reported after compile overhead and correctness are accounted for.
 
 ### T12.3 — Training benchmarks
+
 - [ ] Benchmark training step, epoch, time-to-target-metric, samples/tokens per second, memory, and checkpoint overhead.
 - [ ] Use identical model weights, initialization, dataset split, batch size, precision, optimizer, and seeds.
 - [ ] Measure data wait and compute separately.
@@ -61,6 +65,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** training speed comparison is valid only when model quality and convergence are equivalent within declared tolerance.
 
 ### T12.4 — LLM and multimodal inference benchmarks
+
 - [ ] Benchmark model load, prefill, decode, time-to-first-token, tokens/sec, latency percentiles, peak RAM/VRAM, and batch throughput.
 - [ ] Include prompt lengths, generation lengths, concurrency, KV-cache settings, and quantization settings.
 - [ ] Compare quality/perplexity or task metrics when precision/quantization differs.
@@ -70,6 +75,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** serving results include load/preprocess/runtime/queue breakdowns and quality/precision annotations.
 
 ### T12.5 — External framework comparison
+
 - [ ] Build isolated reference harness for PyTorch eager and `torch.compile` versions.
 - [ ] Pin PyTorch, CUDA/CPU libraries, drivers, Python dependencies, and model revisions.
 - [ ] Use equivalent operator/model implementations, not dissimilar workloads.
@@ -81,6 +87,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** no public comparative chart is published unless scripts, configs, raw data, and correctness checks are available.
 
 ### T12.6 — Performance regression policy
+
 - [ ] Establish target-specific baseline and variance bands.
 - [ ] Use stable benchmark runners/artifacts.
 - [ ] Separate hard correctness gates from noisy performance signals.
@@ -91,6 +98,7 @@ The main branch already has CPU performance baselines, a collector that records 
 **Acceptance:** regressions are traceable and gates do not fail unpredictably due to noisy hosts.
 
 ### T12.7 — Reporting and public evidence
+
 - [ ] Publish benchmark methodology and exact support matrix.
 - [ ] Include environment, versions, device, driver, threads, dtype, precision, batch, sequence length, and build flags.
 - [ ] Generate Markdown and machine-readable JSON reports.
@@ -114,14 +122,14 @@ TASK_12 consumes verified operator/model workflows from TASK_4–TASK_11. It fee
 
 ## 6. Progress
 
-| Area | Main baseline | Required gap closure |
-|---|---|---|
-| CPU baselines | Existing target-tagged measurements | Extend workloads and kernel comparisons |
-| Compile benchmarks | Existing compile/execution measurements | Full optimized-vs-reference graph tests |
-| Model/training | Partial benchmark coverage | Time-to-quality and end-to-end runs |
-| LLM serving | Not broad enough | Prefill/decode/TTFT/concurrency matrix |
-| Distributed | Contract/control-plane data | Real multi-process/multi-host scaling |
-| PyTorch comparison | Not assumed complete | Isolated, fair eager/compile harness |
-| Regression automation | Scheduled baseline collector | Threshold, artifact, reporting workflow |
+| Area                  | Main baseline                           | Required gap closure                    |
+| --------------------- | --------------------------------------- | --------------------------------------- |
+| CPU baselines         | Existing target-tagged measurements     | Extend workloads and kernel comparisons |
+| Compile benchmarks    | Existing compile/execution measurements | Full optimized-vs-reference graph tests |
+| Model/training        | Partial benchmark coverage              | Time-to-quality and end-to-end runs     |
+| LLM serving           | Not broad enough                        | Prefill/decode/TTFT/concurrency matrix  |
+| Distributed           | Contract/control-plane data             | Real multi-process/multi-host scaling   |
+| PyTorch comparison    | Not assumed complete                    | Isolated, fair eager/compile harness    |
+| Regression automation | Scheduled baseline collector            | Threshold, artifact, reporting workflow |
 
 **Guardrail:** benchmark numbers are observations on a specific host, not universal speed guarantees or proof that GoTorch is better than PyTorch as a whole.

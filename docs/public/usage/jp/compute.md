@@ -56,7 +56,7 @@ func main {
 
 - `Run` と `Registry.Execute` は `context.Context` を受け取り、安全な境界でキャンセルを尊重します。
 - `Invocation` は `Argument`（メタデータ + ストレージ + オフセット）を借用します。バックエンドは `Execute` が返った後にそれを保持してはなりません。
-- `Registry` は決定論的な登録順で最初に互換性のあるバックエンドを選択します。`Close` はディスパッチを停止し、オプションのバックエンドを閉じます。
+- `Registry` は決定論的な優先順位順で最初に互換性のあるバックエンドを選択します（明示的なカーネル優先順位、同順位は登録順で決定）。`Close` はディスパッチを停止し、オプションのバックエンドを閉じます。
 - SIMD は対応するビルドで `GOEXPERIMENT=simd` により有効化されます。AMD64 は AVX2、ARM64 は ASIMD が必要です。スカラーフォールバックは必須です。
 - OpenBLAS はオプトインです。ビルドタグ `gotorch_blas` と、正しいライブラリパスを含む `GOTORCH_OPENBLAS_LIBRARY` が必要です。
 - `ExecutionPolicy` は BLAS スレッド数を `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` に制限し、プロセスの `GOMAXPROCS` を変更しません。

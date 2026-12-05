@@ -29,12 +29,18 @@ func (k BackendKind) Valid() bool { return k >= BackendReference && k <= maxBack
 // KernelSpec describes the operation and its primary compute dtype/layout. The backend
 // inspects Invocation for operation-specific operand signatures.
 // Axes/KeepDims dipakai oleh operasi reduksi axis-aware.
+// Stride/Padding/Dilation/Groups dipakai oleh conv2d; nilai nil/0 berarti
+// default per-op (stride [1,1], padding [0,0], dilation [1,1], groups 1).
 type KernelSpec struct {
 	Operation string
 	DType     dtype.DType
 	Layout    tensor.Layout
 	Axes      []int
 	KeepDims  bool
+	Stride    []int
+	Padding   []int
+	Dilation  []int
+	Groups    int
 }
 
 // Validate checks a kernel specification before dispatch.

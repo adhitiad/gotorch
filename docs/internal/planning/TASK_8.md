@@ -1,8 +1,8 @@
 # TASK 8 — Data Engine & Dataset Infrastructure
 
-> **Status:** Planned  
-> **Target branch:** `main`  
-> **Related published contracts:** `docs/public/api/DATA_ENGINE.md`, `docs/public/guides/DISTRIBUTED.md`, `KNOWN_LIMITATIONS.md`  
+> **Status:** Planned
+> **Target branch:** `main`
+> **Related published contracts:** `docs/public/api/DATA_ENGINE.md`, `docs/public/guides/DISTRIBUTED.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** TASK_4 tensor/ragged semantics; TASK_6 tokenizer and modality schemas; TASK_7 training consumption patterns.
 
 ## 1. Objective
@@ -23,6 +23,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 ## 3. Work breakdown
 
 ### T8.0 — Data engine audit
+
 - [ ] Audit `src/data`, sampler, batcher, collate, transforms, streaming sources, tokenizer adapters, checkpoint integration, and tests.
 - [ ] Inventory implemented formats: in-memory, JSONL/NDJSON, CSV, and other adapters only when code/tests confirm them.
 - [ ] Record loader throughput, queue depth, memory, allocations, and cancellation behavior.
@@ -31,6 +32,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** current implemented contracts and limitations are accurate and measurable.
 
 ### T8.1 — Dataset abstraction and composition
+
 - [ ] Define finite random-access, streaming/iterable, map-style, and shard-aware dataset contracts as distinct interfaces.
 - [ ] Add dataset composition: concat, subset, filter, map, interleave, and bounded repeat.
 - [ ] Define length-known versus unknown-length sources.
@@ -41,6 +43,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** dataset composition preserves order/identity where promised and supports bounded lazy execution.
 
 ### T8.2 — DataLoader and prefetch robustness
+
 - [ ] Audit bounded worker/queue implementation and cancellation on early consumer exit.
 - [ ] Add backpressure and clear shutdown semantics.
 - [ ] Add worker panic isolation only where it can be recovered safely and diagnosed.
@@ -52,6 +55,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** no goroutine/channel leak; workers and queues are bounded; results obey the selected ordering policy.
 
 ### T8.3 — Streaming formats and storage adapters
+
 - [ ] Harden JSONL/NDJSON and CSV against oversized records, malformed fields, invalid encodings, and cancellation.
 - [ ] Evaluate Parquet, Arrow, record batches, and memory-mapped sources through optional Go adapters.
 - [ ] Define schema registry and versioning for dataset fields.
@@ -62,6 +66,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** every format has bounded reader/writer tests, malformed-input coverage, and explicit dependency/license review.
 
 ### T8.4 — Collation, padding, and variable-length batches
+
 - [ ] Define tensor-aware collate contracts for numeric, text, image, audio, and multimodal samples.
 - [ ] Add padding/truncation and masks with explicit left/right policy.
 - [ ] Integrate TASK_4 ragged/nested representations where avoiding padding is beneficial.
@@ -72,6 +77,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** collated batches preserve sample identity and produce tensors that satisfy TASK_4/TASK_6 shape contracts.
 
 ### T8.5 — Sampling and distributed sharding
+
 - [ ] Extend deterministic sampler seed/epoch state and checkpoint restore.
 - [ ] Implement weighted sampling, replacement/no-replacement, bucket sampling, and distributed partitioning as needed.
 - [ ] Define exactly-once/at-least-once semantics for streaming sources.
@@ -82,6 +88,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** a resumed epoch reproduces the same sample order and distributed shards are disjoint/complete according to the declared strategy.
 
 ### T8.6 — Transform pipeline and caching
+
 - [ ] Define transform schema, deterministic/random behavior, and versioning.
 - [ ] Add bounded transform concurrency and cancellation.
 - [ ] Add memory/disk cache abstraction with size limits, TTL/invalidation, and integrity metadata.
@@ -92,6 +99,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** cache cannot serve stale or incompatible results; resource limits and invalidation are tested.
 
 ### T8.7 — Tokenizer and modality integration
+
 - [ ] Integrate tokenizer outputs with stable text, token IDs, attention masks, and sequence lengths.
 - [ ] Add image decode/resize/crop/normalize adapters.
 - [ ] Add audio decode/resample/segment/feature adapters.
@@ -103,6 +111,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** each modality has bounded, deterministic preprocessing fixtures and end-to-end batch examples.
 
 ### T8.8 — Dataset registry, manifests, and security
+
 - [ ] Define versioned dataset manifests with source, split, schema, encoding, shard layout, checksums, and licensing metadata.
 - [ ] Add local dataset catalog and optional Hub/object-store adapters.
 - [ ] Define artifact provenance and trust policy separately from checksums.
@@ -113,6 +122,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 **Acceptance:** datasets can be identified, validated, and reused reproducibly; unsafe or unbounded inputs are rejected.
 
 ### T8.9 — Performance and documentation
+
 - [ ] Benchmark records/sec, samples/sec, tokens/sec, wait time, transforms/sec, allocations, cache hit rate, and peak memory.
 - [ ] Profile worker scaling and queue depth.
 - [ ] Add stress tests for large records, slow storage, cancellation, and concurrent consumers.
@@ -135,14 +145,14 @@ TASK_8 depends on TASK_4 tensor/ragged contracts and TASK_6 tokenizer/modality s
 
 ## 6. Progress
 
-| Area | Main baseline | Required gap closure |
-|---|---|---|
-| Dataset/Sample | Implemented contract slice | Composition, identity, streaming semantics |
-| Samplers/Batcher | Implemented | Epoch state and broader sampling |
-| DataLoader/prefetch | Implemented bounded contract | Backpressure/early close/stress proof |
-| JSONL/CSV | Streaming adapters | Hardening and schema/format expansion |
-| Distributed data | Partial | Deterministic sharding/resume |
-| Multimodal data | Limited | Tokenizer/image/audio/video pipelines |
-| Cache/registry | Partial or absent by feature | Bounded reproducible artifacts |
+| Area                | Main baseline                | Required gap closure                       |
+| ------------------- | ---------------------------- | ------------------------------------------ |
+| Dataset/Sample      | Implemented contract slice   | Composition, identity, streaming semantics |
+| Samplers/Batcher    | Implemented                  | Epoch state and broader sampling           |
+| DataLoader/prefetch | Implemented bounded contract | Backpressure/early close/stress proof      |
+| JSONL/CSV           | Streaming adapters           | Hardening and schema/format expansion      |
+| Distributed data    | Partial                      | Deterministic sharding/resume              |
+| Multimodal data     | Limited                      | Tokenizer/image/audio/video pipelines      |
+| Cache/registry      | Partial or absent by feature | Bounded reproducible artifacts             |
 
 **Guardrail:** a parser or a DataLoader interface is not evidence of a scalable, multimodal training-data platform.

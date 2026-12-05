@@ -56,7 +56,7 @@ func main {
 
 - `Run` dan `Registry.Execute` menerima `context.Context` dan menghormati pembatalan di batas aman.
 - `Invocation` meminjam `Argument` (metadata + storage + offset); backend tidak boleh menyimpannya setelah `Execute` kembali.
-- `Registry` memilih backend pertama yang kompatibel dalam urutan pendaftaran yang deterministik; `Close` menghentikan dispatch dan menutup backend opsional.
+- `Registry` memilih backend pertama yang kompatibel dalam urutan precedence yang deterministik (precedence kernel eksplisit, urutan pendaftaran memecahkan seri); `Close` menghentikan dispatch dan menutup backend opsional.
 - SIMD diaktifkan lewat `GOEXPERIMENT=simd` pada build yang mendukungnya; AMD64 memerlukan AVX2, ARM64 memerlukan ASIMD. Fallback scalar wajib.
 - OpenBLAS bersifat opt-in: tag build `gotorch_blas` dan `GOTORCH_OPENBLAS_LIBRARY` berisi path pustaka yang tepat.
 - `ExecutionPolicy` membatasi thread BLAS dengan `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` dan tidak mengubah `GOMAXPROCS` proses.

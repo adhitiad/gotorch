@@ -9,8 +9,10 @@ import (
 	"math"
 	"sort"
 
+	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // ValuePlan describes the memory plan for a single value.
@@ -18,16 +20,26 @@ type ValuePlan struct {
 	ID          ValueID
 	DType       dtype.DType
 	Shape       []int64
+	Layout      tensor.Layout
 	ElementSize int64
-	Numel       int64
-	Bytes       int64
-	Producer    NodeID
-	Consumers   []NodeID
-	IsOutput    bool
-	RefCount    int
-	AllocatorID int64
-	ReuseFrom   ValueID
-	LiveRange   [2]int64 // [firstUse, lastUse] step indices
+	// Alignment adalah alignment elemen yang dibutuhkan penyimpanan value
+	// ini (ukuran dtype). Slot hanya dapat dipakai ulang bila alignment
+	// slotnya minimal sebesar ini.
+	Alignment int64
+	Numel     int64
+	Bytes     int64
+	// WorkspaceBytes adalah workspace kernel dari step producer value ini
+	// (nol untuk input eksternal). Slot hanya dapat dipakai ulang bila
+	// kapasitas workspace slotnya minimal sebesar ini.
+	WorkspaceBytes int64
+	Device         accelerator.Device
+	Producer       NodeID
+	Consumers      []NodeID
+	IsOutput       bool
+	RefCount       int
+	AllocatorID    int64
+	ReuseFrom      ValueID
+	LiveRange      [2]int64 // [firstUse, lastUse] step indices
 	// AliasConstraint marks values that must not be reused or overwritten by
 	// compiler-owned storage while live (views, shared tensors, externally
 	// owned memory). Values with a producer that set this flag keep the
@@ -45,18 +57,24 @@ type MemoryPlan struct {
 	totalBytes    int64
 	peakBytes     int64
 	maxAllocators int
+	budgetBytes   int64
 }
 
-// memSlot is a compiler allocator slot. A slot may be reused once its previous
-// value is no longer live (lastUse < next value's firstUse) and the slot
-// capacity covers the new value's byte size. Alias-constrained values never
-// reuse a slot (reusable stays false).
-type memSlot struct {
-	allocatorID int64
-	capacity    int64
-	lastUse     int64
-	reusable    bool
-	lastValue   ValueID
+// NewMemoryPlanWithBudget builds a memory plan with an explicit peak-memory
+// budget in bytes (zero means unlimited). When the planned peak exceeds the
+// budget, planning fails with an explicit error instead of silently
+// producing a plan the caller cannot allocate.
+func NewMemoryPlanWithBudget(g *Graph, plan *ExecutionPlan, budgetBytes int64) (*MemoryPlan, error) {
+	if budgetBytes < 0 {
+		return nil, fmt.Errorf("%w: memory budget %d must not be negative", errs.ErrInvalidArgument, budgetBytes)
+	}
+	return newMemoryPlan(g, plan, budgetBytes)
+}
+
+// NewMemoryPlan builds a memory plan without a peak-memory budget. See
+// NewMemoryPlanWithBudget for the budgeted variant.
+func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
+	return newMemoryPlan(g, plan, 0)
 }
 
 // NewMemoryPlan builds a memory plan from an execution plan. It assigns each
@@ -80,10 +98,11 @@ type memSlot struct {
 // Postcondition on errors:
 //   - An execution plan built from a different graph is rejected.
 //   - Aggregate byte accounting that overflows int64 is rejected.
+//   - A planned peak above a positive budgetBytes is rejected explicitly.
 //
 // Invariant:
 //   - No tensor data is read or leaked.
-func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
+func newMemoryPlan(g *Graph, plan *ExecutionPlan, budgetBytes int64) (*MemoryPlan, error) {
 	if g == nil {
 		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
 	}
@@ -97,6 +116,10 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 		return nil, err
 	}
 	steps := plan.Steps()
+	workspaceByStep := make(map[NodeID]int64, len(steps))
+	for _, step := range steps {
+		workspaceByStep[step.ID] = step.Metadata.WorkspaceBytes
+	}
 
 	values := make(map[ValueID]*ValuePlan, len(g.Values()))
 	var valueOrder []ValueID
@@ -125,9 +148,13 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 			ID:              v.ID,
 			DType:           v.DType,
 			Shape:           append([]int64(nil), v.Shape...),
+			Layout:          v.EffectiveLayout(),
 			ElementSize:     elemSize,
+			Alignment:       elemSize,
 			Numel:           numel,
 			Bytes:           bytes,
+			WorkspaceBytes:  workspaceByStep[producer],
+			Device:          v.Device,
 			Producer:        producer,
 			Consumers:       nil,
 			IsOutput:        false,
@@ -238,6 +265,10 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 		}
 		return order[i] < order[j]
 	})
+	stepIndexByID := make(map[NodeID]int, len(steps))
+	for i, step := range steps {
+		stepIndexByID[step.ID] = i
+	}
 	slots := make([]*memSlot, 0, len(order))
 	for _, id := range order {
 		vi := values[id]
@@ -245,12 +276,26 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 			continue
 		}
 		var reused *memSlot
-		if !vi.AliasConstraint {
+		if !vi.AliasConstraint && !vi.IsOutput {
+			producerIdx, hasProducer := stepIndexByID[vi.Producer]
 			for _, slot := range slots {
-				if slot.reusable && slot.lastUse < vi.LiveRange[0] && slot.capacity >= vi.Bytes {
-					reused = slot
-					break
+				if !slot.reusable || slot.lastUse >= vi.LiveRange[0] || slot.capacity < vi.Bytes {
+					continue
 				}
+				if slot.dtype != vi.DType || slot.layout != vi.Layout || slot.alignment < vi.Alignment || slot.workspace < vi.WorkspaceBytes {
+					continue
+				}
+				if !slot.device.Equal(vi.Device) {
+					continue
+				}
+				// Reuse wajib aman di bawah urutan dependensi, bukan hanya
+				// urutan indeks plan: consumer terakhir value lama harus
+				// menjadi leluhur producer value baru.
+				if !hasProducer || !stepDependsOn(steps, stepIndexByID, producerIdx, int(slot.lastUse)) {
+					continue
+				}
+				reused = slot
+				break
 			}
 		}
 		if reused != nil {
@@ -266,8 +311,13 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 			allocatorID: assigned,
 			capacity:    vi.Bytes,
 			lastUse:     vi.LiveRange[1],
-			reusable:    !vi.AliasConstraint,
+			reusable:    !vi.AliasConstraint && !vi.IsOutput,
 			lastValue:   vi.ID,
+			dtype:       vi.DType,
+			layout:      vi.Layout,
+			device:      vi.Device,
+			alignment:   vi.Alignment,
+			workspace:   vi.WorkspaceBytes,
 		})
 		vi.AllocatorID = assigned
 	}
@@ -288,6 +338,9 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if budgetBytes > 0 && peak > budgetBytes {
+		return nil, fmt.Errorf("%w: peak memory %d bytes exceeds budget %d bytes", errs.ErrInvalidArgument, peak, budgetBytes)
+	}
 
 	return &MemoryPlan{
 		graphID:       g.GraphID(),
@@ -297,7 +350,35 @@ func NewMemoryPlan(g *Graph, plan *ExecutionPlan) (*MemoryPlan, error) {
 		totalBytes:    total,
 		peakBytes:     peak,
 		maxAllocators: int(maxAlloc),
+		budgetBytes:   budgetBytes,
 	}, nil
+}
+
+// BudgetBytes mengembalikan budget peak-memory plan (nol bila tak terbatas).
+func (p *MemoryPlan) BudgetBytes() int64 {
+	if p == nil {
+		return 0
+	}
+	return p.budgetBytes
+}
+
+// ReleaseAfter mengembalikan step yang penyelesaiannya menandai akhir
+// masa hidup value: consumer terakhirnya (atau producernya bila tak ada
+// consumer). Slot value hanya boleh ditulis ulang setelah step ini selesai;
+// pada eksekusi saat ini penyelesaian backend adalah kembalinya Execute.
+func (p *MemoryPlan) ReleaseAfter(id ValueID) (NodeID, bool) {
+	if p == nil || p.values == nil {
+		return 0, false
+	}
+	vi, ok := p.values[id]
+	if !ok || vi == nil || vi.LiveRange[0] == -1 {
+		return 0, false
+	}
+	idx := vi.LiveRange[1]
+	if idx < 0 || idx >= int64(len(p.steps)) {
+		return 0, false
+	}
+	return p.steps[idx].ID, true
 }
 
 // computePeakBytes sums the byte sizes of simultaneously live values and

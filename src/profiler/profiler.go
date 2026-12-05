@@ -136,6 +136,11 @@ func backendName(kind int) string {
 		return "simd"
 	case 3:
 		return "blas"
+	case 4:
+		// BackendKind GPU hanya terdefinisi pada build gotorch_gpu
+		// (compute.BackendGPU = BackendBLAS + 1); int literal tetap benar
+		// pada build tanpa tag tersebut.
+		return "gpu"
 	default:
 		return "invalid"
 	}

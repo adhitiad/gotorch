@@ -1,8 +1,8 @@
 # TASK 13 — Production Hardening, Governance & Release
 
-> **Status:** Planned  
-> **Target branch:** `main`  
-> **Related published contracts:** `docs/public/guides/API_STABILITY.md`, `SUPPORT_POLICY.md`, `SUPPLY_CHAIN.md`, `SECURITY.md`, `SECURITY_REVIEW.md`, `RELEASE_ENGINEERING.md`, `KNOWN_LIMITATIONS.md`  
+> **Status:** Planned
+> **Target branch:** `main`
+> **Related published contracts:** `docs/public/guides/API_STABILITY.md`, `SUPPORT_POLICY.md`, `SUPPLY_CHAIN.md`, `SECURITY.md`, `SECURITY_REVIEW.md`, `RELEASE_ENGINEERING.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** all workstreams that introduce runtime, artifact, compiler, model, distributed, or public API behavior.
 
 ## 1. Objective
@@ -23,6 +23,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 ## 3. Work breakdown
 
 ### T13.0 — Production baseline audit
+
 - [ ] Audit main CI, release scripts, support policy, SemVer, changelog, checksum, dependency/license inventory, supply-chain policy, security review, fuzzing, stress tests, and current known limitations.
 - [ ] Map all current feature claims to evidence and compatibility class.
 - [ ] Identify critical/high security, reliability, data-integrity, and release blockers.
@@ -32,6 +33,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** release readiness report references exact source/docs/workflow evidence and records unresolved risk.
 
 ### T13.1 — Security engineering
+
 - [ ] Maintain threat models for model files, checkpoints, datasets, graph definitions, extension packages, CLI inputs, and remote workers.
 - [ ] Enforce bounded allocation, path validation, decompression limits, parser depth/record limits, timeouts, and concurrency limits.
 - [ ] Audit transport authentication, secret handling, logs, telemetry, and remote control endpoints.
@@ -43,6 +45,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** critical/high findings have remediation or documented risk acceptance; tests cover previously reported issues.
 
 ### T13.2 — Reliability and resource safety
+
 - [ ] Run native platform tests, race checks, stress suites, and long-duration workloads.
 - [ ] Test goroutine, file descriptor, memory, buffer, connection, and cache cleanup.
 - [ ] Test cancellation, shutdown, partial failure, corrupted state, disk-full, and OOM-budget paths.
@@ -53,6 +56,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** release-critical resource leaks and unbounded work are resolved or blocked from supported status.
 
 ### T13.3 — API and format governance
+
 - [ ] Enforce published SemVer rules for exported API, CLI, extension descriptors, serialization, checkpoints, and compatibility matrices.
 - [ ] Require ADR for fundamental cross-package contracts.
 - [ ] Require deprecation period and migration guide for supported APIs.
@@ -63,6 +67,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** changes declare compatibility class and version impact; breaking changes cannot silently enter a patch release.
 
 ### T13.4 — Supply chain and release provenance
+
 - [ ] Audit dependencies, checksums, licenses, toolchain pinning, and build scripts.
 - [ ] Generate SBOM for module/build artifacts where supported by the release environment.
 - [ ] Evaluate artifact provenance/attestation and release signing without weakening reproducibility.
@@ -74,6 +79,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** each tag has exact commit identity, reproducible build metadata, checksum, and successful required verification.
 
 ### T13.5 — Platform and backend support policy
+
 - [ ] Maintain Windows AMD64 primary and Linux AMD64/Linux ARM64 compatibility commitments.
 - [ ] Keep CGO-free core build verified.
 - [ ] List opt-in build tags, native library versions, and experimental backend limits.
@@ -84,6 +90,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** support matrix agrees with build tags, native CI, published evidence, and known limitations.
 
 ### T13.6 — Governance and contributor operations
+
 - [ ] Keep CONTRIBUTING, Code of Conduct, issue forms, pull request template, CODEOWNERS, and project tracking consistent.
 - [ ] Define maintainer responsibilities, review requirements, release approval, and escalation.
 - [ ] Define ownership for core tensor, numerical, compiler, model, data, runtime, security, and backend areas.
@@ -94,6 +101,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** contributor policies are actionable, non-contradictory, and match repository automation.
 
 ### T13.7 — Observability and operational readiness
+
 - [ ] Define safe structured log fields and correlation IDs.
 - [ ] Expose runtime health, memory, concurrency, backend dispatch, and failure metrics.
 - [ ] Define diagnostic retention and data redaction.
@@ -103,6 +111,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 **Acceptance:** maintainers can diagnose failures without collecting sensitive tensor/model/request payloads.
 
 ### T13.8 — Release gate and final review
+
 - [ ] Verify `gofmt`, `go test ./...`, `go vet ./...`, race tests on Linux, examples, build tags, CGO-free builds, and native platform matrix.
 - [ ] Run relevant fuzz, stress, security, benchmark, and compatibility checks.
 - [ ] Verify `gotorch.Version`, tag, changelog section, release manifest, and module path.
@@ -127,14 +136,14 @@ TASK_13 spans TASK_4–TASK_12. Each workstream must feed its own test, benchmar
 
 ## 6. Progress
 
-| Area | Main baseline | Required gap closure |
-|---|---|---|
-| SemVer/API stability | Published policy | Enforce across new APIs/formats |
-| Security review | Existing model/distributed reviews | Continuous threat and regression process |
-| Fuzz/stress | Existing tests and evidence | Expand to new formats/runtime paths |
-| Platform CI | Windows AMD64, Linux AMD64, Linux ARM64 | Keep matrix current and release-gated |
-| Supply chain/release | Scripts, checksums, changelog | SBOM/provenance and governance verification |
-| Governance | Existing contributor/repo policies | Clear ownership and review enforcement |
-| Known limitations | Published page | Continuous synchronization with implementation |
+| Area                 | Main baseline                           | Required gap closure                           |
+| -------------------- | --------------------------------------- | ---------------------------------------------- |
+| SemVer/API stability | Published policy                        | Enforce across new APIs/formats                |
+| Security review      | Existing model/distributed reviews      | Continuous threat and regression process       |
+| Fuzz/stress          | Existing tests and evidence             | Expand to new formats/runtime paths            |
+| Platform CI          | Windows AMD64, Linux AMD64, Linux ARM64 | Keep matrix current and release-gated          |
+| Supply chain/release | Scripts, checksums, changelog           | SBOM/provenance and governance verification    |
+| Governance           | Existing contributor/repo policies      | Clear ownership and review enforcement         |
+| Known limitations    | Published page                          | Continuous synchronization with implementation |
 
 **Guardrail:** a successful release workflow is necessary but does not prove that every experimental subsystem is production-capable.

@@ -6,6 +6,7 @@ package compiler
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -56,7 +57,9 @@ const (
 	FusionKindUnknown
 )
 
-// FusionKindOf returns the fusion classification for an operator.
+// FusionKindOf returns the fusion classification for an operator. Nama op
+// reduksi/transpose dari kontrak compute diklasifikasikan eksplisit sebagai
+// boundary agar tidak pernah dianggap bebas untuk difusi.
 func FusionKindOf(op OpType) FusionKind {
 	switch op {
 	case OpAdd, OpMul:
@@ -65,8 +68,10 @@ func FusionKindOf(op OpType) FusionKind {
 		return FusionKindActivation
 	case OpMatMul:
 		return FusionKindLinear
-	case OpOutput, OpPlaceholder, OpConstant:
-		return FusionKindUnknown
+	case OpType("sum"), OpType("mean"), OpType("sum_axes"), OpType("mean_axes"):
+		return FusionKindReduction
+	case OpType("transpose"), OpType("reshape"):
+		return FusionKindTranspose
 	default:
 		return FusionKindUnknown
 	}
@@ -75,107 +80,61 @@ func FusionKindOf(op OpType) FusionKind {
 // IsFusionBoundary reports whether op is an op that must not be fused across.
 // Reduction, transpose, memory alias, and synchronization ops are boundaries:
 // their semantics depend on full tensor layout or cross-element communication,
-// so fusing them with adjacent ops would change observable behavior.
+// so fusing them with adjacent ops would change observable behavior. Hanya
+// op elementwise/aktivasi/linear yang diketahui yang bukan boundary; semua
+// op lain (termasuk marker, op tak dikenal, dan op reduksi/transpose) adalah
+// boundary secara default-deny sampai implementasi terspesialisasi yang
+// legal ada.
 func IsFusionBoundary(op OpType) bool {
+	switch FusionKindOf(op) {
+	case FusionKindReduction, FusionKindTranspose, FusionKindSync:
+		return true
+	}
 	switch op {
-	case OpRelu:
-		return false
-	case OpMatMul:
-		return false
-	case OpAdd, OpMul:
+	case OpAdd, OpMul, OpRelu, OpMatMul:
 		return false
 	default:
 		return true
 	}
 }
 
-// CanFuse reports whether op2 can be fused immediately after op1.
-// Legal fusion rules:
-//   - Add + Relu: relu(a + b) — output of Add is only consumed by Relu
-//   - Mul + Add: (a * b) + c — output of Mul is only consumed by Add
-//   - Add + Add: (a + b) + c — output of first Add is only consumed by second Add
-//   - Mul + Mul: (a * b) * c — output of first Mul is only consumed by second Mul
-//   - MatMul + Relu: relu(a @ b) — activation after linear
-//
-// Fusion never crosses a fusion boundary (reduction, transpose, sync).
+// CanFuse reports whether op2 can be fused immediately after op1. Pasangan
+// legal didefinisikan oleh pattern registry bawaan (lihat
+// DefaultFusionPatterns); fusion tidak pernah melintasi boundary
+// (reduksi, transpose, sinkronisasi).
 func CanFuse(op1, op2 OpType) bool {
 	if IsFusionBoundary(op1) || IsFusionBoundary(op2) {
 		return false
 	}
-	switch op1 {
-	case OpAdd:
-		return op2 == OpRelu || op2 == OpAdd || op2 == OpMul
-	case OpMul:
-		return op2 == OpAdd || op2 == OpMul
-	case OpMatMul:
-		return op2 == OpRelu
-	case OpRelu, OpOutput, OpPlaceholder, OpConstant:
-		return false
-	default:
-		return false
-	}
+	_, ok := LookupFusionPattern(op1, op2)
+	return ok
 }
 
 // CanFuseNode reports whether node2 can be fused immediately after node1.
-// A fusion is legal only if:
-//   - CanFuse(op1, op2) returns true
-//   - Neither node has side effects
-//   - The output of node1 is consumed only by node2
-//   - node1 and node2 have compatible dtypes
+// Legalitas dievaluasi penuh oleh CheckFusionLegality: struktur, pola
+// terdaftar, fan-out tunggal, tidak ada side-effect/mutation/alias pada
+// nilai internal, kompatibilitas dtype dan shape yang diketahui, layout
+// contiguous, tidak melintasi boundary sinkronisasi, dan kapabilitas
+// backend referensi untuk dekomposisi pola.
 func CanFuseNode(g *Graph, n1, n2 *Node) bool {
-	if g == nil || n1 == nil || n2 == nil {
-		return false
-	}
-	// Both nodes must belong to this graph and have the single-output shape
-	// fusion assumes. Foreign or malformed nodes are rejected, not trusted.
-	if g.nodes[n1.ID] != n1 || g.nodes[n2.ID] != n2 {
-		return false
-	}
-	if len(n1.Outputs) != 1 || len(n2.Inputs) == 0 || len(n2.Outputs) != 1 {
-		return false
-	}
-	if !CanFuse(n1.Op, n2.Op) {
-		return false
-	}
-	// Side-effect nodes must not be fused.
-	if nodeHasSideEffect(n1) || nodeHasSideEffect(n2) {
-		return false
-	}
-
-	// Check that n1's output is consumed only by n2.
-	n1OutID := n1.Outputs[0].ID
-	consumerCount := 0
-	for _, consumer := range g.Nodes() {
-		for _, in := range consumer.Inputs {
-			if in.ID == n1OutID {
-				consumerCount++
-				if consumer.ID != n2.ID {
-					return false // output is consumed by another node
-				}
-			}
-		}
-	}
-	if consumerCount != 1 {
-		return false // output is not consumed by anyone
-	}
-
-	// Check dtype compatibility on the input that actually carries n1's output.
-	for _, in := range n2.Inputs {
-		if in.ID != n1OutID {
-			continue
-		}
-		if in.DType != n1.Outputs[0].DType {
-			return false
-		}
-		return true
-	}
-	return false
+	return CheckFusionLegality(g, n1, n2).Legal
 }
 
 // FuseNodes fuses node2 into node1, creating a fused node that replaces both.
 // The fused node takes the inputs of node1 and produces the output of node2.
-// Both original nodes are removed from the graph.
+// Both original nodes are removed from the graph. Jika fusion gagal di
+// validasi batas akhir, graph pemanggil direstore ke keadaan semula.
 func (g *Graph) FuseNodes(n1, n2 *Node) (*Node, error) {
+	backup := snapshotGraph(g)
+	node, err := g.fuseNodesInternal(n1, n2)
+	if err != nil {
+		_ = restoreGraph(g, backup)
+		return nil, err
+	}
+	return node, nil
+}
+
+func (g *Graph) fuseNodesInternal(n1, n2 *Node) (*Node, error) {
 	if !CanFuseNode(g, n1, n2) {
 		var n1ID, n2ID NodeID
 		var n1Op, n2Op OpType
@@ -283,73 +242,119 @@ func (g *Graph) FuseNodes(n1, n2 *Node) (*Node, error) {
 	g.nodes[fused.ID] = fused
 	g.nextNodeID++
 
+	// Batas validasi transform: hasil fusion tunggal harus langsung valid
+	// sebelum pemanggil melanjutkan transform berikutnya.
+	if err := g.ValidateWithArity(); err != nil {
+		return nil, fmt.Errorf("%w: fusion of node %d (%s) and node %d (%s) produced an invalid graph: %w", errs.ErrInvalidGraph, n1.ID, n1.Op, n2.ID, n2.Op, err)
+	}
 	return fused, nil
 }
 
 // fusedOpType returns the fused op type for a pair of ops, or "" if not fusible.
 func fusedOpType(op1, op2 OpType) string {
-	switch op1 {
-	case OpAdd:
-		if op2 == OpRelu {
-			return string(FusedAddRelu)
-		}
-		if op2 == OpAdd {
-			return string(FusedAddAdd)
-		}
-		if op2 == OpMul {
-			return string(FusedElementwiseChain)
-		}
-	case OpMul:
-		if op2 == OpAdd {
-			return string(FusedMulAdd)
-		}
-		if op2 == OpMul {
-			return string(FusedMulMul)
-		}
-	case OpMatMul:
-		if op2 == OpRelu {
-			return string(FusedMatMulRelu)
-		}
+	pattern, ok := LookupFusionPattern(op1, op2)
+	if !ok {
+		return ""
 	}
-	return ""
+	return string(pattern.FusedOp)
 }
 
 // FuseGraph applies fusion repeatedly until no more fusions are possible.
-// It returns the number of fusions performed.
+// It returns the number of fusions performed. Kegagalan di tengah jalan
+// mengembalikan graph pemanggil ke keadaan semula yang utuh dan jumlah 0.
 func FuseGraph(g *Graph) (int, error) {
+	backup := snapshotGraph(g)
+	fused, err := fuseGraphWithLimit(g, defaultFixpointBound(g))
+	if err != nil {
+		_ = restoreGraph(g, backup)
+		return 0, err
+	}
+	return fused, nil
+}
+
+// fuseGraphWithLimit menjalankan fusion berulang dengan batas scan fixpoint
+// deterministik. Setiap scan menggabungkan paling banyak satu pasangan;
+// scan yang melebihi limit mengembalikan error eksplisit.
+func fuseGraphWithLimit(g *Graph, limit int) (int, error) {
 	if g == nil {
 		return 0, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
+	}
+	if limit < 1 {
+		return 0, fmt.Errorf("%w: fusion scan limit %d must be positive", errs.ErrInvalidArgument, limit)
 	}
 	if err := g.ValidateWithArity(); err != nil {
 		return 0, err
 	}
 
 	fusedCount := 0
+	scans := 0
 	changed := true
 	for changed {
+		scans++
+		if scans > limit {
+			return fusedCount, fmt.Errorf("%w: fusion exceeded deterministic scan bound %d", errs.ErrInvalidState, limit)
+		}
 		changed = false
-		for _, n1 := range g.Nodes() {
-			for _, n2 := range g.Nodes() {
-				if n1.ID == n2.ID {
-					continue
-				}
-				if CanFuseNode(g, n1, n2) {
-					_, err := g.FuseNodes(n1, n2)
-					if err != nil {
-						return fusedCount, fmt.Errorf("%w: fuse %d -> %d: %w", errs.ErrInvalidArgument, n1.ID, n2.ID, err)
-					}
-					fusedCount++
-					changed = true
-					break // restart scan since graph changed
-				}
+		// Kandidat legal diurutkan prioritas pola (elementwise/activation
+		// lebih dulu, matmul+relu belakangan), lalu urutan node graph.
+		// Satu fusion per scan agar batas fixpoint tetap deterministik.
+		candidates := sortedFusionCandidates(g)
+		if len(candidates) > 0 {
+			candidate := candidates[0]
+			if _, err := g.FuseNodes(candidate.n1, candidate.n2); err != nil {
+				return fusedCount, fmt.Errorf("%w: fuse %d -> %d: %w", errs.ErrInvalidArgument, candidate.n1.ID, candidate.n2.ID, err)
 			}
-			if changed {
-				break
-			}
+			fusedCount++
+			changed = true
 		}
 	}
 	if err := g.ValidateWithArity(); err != nil {
 		return fusedCount, err
 	}
 	return fusedCount, nil
+}
+
+type fusionCandidate struct {
+	n1      *Node
+	n2      *Node
+	pattern FusionPattern
+}
+
+// sortedFusionCandidates mengumpulkan semua pasangan legal dan mengurutkannya
+// deterministik: prioritas pola lebih kecil lebih dulu, lalu posisi node
+// pertama dan kedua dalam urutan graph.
+func sortedFusionCandidates(g *Graph) []fusionCandidate {
+	if g == nil {
+		return nil
+	}
+	index := make(map[NodeID]int, len(g.nodeOrder))
+	for i, id := range g.nodeOrder {
+		index[id] = i
+	}
+	var candidates []fusionCandidate
+	for _, n1 := range g.Nodes() {
+		for _, n2 := range g.Nodes() {
+			if n1 == nil || n2 == nil || n1.ID == n2.ID {
+				continue
+			}
+			if !CanFuseNode(g, n1, n2) {
+				continue
+			}
+			pattern, ok := LookupFusionPattern(n1.Op, n2.Op)
+			if !ok {
+				continue
+			}
+			candidates = append(candidates, fusionCandidate{n1: n1, n2: n2, pattern: pattern})
+		}
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].pattern.Priority != candidates[j].pattern.Priority {
+			return candidates[i].pattern.Priority < candidates[j].pattern.Priority
+		}
+		if index[candidates[i].n1.ID] != index[candidates[j].n1.ID] {
+			return index[candidates[i].n1.ID] < index[candidates[j].n1.ID]
+		}
+		return index[candidates[i].n2.ID] < index[candidates[j].n2.ID]
+	})
+	return candidates
 }

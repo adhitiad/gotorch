@@ -96,7 +96,7 @@ External OpenBLAS/BLIS/vendor libraries may be integrated behind optional adapte
 
 The optional OpenBLAS backend is compiled only with `-tags=gotorch_blas` on Linux or Windows. Runtime loading is separately opt-in: set `GOTORCH_OPENBLAS_LIBRARY` to the exact shared-library path. The default build has no dynamic-library dependency and does not search the host for BLAS. The adapter maps the supported rank-2 `matmul` kernel to row-major CBLAS SGEMM/DGEMM for contiguous float32/float64 operands. A separate `LAPACKDense` adapter in the same package provides LAPACK-backed dense solve, Cholesky and least squares outside the compute kernel contract; see [LAPACK adapter](#lapack-adapter).
 
-The adapter requires the CBLAS GEMM symbols and OpenBLAS thread getter/setter symbols. Missing symbols or an unloadable library produce an explicit constructor error; the registry does not silently select an uncontrolled native backend. Storage is staged through Go-owned typed slices, so the adapter's performance must be benchmarked against scalar and SIMD paths before making speed claims. Cancellation is checked before and after the native call; an in-flight vendor GEMM cannot be interrupted.
+The adapter requires the CBLAS GEMM symbols and OpenBLAS thread getter/setter symbols. Missing symbols or an unloadable library produce an explicit constructor error; the registry does not silently select an uncontrolled native backend. Storage is staged through Go-owned typed slices, so the adapter's performance must be benchmarked against scalar and SIMD paths before making speed claims. Cancellation is checked before and after the native call; an in-flight vendor GEMM cannot be interrupted. Compiled planning additionally gates BLAS selection on planned matmul work (`M*N*K >= 32768`): below that threshold the staging copies plus call/thread synchronization are not competitive end-to-end, so the plan selects the reference backend. The threshold is a documented heuristic that the OpenBLAS CI benchmark job can refine with library-backed measurements.
 
 ### BLAS thread coordination
 
@@ -170,6 +170,10 @@ The GoTorch core compute path (`ReferenceCPUBackend`, `Scheduler`, dispatch regi
 - `TestOpenBLASRejectsUnsupportedKernelAndCancellation` — unsupported ops and cancellation rejected
 - `TestOpenBLASZeroInnerDimensionWritesZeros` — zero-size matmul handled correctly
 - `BenchmarkCPUOpenBLASMatMul` — compile/run/memory benchmark (requires real library)
+
+## Specialization strategy: AOT first, no JIT
+
+Kernel specialization is ahead-of-time only: architecture-isolated SIMD kernels behind `GOEXPERIMENT=simd` plus runtime ISA checks, the tagged OpenBLAS adapter, and plan-time shape-aware backend selection (SIMD minimum elements, BLAS minimum matmul work, coverage-driven claims). A JIT or native code-generation pipeline was evaluated and rejected for now: it would need a code cache with invalidation rules tied to kernel identity, W^X memory handling across Windows/Linux and amd64/arm64, a debugger/profiler story, and a security review of generated-code execution — none of which is justified while the measured hotspots are storage access and staging overhead in the portable kernels. Revisit only if benchmarks on target hardware show a remaining hotspot that AOT specialization cannot express; any such proposal needs its own ADR before implementation.
 
 ## Dispatch
 
@@ -259,7 +263,7 @@ These samples are useful as a reproducible baseline and to identify bottlenecks,
 
 ## Reference kernel implementation
 
-The first Pure Go reference backend is registered as `compute.ReferenceCPUBackend` and selected through `compute.Registry`. Registration order is the deterministic dispatch precedence: optimized backends are registered before the scalar fallback.
+The first Pure Go reference backend is registered as `compute.ReferenceCPUBackend` and selected through `compute.Registry`. Dispatch precedence is explicit kernel identity precedence (OpenBLAS 10, SIMD 20, Reference 30 in the default registry; registration sequence breaks ties): optimized backends are tried before the scalar fallback, and compiled execution honors the plan selector preference first via `ExecuteWithBackendPreference`.
 
 The initial reference operation set is:
 
@@ -269,6 +273,10 @@ The initial reference operation set is:
 - Rank-2 matrix multiplication: `matmul`.
 
 The reference path supports float32 and float64. Inputs may use non-negative strided layouts; outputs must be contiguous. Integer, complex, float16 and bfloat16 arithmetic, broadcasting, batched matrix multiplication and partial-axis reductions are not implemented in this slice.
+
+#### Contiguous staged fast path and blocked matmul
+
+When every input and the output are contiguous, elementwise and matmul kernels decode inputs once into staged `float64` slices, compute from memory, and write the output with a single staged write, instead of per-element strided storage access. Matmul additionally accumulates in row blocks of up to 32 rows so each weight panel is streamed from cache once per block; per-element summation order (ascending inner dimension) is unchanged, so results are identical to the generic path. Strided inputs and very large invocations (over 67M staged elements) fall back to the generic strided path. Trade-off: staging allocates input/output copies per call (visible in B/op), in exchange for much lower latency on contiguous workloads — measured on one Windows AMD64 host (Ryzen 5 5600G, Go 1.27.4, `-benchtime=100ms`, median of 3): reference matmul float32 contiguous n=64 improved from ~10.4 ms/op to ~0.30 ms/op, and add float32 contiguous n=65536 runs at ~2.31 ms/op versus ~9.5 ms/op for the strided-input shape in the same harness. Reproduce with `go test -run '^$' -bench 'BenchmarkCPUMatMulReference|BenchmarkCPUElementwise' -benchmem ./src/compute/`.
 
 ### Numerical and cancellation policy
 

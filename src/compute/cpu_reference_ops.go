@@ -13,7 +13,26 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
+// executeElementwise memilih jalur contiguous terstage bila semua layout
+// contiguous (decode sekali per elemen, tulis sekali per elemen output);
+// selain itu memakai jalur generik strided.
 func (b *ReferenceCPUBackend) executeElementwise(ctx context.Context, spec KernelSpec, call Invocation, out Argument, count int64) error {
+	contiguous := out.Metadata.Layout() == tensor.LayoutContiguous
+	if contiguous {
+		for _, in := range call.Inputs {
+			if in.Metadata.Layout() != tensor.LayoutContiguous {
+				contiguous = false
+				break
+			}
+		}
+	}
+	if contiguous {
+		return b.executeElementwiseContiguous(ctx, spec, call, out, count)
+	}
+	return b.executeElementwiseGeneric(ctx, spec, call, out, count)
+}
+
+func (b *ReferenceCPUBackend) executeElementwiseGeneric(ctx context.Context, spec KernelSpec, call Invocation, out Argument, count int64) error {
 	width := dtBytes(spec.DType)
 	in0Dims := call.Inputs[0].Metadata.Shape().Dims()
 	outDims := out.Metadata.Shape().Dims()
@@ -56,64 +75,19 @@ func (b *ReferenceCPUBackend) executeElementwise(ctx context.Context, spec Kerne
 			if err != nil {
 				return err
 			}
-			var y float64
+			var z float64
 			if isBinary {
 				in1Elem, err := broadcastInputIndex(outCoords, in1Dims, in1Strides)
 				if err != nil {
 					return err
 				}
-				z, err := readFloatElem(call.Inputs[1], in1Elem, spec.DType, in1Raw)
+				zz, err := readFloatElem(call.Inputs[1], in1Elem, spec.DType, in1Raw)
 				if err != nil {
 					return err
 				}
-				switch spec.Operation {
-				case OpAdd:
-					y = x + z
-				case OpSub:
-					y = x - z
-				case OpMul:
-					y = x * z
-				case OpDiv:
-					y = x / z
-				case OpGt:
-					if x > z {
-						y = 1
-					}
-				case OpLt:
-					if x < z {
-						y = 1
-					}
-				case OpEq:
-					if x == z {
-						y = 1
-					}
-				case OpMax:
-					y = math.Max(x, z)
-				case OpMin:
-					y = math.Min(x, z)
-				}
-			} else {
-				switch spec.Operation {
-				case OpNeg:
-					y = -x
-				case OpExp:
-					y = math.Exp(x)
-				case OpLog:
-					y = math.Log(x)
-				case OpReLU:
-					if math.IsNaN(x) || x > 0 {
-						y = x
-					}
-				case OpAbs:
-					y = math.Abs(x)
-				case OpSqrt:
-					y = math.Sqrt(x)
-				case OpSigmoid:
-					y = 1 / (1 + math.Exp(-x))
-				case OpTanh:
-					y = math.Tanh(x)
-				}
+				z = zz
 			}
+			y := elementwiseFloat(spec.Operation, x, z, isBinary)
 			encodeFloat(spec.DType, y, outRaw)
 			if err := writeFloatAt(out, outStrides, outCoords, outRaw); err != nil {
 				return err
@@ -260,6 +234,147 @@ func (b *ReferenceCPUBackend) executeReduceAxes(ctx context.Context, spec Kernel
 }
 
 func (b *ReferenceCPUBackend) executeMatMul(ctx context.Context, spec KernelSpec, call Invocation, out Argument) error {
+	if call.Inputs[0].Metadata.Shape().Rank() != 2 || call.Inputs[1].Metadata.Shape().Rank() != 2 {
+		return b.executeBatchedMatMul(ctx, spec, call, out, false)
+	}
+	return b.executeMatMulImpl(ctx, spec, call, out, false)
+}
+
+// matMulShapeOK memvalidasi shape matmul rank>=2 dengan broadcast batch:
+// dimensi dalam terakhir harus cocok dan dimensi batch harus
+// broadcast-compatible, dengan output [batch..., M, N].
+func matMulShapeOK(a, b, out []int64) bool {
+	if len(a) < 2 || len(b) < 2 || len(out) < 2 {
+		return false
+	}
+	if a[len(a)-1] != b[len(b)-2] {
+		return false
+	}
+	batchOut, ok := broadcastShapeDims(a[:len(a)-2], b[:len(b)-2])
+	if !ok {
+		return false
+	}
+	want := make([]int64, 0, len(batchOut)+2)
+	want = append(want, batchOut...)
+	want = append(want, a[len(a)-2], b[len(b)-1])
+	return equalDims(want, out)
+}
+
+// executeFusedMatMulRelu menjalankan matmul dengan epilog relu pada setiap
+// elemen output dalam kernel yang sama (semantik relu reference yang sama:
+// nilai NaN dipertahankan, nilai positif dipertahankan, sisanya nol).
+func (b *ReferenceCPUBackend) executeFusedMatMulRelu(ctx context.Context, spec KernelSpec, call Invocation, out Argument) error {
+	if call.Inputs[0].Metadata.Shape().Rank() != 2 || call.Inputs[1].Metadata.Shape().Rank() != 2 {
+		return b.executeBatchedMatMul(ctx, spec, call, out, true)
+	}
+	return b.executeMatMulImpl(ctx, spec, call, out, true)
+}
+
+// executeBatchedMatMul menjalankan matmul rank>=3 per batch broadcast.
+// Urutan akumulasi dalam satu elemen output tetap serial per dimensi-k
+// yang sama seperti jalur rank-2, sehingga hasil batched identik per batch.
+func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
+	aDims := call.Inputs[0].Metadata.Shape().Dims()
+	bDims := call.Inputs[1].Metadata.Shape().Dims()
+	outDims := out.Metadata.Shape().Dims()
+	aStrides := call.Inputs[0].Metadata.Strides()
+	bStrides := call.Inputs[1].Metadata.Strides()
+	outStrides := out.Metadata.Strides()
+	width := dtBytes(spec.DType)
+	batchDims := outDims[:len(outDims)-2]
+	batchCount := int64(1)
+	for _, d := range batchDims {
+		batchCount *= d
+	}
+	rows := aDims[len(aDims)-2]
+	cols := bDims[len(bDims)-1]
+	inner := aDims[len(aDims)-1]
+	return b.parallelFor(ctx, batchCount, func(start, end int64) error {
+		aRaw := make([]byte, width)
+		bRaw := make([]byte, width)
+		outRaw := make([]byte, width)
+		aCoords := make([]int64, len(aDims))
+		bCoords := make([]int64, len(bDims))
+		outCoords := make([]int64, len(outDims))
+		acc := make([]float64, cols)
+		for batchIdx := start; batchIdx < end; batchIdx++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			rem := batchIdx
+			for d := len(batchDims) - 1; d >= 0; d-- {
+				outCoords[d] = rem % batchDims[d]
+				rem /= batchDims[d]
+			}
+			mapBatchCoords(outCoords[:len(batchDims)], batchDims, aDims[:len(aDims)-2], aCoords)
+			mapBatchCoords(outCoords[:len(batchDims)], batchDims, bDims[:len(bDims)-2], bCoords)
+			for row := int64(0); row < rows; row++ {
+				for i := range acc {
+					acc[i] = 0
+				}
+				aCoords[len(aCoords)-2] = row
+				for kk := int64(0); kk < inner; kk++ {
+					if kk&1023 == 0 {
+						if err := ctx.Err(); err != nil {
+							return err
+						}
+					}
+					aCoords[len(aCoords)-1] = kk
+					bCoords[len(bCoords)-2] = kk
+					x, err := readFloatAt(call.Inputs[0], aStrides, aCoords, spec.DType, aRaw)
+					if err != nil {
+						return err
+					}
+					for col := int64(0); col < cols; col++ {
+						bCoords[len(bCoords)-1] = col
+						y, err := readFloatAt(call.Inputs[1], bStrides, bCoords, spec.DType, bRaw)
+						if err != nil {
+							return err
+						}
+						acc[col] += x * y
+					}
+				}
+				outCoords[len(outCoords)-2] = row
+				for col := int64(0); col < cols; col++ {
+					outCoords[len(outCoords)-1] = col
+					value := acc[col]
+					if applyRelu {
+						value = reluFloat64(value)
+					}
+					encodeFloat(spec.DType, value, outRaw)
+					if err := writeFloatAt(out, outStrides, outCoords, outRaw); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// mapBatchCoords memetakan koordinat batch output ke koordinat batch input
+// dengan broadcast right-aligned (dimensi input 1 selalu memakai 0).
+func mapBatchCoords(outBatchCoords, outBatchDims, inBatchDims, dst []int64) {
+	offset := len(outBatchDims) - len(inBatchDims)
+	for i, d := range inBatchDims {
+		if d == 1 {
+			dst[i] = 0
+		} else {
+			dst[i] = outBatchCoords[offset+i]
+		}
+	}
+}
+
+// executeMatMulImpl memilih jalur contiguous terstage dengan blocking
+// baris bila semua layout contiguous; selain itu jalur generik strided.
+func (b *ReferenceCPUBackend) executeMatMulImpl(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
+	if matMulAllContiguous(call, out) {
+		return b.executeMatMulContiguous(ctx, spec, call, out, applyRelu)
+	}
+	return b.executeMatMulGeneric(ctx, spec, call, out, applyRelu)
+}
+
+func (b *ReferenceCPUBackend) executeMatMulGeneric(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
 	aDims, bDims := call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims()
 	aStrides := call.Inputs[0].Metadata.Strides()
 	bStrides := call.Inputs[1].Metadata.Strides()
@@ -308,7 +423,11 @@ func (b *ReferenceCPUBackend) executeMatMul(ctx context.Context, spec KernelSpec
 			outCoords[0] = row
 			for col := int64(0); col < nCols; col++ {
 				outCoords[1] = col
-				encodeFloat(spec.DType, acc[col], outRaw)
+				value := acc[col]
+				if applyRelu {
+					value = reluFloat64(value)
+				}
+				encodeFloat(spec.DType, value, outRaw)
 				if err := writeFloatAt(out, outStrides, outCoords[:], outRaw); err != nil {
 					return err
 				}

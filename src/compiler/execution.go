@@ -17,24 +17,39 @@ import (
 )
 
 // ExecutionStep is a single executable unit: a node (or fused node) with its
-// resolved kernel backend and input/output value bindings.
+// resolved kernel backend and input/output value bindings. Metadata carries
+// the full kernel contract (pattern, shape/strides, alignment, workspace,
+// determinism, capability) derived during planning; Steps() returns it
+// deep-copied so callers cannot mutate the immutable plan.
 type ExecutionStep struct {
-	ID      NodeID
-	Op      OpType
-	Inputs  []ValueID
-	Outputs []ValueID
-	Kernel  compute.KernelSpec
-	Backend compute.BackendKind
+	ID       NodeID
+	Op       OpType
+	Inputs   []ValueID
+	Outputs  []ValueID
+	Kernel   compute.KernelSpec
+	Backend  compute.BackendKind
+	Metadata KernelMetadata
+	// Dependencies adalah step producer dari input step ini (urutan input,
+	// tanpa duplikat). Dependents adalah kebalikannya dari sudut step ini.
+	Dependencies []NodeID
+	Dependents   []NodeID
+	// Queue adalah kunci stream/antrean step ini (device-nya). Step pada
+	// queue yang sama berbagi domain sinkronisasi device.
+	Queue string
+	// SideEffects menandai step yang tidak boleh diurutkan ulang relatif
+	// terhadap step side-effect lain oleh scheduler paralel.
+	SideEffects bool
 }
 
 // ExecutionPlan is an ordered, bounded execution plan for a graph. It contains
 // the ordered list of executable steps and their resource bounds. The plan is
 // immutable after construction and safe for concurrent consumption.
 type ExecutionPlan struct {
-	graphID    GraphID
-	steps      []ExecutionStep
-	values     map[ValueID]*ValueInfo
-	maxWorkers int
+	graphID           GraphID
+	steps             []ExecutionStep
+	values            map[ValueID]*ValueInfo
+	maxWorkers        int
+	backendPreference []compute.BackendKind
 }
 
 // ValueInfo tracks runtime metadata for a value: producer/consumer nodes and
@@ -43,6 +58,7 @@ type ValueInfo struct {
 	ID        ValueID
 	DType     dtype.DType
 	Shape     []int64
+	Layout    tensor.Layout
 	Producer  NodeID
 	Consumers []NodeID
 	IsOutput  bool
@@ -87,23 +103,24 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 		// Select kernel for this node's operation using the first output's
 		// dtype/layout and device as the representative signature.
 		out := n.Outputs[0]
-		spec := compute.KernelSpec{
-			Operation: string(n.Op),
-			DType:     out.DType,
-			Layout:    tensor.LayoutContiguous,
+		spec := kernelSpecFromNode(n, out.DType, out.EffectiveLayout())
+		inShapes := make([][]int64, len(n.Inputs))
+		for i, in := range n.Inputs {
+			inShapes[i] = in.Shape
 		}
-		backend, err := selector.Select(spec, out.Device)
+		backend, err := selector.selectForInvocation(spec, out.Device, out.Shape, inShapes)
 		if err != nil {
 			return nil, fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
 		}
 
 		step := ExecutionStep{
-			ID:      n.ID,
-			Op:      n.Op,
-			Inputs:  make([]ValueID, 0, len(n.Inputs)),
-			Outputs: make([]ValueID, 0, len(n.Outputs)),
-			Kernel:  spec,
-			Backend: backend,
+			ID:       n.ID,
+			Op:       n.Op,
+			Inputs:   make([]ValueID, 0, len(n.Inputs)),
+			Outputs:  make([]ValueID, 0, len(n.Outputs)),
+			Kernel:   spec,
+			Backend:  backend,
+			Metadata: buildKernelMetadata(n, spec, backend, out),
 		}
 		for _, in := range n.Inputs {
 			step.Inputs = append(step.Inputs, in.ID)
@@ -119,6 +136,7 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 				ID:        out.ID,
 				DType:     out.DType,
 				Shape:     append([]int64(nil), out.Shape...),
+				Layout:    out.EffectiveLayout(),
 				Producer:  n.ID,
 				Consumers: nil, // filled below
 				IsOutput:  false,
@@ -144,11 +162,48 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 		}
 	}
 
+	// Populate dependency metadata: producer steps of every input,
+	// consumer steps of every output, the device queue key, and the
+	// side-effect flag from the originating node. Steps are in node order,
+	// so index i corresponds to nodes[i].
+	producerByValue := make(map[ValueID]NodeID, len(values))
+	for _, step := range steps {
+		for _, outID := range step.Outputs {
+			producerByValue[outID] = step.ID
+		}
+	}
+	for i := range steps {
+		step := &steps[i]
+		seenDep := make(map[NodeID]bool)
+		for _, inID := range step.Inputs {
+			if dep, ok := producerByValue[inID]; ok && dep != step.ID && !seenDep[dep] {
+				seenDep[dep] = true
+				step.Dependencies = append(step.Dependencies, dep)
+			}
+		}
+		seenDependent := make(map[NodeID]bool)
+		for _, outID := range step.Outputs {
+			if info, ok := values[outID]; ok {
+				for _, consumer := range info.Consumers {
+					if consumer != step.ID && !seenDependent[consumer] {
+						seenDependent[consumer] = true
+						step.Dependents = append(step.Dependents, consumer)
+					}
+				}
+			}
+		}
+		step.Queue = step.Metadata.Device.String()
+		if i < len(nodes) {
+			step.SideEffects = nodeHasSideEffect(nodes[i])
+		}
+	}
+
 	return &ExecutionPlan{
-		graphID:    g.GraphID(),
-		steps:      steps,
-		values:     values,
-		maxWorkers: maxWorkers,
+		graphID:           g.GraphID(),
+		steps:             steps,
+		values:            values,
+		maxWorkers:        maxWorkers,
+		backendPreference: append([]compute.BackendKind(nil), selector.preference...),
 	}, nil
 }
 
@@ -179,6 +234,9 @@ func (p *ExecutionPlan) Steps() []ExecutionStep {
 		copied := step
 		copied.Inputs = append([]ValueID(nil), step.Inputs...)
 		copied.Outputs = append([]ValueID(nil), step.Outputs...)
+		copied.Dependencies = append([]NodeID(nil), step.Dependencies...)
+		copied.Dependents = append([]NodeID(nil), step.Dependents...)
+		copied.Metadata = cloneKernelMetadata(step.Metadata)
 		out = append(out, copied)
 	}
 	return out
@@ -195,6 +253,7 @@ func (p *ExecutionPlan) Values() map[ValueID]*ValueInfo {
 			ID:        v.ID,
 			DType:     v.DType,
 			Shape:     append([]int64(nil), v.Shape...),
+			Layout:    v.Layout,
 			Producer:  v.Producer,
 			Consumers: append([]NodeID(nil), v.Consumers...),
 			IsOutput:  v.IsOutput,
@@ -328,17 +387,21 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 	for id, val := range e.inputs {
 		stepResults[id] = val
 	}
+	fail := func(err error) (map[ValueID]any, error) {
+		e.closeProducedTensors(stepResults)
+		return nil, err
+	}
 	startAll := time.Now()
 	for _, step := range e.plan.Steps() {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return fail(err)
 		}
 
 		inputs := make(map[ValueID]any)
 		for _, inID := range step.Inputs {
 			val, ok := stepResults[inID]
 			if !ok {
-				return nil, fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID)
+				return fail(fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID))
 			}
 			inputs[inID] = val
 		}
@@ -346,7 +409,7 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 		outputs := make(map[ValueID]any)
 		start := time.Now()
 		if err := e.executor.Execute(ctx, &step, inputs, outputs); err != nil {
-			return nil, fmt.Errorf("%w: step %d (%s): %w", errs.ErrInvalidArgument, step.ID, step.Op, err)
+			return fail(fmt.Errorf("%w: step %d (%s): %w", errs.ErrInvalidArgument, step.ID, step.Op, err))
 		}
 		if profile != nil {
 			profile.Steps = append(profile.Steps, StepProfile{
@@ -364,7 +427,13 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 		}
 
 		if results != nil {
-			results <- ExecutionResult{StepID: step.ID, Outputs: step.Outputs, Err: nil}
+			// Batas cancellation: pengiriman hasil tidak boleh macet saat
+			// konteks dibatalkan dan tidak ada konsumen yang membaca.
+			select {
+			case results <- ExecutionResult{StepID: step.ID, Outputs: step.Outputs, Err: nil}:
+			case <-ctx.Done():
+				return fail(ctx.Err())
+			}
 		}
 	}
 	if profile != nil {
@@ -372,6 +441,32 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 	}
 	e.outputs = stepResults
 	return stepResults, nil
+}
+
+// closeProducedTensors menutup tensor hasil produksi step yang sudah terisi
+// di results, kecuali pointer tensor yang juga diserahkan pemanggil sebagai
+// input engine (kepemilikan tetap pada pemanggil; passthrough dapat membuat
+// value hasil menunjuk tensor input yang sama). Dipakai hanya pada jalur
+// gagal: pada jalur sukses hasil tetap terekspos lewat Outputs.
+func (e *ExecutionEngine) closeProducedTensors(results map[ValueID]any) {
+	if e == nil {
+		return
+	}
+	keep := make(map[*tensor.Tensor]bool)
+	for _, v := range e.inputs {
+		if tt, ok := v.(*tensor.Tensor); ok && tt != nil {
+			keep[tt] = true
+		}
+	}
+	closed := make(map[*tensor.Tensor]bool)
+	for _, v := range results {
+		tt, ok := v.(*tensor.Tensor)
+		if !ok || tt == nil || keep[tt] || closed[tt] {
+			continue
+		}
+		closed[tt] = true
+		_ = tt.Close()
+	}
 }
 
 // Outputs returns the value map from the last successful Run. The map is owned
@@ -389,34 +484,109 @@ func (e *ExecutionEngine) Outputs() map[ValueID]any {
 
 // StepExplanation is a data-safe explanation of one execution step.
 type StepExplanation struct {
-	StepID  NodeID              `json:"step_id"`
-	Op      OpType              `json:"op"`
-	Backend compute.BackendKind `json:"backend"`
-	Inputs  []ValueID           `json:"inputs"`
-	Outputs []ValueID           `json:"outputs"`
+	StepID         NodeID              `json:"step_id"`
+	Op             OpType              `json:"op"`
+	Backend        compute.BackendKind `json:"backend"`
+	Inputs         []ValueID           `json:"inputs"`
+	Outputs        []ValueID           `json:"outputs"`
+	Dependencies   []NodeID            `json:"dependencies,omitempty"`
+	Dependents     []NodeID            `json:"dependents,omitempty"`
+	Queue          string              `json:"queue,omitempty"`
+	SideEffects    bool                `json:"side_effects,omitempty"`
+	WorkspaceBytes int64               `json:"workspace_bytes,omitempty"`
+	FallbackReason string              `json:"fallback_reason,omitempty"`
 }
 
 // PlanExplanation is a data-safe execution plan explanation.
 type PlanExplanation struct {
-	GraphID    GraphID           `json:"graph_id"`
-	MaxWorkers int               `json:"max_workers"`
-	Steps      []StepExplanation `json:"steps"`
+	GraphID      GraphID           `json:"graph_id"`
+	MaxWorkers   int               `json:"max_workers"`
+	CriticalPath []NodeID          `json:"critical_path,omitempty"`
+	Steps        []StepExplanation `json:"steps"`
 }
 
-// Explain returns a data-safe explanation of the execution plan.
+// Explain returns a data-safe explanation of the execution plan, including
+// per-step dependencies, queue/side-effect metadata, backend decisions with
+// fallback reasons, and the critical path.
 func (p *ExecutionPlan) Explain() PlanExplanation {
 	if p == nil {
 		return PlanExplanation{}
 	}
-	out := PlanExplanation{GraphID: p.graphID, MaxWorkers: p.maxWorkers, Steps: make([]StepExplanation, 0, len(p.steps))}
+	out := PlanExplanation{
+		GraphID:      p.graphID,
+		MaxWorkers:   p.maxWorkers,
+		CriticalPath: p.CriticalPath(),
+		Steps:        make([]StepExplanation, 0, len(p.steps)),
+	}
 	for _, s := range p.steps {
 		out.Steps = append(out.Steps, StepExplanation{
-			StepID:  s.ID,
-			Op:      s.Op,
-			Backend: s.Backend,
-			Inputs:  append([]ValueID(nil), s.Inputs...),
-			Outputs: append([]ValueID(nil), s.Outputs...),
+			StepID:         s.ID,
+			Op:             s.Op,
+			Backend:        s.Backend,
+			Inputs:         append([]ValueID(nil), s.Inputs...),
+			Outputs:        append([]ValueID(nil), s.Outputs...),
+			Dependencies:   append([]NodeID(nil), s.Dependencies...),
+			Dependents:     append([]NodeID(nil), s.Dependents...),
+			Queue:          s.Queue,
+			SideEffects:    s.SideEffects,
+			WorkspaceBytes: s.Metadata.WorkspaceBytes,
+			FallbackReason: p.fallbackReason(s),
 		})
+	}
+	return out
+}
+
+// fallbackReason menjelaskan bila backend terpilih bukan preferensi pertama
+// selector plan. String kosong berarti backend pilihan pertama yang dipakai.
+func (p *ExecutionPlan) fallbackReason(step ExecutionStep) string {
+	if p == nil || len(p.backendPreference) == 0 {
+		return ""
+	}
+	preferred := p.backendPreference[0]
+	if !preferred.Valid() || preferred == step.Backend {
+		return ""
+	}
+	return fmt.Sprintf("preferred backend %s not eligible for this invocation (coverage/shape gate); fell back to %s", backendCapabilityLabel(preferred), backendCapabilityLabel(step.Backend))
+}
+
+// CriticalPath mengembalikan rantai dependensi terpanjang (terbanyak step)
+// dalam plan. Tie-break deterministik: parent dan endpoint paling awal
+// dalam urutan plan menang.
+func (p *ExecutionPlan) CriticalPath() []NodeID {
+	if p == nil || len(p.steps) == 0 {
+		return nil
+	}
+	index := make(map[NodeID]int, len(p.steps))
+	for i, step := range p.steps {
+		index[step.ID] = i
+	}
+	depth := make([]int, len(p.steps))
+	parent := make([]int, len(p.steps))
+	end := 0
+	for i, step := range p.steps {
+		depth[i] = 1
+		parent[i] = -1
+		for _, depID := range step.Dependencies {
+			depIdx, ok := index[depID]
+			if !ok {
+				continue
+			}
+			if depth[depIdx]+1 > depth[i] {
+				depth[i] = depth[depIdx] + 1
+				parent[i] = depIdx
+			}
+		}
+		if depth[i] > depth[end] {
+			end = i
+		}
+	}
+	var reversed []NodeID
+	for cur := end; cur >= 0; cur = parent[cur] {
+		reversed = append(reversed, p.steps[cur].ID)
+	}
+	out := make([]NodeID, len(reversed))
+	for i, id := range reversed {
+		out[len(reversed)-1-i] = id
 	}
 	return out
 }

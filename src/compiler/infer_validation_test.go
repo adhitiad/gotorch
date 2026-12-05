@@ -91,7 +91,7 @@ func TestInferNodeOutputRejectsUnknownShape(t *testing.T) {
 	}
 }
 
-func TestInferMatMulRequiresRankTwo(t *testing.T) {
+func TestInferMatMulBatched(t *testing.T) {
 	g := NewGraph("matmul-rank")
 	a, err := g.AddValue(dtype.Float32, []int64{2, 2, 2})
 	if err != nil {
@@ -105,12 +105,25 @@ func TestInferMatMulRequiresRankTwo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddNode: %v", err)
 	}
-	if _, err := InferNodeOutput(n); err == nil {
-		t.Fatal("rank-3 matmul should be rejected: executor only implements rank-2")
+	res, err := InferNodeOutput(n)
+	if err != nil {
+		t.Fatalf("InferNodeOutput batched: %v", err)
+	}
+	if !equalInt64s(res.Shape, []int64{2, 2, 2}) {
+		t.Fatalf("batched matmul shape = %v, want [2 2 2]", res.Shape)
+	}
+	// Rank-1 inputs remain rejected.
+	r1, _ := g.AddValue(dtype.Float32, []int64{2})
+	n1, err := g.AddNode(OpMatMul, r1, b)
+	if err != nil {
+		t.Fatalf("AddNode rank1: %v", err)
+	}
+	if _, err := InferNodeOutput(n1); err == nil {
+		t.Fatal("rank-1 matmul should be rejected")
 	}
 }
 
-func TestValidateMatMulRequiresRankTwo(t *testing.T) {
+func TestValidateMatMulBatched(t *testing.T) {
 	g := NewGraph("matmul-rank-validate")
 	a, err := g.AddValue(dtype.Float32, []int64{2, 2, 2})
 	if err != nil {
@@ -127,7 +140,11 @@ func TestValidateMatMulRequiresRankTwo(t *testing.T) {
 	n.Outputs[0].DType = dtype.Float32
 	n.Outputs[0].Shape = []int64{2, 2}
 	if err := g.ValidateWithArity(); err == nil {
-		t.Fatal("rank-3 matmul should be rejected by validation")
+		t.Fatal("rank-2 output for batched matmul should be rejected by validation")
+	}
+	n.Outputs[0].Shape = []int64{2, 2, 2}
+	if err := g.ValidateWithArity(); err != nil {
+		t.Fatalf("batched matmul with correct output should validate: %v", err)
 	}
 }
 

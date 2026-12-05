@@ -142,8 +142,8 @@ This task does not require physical GPU/TPU/NPU execution. CPU-first Go inferenc
 
 ## 7. References
 
-- GGUF format specification: https://github.com/ggml-org/ggml/blob/master/docs/gguf.md
-- GGUF tensor/type definitions: https://github.com/ggml-org/llama.cpp/blob/master/ggml/include/gguf.h
-- ONNX Runtime quantization representations (reference documentation only): https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html
+- GGUF format specification: [GGUF Format Specification](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)
+- GGUF tensor/type definitions: [GGUF Tensor/Type Definitions](https://github.com/ggml-org/llama.cpp/blob/master/ggml/include/gguf.h)
+- ONNX Runtime quantization representations (reference documentation only): [ONNX Runtime Quantization](https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html)
 
 **Guardrail:** “GGUF supported” or “ONNX supported” is not an acceptable feature statement without an architecture, tensor type, quantization, operator and platform matrix.

@@ -96,11 +96,11 @@ func validateNodeContract(n *Node) error {
 	if err := validateNodeArity(n.Op, n.Inputs); err != nil {
 		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
 	}
-	if err := validateKnownAttrs(n); err != nil {
-		return err
-	}
 	schema, ok := LookupOpSchema(n.Op)
 	if !ok {
+		if err := validateKnownAttrs(n); err != nil {
+			return err
+		}
 		if len(n.Outputs) < 1 {
 			return fmt.Errorf("%w: node %d (%s) has no outputs", errs.ErrInvalidGraph, n.ID, n.Op)
 		}
@@ -108,6 +108,9 @@ func validateNodeContract(n *Node) error {
 	}
 	if len(n.Outputs) < schema.MinOutputs || len(n.Outputs) > schema.MaxOutputs {
 		return fmt.Errorf("%w: node %d (%s) expects %d..%d outputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, schema.MinOutputs, schema.MaxOutputs, len(n.Outputs))
+	}
+	if err := validateNodeSchemaContract(n, schema); err != nil {
+		return err
 	}
 	if schema.Validate != nil {
 		if err := schema.Validate(n); err != nil {
@@ -157,28 +160,35 @@ func validateElementwiseOp(n *Node) error {
 		if knownDType(a.DType) && knownDType(b.DType) && a.DType != b.DType {
 			return fmt.Errorf("%w: node %d (%s) input %d dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, i, a.DType, b.DType)
 		}
-		if knownShape(a.Shape) && knownShape(b.Shape) {
-			if len(a.Shape) != len(b.Shape) {
-				return fmt.Errorf("%w: node %d (%s) input %d rank mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, i, len(a.Shape), len(b.Shape))
-			}
-			for j := range a.Shape {
-				if a.Shape[j] != b.Shape[j] {
-					return fmt.Errorf("%w: node %d (%s) input %d shape mismatch at dim %d: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, i, j, a.Shape[j], b.Shape[j])
-				}
-			}
+	}
+	// Shape: semua input yang shape-nya diketahui harus broadcast-compatible,
+	// dan output yang diketahui harus sama persis dengan hasil broadcast.
+	var want []int64
+	for i, in := range n.Inputs {
+		if !knownShape(in.Shape) {
+			continue
 		}
+		if want == nil {
+			want = copyShapePreservingNil(in.Shape)
+			continue
+		}
+		broadcast, err := broadcastIRShape(want, in.Shape)
+		if err != nil {
+			return fmt.Errorf("%w: node %d (%s) input %d shape mismatch: %v", errs.ErrInvalidArgument, n.ID, n.Op, i, err)
+		}
+		want = broadcast
 	}
 	out := n.Outputs[0]
 	if knownDType(out.DType) && knownDType(a.DType) && out.DType != a.DType {
 		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, a.DType)
 	}
-	if knownShape(out.Shape) && knownShape(a.Shape) {
-		if len(out.Shape) != len(a.Shape) {
-			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(a.Shape))
+	if knownShape(out.Shape) && want != nil {
+		if len(out.Shape) != len(want) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
 		}
-		for i := range a.Shape {
-			if out.Shape[i] != a.Shape[i] {
-				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], a.Shape[i])
+		for i := range want {
+			if out.Shape[i] != want[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], want[i])
 			}
 		}
 	}
@@ -193,19 +203,25 @@ func validateMatMulOp(n *Node) error {
 	if knownDType(a.DType) && knownDType(b.DType) && a.DType != b.DType {
 		return fmt.Errorf("%w: node %d (%s) input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
 	}
-	if knownShape(a.Shape) && len(a.Shape) != 2 {
-		return fmt.Errorf("%w: node %d (%s) input 0 rank must be 2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape))
+	if knownShape(a.Shape) && len(a.Shape) < 2 {
+		return fmt.Errorf("%w: node %d (%s) input 0 rank must be >= 2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(a.Shape))
 	}
-	if knownShape(b.Shape) && len(b.Shape) != 2 {
-		return fmt.Errorf("%w: node %d (%s) input 1 rank must be 2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(b.Shape))
+	if knownShape(b.Shape) && len(b.Shape) < 2 {
+		return fmt.Errorf("%w: node %d (%s) input 1 rank must be >= 2, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(b.Shape))
 	}
 	if knownShape(a.Shape) && knownShape(b.Shape) {
-		kA, kB := a.Shape[1], b.Shape[0]
+		kA, kB := a.Shape[len(a.Shape)-1], b.Shape[len(b.Shape)-2]
 		if kA != kB {
 			return fmt.Errorf("%w: node %d (%s) inner dimension mismatch: %d vs %d", errs.ErrInvalidArgument, n.ID, n.Op, kA, kB)
 		}
+		batch, err := broadcastIRShape(a.Shape[:len(a.Shape)-2], b.Shape[:len(b.Shape)-2])
+		if err != nil {
+			return fmt.Errorf("%w: node %d (%s) batch dimensions: %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+		}
 		if knownShape(out.Shape) {
-			want := []int64{a.Shape[0], b.Shape[1]}
+			want := make([]int64, 0, len(batch)+2)
+			want = append(want, batch...)
+			want = append(want, a.Shape[len(a.Shape)-2], b.Shape[len(b.Shape)-1])
 			if len(out.Shape) != len(want) {
 				return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
 			}
@@ -258,6 +274,214 @@ func validateOutputOp(n *Node) error {
 		for i := range in.Shape {
 			if in.Shape[i] != out.Shape[i] {
 				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], in.Shape[i])
+			}
+		}
+	}
+	return nil
+}
+
+func validateScalarReductionOp(n *Node) error {
+	if len(n.Inputs) != 1 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 1 input and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	in, out := n.Inputs[0], n.Outputs[0]
+	if knownDType(in.DType) && knownDType(out.DType) && in.DType != out.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, in.DType)
+	}
+	if knownShape(in.Shape) && knownShape(out.Shape) && len(out.Shape) != 0 {
+		return fmt.Errorf("%w: node %d (%s) output must be rank-0, got rank %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape))
+	}
+	return nil
+}
+
+func validateAxesReductionOp(n *Node) error {
+	if len(n.Inputs) != 1 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 1 input and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	in, out := n.Inputs[0], n.Outputs[0]
+	if knownDType(in.DType) && knownDType(out.DType) && in.DType != out.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, in.DType)
+	}
+	if !knownShape(in.Shape) {
+		return nil
+	}
+	axes, _, err := nodeAttrIntSlice(n, AttrAxes)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	keepDims, _, err := nodeAttrBool(n, AttrKeepDims)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	want, err := axesReductionShape(in.Shape, axes, keepDims)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	if knownShape(out.Shape) {
+		if len(out.Shape) != len(want) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
+		}
+		for i := range want {
+			if out.Shape[i] != want[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], want[i])
+			}
+		}
+	}
+	return nil
+}
+
+func validateTransposeOp(n *Node) error {
+	if len(n.Inputs) != 1 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 1 input and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	in, out := n.Inputs[0], n.Outputs[0]
+	perm, present, err := nodeAttrIntSlice(n, AttrPerm)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	if !present {
+		return fmt.Errorf("%w: node %d (%s) requires attr %q", errs.ErrInvalidArgument, n.ID, n.Op, AttrPerm)
+	}
+	if knownDType(in.DType) && knownDType(out.DType) && in.DType != out.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, in.DType)
+	}
+	if !knownShape(in.Shape) {
+		return nil
+	}
+	want, err := transposeShape(in.Shape, perm)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	if knownShape(out.Shape) {
+		if len(out.Shape) != len(want) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
+		}
+		for i := range want {
+			if out.Shape[i] != want[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], want[i])
+			}
+		}
+	}
+	return nil
+}
+
+func validateReshapeOp(n *Node) error {
+	if len(n.Inputs) != 1 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 1 input and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	in, out := n.Inputs[0], n.Outputs[0]
+	targetInts, present, err := nodeAttrIntSlice(n, AttrShape)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	if !present {
+		return fmt.Errorf("%w: node %d (%s) requires attr %q", errs.ErrInvalidArgument, n.ID, n.Op, AttrShape)
+	}
+	target := make([]int64, len(targetInts))
+	for i, d := range targetInts {
+		if d < 0 {
+			return fmt.Errorf("%w: node %d (%s) reshape target must not contain negative dimensions (got %d at %d)", errs.ErrInvalidArgument, n.ID, n.Op, d, i)
+		}
+		target[i] = int64(d)
+	}
+	if knownDType(in.DType) && knownDType(out.DType) && in.DType != out.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, in.DType)
+	}
+	if knownShape(in.Shape) {
+		want, err := valueNumel(in.Shape)
+		if err != nil {
+			return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+		}
+		got, err := valueNumel(target)
+		if err != nil {
+			return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+		}
+		if got != want {
+			return fmt.Errorf("%w: node %d (%s) reshape %v (%d elements) does not match input %v (%d elements)", errs.ErrInvalidArgument, n.ID, n.Op, target, got, in.Shape, want)
+		}
+	}
+	if knownShape(out.Shape) {
+		if len(out.Shape) != len(target) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(target))
+		}
+		for i := range target {
+			if out.Shape[i] != target[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], target[i])
+			}
+		}
+	}
+	return nil
+}
+
+func validateConv2DOp(n *Node) error {
+	if len(n.Inputs) != 2 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 2 inputs and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	x, w, out := n.Inputs[0], n.Inputs[1], n.Outputs[0]
+	if knownDType(x.DType) && knownDType(w.DType) && x.DType != w.DType {
+		return fmt.Errorf("%w: node %d (%s) input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, x.DType, w.DType)
+	}
+	if knownDType(out.DType) && knownDType(x.DType) && out.DType != x.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, x.DType)
+	}
+	if knownShape(x.Shape) && len(x.Shape) != 4 {
+		return fmt.Errorf("%w: node %d (%s) input 0 rank must be 4, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(x.Shape))
+	}
+	if knownShape(w.Shape) && len(w.Shape) != 4 {
+		return fmt.Errorf("%w: node %d (%s) input 1 rank must be 4, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(w.Shape))
+	}
+	if !knownShape(x.Shape) || !knownShape(w.Shape) {
+		return nil
+	}
+	params, err := convParamsFromNode(n)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	want, err := convOutputShape(x.Shape, w.Shape, params)
+	if err != nil {
+		return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	if knownShape(out.Shape) {
+		if len(out.Shape) != len(want) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
+		}
+		for i := range want {
+			if out.Shape[i] != want[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], want[i])
+			}
+		}
+	}
+	return nil
+}
+
+func validateSoftmaxOp(n *Node) error {
+	if len(n.Inputs) != 1 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 1 input and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	in, out := n.Inputs[0], n.Outputs[0]
+	if knownDType(in.DType) && knownDType(out.DType) && in.DType != out.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, in.DType)
+	}
+	if knownShape(in.Shape) && knownShape(out.Shape) {
+		if len(out.Shape) != len(in.Shape) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(in.Shape))
+		}
+		for i := range in.Shape {
+			if out.Shape[i] != in.Shape[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], in.Shape[i])
+			}
+		}
+		axis, present, err := nodeAttrInt(n, AttrAxis)
+		if err != nil {
+			return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+		}
+		if present {
+			normalized := axis
+			if normalized < 0 {
+				normalized += len(in.Shape)
+			}
+			if normalized < 0 || normalized >= len(in.Shape) {
+				return fmt.Errorf("%w: node %d (%s) axis %d out of range for rank %d", errs.ErrInvalidArgument, n.ID, n.Op, axis, len(in.Shape))
 			}
 		}
 	}

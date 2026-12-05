@@ -1,8 +1,8 @@
 # TASK 7 — Advanced Training & Distributed Learning
 
-> **Status:** Planned  
-> **Target branch:** `main`  
-> **Related published contracts:** `NEURAL_NETWORKS.md`, `AUTOGRAD_API.md`, `DISTRIBUTED.md`, `CORE_CONTRACTS.md`, `KNOWN_LIMITATIONS.md`  
+> **Status:** Planned
+> **Target branch:** `main`
+> **Related published contracts:** `NEURAL_NETWORKS.md`, `AUTOGRAD_API.md`, `DISTRIBUTED.md`, `CORE_CONTRACTS.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** TASK_4 numerical/autograd guarantees; TASK_5 execution planning; TASK_6 model execution; TASK_8 data pipeline.
 
 ## 1. Objective
@@ -22,6 +22,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 ## 3. Work breakdown
 
 ### T7.0 — Training and distributed baseline audit
+
 - [ ] Audit `src/training`, `src/optim`, `src/nn`, `src/autograd`, `src/distributed`, `src/checkpoint` (if present), and examples.
 - [ ] Inventory trainers, loops, losses, evaluation, schedulers, gradient accumulation, checkpoint/resume, DDP, sharding, collectives, and process launch.
 - [ ] Distinguish unit simulations, in-process collectives, loopback multi-process tests, and real multi-host deployments.
@@ -31,6 +32,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** training and distributed claims have separate evidence and do not infer production capability from package existence.
 
 ### T7.1 — Unified trainer lifecycle
+
 - [ ] Define trainer state machine: initialized, training, evaluating, checkpointing, completed, cancelled, failed, and closed.
 - [ ] Define epoch/step/batch progress and context cancellation.
 - [ ] Integrate module train/eval state, optimizer, scheduler, loss, gradient zeroing, and clipping.
@@ -41,6 +43,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** trainer lifecycle tests verify all transitions, cancellation, errors, and cleanup.
 
 ### T7.2 — Optimizer and numerical training policies
+
 - [ ] Audit SGD, Adam, AdamW, scheduler, weight decay, step counters, and optimizer serialization.
 - [ ] Add gradient clipping by value/norm and finite-gradient checks.
 - [ ] Add gradient accumulation with exact sample/token weighting semantics.
@@ -51,6 +54,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** optimizer updates match analytical/reference fixtures; resumed optimizer state matches uninterrupted training within declared tolerance.
 
 ### T7.3 — Training recipes and evaluation
+
 - [ ] Define reusable SFT/training configuration and dataset/collator bindings.
 - [ ] Add metric aggregation and streaming evaluation.
 - [ ] Add early stopping and best-checkpoint policy with explicit metric direction.
@@ -61,6 +65,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** each published recipe is deterministic on a small fixture and verifies expected loss/metric direction plus save/resume.
 
 ### T7.4 — Checkpoint and recovery semantics
+
 - [ ] Define versioned full training checkpoint manifest.
 - [ ] Include model, optimizer, scheduler, RNG, epoch/step, sampler/dataloader state, distributed identity, shard layout, and compatibility metadata as applicable.
 - [ ] Write checkpoints atomically with bounded reads and integrity verification.
@@ -72,6 +77,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** corrupt, incomplete, unsupported, or mismatched checkpoints fail safely without partially restoring trainer state.
 
 ### T7.5 — Distributed data-parallel training
+
 - [ ] Validate coordinator/worker identity and membership lifecycle.
 - [ ] Implement authenticated transport configuration for remote worker control.
 - [ ] Use deterministic distributed sampler/sharding and record its epoch/seed.
@@ -83,6 +89,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** single-process and multi-process runs converge within declared tolerance and tests cover worker disconnect/failure. Multi-host support remains unclaimed until tested on separate hosts.
 
 ### T7.6 — Sharded training and model parallelism
+
 - [ ] Audit existing ShardedStateManager; distinguish local shard simulation from networked shard execution.
 - [ ] Define shard layouts, ownership, optimizer state partitioning, gather/reduce-scatter, and version semantics.
 - [ ] Implement parameter/optimizer-state sharding with bounded all-gather and checkpoint.
@@ -94,6 +101,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** each strategy has actual distributed execution tests; an in-process shard manager alone cannot be marked production FSDP/TP/PP/EP.
 
 ### T7.7 — Fault tolerance and elastic operations
+
 - [ ] Define worker failure detection and heartbeat policy.
 - [ ] Define retry/idempotency and operation sequence recovery.
 - [ ] Define restart/rejoin and world-size change compatibility.
@@ -104,6 +112,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** recovery behavior is deterministic and bounded; unsupported elastic scenarios fail explicitly.
 
 ### T7.8 — Reinforcement and preference training
+
 - [ ] Define preference/reward sample schemas and validated collators.
 - [ ] Implement DPO only after log-probability and optimizer correctness is validated.
 - [ ] Implement reward model training/evaluation with held-out fixtures.
@@ -114,6 +123,7 @@ The main branch already has neural-network modules, SGD/Adam/AdamW and scheduler
 **Acceptance:** each algorithm has mathematical reference tests, stable training recipes, and clearly declared limitations.
 
 ### T7.9 — Benchmark, security, and documentation
+
 - [ ] Benchmark samples/tokens per second, time-to-train, memory, communication overhead, scaling efficiency, and recovery time.
 - [ ] Separate model compute time from data wait and communication wait.
 - [ ] Audit transport authentication, checkpoint file limits, worker inputs, and training artifact exposure.
@@ -137,15 +147,15 @@ TASK_7 depends on TASK_4 autograd/numerical correctness, TASK_5 schedule/runtime
 
 ## 6. Progress
 
-| Area | Main baseline | Required gap closure |
-|---|---|---|
-| Optimizers/schedulers | Documented SGD/Adam/AdamW and schedules | Broader tests, clipping, AMP policy |
-| Trainer lifecycle | Audit required | Unified lifecycle and recipes |
-| Checkpoint manifests | Versioned checkpoint foundation | Full training state/resume validation |
-| Network collectives | Public network collective API | Deployment-grade auth/order/recovery evidence |
-| DDP | Trainer/collective integration foundations | Real multi-process and multi-host proof |
-| Sharded state | Experimental in-process reference | Distributed shard ownership and recovery |
-| TP/PP/EP | Planned | Separate executable strategies |
-| DPO/RL | Partial/plan by algorithm | Algorithm-specific correctness gates |
+| Area                  | Main baseline                              | Required gap closure                          |
+| --------------------- | ------------------------------------------ | --------------------------------------------- |
+| Optimizers/schedulers | Documented SGD/Adam/AdamW and schedules    | Broader tests, clipping, AMP policy           |
+| Trainer lifecycle     | Audit required                             | Unified lifecycle and recipes                 |
+| Checkpoint manifests  | Versioned checkpoint foundation            | Full training state/resume validation         |
+| Network collectives   | Public network collective API              | Deployment-grade auth/order/recovery evidence |
+| DDP                   | Trainer/collective integration foundations | Real multi-process and multi-host proof       |
+| Sharded state         | Experimental in-process reference          | Distributed shard ownership and recovery      |
+| TP/PP/EP              | Planned                                    | Separate executable strategies                |
+| DPO/RL                | Partial/plan by algorithm                  | Algorithm-specific correctness gates          |
 
 **Guardrail:** distributed architecture and a passing in-process collective test do not prove production distributed training.

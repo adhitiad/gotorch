@@ -53,6 +53,8 @@ jobs:
         run: go list ./...
       - name: Test
         run: go test ./...
+      - name: Required compiler tests
+        run: go test ./src/compiler/ ./src/compute/ ./src/profiler/ ./src/runtime/ -count=1
       - name: Run published examples
         run: |
           go run ./cmd/examples inference

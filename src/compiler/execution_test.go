@@ -2,12 +2,14 @@ package compiler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -242,17 +244,16 @@ func TestKernelSelector(t *testing.T) {
 		t.Fatalf("backend = %v, want %v", backend, compute.BackendReference)
 	}
 
+	// Int64 add has no documented coverage on any backend (compute reference
+	// kernels are float-only), so selection fails explicitly instead of
+	// planning a step no kernel can execute.
 	intSpec := compute.KernelSpec{
 		Operation: "add",
 		DType:     dtype.Int64,
 		Layout:    tensor.LayoutContiguous,
 	}
-	backend, err = selector.Select(intSpec, cpuDevice)
-	if err != nil {
-		t.Fatalf("Select: %v", err)
-	}
-	if backend != compute.BackendReference {
-		t.Fatalf("backend = %v, want %v", backend, compute.BackendReference)
+	if _, err := selector.Select(intSpec, cpuDevice); !errors.Is(err, errs.ErrUnsupportedBackend) {
+		t.Fatalf("Select int64 error = %v, want ErrUnsupportedBackend", err)
 	}
 
 	badSpec := compute.KernelSpec{

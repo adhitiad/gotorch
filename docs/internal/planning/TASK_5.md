@@ -1,9 +1,9 @@
 # TASK 5 — Advanced Compiler & Kernel Engineering
 
-> **Status:** Planned  
-> **Target branch:** `main`  
-> **Baseline:** Current typed graph compiler, execution/memory planning, pass pipeline, placement, cache, and compute backend contracts  
-> **Related published contracts:** `docs/public/guides/COMPILER.md`, `CORE_CONTRACTS.md`, `CPU_COMPUTE.md`, `PERFORMANCE_BASELINES.md`  
+> **Status:** Planned
+> **Target branch:** `main`
+> **Baseline:** Current typed graph compiler, execution/memory planning, pass pipeline, placement, cache, and compute backend contracts
+> **Related published contracts:** `docs/public/guides/COMPILER.md`, `CORE_CONTRACTS.md`, `CPU_COMPUTE.md`, `PERFORMANCE_BASELINES.md`
 > **Dependency:** TASK_4 must establish stable tensor/numerical contracts before broad compiler lowering is promoted.
 
 ## 1. Objective
@@ -44,137 +44,151 @@ Audit current source and tests on `main` before changing any of these components
 ## 4. Work breakdown
 
 ### T5.0 — Main-branch compiler audit
-- [ ] Audit compiler, compute, runtime, scheduler, memory, accelerator, and tests on `main`.
-- [ ] Inventory IR, schemas, passes, placement, memory plan, execution plan, compile cache, kernel dispatch, and diagnostics.
-- [ ] Record actual operator coverage and separate graph validation from executable runtime support.
-- [ ] Establish graph correctness, compilation, execution, memory, and benchmark baselines.
-- [ ] Identify API/IR compatibility constraints under the public SemVer policy.
+
+- [x] Audit compiler, compute, runtime, scheduler, memory, accelerator, and tests on `main`. Evidence: [`TASK_5_AUDIT_T5.0.md`](TASK_5_AUDIT_T5.0.md), sections 1–2.
+- [x] Inventory IR, schemas, passes, placement, memory plan, execution plan, compile cache, kernel dispatch, and diagnostics. Evidence: [`TASK_5_AUDIT_T5.0.md`](TASK_5_AUDIT_T5.0.md), section 3.
+- [x] Record actual operator coverage and separate graph validation from executable runtime support. Evidence: [`TASK_5_AUDIT_T5.0.md`](TASK_5_AUDIT_T5.0.md), section 4 (including the non-executable `fused_elementwise_chain`).
+- [x] Establish graph correctness, compilation, execution, memory, and benchmark baselines. Evidence: [`TASK_5_AUDIT_T5.0.md`](TASK_5_AUDIT_T5.0.md), section 2; local `go test`, `go vet`, and `gofmt` pass; race test is blocked locally by the Windows/CGO limitation.
+- [x] Identify API/IR compatibility constraints under the public SemVer policy. Evidence: [`TASK_5_AUDIT_T5.0.md`](TASK_5_AUDIT_T5.0.md), section 7.
 
 **Acceptance:** every existing compiler component is classified with source and test evidence; no duplicate implementation is started.
 
 ### T5.1 — Typed Graph IR and operator schema
-- [ ] Formalize value kinds: external input, constant, parameter, temporary, output, and mutable state.
-- [ ] Complete operator schemas for arity, attributes, dtype constraints, shape constraints, layouts, side effects, alias behavior, and determinism.
-- [ ] Replace unchecked generic attributes with typed validation at the schema boundary.
-- [ ] Define producer/consumer, multi-output, graph-output, and mutation invariants.
-- [ ] Add deterministic graph dump/fingerprint for debugging and cache identity.
-- [ ] Version serialized Graph IR only after a compatibility and security design is accepted.
-- [ ] Validate after every structural graph transform.
+
+- [x] Formalize value kinds: external input, constant, parameter, temporary, output, and mutable state. Evidence: `src/compiler/value_kind.go`, `t5_1_value_kind_test.go`.
+- [x] Complete operator schemas for arity, attributes, dtype constraints, shape constraints, layouts, side effects, alias behavior, and determinism. Evidence: `src/compiler/op_registry.go` (`SupportedDTypes`, `Deterministic`, `AliasesInput`), `schema_validation.go`, `t5_1_schema_test.go`; layout remains contiguous-only by documented global contract.
+- [x] Replace unchecked generic attributes with typed validation at the schema boundary. Evidence: `schema_validation.go` (`validateNodeAttrs`, `validateAttrType`), `t5_1_schema_test.go`.
+- [x] Define producer/consumer, multi-output, graph-output, and mutation invariants. Evidence: `src/compiler/graph_invariants.go`, `t5_1_value_kind_test.go`.
+- [x] Add deterministic graph dump/fingerprint for debugging and cache identity. Evidence: `src/compiler/fingerprint.go` (`Dump`, `Fingerprint`), `t5_1_fingerprint_test.go`.
+- [x] Version serialized Graph IR only after a compatibility and security design is accepted. Evidence: design accepted in `docs/public/adr/0015-serialized-graph-ir.md`, implemented as format version 1 in `src/compiler/graph_serialization.go` + `graph_deserialization.go` (deterministic JSON envelope, SHA-256 payload integrity, strict decoding, hard input limits, explicit version rejection). Tests: `graph_serialization_test.go` (round-trip incl. Inf/NaN constants, tamper/version/unknown-field/limit rejections).
+- [x] Validate after every structural graph transform. Evidence: `opt.go` (constant fold, DCE), `passes.go` (CSE, layout, `RunPipeline`), `fusion.go`.
 
 **Acceptance:** malformed graph/schema/attribute fails before planning or execution; fingerprints reflect structural semantics and reveal no tensor payload.
 
 ### T5.2 — Shape, dtype, layout, and symbolic constraints
-- [ ] Expand inference only for operators that have TASK_4 contracts and reference tests.
-- [ ] Add shape inference for supported broadcasting, batched matmul, reductions, reshape/transpose, convolution, and model operators.
-- [ ] Add layout/stride constraints; define explicit materialization and conversion steps.
-- [ ] Keep static shape specialization as baseline.
-- [ ] Design symbolic dimensions and constraint solving as a separate opt-in capability.
-- [ ] Validate divisibility, rank, equality constraints, bounds, byte-size, stride, and workspace overflow.
-- [ ] Fail or fall back explicitly when a constraint cannot be resolved.
+
+- [x] Expand inference only for operators that have TASK_4 contracts and reference tests. Evidence: broadcasting inference for elementwise ops matches the compute broadcast contract (`COMPUTE_OPS.md`, reference binary kernels) in `infer.go`/`graph_construct.go`; ops without a compiler-dispatch kernel contract were not registered. Tests: `t5_2_inference_test.go`.
+- [x] Add shape inference for supported broadcasting, batched matmul, reductions, reshape/transpose, convolution, and model operators. Evidence: broadcasting (previous slice); batched matmul with broadcast batch dims in reference kernel + `inferMatMul`/`validateMatMulOp`; reductions `sum`/`mean`/`sum_axes`/`mean_axes` registered with axes/keep_dims attrs mapped to `KernelSpec` at planning; `transpose` (perm attr) and exact-target `reshape` (shape attr) with new reference kernels in `src/compute/shape_reference.go`; NCHW `conv2d` (stride/padding/dilation/groups attrs, naive deterministic reference kernel in `conv_reference.go`, no bias); `softmax` (axis attr) with stable reference kernel in `softmax_reference.go` as the registered model operator — further model ops follow the same kernel-first rule. Tests: `src/compute/shape_ops_test.go`, `t5_2_ops_test.go` (inference positives/negatives + execution parity), updated batched-matmul tests in `infer_validation_test.go`.
+- [x] Add layout/stride constraints; define explicit materialization and conversion steps. Evidence: explicit `Value.Layout` with contiguous-only IR validation and external materialization contract (no conversion nodes) in `graph.go`, `COMPILER.md`; memory plan records effective layout. Tests: `TestLayoutFieldValidation`, `TestLayoutPreservedByCloneAndFingerprint`.
+- [x] Keep static shape specialization as baseline. Evidence: negative/dynamic dimensions remain rejected at construction/validation; symbolic shapes are design-only (next item).
+- [x] Design symbolic dimensions and constraint solving as a separate opt-in capability. Evidence: design recorded in `COMPILER.md` ("Symbolic dimensions (design, not implemented)"): named dims distinct from static dims, equality/divisibility/bounds solver, resolved-specialization cache keys, explicit failure instead of arbitrary sizes. Implementation remains a separate opt-in task.
+- [x] Validate divisibility, rank, equality constraints, bounds, byte-size, stride, and workspace overflow. Evidence: broadcast equality/divisibility-by-1 rules and overflow-checked broadcast results (`broadcastIRShape`), rank checks (matmul rank-2, unary passthrough), negative-dimension and numel/byte overflow checks (existing), stride via explicit layout validation, workspace/total byte overflow in memory planning (existing). Tests: `t5_2_inference_test.go` broadcast table plus existing `graph_validation_test.go` overflow cases.
+- [x] Fail or fall back explicitly when a constraint cannot be resolved. Evidence: inference and validation return errors for incompatible broadcast shapes, unknown dtype/shape, non-rank-2 matmul, and non-contiguous layouts; unresolved shapes never default to arbitrary sizes. Tests: `TestBroadcastInferenceElementwise`, `TestInferenceCoverageAllRegisteredOps`.
 
 **Acceptance:** every compiler-supported operator has positive/negative inference tests; unresolved shapes never silently become arbitrary sizes.
 
 ### T5.3 — Pass manager and optimization pipeline
-- [ ] Define pass metadata: name, version, preconditions, postconditions, invariants, required analyses, and invalidated analyses.
-- [ ] Implement pipeline registry, ordering constraints, pass groups, and debug presets.
-- [ ] Preserve existing constant-fold, CSE, DCE, shape, layout, and fusion semantics where valid.
-- [ ] Add canonicalization, safe algebraic simplification, decomposition, and side-effect-aware scheduling where justified.
-- [ ] Add deterministic iteration/fixpoint bounds.
-- [ ] Run graph validation at transform boundaries.
-- [ ] Preserve an immutable reference clone for differential execution.
-- [ ] Make failed passes leave the caller with a valid graph or an untouched original.
+
+- [x] Define pass metadata: name, version, preconditions, postconditions, invariants, required analyses, and invalidated analyses. Evidence: `src/compiler/pass_registry.go` (`PassMetadata`), `pass_defaults.go`, `t5_3_pass_registry_test.go`.
+- [x] Implement pipeline registry, ordering constraints, pass groups, and debug presets. Evidence: `PassRegistry.ResolveNames` (deterministic topological order, cycle detection), `PassGroup*`, `PassPreset*`/`PassPresetConfig` in `pass_defaults.go`/`pass_registry.go`, `t5_3_pass_registry_test.go`.
+- [x] Preserve existing constant-fold, CSE, DCE, shape, layout, and fusion semantics where valid. Evidence: resolved built-in order equals `DefaultPassOrder` (`TestRegisteredPassesPreserveDefaultOrder`); existing pipeline/differential tests in `passes_test.go` and `differential_optimized_test.go` pass unchanged.
+- [x] Add canonicalization, safe algebraic simplification, decomposition, and side-effect-aware scheduling where justified. Evidence: CSE canonicalizes `relu(relu(x))` only (no floating-point reassociation or identity simplification due to `-0`/NaN/Inf edge cases); layout scheduling preserves side-effect relative order via an explicit chain; fused-op decomposition remains at kernel dispatch until T5.4 kernel groups. Tests: `t5_3_transform_test.go` (`TestLayoutPropagationPreservesSideEffectOrder`, `TestCSECanonicalizesReluChain`, `TestCSECanonicalizationSkipsSideEffectRelu`).
+- [x] Add deterministic iteration/fixpoint bounds. Evidence: constant fold and fusion scans are bounded by initial node count + 1 (`defaultFixpointBound` in `passes.go`, `constantFoldWithLimit` in `opt.go`, `fuseGraphWithLimit` in `fusion.go`); exceeding the bound returns `ErrInvalidState`. Tests: `TestConstantFoldFixpointBound`, `TestFusionFixpointBound`.
+- [x] Run graph validation at transform boundaries. Evidence: `RunPipeline` validates after every pass (T5.1) and CSE, layout propagation, and single `FuseNodes` now validate with `ValidateWithArity` at their exits in addition to constant fold/DCE/fusion. Tests: `TestCSEValidationBoundaryRejectsArityBrokenGraph`, `TestLayoutValidationBoundaryRejectsSingleNodeInvalidGraph`.
+- [x] Preserve an immutable reference clone for differential execution. Evidence: `RunPipelineWithReferenceClone` in `passes.go` captures a deep clone before the first pass and never touches it; `Graph.Clone` deep-copies marks/constants (T5.1). Tests: `t5_3_atomic_test.go` (`TestRunPipelineWithReferenceClonePreservesPrePipelineGraph`), `TestPipelineKeepsReferenceViaClone`.
+- [x] Make failed passes leave the caller with a valid graph or an untouched original. Evidence: snapshot/restore (`snapshotGraph`/`restoreGraph`) in `RunPipeline` and in the standalone pass entry points (`ConstantFold`, `EliminateDeadCode`, `FuseGraph`/`FuseNodes`, CSE, layout, shape propagation); failed runs restore the original graph and report `Changed=false`. Tests: `TestRunPipelineFailureRestoresGraphAndKeepsReference`, `TestConstantFoldFailureRestoresGraph`, `TestCSEFailureRestoresGraph`, `TestLayoutFailureRestoresGraph`.
 
 **Acceptance:** pass ordering is deterministic; every pass has unit, invariant, and negative tests; no unsafe mutation survives failure.
 
 ### T5.4 — Generalized fusion and kernel groups
-- [ ] Define fusion groups with boundaries, internal nodes, dependencies, inputs, outputs, dtype, layout, device, and side effects.
-- [ ] Implement legality checks for fan-out, aliasing, mutation, layout, shape, dtype, synchronization, and backend capability.
-- [ ] Add extensible pattern registry rather than hard-coded conditional growth.
-- [ ] Prioritize elementwise and activation chains; evaluate matmul/activation and normalization only after executable kernels exist.
-- [ ] Keep reduction, transpose, synchronization, and effect boundaries unless a legal specialized implementation exists.
-- [ ] Generate executable fused reference kernels before enabling optimization by default.
-- [ ] Measure launch/dispatch reduction, memory traffic, workspace, register pressure where available, and latency.
+
+- [x] Define fusion groups with boundaries, internal nodes, dependencies, inputs, outputs, dtype, layout, device, and side effects. Evidence: `FusionGroup` + `DescribeFusionGroup`/`FusionGroups` in `src/compiler/fusion_patterns.go`; tests `t5_4_fusion_patterns_test.go` (`TestDescribeFusionGroup`, `TestFusionGroupsEnumeratesLegalPairs`).
+- [x] Implement legality checks for fan-out, aliasing, mutation, layout, shape, dtype, synchronization, and backend capability. Evidence: `CheckFusionLegality` report with eleven named checks in `fusion_patterns.go` (layout currently enforces the documented contiguous-only IR contract explicitly); tests `TestCheckFusionLegalityReportsAllChecks`, `TestFusionLegalityRejectsFanOutAliasMutationSideEffect`, `TestFusionLegalityRejectsShapeMismatch`.
+- [x] Add extensible pattern registry rather than hard-coded conditional growth. Evidence: `FusionPatternRegistry` + `FusionPattern` in `fusion_patterns.go`; `CanFuse`/`CanFuseNode`/`fusedOpType` now delegate to it, and the previous switch-based mapping is removed from `fusion.go`. Tests: `TestDefaultFusionPatternsPreserved`, `TestFusionPatternRegistryValidation`, `TestFusionLegalityCustomRegistryPattern`.
+- [x] Prioritize elementwise and activation chains; evaluate matmul/activation and normalization only after executable kernels exist. Evidence: `FusionPattern.Priority` (`FusionPriorityElementwise` = 1 for elementwise/activation patterns, `FusionPriorityDeferred` = 2 for matmul+relu) in `fusion_patterns.go`; `FuseGraph` selects via priority-sorted candidates (`sortedFusionCandidates` in `fusion.go`) and `FusionGroups` uses the same order; no normalization patterns are registered (no normalization ops/kernels in the IR yet). Tests: `t5_4_priority_boundary_test.go` (`TestFusionPatternPriorities`, `TestFusionPrioritySelectsElementwiseBeforeMatMul`, `TestFusionGroupsOrderedByPriority`).
+- [x] Keep reduction, transpose, synchronization, and effect boundaries unless a legal specialized implementation exists. Evidence: `FusionKindOf` explicitly classifies sum/mean/sum_axes/mean_axes as reduction and transpose/reshape as transpose; `IsFusionBoundary` is default-deny for everything except add/mul/relu/matmul; `FusionPatternRegistry.Register` rejects boundary-crossing patterns; legality keeps the synchronization and side-effect checks. Tests: `TestFusionBoundaryKinds`, `TestFusionPatternRegistryRejectsBoundaryPattern`, `TestFusionLegalitySyncKindBlocksCustomPattern`.
+- [x] Generate executable fused reference kernels before enabling optimization by default. Evidence: single-dispatch fused reference kernels for all six fused ops in `src/compute/fused_reference.go` + fused matmul epilogue in `cpu_reference_ops.go`; `CPUExecutor` and eager dispatch fused ops directly (decomposition helpers removed), closing the `fused_elementwise_chain` execution gap from the T5.0 audit. Tests: `src/compute/fused_reference_test.go`, `TestFusedElementwiseChainExecutesOnCPU`.
+- [x] Measure launch/dispatch reduction, memory traffic, workspace, register pressure where available, and latency. Evidence: `BenchmarkFusedAddReluExecution`/`BenchmarkUnfusedAddReluExecution`/`BenchmarkFusedMatMulReluExecution`/`BenchmarkUnfusedMatMulReluExecution` in `compile_bench_test.go` report `steps`, `bytes-moved`, and `workspace-bytes` alongside ns/op, B/op, allocs/op; medians recorded in `COMPILER.md` (add+relu 2.06 vs 3.35 ms/op; matmul+relu 9.85 vs 10.22 ms/op on the recorded host). Register pressure is not available from portable Go benchmarks and is explicitly not claimed.
 
 **Acceptance:** fused results pass reference parity and benchmarks show when fusion helps and when it should be skipped.
 
 ### T5.5 — Kernel contract, lowering, and selection
-- [ ] Define kernel metadata for op/pattern, dtype, shape, layout, strides, alignment, device, workspace, deterministic mode, and capability.
-- [ ] Lower Graph IR into kernel invocations or kernel groups without binding Graph IR to vendor APIs.
-- [ ] Validate input/output arguments and storage offsets before dispatch.
-- [ ] Register kernels with stable identity/version and explicit precedence.
-- [ ] Select kernels deterministically from actual invocation support.
-- [ ] Integrate Pure Go reference, experimental SIMD, and OpenBLAS only for their documented coverage.
-- [ ] Define workspace allocation, cancellation boundaries, synchronization, error propagation, and lifetime.
-- [ ] Expose a safe explain-dispatch result.
+
+- [x] Define kernel metadata for op/pattern, dtype, shape, layout, strides, alignment, device, workspace, deterministic mode, and capability. Evidence: `KernelMetadata` in `src/compiler/kernel_contract.go`, populated per step by `NewExecutionPlan` (pattern ID, operation, dtype, layout, output shape, derived contiguous strides, element alignment, device, reference workspace estimate, schema determinism, backend capability label, coverage-matrix status). Tests: `kernel_contract_test.go`.
+- [x] Lower Graph IR into kernel invocations or kernel groups without binding Graph IR to vendor APIs. Evidence: `LowerGraph`/`NewExecutionPlan` steps now carry `KernelMetadata`, and `ExecutionPlan.KernelInvocations()` projects steps into explicit invocations (step, op, metadata, value bindings, backend kind only — no vendor types). Tests: `TestExecutionPlanCarriesKernelMetadata`, `TestKernelMetadataMatMulWorkspaceAndStrides`, `TestStepsMetadataDefensiveCopy`.
+- [x] Validate input/output arguments and storage offsets before dispatch. Evidence: `ValidateKernelArguments` (spec + invocation/storage-range validation) invoked in `CPUExecutor.runCompute` before `Registry.Execute`, plus `validateProducedTensors` plan-metadata checks for produced inputs/outputs. Tests: `TestValidateKernelArgumentsRejectsBadOffset`, `TestValidateProducedTensorsRejectsMismatch`.
+- [x] Register kernels with stable identity/version and explicit precedence. Evidence: `compute.KernelIdentity` + `Registry.RegisterKernel`/`Kernels`/`IdentityOf` in `src/compute/registry.go`; default registry uses OpenBLAS 10 / SIMD 20 / Reference 30 (`KernelPrecedence*` constants in `cpu_registry.go`); legacy `Register` assigns automatic increasing precedence. Tests: `src/compute/registry_precedence_test.go`.
+- [x] Select kernels deterministically from actual invocation support. Evidence: registry selection sorts by explicit precedence (registration sequence breaks ties) in `compute.Registry`; compiler planning selects with the actual output shape (`selectForInvocation`, SIMD requires >= 32 output elements); `CPUExecutor` dispatches via `ExecuteWithBackendPreference` (plan preference first, then deterministic registry fallback). Tests: `TestRegistryKernelPrecedenceOrder`, `TestExecuteWithBackendPreference`, `TestPlanSelectionShapeAwareSIMDFallback`.
+- [x] Integrate Pure Go reference, experimental SIMD, and OpenBLAS only for their documented coverage. Evidence: `KernelSelector.supports` now consults the coverage matrix (reference = declared Reference entries + graph markers; SIMD = declared Experimental add/sub/mul only; BLAS = declared matmul only) instead of hard-coded op-family claims; combinations without documented coverage (e.g. int64 add, SIMD relu/matmul) fail selection explicitly. Tests: updated `TestKernelSelector`, `TestKernelSelectorIsOpAware`, `TestNewExecutionPlanUsesPreferredBackend`.
+- [x] Define workspace allocation, cancellation boundaries, synchronization, error propagation, and lifetime. Evidence: per-invocation workspace semantics + plan totals (`ExecutionPlan.WorkspaceBytes`) and executor budget (`WithMaxWorkspaceBytes`) in `kernel_contract.go`/`cpu_executor.go`; cooperative cancellation boundaries (engine pre-step and results-send select in `execution.go`, executor pre-dispatch, kernel chunk checks); synchronization = step completion in plan order; errors wrap sentinels with step context. Tests: `TestCPUExecutorWorkspaceBudgetRejects`, `TestExecutionEngineCancellationOnResultsSend`, `TestCPUExecutorUnsupportedOpErrorPropagation`.
+- [x] Expose a safe explain-dispatch result. Evidence: `ExecutionPlan.ExplainDispatch()` (plan-level per-step verdicts, data-safe) in `kernel_contract.go` and `CPUExecutor.ExplainStep` + `Registry.ExplainWithBackendPreference` (concrete-invocation decisions). Tests: `TestPlanExplainDispatchAndWorkspaceTotal`, `TestCPUExecutorExplainStep`, `TestExecuteWithBackendPreference`.
 
 **Acceptance:** every step in an execution plan names a kernel that can execute its concrete invocation; unsupported calls return explicit errors or permitted fallbacks.
 
 ### T5.6 — CPU kernel engineering and specialization
-- [ ] Add shape-aware kernel selection for high-value operators.
-- [ ] Improve memory locality, blocking/tiling, loop order, and allocation behavior for matmul and compute-heavy kernels.
-- [ ] Integrate SIMD only behind safe ISA/build/runtime capability checks and scalar fallback.
-- [ ] Integrate OpenBLAS only when total end-to-end cost, including staging/CGo and thread control, is competitive.
-- [ ] Prevent oversubscription between Go workers and BLAS threads.
-- [ ] Add small-input scalar thresholds based on measurements.
-- [ ] Evaluate AOT/template specialization before adding JIT or native code generation.
-- [ ] Preserve a normal CGO-free core build.
+
+- [x] Add shape-aware kernel selection for high-value operators. Evidence: plan-time `selectForInvocation` uses actual output/input shapes — SIMD requires >= 32 output elements, BLAS requires matmul work >= 32768 (M*N*K) and rank-2 output. Tests: `TestPlanSelectionShapeAwareSIMDFallback`, `TestBLASSelectionRequiresMatMulWork`.
+- [x] Improve memory locality, blocking/tiling, loop order, and allocation behavior for matmul and compute-heavy kernels. Evidence: contiguous staged fast paths in `src/compute/staged_reference.go` (decode once per element, single staged write; strided/very-large fallback to the generic path) and 32-row blocked accumulation in staged matmul with unchanged per-element summation order. Measured on the recorded host: reference matmul n=64 ~10.4ms/op -> ~0.30ms/op; add contiguous n=65536 ~2.31ms/op vs ~9.5ms/op strided in the same harness (see `CPU_COMPUTE.md`).
+- [x] Integrate SIMD only behind safe ISA/build/runtime capability checks and scalar fallback. Evidence: `GOEXPERIMENT=simd` build-gated backend files with a disabled stub otherwise, `NewSIMDCPUBackend` requires detected AVX2/ASIMD, per-invocation `Supports` gates (contiguous, float32/64, >= 32 elements), and registry precedence falls back to the reference backend. Existing SIMD test suites run under the CI simd job.
+- [x] Integrate OpenBLAS only when total end-to-end cost, including staging/CGo and thread control, is competitive. Evidence: compiled planning gates BLAS at matmul work >= 32768 (staging copies + call/thread sync dominate below it); the backend itself stages through Go-owned slices, serializes thread set/call/restore under a process mutex, and is only loaded from an explicit library path behind the `gotorch_blas` tag. The threshold is documented as a heuristic refinable by the OpenBLAS CI benchmark job.
+- [x] Prevent oversubscription between Go workers and BLAS threads. Evidence: `ExecutionPolicy.EffectiveBLASThreads` caps nested BLAS threads so GoWorkers*BLASThreads <= GOMAXPROCS (except when GoWorkers alone exceeds it), `scheduler.Policy` mirrors the same budget, `runBLAS` serializes the process-global thread transaction, and compiled execution is serial by default (one dispatch at a time per engine).
+- [x] Add small-input scalar thresholds based on measurements. Evidence: SIMD minimum 32 elements (existing `BenchmarkCPUSIMDThreshold` measures both sides of the cutoff), BLAS minimum matmul work 32768 at plan selection, reference backend default workers=1 serial path, and the staged-path size cap (67M elements) above which the streaming generic path is used.
+- [x] Evaluate AOT/template specialization before adding JIT or native code generation. Evidence: evaluation recorded in `CPU_COMPUTE.md` ("Specialization strategy: AOT first, no JIT") — current AOT build-tagged SIMD + coverage/shape-aware selection is the specialization mechanism; JIT/codegen rejected until benchmarks show a hotspot AOT cannot express, and then only via a new ADR.
+- [x] Preserve a normal CGO-free core build. Evidence: OpenBLAS loads via purego/dlopen behind `gotorch_blas` with a disabled stub otherwise; `CGO_ENABLED=0` cross-builds for Windows AMD64, Linux AMD64, and Linux ARM64 pass in verification.
 
 **Acceptance:** optimized kernels pass differential tests; dispatch evidence proves which kernel ran; benchmarks cover end-to-end cost and not only vendor kernel time.
 
 ### T5.7 — Dependency-aware execution planner
-- [ ] Define execution step dependencies, arguments, outputs, kernel identity, workspace, device, stream/queue, and side-effect metadata.
-- [ ] Keep serial plan execution as deterministic baseline.
-- [ ] Add bounded parallel scheduling for independent nodes.
-- [ ] Use explicit worker, queue, memory, and device limits.
-- [ ] Add cancellation and failure propagation.
-- [ ] Preserve side-effect ordering and synchronization constraints.
-- [ ] Add explain plan with critical path, backend decisions, and fallback reasons.
+
+- [x] Define execution step dependencies, arguments, outputs, kernel identity, workspace, device, stream/queue, and side-effect metadata. Evidence: `ExecutionStep.Dependencies/Dependents/Queue/SideEffects` + `KernelMetadata` populated in `NewExecutionPlan` (`execution.go`, `kernel_contract.go`). Tests: `parallel_execution_test.go` (`TestExecutionPlanStepDependenciesMetadata`).
+- [x] Keep serial plan execution as deterministic baseline. Evidence: `ExecutionEngine.Run` unchanged (sequential plan order); parallel output equality is tested against it (`TestRunParallelMatchesSerialAndRespectsDependencies`).
+- [x] Add bounded parallel scheduling for independent nodes. Evidence: wave-based `RunParallel` in `parallel_execution.go` — ready steps run in groups of at most `MaxWorkers` goroutines, dependents released only after group completion.
+- [x] Use explicit worker, queue, memory, and device limits. Evidence: workers = plan `MaxWorkers` (clamped to step count), ready bookkeeping O(steps) with no unbounded channels/goroutines, per-device `Queue` keys on every step, workspace totals via `ExecutionPlan.WorkspaceBytes` and per-step budget enforcement in `CPUExecutor`. Tests: `TestRunParallelBoundedWorkers` (observed max concurrency = 2 with limit 2).
+- [x] Add cancellation and failure propagation. Evidence: derived-context cancellation across waves, results-send select on `ctx.Done()` (also fixed in serial `run`), first-error-in-plan-order determinism within a wave group, dependents never start after a producer failure. Tests: `TestRunParallelFailurePropagation`, `TestExecutionEngineCancellationOnResultsSend`.
+- [x] Preserve side-effect ordering and synchronization constraints. Evidence: scheduler adds chain edges between consecutive side-effect steps; synchronization remains step completion (producer `Execute` return) before dependents start. Test: `TestRunParallelPreservesSideEffectOrder`.
+- [x] Add explain plan with critical path, backend decisions, and fallback reasons. Evidence: `PlanExplanation.CriticalPath` + per-step dependencies/dependents/queue/side-effects/workspace/fallback reason in `Explain()`/`ExplainDispatch()` (`execution.go`, `kernel_contract.go`); fallback reason derives from the plan's stored selector preference. Tests: `TestExplainCriticalPathAndFallbackReason`.
 
 **Acceptance:** serial and parallel execution are equivalent within declared tolerance; scheduling never introduces unbounded goroutines or violates graph dependency.
 
 ### T5.8 — Memory planner and buffer lifetime
-- [ ] Verify live-range analysis for fan-out, multiple outputs, side effects, aliasing, and asynchronous work.
-- [ ] Include dtype, bytes, alignment, layout, device, workspace, and alias requirements in slot compatibility.
-- [ ] Reuse storage only for non-overlapping lifetimes.
-- [ ] Add memory-budget planning and explicit allocation failure behavior.
-- [ ] Coordinate memory slots with backend completion events when asynchronous execution exists.
-- [ ] Validate estimated peak bytes against runtime memory telemetry.
-- [ ] Test cancellation, failure, cache eviction, and concurrent executions for leaks/use-after-release.
+
+- [x] Verify live-range analysis for fan-out, multiple outputs, side effects, aliasing, and asynchronous work. Evidence: live ranges run producer -> last consumer including fan-out (existing `TestMemoryPlanLiveRangeExtendsToLastConsumer`); side-effect steps are ordinary consumers in step order; no async backend exists today, so completion is defined as `Execute` return and documented as the release event in `COMPILER.md`.
+- [x] Include dtype, bytes, alignment, layout, device, workspace, and alias requirements in slot compatibility. Evidence: `ValuePlan` now records `Alignment`, `Device`, and `WorkspaceBytes` (from the producing step's kernel metadata); slot reuse requires matching dtype/layout/device and sufficient alignment/workspace capacity in `memory.go`. Tests: `TestMemoryPlanSlotCompatibilityFields`, `TestMemoryPlanAliasConstraintPreventsReuse`.
+- [x] Reuse storage only for non-overlapping lifetimes. Evidence: reuse now requires the previous value's last consumer to be a transitive dependency ancestor of the new value's producer (safe under parallel scheduling, stronger than plan-index disjointness), and graph outputs are never reused-overwritten. Tests: `TestMemoryPlanBufferReuseDisjointRanges` (chain reuse), `TestMemoryPlanReuseRequiresTransitiveDependency` (index-disjoint but unordered values are not reused).
+- [x] Add memory-budget planning and explicit allocation failure behavior. Evidence: `NewMemoryPlanWithBudget` rejects plans whose planned peak exceeds the budget with an explicit error; `MemoryPlan.BudgetBytes()` exposes the budget. Test: `TestMemoryPlanBudgetRejectsOverPeak`.
+- [x] Coordinate memory slots with backend completion events when asynchronous execution exists. Evidence: no asynchronous backend exists today; the contract is documented and exposed via `MemoryPlan.ReleaseAfter` (slot release gated on last-consumer step completion, i.e. its `Execute` return). Test: `TestMemoryPlanReleaseAfter`.
+- [x] Validate estimated peak bytes against runtime memory telemetry. Evidence: `TestMemoryPlanPeakVsRuntimeTelemetry` measures `runtime.MemStats` heap delta around a real compiled run and bounds it against the plan peak with documented slack (estimate is a live-bytes upper bound, not total heap).
+- [x] Test cancellation, failure, cache eviction, and concurrent executions for leaks/use-after-release. Evidence: `TestParallelCancellationLeavesNoOutputs` (cancelled run exposes no outputs), `TestRunParallelFailurePropagation` (dependents never start), `TestCachedPlanUsableAfterCacheEviction` (obtained plan remains usable after cache clear), `TestConcurrentExecutionsSharePlanSafely` (shared plan/executor under concurrent `RunParallel`).
 
 **Acceptance:** memory reuse is correctness-preserving and peak-memory estimates are measured against runtime behavior.
 
 ### T5.9 — Compile cache and autotuning
-- [ ] Use semantic graph fingerprint, IR version, pass/compiler version, precision policy, compile options, backend/kernel identity, and device capability in cache identity.
-- [ ] Exclude dynamic input data and parameters unless explicitly part of constant specialization.
-- [ ] Define invalidation on IR, compiler, pass, kernel, backend, driver/runtime, and options changes.
-- [ ] Bound cache by memory and entry count; make accounting and eviction deterministic and observable.
-- [ ] Test concurrent Get/Put/Invalidate/Clear and plan lifetime.
-- [ ] Add bounded autotuning candidates with warm-up and repeated timing.
-- [ ] Store tuning results by hardware/backend/compiler fingerprint.
-- [ ] Keep deterministic defaults and allow autotuning to be disabled.
+
+- [x] Use semantic graph fingerprint, IR version, pass/compiler version, precision policy, compile options, backend/kernel identity, and device capability in cache identity. Evidence: `CacheKeyForGraph`/`PutForGraph`/`GetForGraph` in `cache_identity.go` build a semantic key (`Fingerprint`, `IRVersion`, `CompilerVersion`, pass-pipeline fingerprint from `RegisteredPasses`, `PrecisionPolicy`, compile options, backend preference, kernel identities from `Registry.Kernels()` or capability labels, devices, layout, workers); fingerprint is computed on an inferred clone so pre-/post-inference graphs match. Tests: `TestSemanticCacheSharesAcrossShuffledIDs` (ID-shuffled graphs hit and the returned plan is remapped and executable), `TestSemanticCacheKeySeparatesVersions` (every component mutation changes the key; registry kernel additions change it).
+- [x] Exclude dynamic input data and parameters unless explicitly part of constant specialization. Evidence: graph fingerprint excludes constant payloads and no input data enters any key; `CompileCacheOptions.IncludeConstants` opts into a canonical-order constant digest. Tests: `TestSemanticCacheExcludesDynamicData` (default keys equal across different constant payloads and cross-graph hit works; with `IncludeConstants` digests differ and lookup misses).
+- [x] Define invalidation on IR, compiler, pass, kernel, backend, driver/runtime, and options changes. Evidence: each of those components is part of the semantic key string, so any change is a miss by construction; `InvalidateFingerprint` and `InvalidateBackend` additionally drop stored entries explicitly (e.g. after a backend/library upgrade). Tests: `TestSemanticCacheKeySeparatesVersions`, `TestCompileCacheBoundsAndStats` (InvalidateFingerprint path).
+- [x] Bound cache by memory and entry count; make accounting and eviction deterministic and observable. Evidence: `NewCompileCacheWithLimits(maxBytes, maxEntries)`; estimated plan bytes are deterministic; eviction removes the smallest insertion sequence first (FIFO, never map order); `Stats()` exposes entries/bytes/hits/misses/evictions/puts. Tests: `TestCompileCacheBoundsAndStats` (entry-limit FIFO eviction + stats + oversized-plan rejection), pre-existing `TestCompileCacheEvictsSizedEntries`/`TestCompileCacheMaxBytesEviction`.
+- [x] Test concurrent Get/Put/Invalidate/Clear and plan lifetime. Evidence: `TestCompileCacheConcurrentAccess` (8 workers x 50 iterations of GetForGraph/Get/Put/Invalidate/InvalidateBackend, then Clear; a plan obtained beforehand remains executable), pre-existing `TestCompileCacheConcurrentPutGetInvalidate`.
+- [x] Add bounded autotuning candidates with warm-up and repeated timing. Evidence: `Autotuner.Tune` in `autotune.go` caps candidates (16), warm-up (10), and repetitions (25; defaults 1/5), disqualifies erroring candidates, and picks the smallest median. Test: `TestAutotunerPicksFastestMedian` (warm-up + 5 measured calls per candidate verified by call counting).
+- [x] Store tuning results by hardware/backend/compiler fingerprint. Evidence: `TuningFingerprint(hardwareID, candidate, compilerVersion, pipelineFingerprint)` covers hardware ID, candidate name/backend/workers, compiler version, and pass pipeline; `TuningStore` is exact-match only. Test: `TestTuningStoreFingerprintSeparation` (different hardware/backend/compiler/pipeline/workers never hit).
+- [x] Keep deterministic defaults and allow autotuning to be disabled. Evidence: zero-value/disabled `Autotuner` returns the first candidate (or `DefaultTuningCandidate`) without invoking the measurement function; tie-breaking keeps the earliest candidate. Test: `TestAutotunerPicksFastestMedian` (disabled path asserts no calls).
 
 **Acceptance:** no invalid plan reuse; autotuning results are reproducible and never reused for incompatible devices/backends.
 
 ### T5.10 — Runtime integration, profiling, and end-to-end validation
-- [ ] Integrate compile/execute/cancel/close lifecycle with runtime sessions.
-- [ ] Run supported graphs end-to-end through compiled execution.
-- [ ] Compare compiled execution against cloned eager/reference graph.
-- [ ] Record compile, dispatch, queue, kernel, transfer, synchronization, allocation, and workspace metrics.
-- [ ] Separate compile overhead, cold-start, warm-up, and steady-state timing.
-- [ ] Provide machine-readable profiler and explain-plan output.
-- [ ] Ensure diagnostics do not expose model weights, inputs, or tensor values.
-- [ ] Add graph corpus tests, property/fuzz tests, race tests, and stable benchmark suite.
+
+- [x] Integrate compile/execute/cancel/close lifecycle with runtime sessions. Evidence: `Session` in `session.go` implements the runtime component lifecycle (`Name`/`Start`/`Stop`, structurally compatible with `runtime.Component`), owns/closes only its own registry, and rejects Compile/Run outside the running state. Tests: `TestSessionRuntimeManagerLifecycle` (session inside `runtime.NewManager` between recorder components; compile/run while running; closed after manager close; double-stop idempotent), `TestSessionRequiresStartAndHonorsCancellation`, `TestSessionConcurrentRuns`.
+- [x] Run supported graphs end-to-end through compiled execution. Evidence: `TestSessionCorpusCompiledVsEagerClone` runs the declared matrix (elementwise chain, MLP matmul, broadcast add, transpose, sum-axes, softmax, constant mul) through `Session.Compile`+`Session.Run`.
+- [x] Compare compiled execution against cloned eager/reference graph. Evidence: every corpus case clones the inferred graph, runs compiled on the original and `RunEager` on the clone, and compares all outputs (`assertTensorClose`); pre-existing differential tests (`TestDifferentialCompiledVsEager*`, `TestAcceptanceModelCompiledAndExecutedEndToEnd`) cover add/relu/matmul/fused/constant/chained graphs the same way.
+- [x] Record compile, dispatch, queue, kernel, transfer, synchronization, allocation, and workspace metrics. Evidence: `ExecutionMetrics` (dispatches, total/kernel/sync time, per-queue counts, workspace sum+peak, allocated output bytes, memory-plan peak, transfer bytes — zero on the CPU-only path by construction) recorded by a concurrency-safe timing executor wrapper in `session_metrics.go`; compile durations recorded per `Compile`. Test: `TestSessionRuntimeManagerLifecycle` asserts dispatch/allocation/queue recording and timing consistency (durations may legitimately be zero on coarse monotonic clocks; see test comment).
+- [x] Separate compile overhead, cold-start, warm-up, and steady-state timing. Evidence: `Session.Profile()` reports CompileLast/CompileTotal, ColdStart (first successful run), Warmup (mean of `WarmupRuns` subsequent runs), SteadyState (median thereafter), capped at 4096 recorded runs. Test: `TestSessionRuntimeManagerLifecycle` (3 runs with WarmupRuns=1; phase fields populated consistently), `TestSessionProfilePhasesWithoutRuns`.
+- [x] Provide machine-readable profiler and explain-plan output. Evidence: `Session.ProfileJSON()` and `CompiledGraph.ExplainJSON()` emit JSON metadata; `PlanExplanation` and the `profiler` package reports were already JSON-tagged. Test: `TestSessionDiagnosticsExcludeTensorData` unmarshals profile JSON and checks explain fields.
+- [x] Ensure diagnostics do not expose model weights, inputs, or tensor values. Evidence: profile/explain JSON contain only ops/backends/queues/durations/byte counts/topology; existing `Dump` omits constant payloads (`TestDumpOmitsConstantPayload`). Test: `TestSessionDiagnosticsExcludeTensorData` uses sentinel 987654.321 in both input and constant and asserts absence from both JSON outputs.
+- [x] Add graph corpus tests, property/fuzz tests, race tests, and stable benchmark suite. Evidence: corpus in `t5_10_corpus_test.go`; graph fuzz/determinism in pre-existing `fuzz_test.go` incl. `TestGraphFuzzCreateValidGraph`; concurrency exercised by `TestSessionConcurrentRuns` and the pre-existing `TestCompileCacheConcurrentPutGetInvalidate`/`manager_race_test.go` (race detector runs in Linux CI; local Windows sandbox cannot run `-race`); benchmarks `BenchmarkSessionCompile` (compile only) and `BenchmarkSessionRunSteadyState` (compile outside timer) join the pre-existing compile/execute benchmark suite.
 
 **Acceptance:** graph workloads in the declared matrix compile and run correctly; compiled path is measured against eager/reference and shows explainable results.
 
 ### T5.11 — Compatibility and release
-- [ ] Update `COMPILER.md`, `CORE_CONTRACTS.md`, architecture docs, and operator compatibility matrix.
-- [ ] Document unsupported ops, dtypes, shapes, layouts, and backend paths.
-- [ ] Add migration notes for breaking IR/API changes.
-- [ ] Add required compiler tests to native CI and release verification.
-- [ ] Keep public docs factual and free of planning-stage claims.
+
+- [x] Update `COMPILER.md`, `CORE_CONTRACTS.md`, architecture docs, and operator compatibility matrix. Evidence: new operator/backend compatibility matrix in `COMPILER.md` (21 registered ops with schema dtypes vs compiled execution vs eager), `CORE_CONTRACTS.md` compiler section corrected (removed a duplicated mislabeled data block, fixed signatures/prefixes and the reference-backend claim), `ARCHITECTURE.md` compiler layer now names serialized IR, semantic cache, and compiled sessions with the guardrail that a schema/pass alone is not executable proof.
+- [x] Document unsupported ops, dtypes, shapes, layouts, and backend paths. Evidence: matrix "Unsupported surface" subsection states unregistered/compute-only ops fail lowering, bool is passthrough-only, integer/complex arithmetic is schema-valid but has no CPU kernel coverage (lowering fails with `ErrUnsupportedBackend`), dynamic/symbolic shapes and `-1` reshape dims are rejected, graph layouts are contiguous-only, and SIMD/BLAS/GPU availability is build-tag/library gated with reference fallback. Tests: `TestCompatibilityMatrixUnsupportedSurface` (unknown op and integer add fail lowering explicitly).
+- [x] Add migration notes for breaking IR/API changes. Evidence: `MIGRATION.md` "Format migrations" gained compiler entries: IRVersion bump rules for op/arity/dtype/attribute/identity changes, strict serialized-IR v1 decode (`ErrUnsupportedSerializationVersion`, unknown fields rejected), process-local `GraphID` vs fingerprint/serialized identity, semantic cache identity (miss-per-component-change, legacy keys in-process only), defensive-copy plan introspection, and CPU-only compiled path with matrix-defined status.
+- [x] Add required compiler tests to native CI and release verification. Evidence: CI `test` job (Windows/Linux AMD64/Linux ARM64 native matrix) gained an explicit "Required compiler tests" step (`go test ./src/compiler/ ./src/compute/ ./src/profiler/ ./src/runtime/ -count=1`) in addition to the existing full-suite, examples, vet, OpenBLAS-tag, Linux race, SIMD, and accelerator-contract jobs; `verify-release.ps1` runs the same focused suite before supply-chain/build verification. Local cross-builds do not replace native CI.
+- [x] Keep public docs factual and free of planning-stage claims. Evidence: `validate-docs.ps1` passes (planning-marker scan over all public docs); `CORE_CONTRACTS.md` intro no longer frames contracts as pre-implementation, the host-specific race-detector sentence was removed from the compiler section, and the implementation-map footer now points at shipped guides instead of task status. Remaining explicitly-labeled design/roadmap material (symbolic dimensions design subsection, AI-runtime layer in `ARCHITECTURE.md`) states non-implementation rather than capability.
 
 **Acceptance:** the compiler compatibility matrix is reproducible and matches code/tests on the release commit.
+
+**Post-completion review regressions (fixed, `t5_12_review_regression_test.go`):** cache-hit lowering now infers the target graph before returning (previously `Session.Compile` across structurally equal graphs failed in memory planning on uninferred outputs); `PutForGraph` rejects plans whose step order does not match graph node order or that reference non-canonical values (previously such plans could poison entries and make `GetForGraph` fail instead of miss); session cache-hit attribution no longer relies on global stats deltas (race under concurrent compiles); `Session.Stop` drains in-flight Compile/Run before closing the session-owned registry; fusion legality now checks the value's effective layout (previously always contiguous) and rejects nil-output nodes without panicking; autotuner disqualifies negative measured durations; profiler labels backend kind 4 as `gpu`; negative cache limits are normalized to unlimited explicitly. Follow-up fixes from the same review: `TuningStore` is now bounded (`NewTuningStoreWithLimit`, default 1024, deterministic oldest-first eviction); `Session.Profile().Runs` counts all successful runs (duration samples for stage statistics remain capped at 4096); fusion legality accepts batched matmul+relu with broadcast-compatible batch dimensions (kernel parity for batched fused matmul-relu is tested in `compute`), while still rejecting incompatible batches; both serial and parallel engines now close produced intermediate tensors on failure paths (caller-owned input tensors are never closed), including successful steps of the failing parallel group.
 
 ## 5. Dependencies and mapping
 
@@ -182,27 +196,28 @@ TASK_5 consumes TASK_4 tensor/numerical semantics. It enables TASK_6 model graph
 
 ## 6. Definition of Done
 
-- [ ] Supported graph compiles and executes end-to-end.
-- [ ] Every transform preserves graph invariants and observable semantics.
-- [ ] Fused/optimized kernels pass differential correctness.
-- [ ] Cache and planner pass concurrent/resource tests.
-- [ ] Compiler/runtime profiling separates compile and execution cost.
-- [ ] Native CI and compatibility documentation agree.
-- [ ] Any performance claim includes reproducible baseline and environment.
+- [x] Supported graph compiles and executes end-to-end.
+- [x] Every transform preserves graph invariants and observable semantics.
+- [x] Fused/optimized kernels pass differential correctness.
+- [x] Cache and planner pass concurrent/resource tests.
+- [x] Compiler/runtime profiling separates compile and execution cost.
+- [x] Native CI and compatibility documentation agree.
+- [x] Any performance claim includes reproducible baseline and environment.
 
 ## 7. Progress
 
-| Area | Status | Evidence |
-|---|---|---|
-| Typed IR and validation | Existing baseline; audit required | COMPILER.md |
-| Shape/dtype inference | Partial | COMPILER.md/operator schemas |
-| Pass pipeline | Existing baseline; expand | COMPILER.md |
-| Fusion | Limited patterns; expand | Fusion tests/benchmarks |
-| Kernel lowering/selection | Partial | Compute backend contracts |
-| Execution planning | Existing baseline; end-to-end proof required | Compile benchmarks |
-| Memory planning | Existing baseline; validate | Memory planner tests |
-| Cache/autotuning | Cache baseline; correctness audit required | Cache tests |
-| Runtime compiled execution | Gap audit required | Eager/compiled parity |
-| Performance validation | Ongoing | PERFORMANCE_BASELINES.md |
+| Area                       | Status                                                                                                                                     | Evidence                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| Typed IR and validation    | T5.0 audit + T5.1 enforcement + serialized IR v1 done                                                                                      | COMPILER.md, TASK_5_AUDIT_T5.0.md, ADR-0015 |
+| Shape/dtype inference      | T5.2 done (broadcasting, batched matmul, reductions, transpose/reshape, conv2d, softmax)                                                   | COMPILER.md/operator schemas                |
+| Pass pipeline              | T5.3 done (metadata, registry, bounds, atomicity)                                                                                          | COMPILER.md                                 |
+| Fusion                     | T5.4 done (patterns, groups, legality, priorities/boundaries, executable kernels, measurements)                                            | Fusion tests/benchmarks                     |
+| Kernel lowering/selection  | T5.5 done (metadata, lowering, validation, registration/precedence, coverage selection, workspace/cancellation contract, explain-dispatch) | Compute backend contracts                   |
+| Execution planning         | T5.7 done (dependency metadata, serial baseline, bounded parallel waves, explain with critical path)                                          | Compile benchmarks                          |
+| Memory planning            | T5.8 done (compatibility, transitive reuse, budget, release points, telemetry validation)                                                 | Memory planner tests                        |
+| Cache/autotuning           | T5.9 done (semantic identity, bounded FIFO cache, bounded autotuning, tuning store)                                                        | Cache/autotune tests                        |
+| Runtime compiled execution | T5.10 done (Session lifecycle + runtime.Manager integration, phase metrics, corpus vs eager clone)                                         | Session/corpus tests                        |
+| Compatibility and release  | T5.11 done (verified compatibility matrix, migration notes, explicit CI/release compiler gate, public-docs cleanup)                        | COMPILER.md matrix, t5_11_matrix_test.go    |
+| Performance validation     | Baselines recorded; measurement ongoing by design                                                                                          | PERFORMANCE_BASELINES.md                    |
 
 **Guardrail:** A graph pass or device placement contract is not proof of an executable optimized kernel.

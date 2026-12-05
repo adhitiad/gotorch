@@ -1,3 +1,6 @@
+// Package rng menyediakan generator angka acak deterministik per-komponen
+// dengan seed eksplisit. State generator (seed dan jumlah draw) dapat
+// diserialisasi untuk checkpoint/restore; tidak ada state RNG global.
 package rng
 
 import (

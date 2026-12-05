@@ -189,7 +189,7 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 		}
 	}
 
-	refOps := []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin, OpSum, OpMean, OpSumAxes, OpMeanAxes, OpMatMul, OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter}
+	refOps := []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin, OpSum, OpMean, OpSumAxes, OpMeanAxes, OpMatMul, OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter, OpFusedAddRelu, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain, OpFusedMatMulRelu, OpTranspose, OpReshape, OpConv2D, OpSoftmax}
 	refDtypes := []dtype.DType{dtype.Float16, dtype.BFloat16, dtype.Float32, dtype.Float64}
 	for _, op := range refOps {
 		for _, dt := range refDtypes {

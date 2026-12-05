@@ -91,6 +91,13 @@ if ($LASTEXITCODE -ne 0) {
     throw 'go vet ./... gagal.'
 }
 
+# Suite compiler wajib: matriks kompatibilitas terhadap kode, sesi runtime,
+# corpus compiled-vs-eager, cache semantik, dan planner.
+& go test ./src/compiler/ ./src/compute/ ./src/profiler/ ./src/runtime/ -count=1
+if ($LASTEXITCODE -ne 0) {
+    throw 'required compiler tests gagal.'
+}
+
 . (Join-Path $PSScriptRoot 'verify-supply-chain.ps1') -AllowDirty:$AllowDirty
 
 if ($GOOS -eq 'linux') {

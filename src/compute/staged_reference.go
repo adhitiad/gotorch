@@ -1,0 +1,248 @@
+package compute
+
+import (
+	"context"
+	"math"
+
+	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
+)
+
+// stagedMaxElements membatasi jalur contiguous terstage: di atas ambang ini
+// kernel memakai jalur generik streaming agar tidak mengalokasikan salinan
+// seukuran tensor penuh.
+const stagedMaxElements = 1 << 26
+
+// matMulRowBlock adalah jumlah baris yang diakumulasi bersama dalam satu
+// blok: panel B dibaca dari cache untuk seluruh blok sebelum baris berikut.
+const matMulRowBlock = 32
+
+func readStageFloats(arg Argument, dt dtype.DType) ([]float64, bool) {
+	count, err := arg.Metadata.Numel()
+	if err != nil || count > stagedMaxElements {
+		return nil, false
+	}
+	width := dtBytes(dt)
+	raw := make([]byte, int(count)*width)
+	if count == 0 {
+		return []float64{}, true
+	}
+	n, err := arg.Storage.ReadAt(raw, arg.Offset)
+	if err != nil || int64(n) != int64(len(raw)) {
+		return nil, false
+	}
+	vals := make([]float64, count)
+	for i := int64(0); i < count; i++ {
+		v, err := decodeFloat(dt, raw[i*int64(width):(i+1)*int64(width)])
+		if err != nil {
+			return nil, false
+		}
+		vals[i] = v
+	}
+	return vals, true
+}
+
+func writeStageFloats(arg Argument, dt dtype.DType, vals []float64) error {
+	width := dtBytes(dt)
+	raw := make([]byte, len(vals)*width)
+	for i, v := range vals {
+		encodeFloat(dt, v, raw[i*width:(i+1)*width])
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	n, err := arg.Storage.WriteAt(raw, arg.Offset)
+	if err != nil {
+		return err
+	}
+	if n != len(raw) {
+		return errs.ErrInvalidState
+	}
+	return nil
+}
+
+// elementwiseFloat adalah semantik per-elemen bersama untuk jalur generik
+// dan jalur contiguous terstage (binary=true memakai z, selain itu unary).
+func elementwiseFloat(op string, x, z float64, binary bool) float64 {
+	if binary {
+		switch op {
+		case OpAdd:
+			return x + z
+		case OpSub:
+			return x - z
+		case OpMul:
+			return x * z
+		case OpDiv:
+			return x / z
+		case OpGt:
+			if x > z {
+				return 1
+			}
+			return 0
+		case OpLt:
+			if x < z {
+				return 1
+			}
+			return 0
+		case OpEq:
+			if x == z {
+				return 1
+			}
+			return 0
+		case OpMax:
+			return math.Max(x, z)
+		case OpMin:
+			return math.Min(x, z)
+		}
+		return 0
+	}
+	switch op {
+	case OpNeg:
+		return -x
+	case OpExp:
+		return math.Exp(x)
+	case OpLog:
+		return math.Log(x)
+	case OpReLU:
+		return reluFloat64(x)
+	case OpAbs:
+		return math.Abs(x)
+	case OpSqrt:
+		return math.Sqrt(x)
+	case OpSigmoid:
+		return 1 / (1 + math.Exp(-x))
+	case OpTanh:
+		return math.Tanh(x)
+	}
+	return 0
+}
+
+func broadcastContiguousIndex(outCoords, inDims []int64) int64 {
+	offset := len(outCoords) - len(inDims)
+	idx := int64(0)
+	stride := int64(1)
+	for pos := len(inDims) - 1; pos >= 0; pos-- {
+		if inDims[pos] != 1 {
+			idx += outCoords[offset+pos] * stride
+		}
+		stride *= inDims[pos]
+	}
+	return idx
+}
+
+func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, spec KernelSpec, call Invocation, out Argument, count int64) error {
+	decoded := make([][]float64, len(call.Inputs))
+	for i, in := range call.Inputs {
+		vals, ok := readStageFloats(in, spec.DType)
+		if !ok {
+			return b.executeElementwiseGeneric(ctx, spec, call, out, count)
+		}
+		decoded[i] = vals
+	}
+	outDims := out.Metadata.Shape().Dims()
+	inputDims := make([][]int64, len(call.Inputs))
+	for i, in := range call.Inputs {
+		inputDims[i] = in.Metadata.Shape().Dims()
+	}
+	outVals := make([]float64, count)
+	isBinary := len(call.Inputs) == 2
+	err := b.parallelFor(ctx, count, func(start, end int64) error {
+		var coordsStack [8]int64
+		coords, heap := scratchCoords(coordsStack[:], len(outDims))
+		if heap != nil {
+			defer putScratchCoords(heap)
+		}
+		for i := start; i < end; i++ {
+			if (i-start)&1023 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			if err := linearToCoords(outDims, i, coords); err != nil {
+				return err
+			}
+			x := decoded[0][broadcastContiguousIndex(coords, inputDims[0])]
+			var z float64
+			if isBinary {
+				z = decoded[1][broadcastContiguousIndex(coords, inputDims[1])]
+			}
+			outVals[i] = elementwiseFloat(spec.Operation, x, z, isBinary)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return writeStageFloats(out, spec.DType, outVals)
+}
+
+func matMulAllContiguous(call Invocation, out Argument) bool {
+	if out.Metadata.Layout() != tensor.LayoutContiguous {
+		return false
+	}
+	for _, in := range call.Inputs {
+		if in.Metadata.Layout() != tensor.LayoutContiguous {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *ReferenceCPUBackend) executeMatMulContiguous(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
+	aDims := call.Inputs[0].Metadata.Shape().Dims()
+	bDims := call.Inputs[1].Metadata.Shape().Dims()
+	m, k, n := aDims[0], aDims[1], bDims[1]
+	aVals, ok := readStageFloats(call.Inputs[0], spec.DType)
+	if !ok {
+		return b.executeMatMulGeneric(ctx, spec, call, out, applyRelu)
+	}
+	bVals, ok := readStageFloats(call.Inputs[1], spec.DType)
+	if !ok {
+		return b.executeMatMulGeneric(ctx, spec, call, out, applyRelu)
+	}
+	outCount := m * n
+	outVals := make([]float64, outCount)
+	err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+		acc := make([]float64, matMulRowBlock*int(n))
+		for blockStart := rowStart; blockStart < rowEnd; blockStart += matMulRowBlock {
+			blockRows := rowEnd - blockStart
+			if blockRows > matMulRowBlock {
+				blockRows = matMulRowBlock
+			}
+			blockAcc := acc[:blockRows*n]
+			for i := range blockAcc {
+				blockAcc[i] = 0
+			}
+			for kk := int64(0); kk < k; kk++ {
+				if kk&1023 == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
+				bRow := bVals[kk*n : kk*n+n]
+				for r := int64(0); r < blockRows; r++ {
+					x := aVals[(blockStart+r)*k+kk]
+					rowAcc := blockAcc[r*n : r*n+n]
+					for col := int64(0); col < n; col++ {
+						rowAcc[col] += x * bRow[col]
+					}
+				}
+			}
+			for r := int64(0); r < blockRows; r++ {
+				copy(outVals[(blockStart+r)*n:(blockStart+r)*n+n], blockAcc[r*n:r*n+n])
+				if applyRelu {
+					for col := int64(0); col < n; col++ {
+						idx := (blockStart+r)*n + col
+						outVals[idx] = reluFloat64(outVals[idx])
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return writeStageFloats(out, spec.DType, outVals)
+}

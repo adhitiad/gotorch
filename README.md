@@ -1,7 +1,7 @@
 # GoTorch
 
 <p align="center">
-  <strong>A Go-native framework for deep learning and numerical computing.</strong>  
+  <strong>A Go-native framework for deep learning and numerical computing.</strong>
   CPU-first by design, with Pure Go as the portable correctness baseline.
 </p>
 

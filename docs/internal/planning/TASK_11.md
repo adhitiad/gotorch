@@ -1,8 +1,8 @@
 # TASK 11 — PyTorch Compatibility & Migration
 
-> **Status:** Planned  
-> **Target branch:** `main`  
-> **Related published contracts:** `docs/public/guides/MODEL_INTEROP.md`, `MIGRATION.md`, `API_STABILITY.md`, `docs/public/api/TENSOR_API.md`, `NEURAL_NETWORKS.md`  
+> **Status:** Planned
+> **Target branch:** `main`
+> **Related published contracts:** `docs/public/guides/MODEL_INTEROP.md`, `MIGRATION.md`, `API_STABILITY.md`, `docs/public/api/TENSOR_API.md`, `NEURAL_NETWORKS.md`
 > **Dependencies:** TASK_4 numerical semantics; TASK_6 model architecture workflows; TASK_9 inference; TASK_10 model registry.
 
 ## 1. Objective
@@ -14,6 +14,7 @@ The current main branch supports bounded Safetensors/native model formats and a 
 ## 2. Compatibility levels
 
 Use separate labels:
+
 - **Artifact-readable:** parser can read metadata/weights safely.
 - **Architecture-mappable:** config/keys map to a GoTorch architecture.
 - **Executable:** model constructs and runs.
@@ -25,6 +26,7 @@ A lower level does not imply a higher one.
 ## 3. Work breakdown
 
 ### T11.0 — Compatibility audit and support matrix
+
 - [ ] Audit `src/interop`, ONNX, Safetensors, native container, Hugging Face config/weight mapping, model manifests, and operation registry.
 - [ ] Document existing supported/experimental/planned/unsupported mappings by format, opset, dtype, architecture, tokenizer, and runtime.
 - [ ] Build a compatibility taxonomy using the five levels above.
@@ -34,6 +36,7 @@ A lower level does not imply a higher one.
 **Acceptance:** support claims are granular and backed by files, tests, and compatibility fixtures.
 
 ### T11.1 — Tensor and operator semantic compatibility
+
 - [ ] Create a mapping for PyTorch tensor dtype, shape, stride, layout, broadcasting, view, mutation, and device semantics.
 - [ ] Map supported operators to GoTorch operations with explicit differences.
 - [ ] Add golden fixtures for forward results and gradients.
@@ -44,6 +47,7 @@ A lower level does not imply a higher one.
 **Acceptance:** every mapped operator has forward parity and gradient parity where training compatibility is claimed.
 
 ### T11.2 — Safe tensor and model artifact migration
+
 - [ ] Expand Safetensors reader/writer compatibility only with bounded parsing, dtype/shape validation, and shard tests.
 - [ ] Implement deterministic parameter-name/key mapping for selected architectures.
 - [ ] Add support for selected PyTorch model artifacts via safe formats such as Safetensors and restricted ONNX graph import.
@@ -54,6 +58,7 @@ A lower level does not imply a higher one.
 **Acceptance:** migrated weights reconstruct the selected GoTorch model and pass inference parity.
 
 ### T11.3 — ONNX compatibility
+
 - [ ] Maintain explicit ONNX IR/opset/domain/dtype/operator matrix.
 - [ ] Add importer/exporter parity for the selected operator subset.
 - [ ] Add shape inference and graph validation before execution planning.
@@ -63,6 +68,7 @@ A lower level does not imply a higher one.
 **Acceptance:** ONNX support is claimed only for operators and versions with import/export/execute parity, not merely successful parsing.
 
 ### T11.4 — PyTorch checkpoint conversion strategy
+
 - [ ] Do not deserialize arbitrary pickle in core GoTorch.
 - [ ] Define safe conversion pathways: export state dict as Safetensors, export computation as supported ONNX, or use a separate, audited conversion utility that emits a bounded GoTorch-native artifact.
 - [ ] If an optional Python conversion helper is considered, keep it outside core runtime, pin versions, validate produced artifacts in Go, document trusted execution, and never make Python a model runtime dependency.
@@ -72,6 +78,7 @@ A lower level does not imply a higher one.
 **Acceptance:** conversion path does not execute untrusted pickle payloads; resulting artifacts are independently validated by GoTorch.
 
 ### T11.5 — Training and optimizer migration
+
 - [ ] Define subset mappings for SGD, Adam, AdamW and scheduler state.
 - [ ] Map parameter naming, momentum, moments, step count, epsilon, weight decay, and bias correction semantics.
 - [ ] Validate optimizer updates against PyTorch reference fixtures.
@@ -81,6 +88,7 @@ A lower level does not imply a higher one.
 **Acceptance:** migrated optimizer state produces matching updates for declared supported cases; otherwise importer rejects or warns with precise limitation.
 
 ### T11.6 — Python API and runtime boundary
+
 - [ ] Keep GoTorch public API Go-native.
 - [ ] Evaluate optional minimal Python interoperability only if it provides a concrete migration benefit without coupling core builds to Python.
 - [ ] Do not promise source-level compatibility with `torch.Tensor`, `torch.nn.Module`, `torch.autograd`, `torch.compile`, or `torch.distributed`.
@@ -90,6 +98,7 @@ A lower level does not imply a higher one.
 **Acceptance:** compatibility documentation explicitly distinguishes artifact migration, API translation, and runtime binding.
 
 ### T11.7 — Compatibility and regression suite
+
 - [ ] Maintain reference model fixtures with pinned PyTorch version, model config, weights, input, output, and expected tolerance.
 - [ ] Test import/export round trips and corrupted artifacts.
 - [ ] Test representative CPU and optional backend parity.
@@ -113,14 +122,14 @@ TASK_11 consumes numerical semantics from TASK_4, model execution from TASK_6, r
 
 ## 6. Progress
 
-| Area | Main baseline | Required gap closure |
-|---|---|---|
-| Safetensors/native | Bounded formats and integrity metadata | Architecture-bound execution tests |
-| ONNX | Restricted import/export subset | Operator execution and expanded parity |
-| HF config | Experimental metadata mappings | Complete architecture/weight/tokenizer workflows |
-| PyTorch .pt/.pth/pickle | Not supported | Safe conversion pathway; no unsafe core unpickle |
-| Operator parity | Partial | Version-pinned forward/gradient fixtures |
-| Optimizer state | GoTorch formats exist | Explicit compatible conversion subset |
-| Python API compatibility | Not a target | Documented Go-native migration recipes |
+| Area                     | Main baseline                          | Required gap closure                             |
+| ------------------------ | -------------------------------------- | ------------------------------------------------ |
+| Safetensors/native       | Bounded formats and integrity metadata | Architecture-bound execution tests               |
+| ONNX                     | Restricted import/export subset        | Operator execution and expanded parity           |
+| HF config                | Experimental metadata mappings         | Complete architecture/weight/tokenizer workflows |
+| PyTorch .pt/.pth/pickle  | Not supported                          | Safe conversion pathway; no unsafe core unpickle |
+| Operator parity          | Partial                                | Version-pinned forward/gradient fixtures         |
+| Optimizer state          | GoTorch formats exist                  | Explicit compatible conversion subset            |
+| Python API compatibility | Not a target                           | Documented Go-native migration recipes           |
 
 **Guardrail:** a PyTorch artifact being readable does not establish API parity, model execution, training compatibility, or numerical equivalence.

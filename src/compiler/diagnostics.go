@@ -25,10 +25,14 @@ func RunConstantFold(g *Graph) (PassDiagnostic, error) {
 	}
 	diag.Applied = true
 	diag.NodesBefore = len(g.Nodes())
+	backup := snapshotGraph(g)
 	folded, err := constantFold(g)
 	diag.NodesAfter = len(g.Nodes())
 	diag.Changed = folded > 0
 	if err != nil {
+		_ = restoreGraph(g, backup)
+		diag.NodesAfter = len(g.Nodes())
+		diag.Changed = false
 		diag.Fallback = true
 		diag.Reason = "constant fold failed"
 		return diag, err

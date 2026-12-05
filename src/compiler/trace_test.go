@@ -130,7 +130,7 @@ func TestCaptureMatMulReluExecutes(t *testing.T) {
 func TestCaptureRejectsUnsupportedOp(t *testing.T) {
 	_, err := Capture("unsupported", func(t *Tracer) {
 		a := t.Input(dtype.Float32, []int64{2})
-		t.Output(t.Apply(OpType("conv2d"), a))
+		t.Output(t.Apply(OpType("not_registered_op_xyz"), a))
 	})
 	if !errors.Is(err, errs.ErrUnsupportedOperation) {
 		t.Fatalf("error = %v, want ErrUnsupportedOperation", err)

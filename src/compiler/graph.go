@@ -12,6 +12,7 @@ import (
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 const maxGraphID = int64(^uint64(0) >> 1)
@@ -23,6 +24,21 @@ const IRVersion = 1
 // AttrSideEffect marks a node as having side effects. Such nodes must not be
 // removed or reordered by optimization passes.
 const AttrSideEffect = "side_effect"
+
+// Attribute names untuk op dengan parameter (reduksi/transpose/reshape/
+// conv/softmax). Nilai divalidasi bertipe oleh schema op terkait dan
+// dipetakan ke compute.KernelSpec saat planning.
+const (
+	AttrAxes     = "axes"      // []int sumbu reduksi (sum_axes/mean_axes)
+	AttrKeepDims = "keep_dims" // bool pertahankan dimensi reduksi sebagai 1
+	AttrPerm     = "perm"      // []int permutasi sumbu transpose
+	AttrShape    = "shape"     // []int shape target reshape
+	AttrAxis     = "axis"      // int sumbu softmax
+	AttrStride   = "stride"    // []int stride conv [h, w]
+	AttrPadding  = "padding"   // []int padding conv [h, w]
+	AttrDilation = "dilation"  // []int dilation conv [h, w]
+	AttrGroups   = "groups"    // int jumlah grup conv
+)
 
 var nextGraphID atomic.Int64
 
@@ -61,13 +77,26 @@ const (
 	OpMatMul      OpType = "matmul"      // matrix multiplication
 	OpRelu        OpType = "relu"        // rectified linear unit
 	OpOutput      OpType = "output"      // graph output marker
+	OpSum         OpType = "sum"         // reduce all elements to a scalar
+	OpMean        OpType = "mean"        // mean of all elements to a scalar
+	OpSumAxes     OpType = "sum_axes"    // reduce selected axes (attr axes/keep_dims)
+	OpMeanAxes    OpType = "mean_axes"   // mean over selected axes (attr axes/keep_dims)
+	OpTranspose   OpType = "transpose"   // permute axes (attr perm)
+	OpReshape     OpType = "reshape"     // reshape to attr shape (exact target, no -1)
+	OpConv2D      OpType = "conv2d"      // NCHW cross-correlation (attr stride/padding/dilation/groups)
+	OpSoftmax     OpType = "softmax"     // softmax over attr axis (default last)
 )
 
 // Value is a typed, shaped tensor value flowing between graph nodes.
 type Value struct {
-	ID     ValueID
-	DType  dtype.DType
-	Shape  []int64
+	ID    ValueID
+	DType dtype.DType
+	Shape []int64
+	// Layout adalah layout memori yang dideklarasikan untuk value ini.
+	// LayoutInvalid (zero value) berarti belum ditetapkan dan diperlakukan
+	// sebagai kontrak contiguous saat ini; layout valid selain contiguous
+	// ditolak validasi IR sampai ada langkah materialisasi eksplisit.
+	Layout tensor.Layout
 	From   *Node              // node that produces this value; nil for placeholder inputs
 	Device accelerator.Device // explicit device placement for execution
 	// AliasConstraint marks values that must not be reused or overwritten by
@@ -76,6 +105,15 @@ type Value struct {
 	// constraint; placeholder inputs (From == nil) are always externally owned
 	// and therefore never reusable by the compiler allocator.
 	AliasConstraint bool
+}
+
+// EffectiveLayout mengembalikan layout eksplisit value, atau contiguous
+// untuk zero value yang layoutnya belum ditetapkan.
+func (v *Value) EffectiveLayout() tensor.Layout {
+	if v != nil && v.Layout.Valid() {
+		return v.Layout
+	}
+	return tensor.LayoutContiguous
 }
 
 // Node is a computation node in the graph.
@@ -91,16 +129,18 @@ type Node struct {
 // Nodes and values are assigned stable identities at creation and never
 // removed or reused. The graph is safe for concurrent read after construction.
 type Graph struct {
-	graphID        GraphID
-	irVersion      int
-	name           string
-	nodes          map[NodeID]*Node
-	values         map[ValueID]*Value
-	nodeOrder      []NodeID
-	valueOrder     []ValueID
-	constantValues map[ValueID][]float64
-	nextNodeID     NodeID
-	nextValueID    ValueID
+	graphID         GraphID
+	irVersion       int
+	name            string
+	nodes           map[NodeID]*Node
+	values          map[ValueID]*Value
+	nodeOrder       []NodeID
+	valueOrder      []ValueID
+	constantValues  map[ValueID][]float64
+	parameterValues map[ValueID]bool
+	mutableValues   map[ValueID]bool
+	nextNodeID      NodeID
+	nextValueID     ValueID
 }
 
 func (g *Graph) GraphID() GraphID {
@@ -149,11 +189,24 @@ func (g *Graph) Clone() (*Graph, error) {
 			clone.constantValues[id] = append([]float64(nil), data...)
 		}
 	}
+	if g.parameterValues != nil {
+		clone.parameterValues = make(map[ValueID]bool, len(g.parameterValues))
+		for id, marked := range g.parameterValues {
+			clone.parameterValues[id] = marked
+		}
+	}
+	if g.mutableValues != nil {
+		clone.mutableValues = make(map[ValueID]bool, len(g.mutableValues))
+		for id, marked := range g.mutableValues {
+			clone.mutableValues[id] = marked
+		}
+	}
 	for _, v := range g.values {
 		cv := &Value{
 			ID:     v.ID,
 			DType:  v.DType,
-			Shape:  append([]int64(nil), v.Shape...),
+			Shape:  copyShapePreservingNil(v.Shape),
+			Layout: v.Layout,
 			Device: v.Device,
 			From:   nil,
 		}
@@ -236,7 +289,8 @@ func (g *Graph) addValueUnchecked(dType dtype.DType, shape []int64) *Value {
 	v := &Value{
 		ID:     g.nextValueID,
 		DType:  dType,
-		Shape:  append([]int64(nil), shape...),
+		Shape:  copyShapePreservingNil(shape),
+		Layout: tensor.LayoutContiguous,
 		Device: accelerator.Device{Kind: accelerator.DeviceKindCPU, ID: "cpu:0"},
 	}
 	g.values[v.ID] = v
@@ -291,6 +345,9 @@ func (g *Graph) AddNode(op OpType, inputs ...*Value) (*Node, error) {
 	out := g.addValueUnchecked(dtype.Invalid, nil)
 	n.Outputs = []*Value{out}
 	out.From = n
+	if schema, ok := LookupOpSchema(op); ok && schema.AliasesInput {
+		out.AliasConstraint = true
+	}
 	g.nodes[n.ID] = n
 	g.nodeOrder = append(g.nodeOrder, n.ID)
 	g.nextNodeID++
@@ -436,7 +493,7 @@ func (g *Graph) Validate() error {
 			}
 		}
 	}
-	return nil
+	return g.validateGraphInvariants()
 }
 
 // SortedNodeIDs returns node IDs in insertion order (deterministic).
@@ -482,6 +539,14 @@ func validateValueShape(v *Value) error {
 	if v.DType != dtype.Invalid {
 		if _, err := v.DType.Size(); err != nil {
 			return fmt.Errorf("%w: value %d has invalid dtype %v", errs.ErrInvalidArgument, v.ID, v.DType)
+		}
+	}
+	if v.Layout != tensor.LayoutInvalid {
+		if !v.Layout.Valid() {
+			return fmt.Errorf("%w: value %d has invalid layout %v", errs.ErrInvalidLayout, v.ID, v.Layout)
+		}
+		if v.Layout != tensor.LayoutContiguous {
+			return fmt.Errorf("%w: value %d layout %v is not supported by compiler IR; materialize to contiguous layout before entering the graph", errs.ErrInvalidLayout, v.ID, v.Layout)
 		}
 	}
 	for _, d := range v.Shape {

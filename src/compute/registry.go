@@ -5,13 +5,33 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// Precedence bawaan registry CPU default. Nilai lebih kecil dipilih lebih
+// dulu; nilai yang sama dipecahkan urutan pendaftaran.
+const (
+	KernelPrecedenceOpenBLAS  = 10
+	KernelPrecedenceSIMD      = 20
+	KernelPrecedenceReference = 30
+)
+
+// KernelIdentity adalah identitas stabil satu kernel/backend terdaftar:
+// nama sama dengan Backend.Name, versi skema kernel, jenis backend, dan
+// precedence seleksi eksplisit (lebih kecil lebih dulu).
+type KernelIdentity struct {
+	Name       string
+	Version    int
+	Backend    BackendKind
+	Precedence int
+}
 
 // DispatchCandidate describes one backend considered during dispatch.
 type DispatchCandidate struct {
@@ -33,17 +53,39 @@ type DispatchDecision struct {
 	Candidates []DispatchCandidate `json:"candidates,omitempty"`
 }
 
-// Registry selects the first compatible backend in deterministic registration order.
+type registeredKernel struct {
+	identity KernelIdentity
+	backend  Backend
+	seq      int
+}
+
+// Registry selects the first compatible backend in deterministic precedence
+// order (explicit precedence ascending, registration sequence breaks ties).
 type Registry struct {
 	mu       sync.RWMutex
-	backends []Backend
+	entries  []registeredKernel
 	names    map[string]struct{}
+	nextSeq  int
 	closed   bool
 	closeErr error
 }
 
 func NewRegistry() *Registry { return &Registry{names: make(map[string]struct{})} }
 
+func validKernelName(name string) bool {
+	if name == "" || len(name) > 128 {
+		return false
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// Register adds a backend with automatic precedence after all existing
+// entries (10, 20, 30, ...), preserving registration-order selection.
 func (r *Registry) Register(backend Backend) error {
 	if r == nil || nilInterface(backend) {
 		return errs.ErrInvalidArgument
@@ -54,18 +96,115 @@ func (r *Registry) Register(backend Backend) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	identity := KernelIdentity{Name: backend.Name(), Version: 1, Backend: backend.Kind()}
+	return r.registerLocked(identity, backend, true)
+}
+
+// RegisterKernel adds a backend with an explicit stable identity and
+// precedence. The identity name must equal backend.Name() and the identity
+// backend kind must equal backend.Kind().
+func (r *Registry) RegisterKernel(identity KernelIdentity, backend Backend) error {
+	if r == nil || nilInterface(backend) {
+		return errs.ErrInvalidArgument
+	}
+	if !validKernelName(identity.Name) {
+		return fmt.Errorf("%w: kernel name %q is invalid", errs.ErrInvalidArgument, identity.Name)
+	}
+	if identity.Version < 1 {
+		return fmt.Errorf("%w: kernel %s version %d must be >= 1", errs.ErrInvalidArgument, identity.Name, identity.Version)
+	}
+	if !identity.Backend.Valid() {
+		return fmt.Errorf("%w: kernel %s backend kind %d is invalid", errs.ErrInvalidArgument, identity.Name, identity.Backend)
+	}
+	if identity.Precedence < 0 {
+		return fmt.Errorf("%w: kernel %s precedence %d must not be negative", errs.ErrInvalidArgument, identity.Name, identity.Precedence)
+	}
+	if backend.Name() != identity.Name {
+		return fmt.Errorf("%w: kernel identity name %q does not match backend name %q", errs.ErrInvalidArgument, identity.Name, backend.Name())
+	}
+	if backend.Kind() != identity.Backend {
+		return fmt.Errorf("%w: kernel %s identity kind %v does not match backend kind %v", errs.ErrInvalidArgument, identity.Name, identity.Backend, backend.Kind())
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.registerLocked(identity, backend, false)
+}
+
+// registerLocked harus dipanggil dengan mu terkunci.
+func (r *Registry) registerLocked(identity KernelIdentity, backend Backend, autoPrecedence bool) error {
 	if r.closed {
 		return fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
 	}
 	if r.names == nil {
 		r.names = make(map[string]struct{})
 	}
-	if _, ok := r.names[name]; ok {
-		return fmt.Errorf("%w: duplicate backend %q", errs.ErrInvalidState, name)
+	if _, ok := r.names[identity.Name]; ok {
+		return fmt.Errorf("%w: duplicate backend %q", errs.ErrInvalidState, identity.Name)
 	}
-	r.names[name] = struct{}{}
-	r.backends = append(r.backends, backend)
+	if autoPrecedence {
+		maxPrecedence := 0
+		for _, entry := range r.entries {
+			if entry.identity.Precedence > maxPrecedence {
+				maxPrecedence = entry.identity.Precedence
+			}
+		}
+		identity.Precedence = maxPrecedence + 10
+	}
+	r.names[identity.Name] = struct{}{}
+	r.entries = append(r.entries, registeredKernel{identity: identity, backend: backend, seq: r.nextSeq})
+	r.nextSeq++
+	sort.SliceStable(r.entries, func(i, j int) bool {
+		return r.entries[i].identity.Precedence < r.entries[j].identity.Precedence
+	})
 	return nil
+}
+
+// Kernels mengembalikan identitas kernel terdaftar dalam urutan seleksi
+// (precedence naik, lalu urutan pendaftaran).
+func (r *Registry) Kernels() []KernelIdentity {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]KernelIdentity, 0, len(r.entries))
+	for _, entry := range r.entries {
+		out = append(out, entry.identity)
+	}
+	return out
+}
+
+// IdentityOf mengembalikan identitas kernel berdasarkan nama backend.
+func (r *Registry) IdentityOf(name string) (KernelIdentity, bool) {
+	if r == nil {
+		return KernelIdentity{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, entry := range r.entries {
+		if entry.identity.Name == name {
+			return entry.identity, true
+		}
+	}
+	return KernelIdentity{}, false
+}
+
+func orderedByPreference(entries []registeredKernel, preferred BackendKind) []registeredKernel {
+	if !preferred.Valid() {
+		return entries
+	}
+	out := make([]registeredKernel, 0, len(entries))
+	for _, entry := range entries {
+		if entry.identity.Backend == preferred {
+			out = append(out, entry)
+		}
+	}
+	for _, entry := range entries {
+		if entry.identity.Backend != preferred {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 func (r *Registry) Select(spec KernelSpec, call Invocation) (Backend, error) {
@@ -80,7 +219,19 @@ func (r *Registry) Explain(spec KernelSpec, call Invocation) (DispatchDecision, 
 	return decision, err
 }
 
+// ExplainWithBackendPreference returns the dispatch decision that
+// ExecuteWithBackendPreference would make for this concrete invocation,
+// without executing. Preferred-kind backends are considered first.
+func (r *Registry) ExplainWithBackendPreference(preferred BackendKind, spec KernelSpec, call Invocation) (DispatchDecision, error) {
+	_, decision, err := r.selectOrdered(spec, call, true, preferred)
+	return decision, err
+}
+
 func (r *Registry) selectWithDecision(spec KernelSpec, call Invocation) (Backend, DispatchDecision, error) {
+	return r.selectOrdered(spec, call, false, BackendInvalid)
+}
+
+func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference bool, preferred BackendKind) (Backend, DispatchDecision, error) {
 	decision := DispatchDecision{Operation: spec.Operation, DType: spec.DType, Layout: spec.Layout}
 	if r == nil {
 		return nil, decision, errs.ErrInvalidArgument
@@ -96,7 +247,12 @@ func (r *Registry) selectWithDecision(spec KernelSpec, call Invocation) (Backend
 	if r.closed {
 		return nil, decision, fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
 	}
-	for _, backend := range r.backends {
+	entries := r.entries
+	if usePreference {
+		entries = orderedByPreference(entries, preferred)
+	}
+	for _, entry := range entries {
+		backend := entry.backend
 		candidate := DispatchCandidate{Name: backend.Name(), Kind: backend.Kind()}
 		if backend.Supports(spec, call) {
 			candidate.Supported = true
@@ -128,6 +284,25 @@ func (r *Registry) Execute(ctx context.Context, spec KernelSpec, call Invocation
 	return Run(ctx, backend, spec, call)
 }
 
+// ExecuteWithBackendPreference mengeksekusi dengan backend berkind pilihan
+// pemanggil dicoba lebih dulu (dalam urutan precedence), lalu backend lain
+// dalam urutan precedence. Ini menyelaraskan eksekusi compiled dengan
+// preferensi selector plan sambil tetap jatuh ke backend yang benar-benar
+// mendukung invokasi konkret.
+func (r *Registry) ExecuteWithBackendPreference(ctx context.Context, preferred BackendKind, spec KernelSpec, call Invocation) error {
+	if nilInterface(ctx) {
+		return errs.ErrInvalidArgument
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	backend, _, err := r.selectOrdered(spec, call, true, preferred)
+	if err != nil {
+		return err
+	}
+	return Run(ctx, backend, spec, call)
+}
+
 // Close prevents new dispatch, closes registered backends in reverse order, and
 // releases the registry's backend references. Backends without a Close() error
 // method require no additional lifecycle action. It waits for each backend's own
@@ -143,9 +318,9 @@ func (r *Registry) Close() error {
 		return r.closeErr
 	}
 	var closeErrors []error
-	for i := len(r.backends) - 1; i >= 0; i-- {
-		backend := r.backends[i]
-		r.backends[i] = nil
+	for i := len(r.entries) - 1; i >= 0; i-- {
+		backend := r.entries[i].backend
+		r.entries[i].backend = nil
 		closer, ok := backend.(interface{ Close() error })
 		if !ok {
 			continue
@@ -155,15 +330,16 @@ func (r *Registry) Close() error {
 			closeErrors = append(closeErrors, fmt.Errorf("close backend %q: %w", name, err))
 		}
 	}
-	r.backends = nil
+	r.entries = nil
 	r.names = nil
 	r.closeErr = errors.Join(closeErrors...)
 	r.closed = true
 	return r.closeErr
 }
 
-// Backends returns registered backend names in registration order. It returns
-// nil once the registry is closed because Close releases the backend references.
+// Backends returns registered backend names in selection (precedence) order.
+// It returns nil once the registry is closed because Close releases the
+// backend references.
 func (r *Registry) Backends() []string {
 	if r == nil {
 		return nil
@@ -173,9 +349,9 @@ func (r *Registry) Backends() []string {
 	if r.closed {
 		return nil
 	}
-	names := make([]string, len(r.backends))
-	for i, backend := range r.backends {
-		names[i] = backend.Name()
+	names := make([]string, len(r.entries))
+	for i, entry := range r.entries {
+		names[i] = entry.backend.Name()
 	}
 	return names
 }

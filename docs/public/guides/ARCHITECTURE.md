@@ -31,7 +31,7 @@ Developer API, CLI, examples, model registry, extensions and tooling.
 Tensor, autograd, neural-network modules, optimizers, loss, initialization, data, training and inference.
 
 ### Compiler and graph
-Frontend graph, typed IR, shape inference, graph validation, optimization passes, fusion, memory planning and execution planning.
+Frontend graph, typed IR (including versioned serialized IR), shape inference, graph validation, optimization passes, fusion, semantic compile cache, memory planning, execution planning, and managed compiled sessions that plug into the runtime lifecycle. Executable operator/backend status is defined by the compatibility matrix in [COMPILER.md](COMPILER.md); a registered schema or pass alone is not proof of an executable kernel.
 
 ### Unified runtime
 Scheduler, executor, kernel dispatcher, session lifecycle, memory management, profiling and cancellation.

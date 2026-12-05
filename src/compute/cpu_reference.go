@@ -37,6 +37,18 @@ const (
 	OpWhere    = "where"
 	OpGather   = "gather"
 	OpScatter  = "scatter"
+	// Kernel fused: satu dispatch mengeksekusi pola gabungan tanpa tensor
+	// intermediate. Nama sama dengan op compiler hasil fusion.
+	OpFusedAddRelu          = "fused_add_relu"
+	OpFusedAddAdd           = "fused_add_add"
+	OpFusedMulAdd           = "fused_mul_add"
+	OpFusedMulMul           = "fused_mul_mul"
+	OpFusedElementwiseChain = "fused_elementwise_chain"
+	OpFusedMatMulRelu       = "fused_matmul_relu"
+	OpTranspose             = "transpose"
+	OpReshape               = "reshape"
+	OpConv2D                = "conv2d"
+	OpSoftmax               = "softmax"
 )
 
 // ReferenceCPUBackend is the mandatory Pure Go scalar reference implementation.
@@ -121,12 +133,49 @@ func (*ReferenceCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 		}
 		outShape, ok := reduceAxesShape(call.Inputs[0].Metadata.Shape().Dims(), spec.Axes, spec.KeepDims)
 		return ok && equalDims(outShape, out.Shape().Dims())
-	case OpMatMul:
-		if len(call.Inputs) != 2 || call.Inputs[0].Metadata.Shape().Rank() != 2 || call.Inputs[1].Metadata.Shape().Rank() != 2 || out.Shape().Rank() != 2 {
+	case OpFusedAddRelu:
+		if len(call.Inputs) != 2 {
 			return false
 		}
-		a, b, c := call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims(), out.Shape().Dims()
-		return a[1] == b[0] && c[0] == a[0] && c[1] == b[1]
+		outShape, ok := broadcastShapeDims(call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims())
+		return ok && equalDims(outShape, out.Shape().Dims())
+	case OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+		if len(call.Inputs) != 3 {
+			return false
+		}
+		abShape, ok := broadcastShapeDims(call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims())
+		if !ok {
+			return false
+		}
+		outShape, ok := broadcastShapeDims(abShape, call.Inputs[2].Metadata.Shape().Dims())
+		return ok && equalDims(outShape, out.Shape().Dims())
+	case OpMatMul, OpFusedMatMulRelu:
+		if len(call.Inputs) != 2 {
+			return false
+		}
+		return matMulShapeOK(call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims(), out.Shape().Dims())
+	case OpTranspose:
+		if len(call.Inputs) != 1 {
+			return false
+		}
+		return transposeShapeOK(spec, call.Inputs[0].Metadata.Shape().Dims(), out.Shape().Dims())
+	case OpReshape:
+		if len(call.Inputs) != 1 {
+			return false
+		}
+		inNumel, inErr := call.Inputs[0].Metadata.Numel()
+		outNumel, outErr := out.Numel()
+		return inErr == nil && outErr == nil && inNumel == outNumel
+	case OpConv2D:
+		if len(call.Inputs) != 2 {
+			return false
+		}
+		return conv2DShapeOK(spec, call, out.Shape().Dims())
+	case OpSoftmax:
+		if len(call.Inputs) != 1 {
+			return false
+		}
+		return softmaxShapeOK(spec, call.Inputs[0].Metadata, out)
 	case OpConcat:
 		return concatShapeOK(spec, call, call.Outputs[0])
 	case OpStack:
@@ -162,12 +211,24 @@ func (b *ReferenceCPUBackend) Execute(ctx context.Context, spec KernelSpec, call
 	switch spec.Operation {
 	case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin:
 		return b.executeElementwise(ctx, spec, call, out, count)
+	case OpFusedAddRelu, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+		return b.executeFusedElementwise(ctx, spec, call, out, count)
 	case OpSum, OpMean:
 		return b.executeReduction(ctx, spec, call, out)
 	case OpSumAxes, OpMeanAxes:
 		return b.executeReduceAxes(ctx, spec, call, out)
 	case OpMatMul:
 		return b.executeMatMul(ctx, spec, call, out)
+	case OpFusedMatMulRelu:
+		return b.executeFusedMatMulRelu(ctx, spec, call, out)
+	case OpTranspose:
+		return b.executeTranspose(ctx, spec, call, out)
+	case OpReshape:
+		return b.executeReshape(ctx, spec, call, out)
+	case OpConv2D:
+		return b.executeConv2D(ctx, spec, call, out)
+	case OpSoftmax:
+		return b.executeSoftmax(ctx, spec, call, out)
 	case OpConcat:
 		return b.executeConcat(ctx, spec, call, out)
 	case OpStack:

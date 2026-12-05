@@ -118,22 +118,31 @@ func TestKernelSelectorIsOpAware(t *testing.T) {
 	simd := NewKernelSelector(BackendPreference{compute.BackendSIMD, compute.BackendReference})
 
 	cases := []struct {
-		name string
-		op   OpType
-		dt   dtype.DType
-		want compute.BackendKind
+		name    string
+		op      OpType
+		dt      dtype.DType
+		want    compute.BackendKind
+		wantErr bool
 	}{
-		{"add-f32", OpAdd, dtype.Float32, compute.BackendSIMD},
-		{"mul-f64", OpMul, dtype.Float64, compute.BackendSIMD},
-		{"relu-f32", OpRelu, dtype.Float32, compute.BackendSIMD},
-		{"add-i64-falls-back", OpAdd, dtype.Int64, compute.BackendReference},
-		{"output-marker", OpOutput, dtype.Float32, compute.BackendReference},
-		{"fused-op", OpType(FusedAddRelu), dtype.Float32, compute.BackendReference},
+		{"add-f32", OpAdd, dtype.Float32, compute.BackendSIMD, false},
+		{"mul-f64", OpMul, dtype.Float64, compute.BackendSIMD, false},
+		// Relu is implemented by the SIMD backend but not declared in the
+		// coverage matrix, so selection is limited to documented coverage.
+		{"relu-f32-falls-back", OpRelu, dtype.Float32, compute.BackendReference, false},
+		{"add-i64-unsupported", OpAdd, dtype.Int64, compute.BackendInvalid, true},
+		{"output-marker", OpOutput, dtype.Float32, compute.BackendReference, false},
+		{"fused-op", OpType(FusedAddRelu), dtype.Float32, compute.BackendReference, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := compute.KernelSpec{Operation: string(tc.op), DType: tc.dt, Layout: tensor.LayoutContiguous}
 			got, err := simd.Select(spec, cpu)
+			if tc.wantErr {
+				if !errors.Is(err, errs.ErrUnsupportedBackend) {
+					t.Fatalf("Select error = %v, want ErrUnsupportedBackend", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("Select: %v", err)
 			}
@@ -143,7 +152,7 @@ func TestKernelSelectorIsOpAware(t *testing.T) {
 		})
 	}
 
-	if _, err := simd.Select(compute.KernelSpec{Operation: "conv2d", DType: dtype.Float32, Layout: tensor.LayoutContiguous}, cpu); !errors.Is(err, errs.ErrUnsupportedBackend) {
+	if _, err := simd.Select(compute.KernelSpec{Operation: "not_an_op_xyz", DType: dtype.Float32, Layout: tensor.LayoutContiguous}, cpu); !errors.Is(err, errs.ErrUnsupportedBackend) {
 		t.Fatalf("unknown op error = %v, want ErrUnsupportedBackend", err)
 	}
 
@@ -164,7 +173,22 @@ func TestKernelSelectorIsOpAware(t *testing.T) {
 }
 
 func TestNewExecutionPlanUsesPreferredBackend(t *testing.T) {
-	g, _, _, _ := lowerTestGraph(t)
+	// Large enough for the SIMD concrete-invocation threshold (64 elements);
+	// add is coverage-declared for SIMD, relu is not.
+	g := NewGraph("preferred-backend")
+	a, _ := g.AddValue(dtype.Float32, []int64{8, 8})
+	b, _ := g.AddValue(dtype.Float32, []int64{8, 8})
+	add, err := g.AddNode(OpAdd, a, b)
+	if err != nil {
+		t.Fatalf("AddNode add: %v", err)
+	}
+	relu, err := g.AddNode(OpRelu, add.Outputs[0])
+	if err != nil {
+		t.Fatalf("AddNode relu: %v", err)
+	}
+	if _, err := g.AddNode(OpOutput, relu.Outputs[0]); err != nil {
+		t.Fatalf("AddNode output: %v", err)
+	}
 	selector := NewKernelSelector(BackendPreference{compute.BackendSIMD, compute.BackendReference})
 	plan, err := LowerGraph(g, selector, 2)
 	if err != nil {
@@ -174,8 +198,11 @@ func TestNewExecutionPlanUsesPreferredBackend(t *testing.T) {
 		t.Fatalf("MaxWorkers() = %d, want 2", plan.MaxWorkers())
 	}
 	steps := plan.Steps()
-	if steps[0].Backend != compute.BackendSIMD || steps[1].Backend != compute.BackendSIMD {
-		t.Fatalf("compute steps backend = %v/%v, want SIMD", steps[0].Backend, steps[1].Backend)
+	if steps[0].Backend != compute.BackendSIMD {
+		t.Fatalf("add step backend = %v, want SIMD (declared coverage, 64 elements)", steps[0].Backend)
+	}
+	if steps[1].Backend != compute.BackendReference {
+		t.Fatalf("relu step backend = %v, want Reference (not SIMD-declared)", steps[1].Backend)
 	}
 	if steps[2].Backend != compute.BackendReference {
 		t.Fatalf("output marker backend = %v, want Reference", steps[2].Backend)

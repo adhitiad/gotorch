@@ -18,7 +18,11 @@ Ini adalah spesifikasi referensi untuk implementasi Pure Go. Jalur optimasi (SIM
 | relu | `relu` | Aktivasi unar | float32, float64 | ≥0 | Sama dengan input | Contiguous | Tidak diizinkan | Ya | Tidak |
 | sum | `sum` | Reduksi semua elemen | float32, float64 | ≥0 | 0 (skalar) | Contiguous | Tidak berlaku (output 1 elemen) | Ya | Tidak |
 | mean | `mean` | Reduksi semua elemen | float32, float64 | ≥0 | 0 (skalar) | Contiguous | Tidak berlaku (output 1 elemen) | Ya | Tidak |
-| matmul | `matmul` | Perkalian matriks rank-2 | float32, float64 | 2 (dua input) | 2 | Contiguous | Tidak diizinkan | Ya | Tidak |
+| matmul | `matmul` | Perkalian matriks batched | float32, float64 | ≥2 (dua input, batch broadcast) | ≥2 | Contiguous | Tidak diizinkan | Ya | Tidak |
+| transpose | `transpose` | Permutasi sumbu (`Axes`) | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| reshape | `reshape` | Ubah shape (numel sama) | float32, float64 | ≥0 | Shape output persis | Contiguous output | Tidak diizinkan | Ya | Tidak |
+| conv2d | `conv2d` | Konvolusi NCHW (tanpa bias) | float32, float64 | 4 (x dan w) | 4 | Contiguous | Tidak diizinkan | Ya | Tidak |
+| softmax | `softmax` | Aktivasi ternormalisasi | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
 | abs | `abs` | Element-wise unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
 | sqrt | `sqrt` | Element-wise unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
 | sigmoid | `sigmoid` | Aktivasi unar | float32, float64 | ≥0 | Sama dengan input | Contiguous output | Tidak diizinkan | Ya | Tidak |
@@ -321,7 +325,12 @@ Kontrak ini berlaku untuk implementasi yang dideklarasikan di `src/compute/cpu_r
 | `sum` | 1 | rank >= 0 | rank-0 scalar | float16/bfloat16/float32/float64 | unsupported/invalid -> error bertipe | sum empty = 0 |
 | `mean` | 1 | rank >= 0 | rank-0 scalar | float16/bfloat16/float32/float64 | empty -> `ErrInvalidArgument` | mean empty error |
 | `sum_axes,mean_axes` | 1 | rank >= 0 | reduced shape berdasarkan `Axes`,`KeepDims` | float16/bfloat16/float32/float64 | axis invalid/duplikat/out-of-range -> `ErrInvalidArgument`; shape mismatch -> `ErrUnsupportedBackend` | `Axes` kosong = semua axis; axis negatif dinormalisasi; mean atas reduksi kosong -> `ErrInvalidArgument` |
-| `matmul` | 2 | rank-2 `[m,k],[k,n]` | `[m,n]` | float16/bfloat16/float32/float64 | inner mismatch/rank mismatch -> `ErrUnsupportedBackend` | dim nol mengikuti aritmatika matriks (hasil nol bila dim reduksi nol) |
+| `matmul` | 2 | rank>=2 `[...,m,k]`,`[...,k,n]` batch broadcast-compatible | `[batch...,m,n]` | float16/bfloat16/float32/float64 | inner mismatch/batch mismatch -> `ErrUnsupportedBackend` | dim nol mengikuti aritmatika matriks (hasil nol bila dim reduksi nol); backend SIMD/BLAS tetap rank-2 saja |
+| `transpose` | 1 | rank >= 0; `Axes` = permutasi valid | dims terpermutasi sesuai `Axes` | float16/bfloat16/float32/float64 | permutasi tidak valid -> `ErrUnsupportedBackend` | permutasi identitas = salinan |
+| `reshape` | 1 | numel input == numel output | shape output persis | float16/bfloat16/float32/float64 | numel mismatch -> `ErrUnsupportedBackend` | urutan elemen row-major dipertahankan |
+| `conv2d` | 2 | x `[N,Cin,H,W]`, w `[Cout,Cin/groups,KH,KW]`; `Stride/Padding/Dilation/Groups` di `KernelSpec` | `[N,Cout,Hout,Wout]` | float16/bfloat16/float32/float64 | channel/groups/shape mismatch -> `ErrUnsupportedBackend` | tanpa bias (tambahkan sebagai add terpisah); akumulasi float64 urutan ic,kh,kw |
+| `softmax` | 1 | rank >= 0; `Axes` kosong = sumbu terakhir, atau satu sumbu | sama dengan input | float16/bfloat16/float32/float64 | axis invalid -> `ErrUnsupportedBackend` | stabil numerik (maks per irisan dikurangkan) |
+| `fused_add_relu`, `fused_add_add`, `fused_mul_add`, `fused_mul_mul`, `fused_elementwise_chain` | 2-3 | broadcast-compatible seperti op biner/terner terkait | shape broadcast hasil | float16/bfloat16/float32/float64 | sama seperti padanan unfused | satu dispatch tanpa tensor intermediate; `fused_matmul_relu` = matmul (termasuk batched) + epilog relu |
 | `concat` | N>=1 | rank sama, semua dim sama kecuali axis | dim axis = jumlah input | float16/bfloat16/float32/float64 | axis/shape mismatch -> `ErrUnsupportedBackend` | N>=1; axis negatif dinormalisasi |
 | `stack` | N>=1 | shape sama persis | rank+1, dim axis = N | float16/bfloat16/float32/float64 | axis/shape mismatch -> `ErrUnsupportedBackend` | axis dalam `[0,rank]` |
 | `split` | 1 in, N>=1 out | rank sama; dim non-axis sama | jumlah dim axis output == dim axis input | float16/bfloat16/float32/float64 | mismatch -> `ErrUnsupportedBackend` | multi-output; output contiguous |

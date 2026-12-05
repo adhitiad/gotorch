@@ -134,11 +134,11 @@ func TestMemoryPlanEmptyGraph(t *testing.T) {
 	}
 }
 
-func buildReuseGraph(t *testing.T) (*Graph, *MemoryPlan, *Node, *Node, *Node) {
+func buildReuseGraph(t *testing.T) (*Graph, *MemoryPlan, *Node, *Node, *Node, *Node) {
 	t.Helper()
 	g := NewGraph("mem-reuse-graph")
 	var inputs []*Value
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 3; i++ {
 		v, err := g.AddValue(dtype.Float32, []int64{2})
 		if err != nil {
 			t.Fatalf("AddValue: %v", err)
@@ -147,23 +147,22 @@ func buildReuseGraph(t *testing.T) (*Graph, *MemoryPlan, *Node, *Node, *Node) {
 	}
 	n1, err := g.AddNode(OpAdd, inputs[0], inputs[1])
 	if err != nil {
-		t.Fatalf("AddNode: %v", err)
+		t.Fatalf("AddNode n1: %v", err)
 	}
 	n2, err := g.AddNode(OpAdd, n1.Outputs[0], inputs[2])
 	if err != nil {
-		t.Fatalf("AddNode: %v", err)
+		t.Fatalf("AddNode n2: %v", err)
 	}
-	if _, err := g.AddNode(OpOutput, n2.Outputs[0]); err != nil {
+	n3, err := g.AddNode(OpAdd, n2.Outputs[0], inputs[0])
+	if err != nil {
+		t.Fatalf("AddNode n3: %v", err)
+	}
+	n4, err := g.AddNode(OpAdd, n3.Outputs[0], inputs[1])
+	if err != nil {
+		t.Fatalf("AddNode n4: %v", err)
+	}
+	if _, err := g.AddNode(OpOutput, n4.Outputs[0]); err != nil {
 		t.Fatalf("AddNode output: %v", err)
-	}
-	n3, err := g.AddNode(OpAdd, inputs[3], inputs[4])
-	if err != nil {
-		t.Fatalf("AddNode: %v", err)
-	}
-	_ = n3
-	n4, err := g.AddNode(OpAdd, inputs[5], inputs[6])
-	if err != nil {
-		t.Fatalf("AddNode: %v", err)
 	}
 	if err := AssignInferredOutputs(g); err != nil {
 		t.Fatalf("AssignInferredOutputs: %v", err)
@@ -176,7 +175,7 @@ func buildReuseGraph(t *testing.T) (*Graph, *MemoryPlan, *Node, *Node, *Node) {
 	if err != nil {
 		t.Fatalf("NewMemoryPlan: %v", err)
 	}
-	return g, mp, n2, n3, n4
+	return g, mp, n1, n2, n3, n4
 }
 
 func TestMemoryPlanLiveRangeExtendsToLastConsumer(t *testing.T) {
@@ -218,22 +217,23 @@ func TestMemoryPlanLiveRangeExtendsToLastConsumer(t *testing.T) {
 }
 
 func TestMemoryPlanBufferReuseDisjointRanges(t *testing.T) {
-	g, mp, n2, n3, n4 := buildReuseGraph(t)
+	g, mp, n1, n2, n3, n4 := buildReuseGraph(t)
 	_ = g
 	_ = n2
-	// n3's output is live only at step 3 and n4's output is live from step 4;
-	// both hold 2 float32 elements, so the allocator must reuse n3's slot.
-	if mp.AllocatorID(n4.Outputs[0].ID) != mp.AllocatorID(n3.Outputs[0].ID) {
-		t.Fatalf("allocator IDs differ: n4=%d n3=%d; expected buffer reuse",
-			mp.AllocatorID(n4.Outputs[0].ID), mp.AllocatorID(n3.Outputs[0].ID))
+	_ = n4
+	// Chain graph: n1's output is last consumed by n2 (step 1) and n3's
+	// producer (step 2) depends on n2, so n3's output may reuse n1's slot.
+	if mp.AllocatorID(n3.Outputs[0].ID) != mp.AllocatorID(n1.Outputs[0].ID) {
+		t.Fatalf("allocator IDs differ: n3=%d n1=%d; expected buffer reuse",
+			mp.AllocatorID(n3.Outputs[0].ID), mp.AllocatorID(n1.Outputs[0].ID))
 	}
-	if mp.values[n4.Outputs[0].ID].ReuseFrom != n3.Outputs[0].ID {
-		t.Fatalf("ReuseFrom = %d, want %d", mp.values[n4.Outputs[0].ID].ReuseFrom, n3.Outputs[0].ID)
+	if mp.values[n3.Outputs[0].ID].ReuseFrom != n1.Outputs[0].ID {
+		t.Fatalf("ReuseFrom = %d, want %d", mp.values[n3.Outputs[0].ID].ReuseFrom, n1.Outputs[0].ID)
 	}
 }
 
 func TestMemoryPlanAliasConstraintPreventsReuse(t *testing.T) {
-	g, _, n2, _, n4 := buildReuseGraph(t)
+	g, _, _, n2, _, n4 := buildReuseGraph(t)
 	if err := g.SetAliasConstraint(n2.Outputs[0].ID, true); err != nil {
 		t.Fatalf("SetAliasConstraint: %v", err)
 	}
@@ -280,8 +280,9 @@ func TestMemoryPlanRejectsPlanFromDifferentGraph(t *testing.T) {
 }
 
 func TestMemoryPlanAllocatorDeterministic(t *testing.T) {
-	g, mp, n2, n3, n4 := buildReuseGraph(t)
+	g, mp, n1, n2, n3, n4 := buildReuseGraph(t)
 	_ = g
+	_ = n1
 	_ = n2
 	_ = n3
 	_ = n4

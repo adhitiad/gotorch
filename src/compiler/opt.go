@@ -60,22 +60,42 @@ func (g *Graph) HasConstantValue(id ValueID) bool {
 //     node order topological for downstream planning.
 //   - Errors include node/operator/value IDs and never include tensor data.
 func ConstantFold(g *Graph) error {
-	_, err := constantFold(g)
-	return err
+	backup := snapshotGraph(g)
+	if _, err := constantFold(g); err != nil {
+		_ = restoreGraph(g, backup)
+		return err
+	}
+	return nil
 }
 
 // constantFold implements ConstantFold and returns the number of folded nodes.
 func constantFold(g *Graph) (int, error) {
+	return constantFoldWithLimit(g, defaultFixpointBound(g))
+}
+
+// constantFoldWithLimit menjalankan constant folding dengan batas scan
+// fixpoint deterministik. Setiap scan melipat paling banyak satu node; scan
+// yang melebihi limit mengembalikan error eksplisit alih-alih berputar tanpa
+// batas pada graph yang tidak konvergen.
+func constantFoldWithLimit(g *Graph, limit int) (int, error) {
 	if g == nil {
 		return 0, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
+	}
+	if limit < 1 {
+		return 0, fmt.Errorf("%w: constant fold scan limit %d must be positive", errs.ErrInvalidArgument, limit)
 	}
 	if err := g.ValidateWithArity(); err != nil {
 		return 0, err
 	}
 
 	folded := 0
+	scans := 0
 	changed := true
 	for changed {
+		scans++
+		if scans > limit {
+			return folded, fmt.Errorf("%w: constant fold exceeded deterministic scan bound %d", errs.ErrInvalidState, limit)
+		}
 		changed = false
 		for _, n := range g.Nodes() {
 			if !canFoldNode(n) {
@@ -83,6 +103,7 @@ func constantFold(g *Graph) (int, error) {
 			}
 			// Check if all inputs have constant values and float dtypes.
 			inputValues := make([][]float64, 0, len(n.Inputs))
+			inputShapes := make([][]int64, 0, len(n.Inputs))
 			allConstant := true
 			for _, in := range n.Inputs {
 				if in.DType != dtype.Float32 && in.DType != dtype.Float64 {
@@ -102,6 +123,7 @@ func constantFold(g *Graph) (int, error) {
 					return folded, fmt.Errorf("%w: node %d input %d constant length %d does not match shape %v (%d elements)", errs.ErrInvalidArgument, n.ID, in.ID, len(data), in.Shape, want)
 				}
 				inputValues = append(inputValues, data)
+				inputShapes = append(inputShapes, append([]int64(nil), in.Shape...))
 			}
 			if !allConstant {
 				continue
@@ -129,7 +151,7 @@ func constantFold(g *Graph) (int, error) {
 			}
 
 			// Compute the folded result.
-			result, err := foldOperation(n.Op, inputValues, outShape)
+			result, err := foldOperation(n.Op, inputValues, inputShapes, outShape)
 			if err != nil {
 				return folded, fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
 			}
@@ -182,6 +204,9 @@ func constantFold(g *Graph) (int, error) {
 			break // Restart iteration since the graph changed.
 		}
 	}
+	if err := g.ValidateWithArity(); err != nil {
+		return folded, fmt.Errorf("%w: constant fold left an invalid graph: %w", errs.ErrInvalidGraph, err)
+	}
 	return folded, nil
 }
 
@@ -216,16 +241,19 @@ func nodeOrderIndex(g *Graph, id NodeID) int {
 // It follows IEEE 754 float64 semantics; overflow yields ±Inf rather than
 // wraparound. The caller should check finiteness of folded results when
 // overflow is a correctness concern.
-func foldOperation(op OpType, inputs [][]float64, shape []int64) ([]float64, error) {
+func foldOperation(op OpType, inputs [][]float64, shapes [][]int64, outShape []int64) ([]float64, error) {
 	switch op {
 	case OpAdd:
-		return foldElementwise(inputs, nil, func(a, b float64) float64 { return a + b })
+		return foldElementwise(inputs, shapes, outShape, nil, func(a, b float64) float64 { return a + b })
 	case OpMul:
-		return foldElementwise(inputs, nil, func(a, b float64) float64 { return a * b })
+		return foldElementwise(inputs, shapes, outShape, nil, func(a, b float64) float64 { return a * b })
 	case OpMatMul:
-		return foldMatMul(inputs[0], inputs[1], shape)
+		if len(shapes) != 2 {
+			return nil, fmt.Errorf("%w: matmul needs two input shapes, got %d", errs.ErrInvalidArgument, len(shapes))
+		}
+		return foldMatMul(inputs[0], inputs[1], shapes[0], shapes[1], outShape)
 	case OpRelu:
-		return foldElementwise(inputs, func(a float64) float64 {
+		return foldElementwise(inputs, shapes, outShape, func(a float64) float64 {
 			if a > 0 {
 				return a
 			}
@@ -236,63 +264,86 @@ func foldOperation(op OpType, inputs [][]float64, shape []int64) ([]float64, err
 	}
 }
 
-// foldElementwise applies an element-wise function to one or two inputs.
-func foldElementwise(inputs [][]float64, fn1 func(float64) float64, fn2 func(float64, float64) float64) ([]float64, error) {
-	switch len(inputs) {
-	case 1:
-		if fn1 == nil {
-			return nil, fmt.Errorf("%w: unary elementwise op has no unary function", errs.ErrInvalidArgument)
-		}
-		a := inputs[0]
-		result := make([]float64, len(a))
-		for i := 0; i < len(a); i++ {
-			result[i] = fn1(a[i])
-		}
+// foldMatMul computes (batched) matrix multiplication with broadcast batch
+// dimensions: A (..., M, K) @ B (..., K, N) -> (batch..., M, N). Summation
+// order per output element matches the rank-2 fold (ascending k).
+func foldMatMul(a, b []float64, aShape, bShape, outShape []int64) ([]float64, error) {
+	if len(outShape) < 2 || len(aShape) < 2 || len(bShape) < 2 {
+		return nil, fmt.Errorf("%w: matmul shapes must have rank >= 2, got %v and %v", errs.ErrInvalidArgument, aShape, bShape)
+	}
+	m := aShape[len(aShape)-2]
+	k := aShape[len(aShape)-1]
+	n := bShape[len(bShape)-1]
+	if k != bShape[len(bShape)-2] {
+		return nil, fmt.Errorf("%w: matmul inner dimension mismatch: %d vs %d", errs.ErrInvalidArgument, k, bShape[len(bShape)-2])
+	}
+	aNumel, err := valueNumel(aShape)
+	if err != nil {
+		return nil, err
+	}
+	bNumel, err := valueNumel(bShape)
+	if err != nil {
+		return nil, err
+	}
+	outNumel, err := valueNumel(outShape)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(a)) != aNumel || int64(len(b)) != bNumel {
+		return nil, fmt.Errorf("%w: matmul input size mismatch: a=%d (%v) b=%d (%v)", errs.ErrInvalidArgument, len(a), aShape, len(b), bShape)
+	}
+	result := make([]float64, outNumel)
+	if outNumel == 0 {
 		return result, nil
-	case 2:
-		if fn2 == nil {
-			return nil, fmt.Errorf("%w: binary elementwise op has no binary function", errs.ErrInvalidArgument)
+	}
+	batchDims := outShape[:len(outShape)-2]
+	batchCount, err := valueNumel(batchDims)
+	if err != nil {
+		return nil, err
+	}
+	aBatchDims := aShape[:len(aShape)-2]
+	bBatchDims := bShape[:len(bShape)-2]
+	aMat := m * k
+	bMat := k * n
+	outMat := m * n
+	coords := make([]int64, len(batchDims))
+	for batchIdx := int64(0); batchIdx < batchCount; batchIdx++ {
+		rem := batchIdx
+		for d := len(batchDims) - 1; d >= 0; d-- {
+			coords[d] = rem % batchDims[d]
+			rem /= batchDims[d]
 		}
-		a, b := inputs[0], inputs[1]
-		if len(a) != len(b) {
-			return nil, fmt.Errorf("%w: elementwise op input length mismatch: %d vs %d", errs.ErrInvalidArgument, len(a), len(b))
-		}
-		result := make([]float64, len(a))
-		for i := 0; i < len(a); i++ {
-			result[i] = fn2(a[i], b[i])
-		}
-		return result, nil
-	default:
-		return nil, fmt.Errorf("%w: elementwise op expects 1 or 2 inputs, got %d", errs.ErrInvalidArgument, len(inputs))
-	}
-}
-
-// foldMatMul computes rank-2 matrix multiplication: A (M, K) @ B (K, N)
-// -> (M, N). Batched matmul is not part of the current execution contract.
-func foldMatMul(a, b []float64, shape []int64) ([]float64, error) {
-	if len(shape) != 2 {
-		return nil, fmt.Errorf("%w: matmul output shape must have rank 2, got %d", errs.ErrInvalidArgument, len(shape))
-	}
-	m := int(shape[0])
-	n := int(shape[1])
-	if m == 0 || n == 0 {
-		return []float64{}, nil
-	}
-	k := len(a) / m
-	if len(a) != m*k || len(b) != k*n {
-		return nil, fmt.Errorf("%w: matmul input size mismatch: a=%d b=%d m=%d k=%d n=%d", errs.ErrInvalidArgument, len(a), len(b), m, k, n)
-	}
-	result := make([]float64, m*n)
-	for i := 0; i < m; i++ {
-		for j := 0; j < n; j++ {
-			var sum float64
-			for kk := 0; kk < k; kk++ {
-				sum += a[i*k+kk] * b[kk*n+j]
+		aBase := broadcastBatchFlat(coords, batchDims, aBatchDims) * aMat
+		bBase := broadcastBatchFlat(coords, batchDims, bBatchDims) * bMat
+		outBase := batchIdx * outMat
+		for i := int64(0); i < m; i++ {
+			for j := int64(0); j < n; j++ {
+				var sum float64
+				for kk := int64(0); kk < k; kk++ {
+					sum += a[aBase+i*k+kk] * b[bBase+kk*n+j]
+				}
+				result[outBase+i*n+j] = sum
 			}
-			result[i*n+j] = sum
 		}
 	}
 	return result, nil
+}
+
+// broadcastBatchFlat memetakan koordinat batch output ke indeks flat batch
+// input dengan broadcast right-aligned.
+func broadcastBatchFlat(outCoords, outBatchDims, inBatchDims []int64) int64 {
+	offset := len(outBatchDims) - len(inBatchDims)
+	flat := int64(0)
+	stride := int64(1)
+	for d := len(inBatchDims) - 1; d >= 0; d-- {
+		coord := int64(0)
+		if inBatchDims[d] != 1 {
+			coord = outCoords[offset+d]
+		}
+		flat += coord * stride
+		stride *= inBatchDims[d]
+	}
+	return flat
 }
 
 func nodeHasSideEffect(n *Node) bool {
@@ -317,6 +368,7 @@ func EliminateDeadCode(g *Graph) error {
 	if err := g.Validate(); err != nil {
 		return err
 	}
+	backup := snapshotGraph(g)
 
 	// Find all live nodes: start from OpOutput nodes and side-effect nodes,
 	// then traverse backwards through inputs.
@@ -354,10 +406,12 @@ func EliminateDeadCode(g *Graph) error {
 					break
 				}
 			}
-			// Remove constant value if present.
+			// Remove constant value and value marks if present.
 			if g.constantValues != nil {
 				delete(g.constantValues, out.ID)
 			}
+			delete(g.parameterValues, out.ID)
+			delete(g.mutableValues, out.ID)
 		}
 		delete(g.nodes, n.ID)
 		// Remove from nodeOrder.
@@ -375,10 +429,15 @@ func EliminateDeadCode(g *Graph) error {
 	for _, n := range g.Nodes() {
 		for _, in := range n.Inputs {
 			if in.From != nil && !live[in.From.ID] {
+				_ = restoreGraph(g, backup)
 				return fmt.Errorf("%w: node %d has input from dead node %d", errs.ErrInvalidGraph, n.ID, in.From.ID)
 			}
 		}
 	}
 
+	if err := g.ValidateWithArity(); err != nil {
+		_ = restoreGraph(g, backup)
+		return fmt.Errorf("%w: dead code elimination left an invalid graph: %w", errs.ErrInvalidGraph, err)
+	}
 	return nil
 }

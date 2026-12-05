@@ -56,7 +56,7 @@ func main {
 
 - `Run` 和 `Registry.Execute` 接受 `context.Context`，并在安全边界处响应取消。
 - `Invocation` 借用 `Argument`（元数据 + 存储 + 偏移量）；`Execute` 返回后后端不得继续持有它。
-- `Registry` 按确定性的注册顺序选择第一个兼容后端；`Close` 停止分发并关闭可选后端。
+- `Registry` 按确定性的优先级顺序选择第一个兼容后端（显式内核优先级，注册顺序打破平局）；`Close` 停止分发并关闭可选后端。
 - 在支持 SIMD 的构建中通过 `GOEXPERIMENT=simd` 启用；AMD64 需要 AVX2，ARM64 需要 ASIMD。标量 fallback 必须存在。
 - OpenBLAS 为 opt-in：需要 build tag `gotorch_blas` 以及 `GOTORCH_OPENBLAS_LIBRARY` 指向正确的库路径。
 - `ExecutionPolicy` 用 `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` 限制 BLAS 线程数，不会修改进程的 `GOMAXPROCS`。

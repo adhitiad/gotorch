@@ -56,7 +56,7 @@ func main {
 
 - `Run` and `Registry.Execute` accept a `context.Context` and honor cancellation at safe boundaries.
 - `Invocation` borrows `Argument` (metadata + storage + offset); a backend must not retain it after `Execute` returns.
-- `Registry` selects the first compatible backend in a deterministic registration order; `Close` stops dispatch and closes optional backends.
+- `Registry` selects the first compatible backend in deterministic precedence order (explicit kernel precedence, registration order breaks ties); `Close` stops dispatch and closes optional backends.
 - SIMD is enabled via `GOEXPERIMENT=simd` on builds that support it; AMD64 requires AVX2 and ARM64 requires ASIMD. A scalar fallback is mandatory.
 - OpenBLAS is opt-in: build tag `gotorch_blas` and `GOTORCH_OPENBLAS_LIBRARY` containing the exact library path.
 - `ExecutionPolicy` bounds BLAS threads with `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` and does not change the process `GOMAXPROCS`.

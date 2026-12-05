@@ -7,8 +7,19 @@ import (
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// simdMinOutputElements mencerminkan ambang elemen minimum kernel SIMD
+// compute (simdMinElements): di bawah ambang ini backend SIMD sendiri
+// menolak invokasi konkret dan jatuh ke reference.
+const simdMinOutputElements = 32
+
+// blasMinMatMulWork adalah pekerjaan matmul minimum (M*N*K FMA) sebelum
+// selector compiled mengklaim BLAS. Di bawah ambang ini biaya staging
+// (salinan input/output per panggilan) plus overhead panggilan dan sinkronisasi
+// thread mendominasi pada ukuran kecil/berapa pun; ambang adalah heuristik
+// konservatif (64^3/8) yang dapat direvisi oleh benchmark OpenBLAS CI.
+const blasMinMatMulWork = 32768
 
 // BackendPreference is the preferred backend kind for execution. Lower values
 // are preferred first. The default order is Reference -> SIMD -> BLAS.
@@ -23,9 +34,9 @@ func DefaultBackendPreference() BackendPreference {
 	}
 }
 
-// KernelSelector selects the optimal backend kernel for each operation based on
-// dtype/layout/backend compatibility and device placement. It is stateless and
-// safe for concurrent calls after construction.
+// KernelSelector selects the optimal backend kernel for each operation based
+// on documented coverage and, during planning, the actual output shape. It
+// is stateless and safe for concurrent calls after construction.
 type KernelSelector struct {
 	preference BackendPreference
 }
@@ -40,9 +51,23 @@ func NewKernelSelector(preference BackendPreference) *KernelSelector {
 }
 
 // Select selects the best backend for the given kernel spec and device placement.
-// It returns the first supported backend in preference order whose capabilities
-// match the operation's dtype/layout and the target device.
+// It returns the first supported backend in preference order whose documented
+// coverage matches the operation's dtype/layout and the target device. This
+// representative selection has no concrete output shape; planning uses
+// selectForInvocation with the actual shape instead.
 func (s *KernelSelector) Select(spec compute.KernelSpec, device accelerator.Device) (compute.BackendKind, error) {
+	return s.selectBackend(spec, device, nil, nil, false)
+}
+
+// selectForInvocation selects using the actual output and input shapes of
+// the planned step, so shape-gated backends (SIMD minimum elements, BLAS
+// minimum matmul work) are only claimed when the concrete invocation can
+// actually run on them profitably.
+func (s *KernelSelector) selectForInvocation(spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64) (compute.BackendKind, error) {
+	return s.selectBackend(spec, device, outShape, inShapes, true)
+}
+
+func (s *KernelSelector) selectBackend(spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64, shapeKnown bool) (compute.BackendKind, error) {
 	if err := spec.Validate(); err != nil {
 		return compute.BackendInvalid, err
 	}
@@ -50,18 +75,28 @@ func (s *KernelSelector) Select(spec compute.KernelSpec, device accelerator.Devi
 		if !bk.Valid() {
 			continue
 		}
-		if s.supports(bk, spec, device) {
+		if s.supports(bk, spec, device, outShape, inShapes, shapeKnown) {
 			return bk, nil
 		}
 	}
 	return compute.BackendInvalid, fmt.Errorf("%w: no backend supports op=%q dtype=%v layout=%v on device=%v", errs.ErrUnsupportedBackend, spec.Operation, spec.DType, spec.Layout, device)
 }
 
-// supports reports whether backend bk can execute the given kernel spec on the target device.
-// Selection is op-family-aware: graph markers and fused compiler ops stay on the
-// reference path, while SIMD/BLAS only claim operations their kernels implement.
+// supports reports whether backend bk can execute invocations of the given
+// spec on the target device, based on documented coverage only:
+//
+//   - Reference: coverage-matrix Reference entries for compute ops (this
+//     includes all fused ops), plus registered graph markers
+//     (placeholder/constant/output) which execute as passthroughs without a
+//     compute kernel.
+//   - SIMD: only coverage-declared combinations (currently add/sub/mul
+//     float32/float64 contiguous), plus the concrete output-size threshold
+//     when the shape is known.
+//   - BLAS: only coverage-declared combinations (currently float32/float64
+//     rank-2 matmul).
+//
 // Actual kernel dispatch still revalidates concrete shapes and storage.
-func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpec, device accelerator.Device) bool {
+func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64, shapeKnown bool) bool {
 	// GPU backend only available for non-CPU devices with gotorch_gpu build tag
 	if bk == gpuBackendKind() {
 		return device.Kind != accelerator.DeviceKindCPU &&
@@ -73,34 +108,88 @@ func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpe
 		return false
 	}
 	op := OpType(spec.Operation)
+	entry, declared := kernelCoverageMatrix.Lookup(spec.Operation, spec.DType, spec.Layout, bk)
 	switch bk {
 	case compute.BackendReference:
-		// Reference is the portable compiler fallback for every registered op,
-		// including placeholder/constant/output markers and fused ops.
-		_, ok := LookupOpSchema(op)
-		return ok
+		if isGraphMarkerOp(op) {
+			_, ok := LookupOpSchema(op)
+			return ok
+		}
+		return declared && entry.Status == compute.CoverageCPUReference
 	case compute.BackendSIMD:
-		return spec.Layout == tensor.LayoutContiguous && simdCompilerOp(op) && isFloatDType(spec.DType)
+		if !declared || entry.Status < compute.CoverageCPUExperimental {
+			return false
+		}
+		if shapeKnown {
+			return outputNumelAtLeast(outShape, simdMinOutputElements)
+		}
+		return true
 	case compute.BackendBLAS:
-		return spec.Layout == tensor.LayoutContiguous && op == OpMatMul && isFloatDType(spec.DType)
-	default:
-		return false
-	}
-}
-
-func isFloatDType(dt dtype.DType) bool {
-	return dt == dtype.Float32 || dt == dtype.Float64
-}
-
-// simdCompilerOp lists compiler-visible operations with SIMD kernels. Graph
-// markers and fused ops are intentionally absent: they are not SIMD kernels.
-func simdCompilerOp(op OpType) bool {
-	switch string(op) {
-	case compute.OpAdd, compute.OpSub, compute.OpMul, compute.OpDiv,
-		compute.OpNeg, compute.OpReLU, compute.OpExp, compute.OpLog,
-		compute.OpSum, compute.OpMean, compute.OpMatMul:
+		if !declared || entry.Status < compute.CoverageCPUExperimental {
+			return false
+		}
+		// Backend BLAS saat ini hanya mengimplementasikan matmul rank-2;
+		// matmul batched jatuh ke reference pada dispatch.
+		if shapeKnown && len(outShape) != 2 {
+			return false
+		}
+		// Gerbang biaya end-to-end: staging + panggilan hanya terbayar di
+		// atas pekerjaan matmul minimum.
+		if shapeKnown && len(inShapes) > 0 && len(inShapes[0]) >= 1 && len(outShape) == 2 {
+			workDims := []int64{outShape[0], outShape[1], inShapes[0][len(inShapes[0])-1]}
+			if !productAtLeast(workDims, blasMinMatMulWork) {
+				return false
+			}
+		}
 		return true
 	default:
 		return false
 	}
+}
+
+func isGraphMarkerOp(op OpType) bool {
+	switch op {
+	case OpPlaceholder, OpConstant, OpOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// productAtLeast melaporkan apakah hasil kali dims mencapai minimum,
+// berhenti begitu ambang terlampaui (tanpa overflow).
+func productAtLeast(dims []int64, min int64) bool {
+	product := int64(1)
+	for _, d := range dims {
+		if d <= 0 {
+			return false
+		}
+		if product > min/d {
+			return true
+		}
+		product *= d
+	}
+	return product >= min
+}
+
+// outputNumelAtLeast melaporkan apakah numel shape mencapai minimum,
+// berhenti begitu ambang terlampaui (tanpa overflow).
+func outputNumelAtLeast(shape []int64, min int64) bool {
+	if len(shape) == 0 {
+		return 1 >= min
+	}
+	numel := int64(1)
+	for _, d := range shape {
+		if d == 0 {
+			return 0 >= min
+		}
+		if d < 0 {
+			return false
+		}
+		if numel > min/d {
+			return true
+		}
+		numel *= d
+	}
+	return numel >= min
 }

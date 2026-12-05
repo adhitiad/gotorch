@@ -35,11 +35,17 @@ type Pass interface {
 }
 
 // PassConfig controls which passes are enabled or disabled.
-// Disabled passes are skipped by RunPipeline; this is useful for debugging
-// and differential testing against the eager/reference path.
+// Preset kosong berarti preset default. Disabled passes are skipped by
+// RunPipeline; this is useful for debugging and differential testing against
+// the eager/reference path.
 type PassConfig struct {
+	// Preset memilih kelompok pass awal: default, analysis-only, no-fusion,
+	// atau reference (tanpa pass). Nilai kosong berarti default.
+	Preset string
 	// Disabled contains pass names that must not run.
 	Disabled map[string]bool
+	// Registry adalah registry pass yang dipakai. Nil berarti registry bawaan.
+	Registry *PassRegistry
 }
 
 // passFunc adapts a plain function to the Pass interface.
@@ -52,9 +58,10 @@ func (p passFunc) Name() string { return p.name }
 
 func (p passFunc) Run(g *Graph) (PassDiagnostic, error) { return p.fn(g) }
 
-// DefaultPassOrder is the recommended execution order of compiler passes.
+// DefaultPassOrder is the canonical execution order of the built-in passes.
 //
-// Order matters and is intentional:
+// Urutan ini ditegakkan oleh batasan RunsBefore/RunsAfter pada metadata pass
+// (lihat pass_defaults.go) dengan urutan pendaftaran sebagai tie-breaker:
 //
 //  1. shape_propagation — must run first so output dtypes/shapes are known
 //     before folding and CSE make decisions based on them.
@@ -63,7 +70,8 @@ func (p passFunc) Run(g *Graph) (PassDiagnostic, error) { return p.fn(g) }
 //  3. common_subexpression_elimination — removes duplicate pure computations
 //     after folding exposes them.
 //  4. dead_code_elimination — removes nodes newly made dead by folding/CSE.
-//  5. fusion — runs last so fused nodes are not broken apart by earlier
+//  5. layout_propagation — schedules the final node order.
+//  6. fusion — runs last so fused nodes are not broken apart by earlier
 //     passes and so fusion decisions see the final graph shape.
 //
 // Passes before fusion must not remove or reorder side-effect nodes.
@@ -76,42 +84,102 @@ var DefaultPassOrder = []string{
 	"fusion",
 }
 
-// allPasses maps pass name to its Run function, in DefaultPassOrder.
-func allPasses() []Pass {
-	return []Pass{
-		passFunc{name: "shape_propagation", fn: RunShapePropagation},
-		passFunc{name: "constant_fold", fn: RunConstantFold},
-		passFunc{name: "common_subexpression_elimination", fn: RunCommonSubexpressionElimination},
-		passFunc{name: "dead_code_elimination", fn: RunEliminateDeadCode},
-		passFunc{name: "layout_propagation", fn: RunLayoutPropagation},
-		passFunc{name: "fusion", fn: RunFusion},
-	}
-}
-
-// RunPipeline executes the compiler passes in DefaultPassOrder, skipping any
-// pass named in cfg.Disabled. It returns diagnostics for every pass that ran.
+// RunPipeline executes the passes selected by cfg in the order resolved from
+// registry ordering constraints. Preset default menjalankan semua pass bawaan
+// dalam DefaultPassOrder. It returns diagnostics for every pass that ran.
 // On the first pass error it stops and returns the diagnostics collected so
 // far together with the error. The graph is transformed in place.
 func RunPipeline(g *Graph, cfg *PassConfig) ([]PassDiagnostic, error) {
 	if g == nil {
 		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
 	}
-	disabled := map[string]bool{}
-	if cfg != nil {
-		disabled = cfg.Disabled
+	reg := passRegistryForConfig(cfg)
+	names, err := selectedPassNames(reg, cfg)
+	if err != nil {
+		return nil, err
 	}
+	passes, err := reg.Resolve(names)
+	if err != nil {
+		return nil, err
+	}
+	// Transaksional: snapshot sebelum pass pertama. Kegagalan pass mana pun
+	// (error pass atau validasi pasca-pass) mengembalikan graph pemanggil ke
+	// keadaan semula yang utuh, bukan keadaan setengah berubah.
+	backup := snapshotGraph(g)
 	var diags []PassDiagnostic
-	for _, p := range allPasses() {
-		if disabled[p.Name()] {
-			continue
-		}
+	for _, p := range passes {
 		diag, err := p.Run(g)
 		diags = append(diags, diag)
 		if err != nil {
+			_ = restoreGraph(g, backup)
 			return diags, fmt.Errorf("%w: pass %q: %w", errs.ErrInvalidArgument, p.Name(), err)
+		}
+		// Setiap pass struktural harus meninggalkan graph yang masih valid.
+		if err := g.ValidateWithArity(); err != nil {
+			_ = restoreGraph(g, backup)
+			return diags, fmt.Errorf("%w: pass %q left an invalid graph: %w", errs.ErrInvalidArgument, p.Name(), err)
 		}
 	}
 	return diags, nil
+}
+
+// defaultFixpointBound adalah batas scan deterministik untuk pass fixpoint
+// (constant fold dan fusion). Setiap scan hanya mengubah satu node dan
+// menguranginya dari graph, ditambah satu scan konfirmasi terakhir, sehingga
+// jumlah node awal + 1 selalu cukup untuk graph valid mana pun.
+func defaultFixpointBound(g *Graph) int {
+	if g == nil {
+		return 1
+	}
+	return len(g.Nodes()) + 1
+}
+
+// snapshotGraph mengambil salinan graph untuk restore transaksional. Graph
+// yang sudah tidak valid secara struktural tidak disnapshot (nil): pass pada
+// graph seperti itu gagal sebelum mutasi apa pun sehingga tidak ada yang
+// perlu direstore.
+func snapshotGraph(g *Graph) *Graph {
+	if g == nil {
+		return nil
+	}
+	if err := g.Validate(); err != nil {
+		return nil
+	}
+	clone, err := g.Clone()
+	if err != nil {
+		return nil
+	}
+	return clone
+}
+
+// restoreGraph mengembalikan isi g dari snapshot. Snapshot sendiri tidak
+// disentuh (restore memakai clone dari snapshot) sehingga aman dipakai ulang.
+func restoreGraph(g *Graph, backup *Graph) error {
+	if g == nil || backup == nil {
+		return nil
+	}
+	restored, err := backup.Clone()
+	if err != nil {
+		return err
+	}
+	*g = *restored
+	return nil
+}
+
+// RunPipelineWithReferenceClone menjalankan pipeline sambil mempertahankan
+// clone referensi pra-pipeline untuk eksekusi diferensial. Clone diambil
+// sebelum pass pertama berjalan dan tidak disentuh pipeline; pemanggil harus
+// memperlakukannya sebagai read-only. Jika pipeline gagal, graph asli
+// direstore (lihat RunPipeline) dan clone tetap merepresentasikan keadaan
+// sebelum kegagalan. Untuk graph yang sudah tidak valid secara struktural,
+// reference bisa nil dan error dilaporkan lewat jalur pipeline biasa.
+func RunPipelineWithReferenceClone(g *Graph, cfg *PassConfig) (*Graph, []PassDiagnostic, error) {
+	if g == nil {
+		return nil, nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
+	}
+	reference := snapshotGraph(g)
+	diags, err := RunPipeline(g, cfg)
+	return reference, diags, err
 }
 
 // ---------------------------------------------------------------------------
@@ -140,10 +208,12 @@ func RunShapePropagation(g *Graph) (PassDiagnostic, error) {
 	}
 	diag.Applied = true
 	diag.NodesBefore = len(g.Nodes())
+	backup := snapshotGraph(g)
 	before := graphMetadataSignature(g)
 	err := AssignInferredOutputs(g)
 	diag.NodesAfter = len(g.Nodes())
 	if err != nil {
+		_ = restoreGraph(g, backup)
 		diag.Fallback = true
 		diag.Reason = "shape propagation failed"
 		return diag, err
@@ -202,6 +272,13 @@ func cseInputKey(ids []ValueID) string {
 // eligible. Aliasing is safe because graph values are immutable and each value
 // has exactly one producer.
 //
+// Sebelum deduplikasi, pass ini mengkanonisasi rantai relu yang redundan:
+// relu(relu(x)) ditulis ulang sebagai relu(x). ReLU bersifat idempotent
+// untuk semua nilai float (termasuk NaN/Inf pada semantik kernel saat ini),
+// sehingga penulisan ulang ini aman. Tidak ada reassociation aritmetika
+// floating-point atau simplifikasi identitas (mis. mul(x, 0)) karena kasus
+// tepi -0/NaN/Inf membuat simplifikasi itu tidak aman secara umum.
+//
 // Precondition:
 //   - Shapes/dtypes are known (run after shape_propagation).
 //
@@ -219,6 +296,11 @@ func RunCommonSubexpressionElimination(g *Graph) (PassDiagnostic, error) {
 	}
 	diag.Applied = true
 	diag.NodesBefore = len(g.Nodes())
+	backup := snapshotGraph(g)
+
+	// Kanonisasi relu(relu(x)) -> relu(x) sebelum deduplikasi agar bentuk
+	// kanonisnya ikut terdedup. Node side-effect tidak disentuh.
+	canonicalized := canonicalizeReluChains(g)
 
 	removed := 0
 	seen := make(map[cseKey]ValueID)
@@ -232,7 +314,7 @@ func RunCommonSubexpressionElimination(g *Graph) (PassDiagnostic, error) {
 		}
 		// Unknown operators have no defined pure semantics; skip.
 		schema, ok := LookupOpSchema(n.Op)
-		if !ok || schema.Validate == nil {
+		if !ok || schema.Validate == nil || !schema.Deterministic {
 			continue
 		}
 		// CSE only deterministic, statically-shaped computations.
@@ -267,18 +349,49 @@ func RunCommonSubexpressionElimination(g *Graph) (PassDiagnostic, error) {
 	}
 
 	diag.NodesAfter = len(g.Nodes())
-	diag.Changed = removed > 0
-	if diag.Changed {
+	diag.Changed = removed > 0 || canonicalized > 0
+	switch {
+	case removed > 0 && canonicalized > 0:
+		diag.Reason = fmt.Sprintf("canonicalized %d relu chain(s); eliminated %d duplicate computation(s)", canonicalized, removed)
+	case removed > 0:
 		diag.Reason = fmt.Sprintf("eliminated %d duplicate computation(s)", removed)
-	} else {
+	case canonicalized > 0:
+		diag.Reason = fmt.Sprintf("canonicalized %d relu chain(s)", canonicalized)
+	default:
 		diag.Reason = "no duplicate computations"
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.ValidateWithArity(); err != nil {
+		_ = restoreGraph(g, backup)
+		diag.NodesAfter = len(g.Nodes())
+		diag.Changed = false
 		diag.Fallback = true
 		diag.Reason = "cse broke graph validity"
 		return diag, err
 	}
 	return diag, nil
+}
+
+// canonicalizeReluChains menulis ulang relu(relu(x)) menjadi relu(x) dengan
+// mengarahkan input relu luar langsung ke input relu dalam. Node dengan
+// side-effect (di kedua ujung rantai) tidak disentuh. Jumlah penulisan ulang
+// dikembalikan sebagai metrik diagnostik.
+func canonicalizeReluChains(g *Graph) int {
+	if g == nil {
+		return 0
+	}
+	count := 0
+	for _, n := range g.Nodes() {
+		if n == nil || n.Op != OpRelu || nodeHasSideEffect(n) || len(n.Inputs) != 1 || n.Inputs[0] == nil {
+			continue
+		}
+		inner := n.Inputs[0].From
+		if inner == nil || inner.Op != OpRelu || nodeHasSideEffect(inner) || len(inner.Inputs) != 1 || inner.Inputs[0] == nil {
+			continue
+		}
+		n.Inputs[0] = inner.Inputs[0]
+		count++
+	}
+	return count
 }
 
 // valueIDs returns the IDs of the given values in order.
@@ -325,6 +438,8 @@ func removeValue(g *Graph, id ValueID) {
 	if g.constantValues != nil {
 		delete(g.constantValues, id)
 	}
+	delete(g.parameterValues, id)
+	delete(g.mutableValues, id)
 }
 
 // removeNode removes a node from the graph's node maps and orders.
@@ -362,6 +477,8 @@ func removeNode(g *Graph, id NodeID) {
 //
 // Invariant:
 //   - Graph structure (nodes/values/edges) is not mutated; only node order.
+//   - The relative order of side-effect nodes is preserved (side-effect-aware
+//     scheduling chain), so observable effect ordering cannot change.
 func RunLayoutPropagation(g *Graph) (PassDiagnostic, error) {
 	diag := PassDiagnostic{Pass: "layout_propagation"}
 	if g == nil {
@@ -370,12 +487,26 @@ func RunLayoutPropagation(g *Graph) (PassDiagnostic, error) {
 	}
 	diag.Applied = true
 	diag.NodesBefore = len(g.Nodes())
+	backup := snapshotGraph(g)
 	reordered, err := layoutOptimize(g)
 	diag.NodesAfter = len(g.Nodes())
 	diag.Changed = reordered
 	if err != nil {
+		_ = restoreGraph(g, backup)
+		diag.NodesAfter = len(g.Nodes())
+		diag.Changed = false
 		diag.Fallback = true
 		diag.Reason = "layout propagation failed"
+		return diag, err
+	}
+	// Batas validasi pass: berlaku juga untuk graph kecil yang tidak
+	// melewati jalur penjadwalan ulang di layoutOptimize.
+	if err := g.ValidateWithArity(); err != nil {
+		_ = restoreGraph(g, backup)
+		diag.NodesAfter = len(g.Nodes())
+		diag.Changed = false
+		diag.Fallback = true
+		diag.Reason = "layout propagation produced an invalid graph"
 		return diag, err
 	}
 	if reordered {
@@ -403,16 +534,31 @@ func layoutOptimize(g *Graph) (bool, error) {
 	}
 	remaining := make([]int, n)
 	consumers := make([][]int, n)
+	// Dependensi penjadwalan mencakup dependensi data dan rantai urutan
+	// side-effect: setiap node side-effect bergantung pada node side-effect
+	// sebelumnya dalam urutan asli, sehingga urutan relatif antar-node
+	// side-effect tidak pernah berubah oleh optimasi layout.
+	prevSideEffect := -1
 	for i, id := range g.nodeOrder {
 		node := g.nodes[id]
-		seen := make(map[NodeID]bool, len(node.Inputs))
+		deps := make(map[int]bool, len(node.Inputs)+1)
 		for _, in := range node.Inputs {
-			if in.From == nil || seen[in.From.ID] {
+			if in.From == nil {
 				continue
 			}
-			seen[in.From.ID] = true
+			if producerIdx, ok := index[in.From.ID]; ok {
+				deps[producerIdx] = true
+			}
+		}
+		if nodeHasSideEffect(node) {
+			if prevSideEffect >= 0 {
+				deps[prevSideEffect] = true
+			}
+			prevSideEffect = i
+		}
+		for dep := range deps {
 			remaining[i]++
-			consumers[index[in.From.ID]] = append(consumers[index[in.From.ID]], i)
+			consumers[dep] = append(consumers[dep], i)
 		}
 	}
 
@@ -471,5 +617,8 @@ func layoutOptimize(g *Graph) (bool, error) {
 		return false, nil
 	}
 	g.nodeOrder = order
+	if err := g.ValidateWithArity(); err != nil {
+		return false, fmt.Errorf("%w: layout order is invalid after reordering: %w", errs.ErrInvalidGraph, err)
+	}
 	return true, nil
 }

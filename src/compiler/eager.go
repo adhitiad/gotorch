@@ -120,14 +120,13 @@ func runEagerNode(ctx context.Context, g *Graph, n *Node, values map[ValueID]*te
 		}
 		values[n.Outputs[0].ID] = inTensors[0]
 		return nil
-	case OpAdd, OpMul, OpRelu, OpMatMul:
+	case OpAdd, OpMul, OpRelu, OpMatMul,
+		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
+		"fused_add_relu", "fused_add_add", "fused_mul_add", "fused_mul_mul",
+		"fused_elementwise_chain", "fused_matmul_relu":
+		// Fused ops memakai kernel reference tereksekusi yang sama dengan
+		// jalur compiled (satu dispatch, tanpa dekomposisi eager).
 		return runEagerCompute(ctx, n, inTensors, values)
-	case "fused_add_relu":
-		return runEagerFusedAddRelu(ctx, n, inTensors, values)
-	case "fused_matmul_relu":
-		return runEagerFusedMatMulRelu(ctx, n, inTensors, values)
-	case "fused_mul_add", "fused_add_add", "fused_mul_mul":
-		return runEagerFused3(ctx, n, inTensors, values)
 	default:
 		return fmt.Errorf("%w: eager fallback does not support op %q", errs.ErrUnsupportedOperation, n.Op)
 	}
@@ -148,7 +147,8 @@ func runEagerCompute(ctx context.Context, n *Node, ins []*tensor.Tensor, values 
 		return err
 	}
 	defer registry.Close()
-	if err := runComputeOnRegistry(ctx, registry, string(n.Op), ins, out); err != nil {
+	spec := kernelSpecFromNode(n, outInfo.DType, tensor.LayoutContiguous)
+	if err := runComputeOnRegistry(ctx, registry, spec, ins, out); err != nil {
 		_ = out.Close()
 		return fmt.Errorf("node %d (%s): %w", n.ID, n.Op, err)
 	}
@@ -156,114 +156,7 @@ func runEagerCompute(ctx context.Context, n *Node, ins []*tensor.Tensor, values 
 	return nil
 }
 
-func runEagerFusedAddRelu(ctx context.Context, n *Node, ins []*tensor.Tensor, values map[ValueID]*tensor.Tensor) error {
-	if len(ins) != 2 || len(n.Outputs) != 1 {
-		return fmt.Errorf("%w: node %d (%s) expects 2 inputs and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
-	}
-	outInfo := n.Outputs[0]
-	tmp, err := tensor.NewTensor(outInfo.DType, outInfo.Shape...)
-	if err != nil {
-		return err
-	}
-	defer tmp.Close()
-	out, err := tensor.NewTensor(outInfo.DType, outInfo.Shape...)
-	if err != nil {
-		return err
-	}
-	registry, err := compute.NewDefaultCPURegistry()
-	if err != nil {
-		_ = out.Close()
-		return err
-	}
-	defer registry.Close()
-	if err := runComputeOnRegistry(ctx, registry, "add", ins, tmp); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := runComputeOnRegistry(ctx, registry, "relu", []*tensor.Tensor{tmp}, out); err != nil {
-		_ = out.Close()
-		return err
-	}
-	values[outInfo.ID] = out
-	return nil
-}
-
-func runEagerFusedMatMulRelu(ctx context.Context, n *Node, ins []*tensor.Tensor, values map[ValueID]*tensor.Tensor) error {
-	if len(ins) != 2 || len(n.Outputs) != 1 {
-		return fmt.Errorf("%w: node %d (%s) expects 2 inputs and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
-	}
-	outInfo := n.Outputs[0]
-	tmp, err := tensor.NewTensor(outInfo.DType, outInfo.Shape...)
-	if err != nil {
-		return err
-	}
-	defer tmp.Close()
-	out, err := tensor.NewTensor(outInfo.DType, outInfo.Shape...)
-	if err != nil {
-		return err
-	}
-	registry, err := compute.NewDefaultCPURegistry()
-	if err != nil {
-		_ = out.Close()
-		return err
-	}
-	defer registry.Close()
-	if err := runComputeOnRegistry(ctx, registry, "matmul", ins, tmp); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := runComputeOnRegistry(ctx, registry, "relu", []*tensor.Tensor{tmp}, out); err != nil {
-		_ = out.Close()
-		return err
-	}
-	values[outInfo.ID] = out
-	return nil
-}
-
-func runEagerFused3(ctx context.Context, n *Node, ins []*tensor.Tensor, values map[ValueID]*tensor.Tensor) error {
-	if len(ins) != 3 || len(n.Outputs) != 1 {
-		return fmt.Errorf("%w: node %d (%s) expects 3 inputs and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
-	}
-	var op1, op2 string
-	switch n.Op {
-	case "fused_mul_add":
-		op1, op2 = "mul", "add"
-	case "fused_add_add":
-		op1, op2 = "add", "add"
-	case "fused_mul_mul":
-		op1, op2 = "mul", "mul"
-	default:
-		return fmt.Errorf("%w: unsupported fused op %q", errs.ErrUnsupportedOperation, n.Op)
-	}
-	outInfo := n.Outputs[0]
-	tmp, err := tensor.NewTensor(outInfo.DType, outInfo.Shape...)
-	if err != nil {
-		return err
-	}
-	defer tmp.Close()
-	out, err := tensor.NewTensor(outInfo.DType, outInfo.Shape...)
-	if err != nil {
-		return err
-	}
-	registry, err := compute.NewDefaultCPURegistry()
-	if err != nil {
-		_ = out.Close()
-		return err
-	}
-	defer registry.Close()
-	if err := runComputeOnRegistry(ctx, registry, op1, []*tensor.Tensor{ins[0], ins[1]}, tmp); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := runComputeOnRegistry(ctx, registry, op2, []*tensor.Tensor{tmp, ins[2]}, out); err != nil {
-		_ = out.Close()
-		return err
-	}
-	values[outInfo.ID] = out
-	return nil
-}
-
-func runComputeOnRegistry(ctx context.Context, registry *compute.Registry, op string, ins []*tensor.Tensor, out *tensor.Tensor) error {
+func runComputeOnRegistry(ctx context.Context, registry *compute.Registry, spec compute.KernelSpec, ins []*tensor.Tensor, out *tensor.Tensor) error {
 	inArgs := make([]compute.Argument, 0, len(ins))
 	for i, in := range ins {
 		arg, err := tensorArgument(in)
@@ -276,8 +169,11 @@ func runComputeOnRegistry(ctx context.Context, registry *compute.Registry, op st
 	if err != nil {
 		return fmt.Errorf("output: %w", err)
 	}
-	spec := compute.KernelSpec{Operation: op, DType: outArg.Metadata.DType(), Layout: tensor.LayoutContiguous}
+	spec.DType = outArg.Metadata.DType()
 	call := compute.Invocation{Inputs: inArgs, Outputs: []compute.Argument{outArg}}
+	if err := ValidateKernelArguments(spec, call); err != nil {
+		return err
+	}
 	return registry.Execute(ctx, spec, call)
 }
 
