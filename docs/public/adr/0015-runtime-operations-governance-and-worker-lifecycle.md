@@ -40,7 +40,7 @@ These capabilities must extend the existing framework rather than turn GoTorch i
 
 ## Consequences
 
-- The detailed implementation workstreams are maintained in the internal task register and map to the canonical phase checklist.
+- The detailed implementation workstreams are maintained in the internal task register and share consistent compatibility and security boundaries.
 - Model manifests and registry aliases become versioned compatibility surfaces and require migration/version policies.
 - Scheduler changes must integrate with memory admission and preserve a non-batched reference path.
 - Observability adds operational value but also consumes resources; sampling, redaction, cardinality and exporter failure behavior are explicit requirements.

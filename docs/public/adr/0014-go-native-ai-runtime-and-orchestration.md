@@ -42,7 +42,7 @@ The repository has several relevant foundations: tensor/storage contracts, compi
 - New exported runtime, workflow, memory and gateway APIs require API-stability review and SemVer classification.
 - Model manifests, workflow definitions, checkpoints and gateway schemas must be versioned and reject unknown mandatory fields/versions.
 - Existing tensor, storage and inference APIs must not be silently redefined. Changes to the mapped-storage Retain behavior must conform to the documented Storage contract and include regression tests.
-- Public support statements are updated only after the corresponding phase has passed its acceptance gates.
+- Public support statements are updated only after the corresponding implementation acceptance criteria have passed.
 
 ## Security impact
 
