@@ -1,4 +1,4 @@
-# GoTorch Engineering Task Plan — P0 to P17
+# GoTorch Engineering Task Plan — P0 to P22
 
 > **This is the canonical phase checklist for humans and coding agents.**  
 > Root instructions: [`AGENTS.md`](../../../AGENTS.md) · Public architecture: [`ARCHITECTURE.md`](../../public/guides/ARCHITECTURE.md) · Core contracts: [`CORE_CONTRACTS.md`](../../public/guides/CORE_CONTRACTS.md)
@@ -6,8 +6,8 @@
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Authoritative branch:** `main`
 - **Current published version:** `v1.0.0`
-- **Planning model:** P0–P17 are the canonical implementation phases. TASK_4–TASK_13 are detailed strategic workstreams mapped to those phases.
-- **Current main baseline:** P0–P13 core framework foundations are present in the shipped v1.0.0 tree, with the exact support boundaries documented under `docs/public/`. P14 accelerator contracts and hardware-free parity policies are present. The opt-in GPU implementation is a host-memory reference path; TPU/NPU packages are adapter/placement contracts and do not run physical kernels. Consequently, physical GPU/TPU/NPU execution and promotion to hardware-supported status remain open work.
+- **Planning model:** P0–P22 are the canonical implementation phases. TASK_4–TASK_18 are detailed strategic workstreams mapped to those phases.
+- **Current main baseline:** P0–P13 core framework foundations are present in the shipped v1.0.0 tree, with the exact support boundaries documented under `docs/public/`. P14 accelerator contracts and hardware-free parity policies are present. The opt-in GPU implementation is a host-memory reference path; TPU/NPU packages are adapter/placement contracts and do not run physical kernels. Consequently, physical GPU/TPU/NPU execution and promotion to hardware-supported status remain open work. The additional AI Runtime & Orchestration roadmap is planned in P18–P22 / TASK_14–TASK_18; this planning update does not add GGUF execution, quantized ONNX execution, an agent/RAG engine or a production inference gateway.
 - **Important:** a release tag, package, interface, mock, reference adapter, capability bit, or passing hardware-free test does not prove production hardware execution. P-phase checkboxes must be backed by source/test evidence and public support documentation.
 
 ---
@@ -27,7 +27,7 @@ GoTorch is a Go-native, full deep-learning and numerical-computing framework. It
 
 ### Why GoTorch is organized in phases
 
-Deep-learning frameworks have tightly coupled subsystems. Tensor layout affects kernels; kernels affect scheduling; scheduling affects memory lifetime; autograd depends on tensor semantics; training depends on autograd and data input; distributed training depends on all of those. The P0–P17 sequence makes those dependencies explicit so agents do not build isolated modules that later conflict.
+Deep-learning frameworks have tightly coupled subsystems. Tensor layout affects kernels; kernels affect scheduling; scheduling affects memory lifetime; autograd depends on tensor semantics; training depends on autograd and data input; distributed training depends on all of those. The P0–P22 sequence makes those dependencies explicit so agents do not build isolated modules that later conflict.
 
 ### Task workflow branch routing
 
@@ -126,6 +126,11 @@ The folders shown for future phases are **planned locations**, not a requirement
 | P15 | Optional GPU Backend | Opt-in GPU discovery, transfer, kernels and runtime dispatch | P14, P3, P4, P7, P8 |
 | P16 | Optional TPU/NPU Adapters | Vendor-neutral adapter extensions for TPU and NPU runtimes | P14, P3, P7 |
 | P17 | 1.0.0 Accelerator Integration | Public matrix, hardware-free CI, parity evidence and release notes | P13–P16 |
+| P18 | Go-Native Model Runtime & Quantized Loading | Bounded GGUF/ONNX readers, model assembly and executable quantized CPU subset | P5, P6, P8, P9, P11, P13 |
+| P19 | Off-Heap Memory & Model Residency | Correct mapped storage lifecycle, bounded mapped regions, model residency and memory budgets | P1, P4, P8, P18 |
+| P20 | Agent Workflow & RAG Engine | Typed workflows, scoped tools, durable state, ingestion, embeddings and retrieval | P6, P8, P18, P19 |
+| P21 | Distributed Inference Gateway | Local-first serving API, worker directory, routing, streaming and multi-node controls | P10, P18, P19, P20 |
+| P22 | AI Runtime Integration & Qualification | End-to-end model, memory, RAG and gateway verification with production evidence | P18–P21, P12, P13 |
 
 **Dependency rule:** Do not implement a phase by bypassing an unfinished dependency. A narrow prototype may be proposed as an experiment, but it must be labelled experimental and must not silently become a public contract.
 
@@ -541,6 +546,92 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Exit gates:** P17 applies to a future capability promotion; it does not retroactively change the already published v1.0.0 release. No physical accelerator claim is made until P15/P16 evidence exists.
 
+### P18 — Go-Native Model Runtime & Quantized Loading
+
+**Purpose:** load, assemble and execute an explicitly supported subset of GGUF and quantized ONNX models using the first-party Go runtime.
+
+**Deliverables:** model lifecycle contracts, bounded GGUF reader, GGML quantized block registry, architecture/tokenizer binding, quantized ONNX QDQ/QOperator execution subset, compatibility manifests and parity fixtures.
+
+- [ ] P18-001 Define model artifact, descriptor, manifest, loaded-model and session lifecycle contracts.
+- [ ] P18-002 Define explicit format, architecture, tokenizer, tensor-type, quantizer, operator and platform compatibility registries.
+- [ ] P18-003 Implement bounded GGUF metadata/tensor parsing with version, alignment, offset, count and integrity validation.
+- [ ] P18-004 Implement a separate GGML block-quantization registry and Pure Go reference decoders/kernels for a declared initial subset.
+- [ ] P18-005 Assemble at least one declared architecture and bind its tokenizer, named weights and generation metadata.
+- [ ] P18-006 Extend ONNX from graph parsing into a closed executable quantized operator subset, starting with tested QDQ semantics.
+- [ ] P18-007 Integrate loaded models with inference sessions, prefill/decode, KV cache, cancellation and streaming.
+- [ ] P18-008 Add model-level differential/golden tests, parser fuzzing, resource-limit tests and supported-platform evidence.
+- [ ] P18-009 Publish per-model and per-quantization compatibility manifests and update known limitations only after verification.
+
+**Exit gates:** at least one GGUF model and one quantized ONNX model execute end-to-end for the declared subset; unsupported architectures, operators and tensor types fail explicitly. No external model runtime is a required dependency.
+
+### P19 — Off-Heap Memory & Model Residency
+
+**Purpose:** extend the existing read-only mmap storage into a correct, budgeted model-residency system without replacing heap-backed storage.
+
+**Deliverables:** independent mapped handles, bounded mapped-file regions, safe release/unmap lifecycle, model-store integration, separate heap/mapped budgets and platform-specific verification.
+
+- [ ] P19-001 Audit heap, pool, arena, workspace, mmap, tensor and KV-cache ownership contracts.
+- [ ] P19-002 Make mapped-storage Retain return independent handles and validate concurrent read/release behavior.
+- [ ] P19-003 Implement bounded/aligned mapping windows and large-file ReaderAt access.
+- [ ] P19-004 Define model store/residency lifecycle and map immutable weights without mandatory full-file heap copies.
+- [ ] P19-005 Add admission control and budgets for heap, mapped virtual bytes, workspaces, KV cache and request staging.
+- [ ] P19-006 Integrate storage release with model sessions, queued requests, cancellation and unload.
+- [ ] P19-007 Add native Windows/Linux tests, race/stress/fuzz coverage and memory benchmarks.
+- [ ] P19-008 Document OS paging, resource accounting, fallback behavior and platform limitations.
+
+**Exit gates:** mapped storage meets the Storage ownership contract, no use-after-unmap is possible through public APIs, and memory accounting does not misreport mapped virtual bytes as resident RAM.
+
+### P20 — Agent Workflow & RAG Engine
+
+**Purpose:** provide a bounded, auditable, Go-native workflow engine for model/tool orchestration and retrieval-grounded applications.
+
+**Deliverables:** typed workflow DAG, run-state/checkpoint lifecycle, scoped tool registry, document ingestion, embedding contract, exact vector reference index, permission-filtered retrieval and provenance citations.
+
+- [ ] P20-001 Define workflow graph, typed node inputs/outputs, validation, versioning and deterministic execution order.
+- [ ] P20-002 Implement bounded run state, cancellation, step/token/time/concurrency budgets and resumable checkpoints.
+- [ ] P20-003 Define tool schemas, capability scopes, allowlists, timeout, output limits and retry/idempotency policies.
+- [ ] P20-004 Implement versioned document/source/chunk/provenance contracts and bounded text/Markdown ingestion.
+- [ ] P20-005 Define embedding and vector-store contracts with a Pure Go exact-search reference implementation.
+- [ ] P20-006 Implement top-k retrieval, metadata/tenant filtering, optional reranking and source-span preservation.
+- [ ] P20-007 Add grounded answer assembly, citations, prompt-injection tests and retrieval/answer evaluation fixtures.
+- [ ] P20-008 Publish runnable local workflow and RAG examples with safe observability and redaction.
+
+**Exit gates:** a local workflow and RAG example run without a mandatory hosted orchestrator, enforce tool/retrieval permissions, obey budgets and preserve auditable source provenance.
+
+### P21 — Distributed Inference Gateway
+
+**Purpose:** expose supported GoTorch models through a local-first serving gateway that can route requests to compatible model workers.
+
+**Deliverables:** versioned HTTP API, SSE streaming, worker capability directory, bounded request queues, local/remote routing, client and worker authentication, backpressure and multi-node evidence.
+
+- [ ] P21-001 Define gateway topology, control/data-plane boundaries, API version and support subset.
+- [ ] P21-002 Implement bounded model, chat and embedding endpoint subsets plus health/readiness endpoints.
+- [ ] P21-003 Implement SSE streaming, request IDs, deadlines, cancellation and disconnect cleanup.
+- [ ] P21-004 Define worker registration, heartbeat, model capability advertisement and readiness state.
+- [ ] P21-005 Implement local-first routing, compatible worker selection, admission control and bounded queues.
+- [ ] P21-006 Add compatible batching, drain/shutdown and explicit retry/idempotency policies.
+- [ ] P21-007 Enforce client/worker auth, TLS/mTLS, tenant isolation, rate limits and redacted audit events.
+- [ ] P21-008 Test multi-process and separate-host multi-machine topologies independently and publish the verified support boundary.
+
+**Exit gates:** the gateway serves declared model tasks locally and through verified workers, with bounded traffic, security and cleanup. Loopback tests are not multi-node proof.
+
+### P22 — AI Runtime Integration & Production Qualification
+
+**Purpose:** verify the model runtime, memory residency, agent/RAG engine and gateway as one reproducible system.
+
+**Deliverables:** pinned end-to-end model and corpus fixtures, lifecycle/security/reliability integration tests, retrieval and quantization quality evidence, serving benchmarks and release-readiness report.
+
+- [ ] P22-001 Pin reference GGUF, quantized ONNX, document corpus, tool workflow and serving workloads with license metadata.
+- [ ] P22-002 Verify load/bind/infer/unload with mapped storage, concurrent sessions and memory limits.
+- [ ] P22-003 Verify ingestion/embedding/retrieval/grounded response, source revision and tenant isolation.
+- [ ] P22-004 Verify tool authorization, idempotency, pause/resume and prompt-injection defenses.
+- [ ] P22-005 Verify local, multi-process and separate-host gateway behavior and failure recovery independently.
+- [ ] P22-006 Record model quality, retrieval quality, TTFT, decode throughput, latency percentiles, heap, mapped bytes and RSS.
+- [ ] P22-007 Run soak, race, stress, parser fuzz, security and native platform CI checks.
+- [ ] P22-008 Publish support matrices, runnable examples, migration notes and final qualification report.
+
+**Exit gates:** each capability is promoted independently from reproducible correctness, quality, security and operational evidence. The integration phase does not automatically make all experimental subsystems stable.
+
 ## 5. Agent handoff protocol
 
 This process is intentionally tool-agnostic. Agents should not maintain separate copies of the roadmap or invent their own phase status.
@@ -612,9 +703,9 @@ A task is done only when all applicable conditions are true:
 
 **Important:** this section is a template for each task, not a global completion stamp. Check these items in a task-specific issue/PR or implementation record; do not check this generic list just because one phase passes.
 
-## 7. Strategic Workstream Documents — TASK_4 to TASK_13
+## 7. Strategic Workstream Documents — TASK_4 to TASK_18
 
-The P0–P17 phase IDs above remain the canonical implementation checklist. TASK_4–TASK_13 are detailed engineering workstreams; they do not replace or renumber P-phase task IDs. Each workstream must map implementation changes back to the relevant P-phase items and keep the status/evidence consistent.
+The P0–P22 phase IDs above remain the canonical implementation checklist. TASK_4–TASK_18 are detailed engineering workstreams; they do not replace or renumber P-phase task IDs. Each workstream must map implementation changes back to the relevant P-phase items and keep the status/evidence consistent.
 
 | Workstream | Scope | Detailed document | Status |
 |---|---|---|---|
@@ -628,6 +719,11 @@ The P0–P17 phase IDs above remain the canonical implementation checklist. TASK
 | TASK_11 | PyTorch Compatibility & Migration | [TASK_11.md](TASK_11.md) | Planning complete; compatibility gaps remain |
 | TASK_12 | Competitive Benchmark & Performance Validation | [TASK_12.md](TASK_12.md) | Planning complete; comparative evidence remains |
 | TASK_13 | Production Hardening, Governance & Release | [TASK_13.md](TASK_13.md) | Planning complete; ongoing hardening remains |
+| TASK_14 | Go-Native Model Runtime & Quantized Artifact Loading | [TASK_14.md](TASK_14.md) | Planning added; implementation not started |
+| TASK_15 | Off-Heap Memory, Mapped Storage & Model Residency | [TASK_15.md](TASK_15.md) | Planning added; implementation not started |
+| TASK_16 | Agent Workflow & Retrieval-Augmented Generation | [TASK_16.md](TASK_16.md) | Planning added; implementation not started |
+| TASK_17 | Distributed Inference Gateway & Serving Control Plane | [TASK_17.md](TASK_17.md) | Planning added; implementation not started |
+| TASK_18 | AI Runtime Integration, Evaluation & Production Qualification | [TASK_18.md](TASK_18.md) | Planning added; implementation not started |
 
 ### Workstream dependency order
 
@@ -641,6 +737,11 @@ The P0–P17 phase IDs above remain the canonical implementation checklist. TASK
 - TASK_11 defines safe compatibility and migration behavior for PyTorch artifacts and workflows.
 - TASK_12 measures supported capabilities with fair, reproducible comparisons.
 - TASK_13 hardens security, reliability, governance and release operations continuously.
+- TASK_14 adds a Go-native executable model runtime with explicit GGUF and quantized ONNX compatibility.
+- TASK_15 strengthens mapped storage, off-heap lifecycle, model residency and memory admission.
+- TASK_16 composes local model calls and scoped tools into bounded agent/RAG workflows.
+- TASK_17 exposes local-first inference and routes requests to authenticated compatible workers.
+- TASK_18 validates the complete runtime/orchestration stack and feeds verified evidence into TASK_12/TASK_13.
 
 These workstreams may proceed in parallel only when their dependency contracts are stable. A new workstream item must not contradict P-phase scope or public compatibility contracts.
 
@@ -651,9 +752,9 @@ These workstreams may proceed in parallel only when their dependency contracts a
 | Concern | Canonical location |
 |---|---|
 | Repository-wide instructions and branch authorization | `AGENTS.md` |
-| P0–P17 phase IDs, dependencies, checklists and exit gates | `docs/internal/planning/TASK.md` (this file) |
+| P0–P22 phase IDs, dependencies, checklists and exit gates | `docs/internal/planning/TASK.md` (this file) |
 | Cross-subsystem implementation readiness and release gaps | `docs/internal/planning/TASK_2.md` |
-| Advanced subsystem workstreams | `docs/internal/planning/TASK_4.md` through `TASK_13.md` |
+| Advanced subsystem workstreams | `docs/internal/planning/TASK_4.md` through `TASK_18.md` |
 | Public architecture and contracts | `docs/public/guides/ARCHITECTURE.md`, `CORE_CONTRACTS.md`, API references |
 | Public support limitations and compatibility | `docs/public/guides/KNOWN_LIMITATIONS.md`, `API_STABILITY.md`, subsystem matrices |
 | Release verification and support policy | `docs/public/guides/RELEASE_ENGINEERING.md`, `SUPPORT_POLICY.md` |

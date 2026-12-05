@@ -12,6 +12,7 @@ GoTorch is a Go-native full deep-learning and computing framework. It provides t
 4. Windows AMD64 is primary production; Linux AMD64 and Linux ARM64 are compatibility targets.
 5. GPU, TPU and NPU support is a 1.0.0 goal and remains optional; vendor SDKs are not core dependencies.
 6. Module path: `github.com/adhitiad/gotorch`.
+7. Add a Go-native AI runtime and orchestration plane without narrowing the framework's training and numerical-computing scope.
 
 ## Repository package boundaries
 
@@ -34,6 +35,12 @@ Frontend graph, typed IR, shape inference, graph validation, optimization passes
 
 ### Unified runtime
 Scheduler, executor, kernel dispatcher, session lifecycle, memory management, profiling and cancellation.
+
+### AI runtime and orchestration (planned)
+
+Model artifact loading and execution, tokenizer/model binding, quantized CPU inference, bounded agent workflows, retrieval-augmented generation, and a local-first distributed inference gateway. These are roadmap capabilities; see the implementation checklist in [TASK.md](../../internal/planning/TASK.md) and the accepted [ADR-0014](../adr/0014-go-native-ai-runtime-and-orchestration.md).
+
+The first-party required runtime path is Go-native and must remain independent of Python, CGo and foreign-language inference processes. Optional optimized backends stay isolated behind existing adapter policies.
 
 ### Local compute
 Pure Go kernels, architecture-specific SIMD and optional BLAS/LAPACK adapters.
@@ -63,6 +70,6 @@ These modes should share tensor semantics and operator definitions while allowin
 
 ## Implementation checkpoint
 
-The current implementation covers the documented contracts across tensor, storage, dtype, shape, Pure Go compute, opt-in SIMD, the optional OpenBLAS adapter, autograd, compiler, runtime, scheduler, memory, data, neural networks, optimizers, training, inference, interop, quantization, distributed identity and collectives, and platform detection. It remains CPU-first; GPU/TPU/NPU backends are optional and opt-in (see [known limitations](KNOWN_LIMITATIONS.md)), and core has no mandatory CGo/vendor SDKs. Capability status must be read from the published compatibility matrices and [known limitations](KNOWN_LIMITATIONS.md), not from package presence.
+The current implementation covers the documented contracts across tensor, storage, dtype, shape, Pure Go compute, opt-in SIMD, the optional OpenBLAS adapter, autograd, compiler, runtime, scheduler, memory, data, neural networks, optimizers, training, inference, interop, quantization, distributed identity and collectives, and platform detection. It remains CPU-first; GPU/TPU/NPU backends are optional and opt-in (see [known limitations](KNOWN_LIMITATIONS.md)), and core has no mandatory CGo/vendor SDKs. The Go-native AI Runtime & Orchestration layer is a planned extension: GGUF model execution, quantized ONNX graph execution, agent/RAG orchestration and a production distributed inference gateway are not claimed by this checkpoint. Capability status must be read from the published compatibility matrices and [known limitations](KNOWN_LIMITATIONS.md), not from package presence.
 
 See the [architecture review](ARCHITECTURE_REVIEW.md), [dependency inventory](DEPENDENCIES.md) and [public documentation index](../README.md) for the reviewed boundaries and published contract set.
