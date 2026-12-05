@@ -38,7 +38,7 @@ Scheduler, executor, kernel dispatcher, session lifecycle, memory management, pr
 
 ### AI runtime and orchestration (planned)
 
-Model artifact loading and execution, tokenizer/model binding, quantized CPU inference, bounded agent workflows, retrieval-augmented generation, and a local-first distributed inference gateway. These are roadmap capabilities; see the implementation checklist in [TASK.md](../../internal/planning/TASK.md) and the accepted [ADR-0014](../adr/0014-go-native-ai-runtime-and-orchestration.md).
+Model artifact loading and execution, tokenizer/model binding, quantized CPU inference, bounded agent workflows, retrieval-augmented generation and a local-first distributed inference gateway. The planned operating capabilities extend this layer with a verifiable model registry, advanced inference scheduling, privacy-preserving observability, multi-tenant governance and worker-fleet lifecycle control. These are roadmap capabilities, not claims about the current release; see the implementation checklist in [TASK.md](../../internal/planning/TASK.md), [ADR-0014](../adr/0014-go-native-ai-runtime-and-orchestration.md) and [ADR-0015](../adr/0015-runtime-operations-governance-and-worker-lifecycle.md).
 
 The first-party required runtime path is Go-native and must remain independent of Python, CGo and foreign-language inference processes. Optional optimized backends stay isolated behind existing adapter policies.
 

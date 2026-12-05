@@ -15,7 +15,7 @@ Repository-wide contract for humans and coding agents. Read this first, then the
 
 1. `AGENTS.md`
 2. **All `.agent/rules/*.md` — mandatory before executing any task.** These are binding engineering rules; do not skip them.
-3. `docs/internal/planning/TASK.md` — canonical phase/task checklist (P0–P17), dependencies, acceptance criteria.
+3. `docs/internal/planning/TASK.md` — canonical phase/task checklist (P0–P27), dependencies, acceptance criteria.
 4. `docs/internal/planning/TASK_**.md` — canonical detailed engineering/gap-closure checklists (e.g. `TASK_2.md` cross-subsystem, `TASK_3.md` production-readiness gap closure). If an item maps to a `TASK.md` ID, keep statuses consistent; if not, track it there as canonical gap.
 5. Relevant docs under `docs/public/` and `docs/README.md`.
 6. Matching `.agents/skills/<skill>/SKILL.md`, and `.agent/workflows|templates` as needed.
