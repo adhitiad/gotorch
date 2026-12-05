@@ -1,4 +1,4 @@
-# ADR-0015: Versioned serialized Graph IR format
+# ADR-0017: Versioned serialized Graph IR format
 
 - Status: Accepted
 - Date: 2026-12-05

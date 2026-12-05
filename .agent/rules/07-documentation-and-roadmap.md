@@ -1,6 +1,6 @@
 # Documentation and Roadmap Rules
 
-- `docs/internal/planning/TASK.md` is the canonical source for P0–P17 task IDs, dependencies, status and checklists.
+- `docs/internal/planning/TASK.md` is the canonical source for P0–P28 task IDs, dependencies, status and checklists.
 - `docs/internal/planning/TASK_2.md` is the canonical detailed engineering checklist for cross-subsystem and subsystem gap closure. When an item maps to a TASK.md ID, keep statuses consistent; TASK_2 items may be tracked as canonical engineering gaps even without a Pxx-yyy ID.
 - Every completed task/item must have its matching checkbox ticked in the relevant canonical checklist (`TASK.md` and/or `TASK_2.md`) in the same change that implements it, and only after verification. An in-progress task remains unchecked.
 - Work that has no task ID in `TASK.md` and no applicable item in `TASK_2.md` must be recorded in `docs/internal/process/off-task.md` with date, scope, files, verification and status. That file is an event log, not a roadmap; never invent task IDs or duplicate statuses there.

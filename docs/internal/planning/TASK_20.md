@@ -1,0 +1,103 @@
+# TASK 20 — Advanced Inference Scheduling & Optimization
+
+> **Status:** Planned
+> **Target branch:** main
+> **Target implementation phase:** P24
+> **Dependencies:** TASK_9 inference lifecycle; TASK_12 benchmark methodology; TASK_14 model runtime; TASK_15 memory residency and KV-cache budgets; TASK_17 gateway admission and routing; TASK_18 qualification.
+
+## 1. Objective
+
+Improve throughput, tail latency and resource efficiency for concurrent model-serving workloads while preserving deterministic correctness, cancellation and bounded resource usage. This workstream advances the initial serving scheduler; it does not replace the Pure Go reference execution path or promise a performance target before measurement.
+
+## 2. Scope and constraints
+
+- Measure the existing local and gateway scheduler before optimizing it.
+- Preserve a low-overhead single-request/local path; batching must not impose unnecessary network or queue costs.
+- Keep request compatibility explicit: model revision, tokenizer, dtype, quantization, adapters, context limits and execution capability must match.
+- Every queue, batch, KV-cache allocation and preemption path must be bounded and observable.
+- Optimizations must be optional and have a tested correctness-preserving fallback.
+- Cross-tenant cache reuse is disabled by default and requires an explicit, reviewed isolation policy.
+
+## 3. Work breakdown
+
+### T20.0 — Serving workload and scheduler baseline
+
+- [ ] Inventory current inference, gateway, batching, queue, KV-cache and cancellation behavior.
+- [ ] Define reproducible single-request, concurrent, mixed-length and overload workloads.
+- [ ] Record baseline TTFT, inter-token latency, throughput, p50/p95/p99, allocations, heap, mapped bytes and RSS.
+
+**Acceptance:** optimization targets are based on pinned workloads and reproducible baseline measurements.
+
+### T20.1 — Typed scheduling and admission contract
+
+- [ ] Define request classes, priority, deadline, token/context estimates and resource reservations.
+- [ ] Define bounded admission by queue length, request count, token budget and available model/KV memory.
+- [ ] Specify rejection, timeout and queue-expiry behavior.
+
+**Acceptance:** overload is rejected or delayed deterministically; no queue or reservation grows without a configured limit.
+
+### T20.2 — Compatibility grouping
+
+- [ ] Group only requests compatible with the same immutable model revision and execution configuration.
+- [ ] Account for tokenizer, adapter, dtype, quantization, context and sampling constraints.
+- [ ] Prevent batching across incompatible tenants or policy domains.
+
+**Acceptance:** incompatible requests never share a batch or stateful execution resource.
+
+### T20.3 — Fair scheduling and deadline handling
+
+- [ ] Implement a documented fairness policy such as weighted fair queuing with aging.
+- [ ] Bound priority starvation and enforce per-class concurrency limits.
+- [ ] Define deadline propagation and behavior for expired queued requests.
+
+**Acceptance:** stress tests demonstrate bounded waiting and no unbounded starvation under mixed priorities.
+
+### T20.4 — Continuous batching and chunked prefill
+
+- [ ] Implement optional continuous batching for compatible requests.
+- [ ] Add bounded chunked-prefill scheduling so long prompts cannot monopolize the executor.
+- [ ] Preserve per-request output ordering, cancellation and stream lifecycle.
+- [ ] Keep a simple non-batched path for low concurrency and debugging.
+
+**Acceptance:** batched results match the supported reference semantics and all request resources are released after completion or cancellation.
+
+### T20.5 — KV-cache block management and prefix reuse
+
+- [ ] Evaluate a bounded block/page allocator compatible with TASK_15 residency budgets.
+- [ ] Define request reservation, block sharing, copy-on-write, eviction and cleanup semantics.
+- [ ] Add optional prefix-cache keys tied to model revision, tokenizer, adapter, position/attention configuration and tenant isolation.
+- [ ] Disable reuse when the exact semantic/cache key cannot be proven.
+
+**Acceptance:** cache hits cannot cross model revisions or security boundaries, and allocation/eviction remain within the configured budget.
+
+### T20.6 — Preemption, cancellation and adaptive capacity
+
+- [ ] Define safe preemption boundaries for prefill/decode and cancellation during queued, active and streaming states.
+- [ ] Adapt batch and concurrency limits from measured queue, compute and memory pressure without exceeding hard limits.
+- [ ] Ensure retries do not duplicate user-visible output or tool side effects.
+
+**Acceptance:** cancellation and worker loss release reservations and cache blocks; adaptive behavior remains bounded and testable.
+
+### T20.7 — Differential benchmarks and operational guidance
+
+- [ ] Compare optimized and reference outputs under the documented numerical tolerances.
+- [ ] Benchmark cold start separately from steady-state serving and report resource costs.
+- [ ] Add concurrency, fairness, overload, race and long-duration tests.
+- [ ] Document workload-specific trade-offs and unsupported cases.
+
+**Acceptance:** performance improvements are reproducible and no optimization is promoted when correctness, memory safety or tail latency regresses beyond its declared budget.
+
+## 4. Dependencies and downstream mapping
+
+The scheduler consumes verified model revisions from TASK_19 and memory admission from TASK_15. Gateway requests enter through TASK_17; operational measurements and diagnostics are provided by TASK_21.
+
+## 5. Definition of Done
+
+- [ ] Scheduler contracts and request compatibility rules are documented.
+- [ ] Bounded fairness, continuous batching and chunked prefill pass correctness and concurrency tests.
+- [ ] KV-cache block and prefix reuse obey memory and tenant constraints.
+- [ ] Cancellation, preemption, overload and recovery have deterministic cleanup tests.
+- [ ] Benchmarks report latency distributions, throughput and memory on the supported platform matrix.
+- [ ] Simple local inference retains a tested non-batched fast path.
+
+**Guardrail:** batching, caching or higher throughput is not a correctness guarantee. Any optimization that cannot prove compatible state and bounded lifetime must fall back to the reference path.

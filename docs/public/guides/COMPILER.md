@@ -15,7 +15,7 @@ This guide documents the current GoTorch compiler graph IR contract. It is descr
 
 - `compiler.IRVersion` is the current in-memory IR schema version and part of the compile-cache identity, so bumping it invalidates cached plans. `Graph.IRVersion()` exposes the schema version a graph conforms to.
 - Additive operator registration is backward compatible for existing graphs and does not require a version bump. Removing or renaming an operator, changing an operator's arity/dtype/attribute semantics, or changing value identity requires a bump.
-- Serialized Graph IR format version 1 is a deterministic JSON envelope (`format`, `version`, `sha256`, `payload`) defined in [ADR-0015](../adr/0015-serialized-graph-ir.md). `MarshalIR`/`WriteIR` encode and `UnmarshalIR`/`ReadIR` decode; see "Serialized Graph IR" below. Version mismatch fails explicitly with `ErrUnsupportedSerializationVersion`.
+- Serialized Graph IR format version 1 is a deterministic JSON envelope (`format`, `version`, `sha256`, `payload`) defined in [ADR-0017](../adr/0017-serialized-graph-ir.md). `MarshalIR`/`WriteIR` encode and `UnmarshalIR`/`ReadIR` decode; see "Serialized Graph IR" below. Version mismatch fails explicitly with `ErrUnsupportedSerializationVersion`.
 
 ### Serialized Graph IR
 

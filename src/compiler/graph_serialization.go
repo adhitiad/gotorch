@@ -15,7 +15,7 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// Format serialisasi Graph IR versi saat ini. Desain lengkap: ADR-0015.
+// Format serialisasi Graph IR versi saat ini. Desain lengkap: ADR-0017.
 const serializedGraphFormat = "gotorch-graph-ir"
 
 // Batas keras input serialisasi. Nilai ini ditegakkan pada encode dan decode
