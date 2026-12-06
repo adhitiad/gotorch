@@ -18,6 +18,17 @@ type Source interface {
 	Close() error
 }
 
+// SeekableSource adalah Source yang pembacaan berikutnya dapat dilanjutkan
+// dari offset byte tertentu (resume). Offset adalah posisi byte rekaman
+// berikutnya dalam representasi di belakang sumber. Implementasi hanya
+// boleh mendukung Seek bila sumbernya memiliki offset stabil; selain itu
+// Seek harus mengembalikan ErrUnsupportedOperation.
+type SeekableSource interface {
+	Source
+	Seek(ctx context.Context, offset int64) error
+	ByteOffset() int64
+}
+
 // SliceSource membaca sampel dari slice yang disalin saat konstruksi. SliceSource
 // menyimpan posisi sehingga Next hanya boleh dipanggil oleh satu konsumen.
 type SliceSource struct {

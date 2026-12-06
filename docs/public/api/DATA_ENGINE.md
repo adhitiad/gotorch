@@ -36,7 +36,7 @@ This document records the implemented contract slice. [the project checklist](..
 - Ordinary invalid input returns an error that supports `errors.Is` against `errs` sentinels and never panics.
 - Long-running public operations receive a `context.Context` as their first argument and honor cancellation at safe boundaries.
 - Ownership is explicit: maps and slices crossing a constructor boundary are copied; arbitrary sample values are borrowed.
-- Concurrency safety is a property of the implementation, not of global state. Loader worker counts and prefetch queues remain bounded by later tasks.
+- Concurrency safety is a property of the implementation, not of global state. Loader worker counts, prefetch queues, and the optional per-batch byte budget are bounded at construction (see Implemented prefetch).
 
 ## Implemented samplers
 
@@ -59,20 +59,29 @@ This document records the implemented contract slice. [the project checklist](..
 - `NewTransformChain(transforms...)` copies the transform slice and rejects nil or typed-nil elements. `Apply` clones before the first step, checks context before each step, clones between steps, and wraps step errors with the position. An empty chain is an identity clone; a nil chain fails with `errs.ErrInvalidState`.
 - `RequireFields(names...)` is a validation transform that rejects missing or nil fields with `errs.ErrInvalidArgument`. Empty names are rejected at construction.
 - `CollateWithTransform(transform, base)` applies a transform to each sample before the base collate. It passes a copied index slice to the base and leaves caller-owned samples and indices untouched. This is a composition helper, not a DataLoader.
+- Identity and versioning: `TransformDescriptor{Name, Version, Deterministic}` carried by the `DescribedTransform` interface (`TransformDescriptor()`), attached with `WithDescriptor` and read with `DescriptorOf`. A descriptor is valid only with a non-empty name and version >= 1. `TransformChain` aggregates descriptors (composite name `transform-chain(a@1+b@2)`, maximum version, deterministic only if every member is); a chain containing an undescribed transform is itself undescribed. `RequireFields` carries the built-in descriptor `require-fields` v1 (deterministic). The `Deterministic` flag is a declaration by the transform author and gates caching.
+- Bounded concurrency: `TransformBatch(ctx, samples, transform, workers)` applies one transform to many samples with `workers` in `[1, MaxTransformWorkers]` (64), preserving input order regardless of completion order. Inputs are cloned before transformation, the first error cancels the remaining work through a derived context, and a panicking transform is converted to an `errs.ErrInvalidState` pipeline error with the panic value preserved — the same isolation rule as loader workers.
+- Caching transforms: `NewCachedTransform(transform, cache)` wraps a transform with a `Cache[Sample]`. It refuses transforms without a valid descriptor and non-deterministic transforms, because neither has a stable identity to key on. The cache key is SHA-256 over the descriptor name+version and `FingerprintSample(sample)`, so a version bump or any content change is a different key — stale or cross-version results cannot be served. Hits and stores pass clones, so callers cannot mutate cached samples.
+- `FingerprintSample(sample)` returns the hex SHA-256 of a canonical typed encoding (field names sorted by `Sample.Names`, length-prefixed keys and values, type-tagged values). Supported value types: nil, string, []byte, bool, int, int64, float32, float64, []string, []int64, []float64; anything else is an error naming the type only. Only the digest is exposed — sample values themselves never appear in the output, so fingerprints are safe to use as cache keys or content identities for sensitive data.
 
 ## Implemented prefetch
 
-- `NewDataLoader(batcher, dataset, sampler, workers, prefetch)` validates typed-nil inputs, `workers` in `[1, MaxWorkers]` (64), and `prefetch` in `[0, MaxPrefetch]` (1024). It owns no goroutine or channel until `Iterate` is called and never closes the caller's dataset.
-- `Iterate(ctx)` starts exactly `workers` worker goroutines plus one dispatcher goroutine. The jobs channel holds `prefetch` batch indexes, the result channel holds `workers` results, and the ordered channel holds `workers + prefetch` batches. At most `workers + prefetch` batches are in flight.
-- Workers compute batches through `Batcher.Batch`; the dispatcher reorders completed results by batch index, so output order does not depend on worker completion order. `Next(ctx)` returns batches, `io.EOF` at the end, `ctx.Err` on cancellation, or the first worker error.
-- `Close` cancels the derived context and waits for every goroutine to exit. It is idempotent, and batch reads stop after cancellation. A cancelled read reports cancellation consistently on later `Next` calls.
+- `NewDataLoader(batcher, dataset, sampler, workers, prefetch)` validates typed-nil inputs, `workers` in `[1, MaxWorkers]` (64), and `prefetch` in `[0, MaxPrefetch]` (1024). It owns no goroutine or channel until `Iterate` is called and never closes the caller's dataset. `NewDataLoaderWithOptions` accepts `LoaderOptions` (ordering mode and an optional per-batch byte budget); `NewDataLoader` is the deterministic, unbudgeted default.
+- `Iterate(ctx)` starts exactly `workers` worker goroutines plus one dispatcher goroutine. The jobs channel holds `prefetch` batch indexes, the result channel holds `workers` results, and the ordered channel holds `workers + prefetch` batches. At most `workers + prefetch` batches are in flight — this bounded window is the backpressure mechanism: workers cannot run ahead of the consumer by more than the window.
+- Ordering is explicit: `OrderingDeterministic` (default) reorders results by batch index in the dispatcher, so output order does not depend on worker completion order; `OrderingUnordered` yields batches in completion order for consumers that do not care about sequence. `Next(ctx)` returns batches, `io.EOF` at the end, `ctx.Err` on cancellation, or the first worker error.
+- Worker panics from dataset, sampler, or collate code are isolated: the worker recovers, converts the panic (value preserved for diagnosis) into a pipeline error wrapping `errs.ErrInvalidState`, and fails the pipeline through the normal first-error path instead of crashing the process. Workers are stateless per job, so recovery cannot corrupt shared pipeline state.
+- `Close` cancels the derived context and waits for every goroutine to exit. It is idempotent. `Next` after `Close` returns an error wrapping `errs.ErrInvalidState`, unless a stored pipeline error (worker failure or cancellation) already exists, which takes precedence. A cancelled read reports cancellation consistently on later `Next` calls. `Next` returns promptly on cancellation even if a dataset read is blocked; `Close` remains the synchronization point that waits for in-flight reads to finish, so a read that ignores its context delays `Close` until it returns (goroutines cannot be killed safely).
+- Optional memory budget: `LoaderOptions.MaxBatchBytes` with a caller-provided `EstimateSampleBytes` rejects any produced batch whose estimated size exceeds the limit (estimation stops at the first excess; estimator errors and negative estimates fail the pipeline). The budget is off by default; in-flight count remains bounded by `workers + prefetch` regardless.
+- There is no pinned-memory transfer abstraction: no pinned backend capability exists in the core, so prefetch is goroutines and channels over ordinary host memory. A pinned path must not be added until a real backend capability exists to bind to.
 
 ## Implemented cache and source interfaces
 
 - `Cache[V]` is a context-aware key/value contract with `Get`, `Put`, `Delete`, `Len` and `Close`. `NewMemoryCache[V](capacity)` provides a bounded LRU implementation: positive capacity, empty-key rejection, concurrent-safe access, idempotent close, and `errs.ErrInvalidState` after close.
+- `NewBoundedMemoryCache[V](CacheOptions, CacheSizer[V])` adds byte and TTL bounds on top of the same LRU discipline: `MaxEntries` (required positive), `MaxBytes` (0 = unlimited; positive requires a sizer, and an entry larger than the budget is rejected rather than stored), and `TTL` (0 = no expiry; expired entries are misses and are purged lazily on access). `CacheOptions.Now` injects the clock for deterministic TTL testing. Eviction is least-recently-used by entries and bytes together; `Delete` is the invalidation operation.
+- `NewDiskCache[V](root, CacheOptions, CacheCodec[V])` is the persistent counterpart: one file per entry named by the SHA-256 of the key, containing a header (magic, expiry, payload length, SHA-256 of payload) followed by the codec payload. Writes are atomic (temp file + sync + rename) and eviction removes least-recently-accessed files until entry/byte bounds hold. `Get` verifies magic, length, and digest — a corrupt or undecodable entry is evicted and reported as a miss so callers can recompute it. TTL expiry is stored in the header and survives restarts; `Close` keeps entry files for the next instance on the same root. Entry/byte accounting uses on-disk file size. Together with `CachedTransform`, this is the preprocessed-feature cache: expensive deterministic preprocessing (tokenization, normalization, feature extraction) is computed once per (descriptor version, content fingerprint) and reused across process restarts within the configured bounds.
 - `Source` is a sequential reader with `Next(ctx) (Sample, error)` returning `io.EOF` at the end. `SliceSource` is a finite implementation that clones its input and output samples; it keeps a position and must be consumed by one goroutine.
 - `NewSourceDataset(ctx, source, maxSamples)` materializes at most `maxSamples` samples into a bounded, concurrency-safe `Dataset` usable by `Batcher` and `DataLoader`. The limit must fit `int`; unread samples remain in the source, which the caller still owns. This is explicit materialization, not an infinite streaming adapter.
-- JSONL/NDJSON and CSV readers remain separate planned adapters; no parser is claimed here.
+- JSONL/NDJSON and CSV streaming adapters are implemented below (Implemented streaming adapters); Parquet and Arrow are not claimed (see the format status table there).
 
 ## Verification coverage
 
@@ -80,6 +89,7 @@ This document records the implemented contract slice. [the project checklist](..
 - Failure: a failing dataset or transform stops the pipeline, propagates a sentinel error, and leaves no active worker reads.
 - Cancellation: cancellation before `Iterate` and during a blocked read returns `ctx.Err` without hanging; repeated `Close` is safe.
 - Resource bounds: channel capacities, in-flight limit, maximum concurrent reads, and total submitted batches are checked against the configured worker and prefetch limits.
+- Robustness (T8.2): worker panic isolation, deterministic vs unordered delivery under a delayed first batch, per-batch byte-budget enforcement, clean early-close semantics, cancellation against a context-ignoring slow source, and concurrent iterators over one loader.
 
 ## Implemented benchmarks
 
@@ -126,6 +136,12 @@ This document records the implemented contract slice. [the project checklist](..
 - `SortIndices(indices)` returns a sorted copy for deterministic comparison. `ValidateSchema(schema, sample)` checks required fields per schema.
 - Invalid input wraps existing `errs` sentinels and supports `errors.Is`; cancellation is returned as `ctx.Err`.
 
+## Implemented schema registry
+
+- `Schema` is a versioned field definition: `Name`, `Version` (>= 1), and `Fields` (`FieldSpec{Name, Kind, Required}`), with kinds `any`, `string`, `int64`, `float64`, `bool`, `string_slice`, `int64_slice`, and `float64_slice` (empty kind means `any`). `Schema.Validate(sample)` checks required-field presence and value kinds; undeclared fields are ignored.
+- `SchemaRegistry` is a concurrent-safe registry keyed by name and version: `Register` validates shape (non-empty name, positive version, at least one field, unique field names, known kinds) and rejects duplicate name+version; `Get(name, version)`, `Latest(name)`, and sorted `Names()` return defensive copies.
+- `DefaultSchemaRegistry()` pre-registers the existing instruction and preference schemas as version 1, so registry validation and the older `ValidateSchema` presence check describe the same two record shapes.
+
 ## Implemented streaming adapters (`JSONL/NDJSON` and `CSV`)
 
 - `JSONLSource` reads newline-delimited JSON records from a file or `io.Reader`. Each line must be a JSON object; keys become sample field names. Empty lines are skipped; malformed JSON returns `errs.ErrInvalidArgument` with the line number.
@@ -133,6 +149,24 @@ This document records the implemented contract slice. [the project checklist](..
 - `NewJSONLSource(path)` and `NewCSVSource(path)` open files; `NewJSONLSourceFromReader(r)` and `NewCSVSourceFromReader(r)` wrap any `io.Reader`. File handles are closed on `Close`.
 - Both implement `Source` (`Next(ctx) (Sample, error)` returning `io.EOF` at end, `Close` idempoten). Context cancellation is honored before every read.
 - Integration: `NewSourceDataset(ctx, source, maxSamples)` materializes either source into a bounded `Dataset` usable by `Batcher` and `DataLoader`.
+- Hardening bounds (all enforced before a sample is produced): JSONL lines are capped at 1 MiB, records at 4096 fields, keys and string values (including nested) at 256 KiB, nesting depth 32, and 16,384 value nodes per record, with UTF-8 validation of the whole line and recursively of keys/strings; malformed JSON errors carry the line number. CSV is capped at 4096 columns and 1 MiB per field with a 4 MiB total per record, header and field values must be valid UTF-8, and empty header names are rejected. Context is re-checked per line/record read; a read already blocked inside the underlying reader still cannot be interrupted until it returns.
+- Resumable streaming: file-backed `JSONLSource` implements `SeekableSource` — `ByteOffset()` returns the exact byte position of the next record and `Seek(ctx, offset)` resumes there (used to restart from a recorded offset after reopening the file). Reader-based sources return `errs.ErrUnsupportedOperation` from `Seek`. `CSVSource` deliberately does not implement `SeekableSource`: `encoding/csv` reads ahead through a buffered reader, so byte offsets are not stable, and resume would require reparsing the header from byte 0.
+- Compression: `NewCompressedReader(r, CompressedReaderOptions{Format, MaxDecompressedBytes})` wraps a reader with `gzip` decoding (standard library only) or `none`, and caps total decompressed bytes (default `DefaultMaxDecompressedBytes`, 1 GiB) so a small compressed payload cannot expand without bound; reads past the cap fail with `errs.ErrInvalidArgument`. Compose it under `NewJSONLSourceFromReader`/`NewCSVSourceFromReader` (or an object-store reader) to read `.jsonl.gz` data; closing the wrapped reader closes the chain. Unknown formats, negative limits, and corrupt gzip headers are rejected at construction.
+- Object storage: `ObjectStore` is the pluggable blob interface (`Open(ctx, key) (io.ReadCloser, error)`), so local files, in-memory stores (tests), and future remote backends share one path with no mandatory cloud dependency in the core. `LocalObjectStore(root)` is the shipped filesystem implementation: keys must be relative slash paths — absolute, volume-qualified, backslash-containing, NUL-containing, or `..`-escaping keys are rejected, directories cannot be opened, and containment under the root is rechecked after joining. `NewJSONLSourceFromObject` and `NewCSVSourceFromObject` open through any `ObjectStore` and own the returned reader.
+- Writers (round-trip partners of the readers): `WriteJSONL(w, samples)` marshals each sample as one JSON object line (deterministic key order, line limit enforced) and `WriteCSV(w, fields, samples)` writes a header plus one row per sample (missing fields become empty columns; numbers/bools are formatted canonically). Both return the written sample count and wrap write failures with the sample position where applicable.
+
+### Format status
+
+| Format | Status | Reader/writer | Bounds and notes |
+|---|---|---|---|
+| In-memory (`Dataset`, `SliceSource`) | Implemented | Reader via `Dataset`/`Source`; writers above produce JSONL/CSV files | Bounded by `NewSourceDataset` materialization limit |
+| JSONL/NDJSON | Implemented | Reader + `WriteJSONL` writer | 1 MiB line, 4096 fields, depth/node/UTF-8 validation; file-backed seek/resume |
+| CSV | Implemented | Reader + `WriteCSV` writer | 4096 columns, 1 MiB/field, 4 MiB/record, UTF-8 validation; not seekable |
+| Gzip transport | Implemented (read side) | Reader wrapper only; write plain and compress at file level | Total decompressed byte cap (default 1 GiB) |
+| Parquet | Not adopted | — | The supply-chain policy allows only `purego` and `golang.org/x/sys`; adopting a Parquet library requires a dependency and license review first |
+| Arrow IPC / record batches | Not adopted as a format | `Batch` is the in-memory record batch | Same dependency policy as Parquet |
+| Memory-mapped sources | Deferred | — | No standard-library cross-platform mmap in the allowed dependencies; seekable file streaming covers the resume use case |
+| Remote object storage | Interface only | `ObjectStore` + `LocalObjectStore` | Cloud SDK backends are downstream implementations of the same interface, not core dependencies |
 
 ## Implemented dataset formatter and normalizer (off-task)
 
@@ -143,4 +177,4 @@ This document records the implemented contract slice. [the project checklist](..
 
 ## Planned, not yet implemented
 
-The following are roadmap items and must not be assumed available because the contracts exist: Parquet adapter, Hugging Face Hub adapter, instruction/preference file parsers beyond the in-memory schemas above. See [the project checklist](../README.md) for their task IDs and acceptance gates.
+The following are roadmap items and must not be assumed available because the contracts exist: Parquet and Arrow adapters (not adopted — see the format status table above), cloud object-store and Hugging Face Hub backends (the core ships only the `ObjectStore` interface and a local-filesystem implementation), and memory-mapped sources. See [the project checklist](../README.md) for their task IDs and acceptance gates.

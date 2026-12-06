@@ -3,10 +3,17 @@ package data
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
+
+// chatTemplateSeq membuat nama versi template unik per pengulangan test
+// dalam satu proses (go test -count>1): registrasi global menolak versi
+// duplikat, jadi nama versi yang tetap akan gagal pada putaran kedua.
+var chatTemplateSeq atomic.Int32
 
 func concatOffsetSlices(t *testing.T, text string, enc *Encoding) string {
 	t.Helper()
@@ -389,7 +396,7 @@ func TestChatTemplates(t *testing.T) {
 		t.Fatal("template without version must be rejected")
 	}
 	// Registrasi duplikat ditolak; kustom sekali berhasil.
-	custom := ChatTemplate{Version: "test-t63/1", UserPrefix: "U:", AssistantPrefix: "A:", Suffix: "\n"}
+	custom := ChatTemplate{Version: fmt.Sprintf("test-t63/%d", chatTemplateSeq.Add(1)), UserPrefix: "U:", AssistantPrefix: "A:", Suffix: "\n"}
 	if err := RegisterChatTemplate(custom); err != nil {
 		t.Fatalf("RegisterChatTemplate: %v", err)
 	}

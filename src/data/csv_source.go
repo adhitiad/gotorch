@@ -10,21 +10,29 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
 const (
-	maxCSVColumns    = 4096
-	maxCSVFieldBytes = 1024 * 1024
+	maxCSVColumns     = 4096
+	maxCSVFieldBytes  = 1024 * 1024
+	maxCSVRecordBytes = 4 * 1024 * 1024
 )
 
 // CSVSource membaca berkas CSV dari baris pertama sebagai header (nama field)
 // dan baris berikutnya sebagai nilai field Sample. Sumber ini milik satu
 // konsumen dan tidak aman untuk pemakaian bersamaan tanpa kunci eksternal.
+//
+// CSVSource tidak mengimplementasikan SeekableSource: offset byte yang
+// stabil tidak tersedia lewat csv.Reader yang meng-buffer di depan, dan
+// resume harus membaca ulang header dari awal. Lihat JSONLSource untuk
+// resume berbasis offset.
 type CSVSource struct {
 	reader *csv.Reader
 	file   *os.File
+	closer io.Closer
 	closed bool
 	header []string
 	lineNo int
@@ -40,20 +48,24 @@ func NewCSVSource(path string) (*CSVSource, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: cannot open csv %q: %w", errs.ErrInvalidArgument, path, err)
 	}
-	return newCSVSourceFromReader(file, file)
+	return newCSVSourceFromReader(file, file, file)
 }
 
-// NewCSVSourceFromReader membentuk sumber dari pembaca io.Reader. Jika pembaca
-// adalah *os.File, ia akan ditutup saat Close dipanggil.
+// NewCSVSourceFromReader membentuk sumber dari pembaca io.Reader. Pembaca
+// tidak ditutup oleh Close; kepemilikan tetap di pemanggil.
 func NewCSVSourceFromReader(r io.Reader) (*CSVSource, error) {
-	src, err := newCSVSourceFromReader(r, nil)
-	if err != nil {
-		return nil, err
-	}
-	return src, nil
+	return newCSVSourceFromReader(r, nil, nil)
 }
 
-func newCSVSourceFromReader(r io.Reader, file *os.File) (*CSVSource, error) {
+func (s *CSVSource) closeOwned() {
+	if s.closer != nil {
+		_ = s.closer.Close()
+	} else if s.file != nil {
+		_ = s.file.Close()
+	}
+}
+
+func newCSVSourceFromReader(r io.Reader, closer io.Closer, file *os.File) (*CSVSource, error) {
 	reader := csv.NewReader(r)
 	reader.FieldsPerRecord = -1 // izinkan jumlah bervariasi per baris
 	reader.LazyQuotes = true    // terima tanda petik longgar
@@ -61,6 +73,7 @@ func newCSVSourceFromReader(r io.Reader, file *os.File) (*CSVSource, error) {
 	src := &CSVSource{
 		reader: reader,
 		file:   file,
+		closer: closer,
 	}
 
 	header, err := reader.Read()
@@ -68,30 +81,22 @@ func newCSVSourceFromReader(r io.Reader, file *os.File) (*CSVSource, error) {
 		if err == io.EOF {
 			return src, nil // berkas kosong, sumber tidak menghasilkan apa-apa
 		}
-		if file != nil {
-			file.Close()
-		}
+		src.closeOwned()
 		return nil, fmt.Errorf("%w: cannot read csv header: %w", errs.ErrInvalidArgument, err)
 	}
 	if len(header) > maxCSVColumns {
-		if file != nil {
-			file.Close()
-		}
+		src.closeOwned()
 		return nil, fmt.Errorf("%w: csv header exceeds column limit %d", errs.ErrInvalidArgument, maxCSVColumns)
 	}
 	for i, h := range header {
 		header[i] = strings.TrimSpace(h)
 		if header[i] == "" {
-			if file != nil {
-				file.Close()
-			}
+			src.closeOwned()
 			return nil, fmt.Errorf("%w: empty csv header at column %d", errs.ErrInvalidArgument, i)
 		}
-		if len(header[i]) > maxCSVFieldBytes {
-			if file != nil {
-				file.Close()
-			}
-			return nil, fmt.Errorf("%w: csv header column %d exceeds size limit", errs.ErrInvalidArgument, i)
+		if len(header[i]) > maxCSVFieldBytes || !utf8.ValidString(header[i]) {
+			src.closeOwned()
+			return nil, fmt.Errorf("%w: csv header column %d exceeds size limit or is not valid UTF-8", errs.ErrInvalidArgument, i)
 		}
 	}
 	src.header = header
@@ -100,7 +105,8 @@ func newCSVSourceFromReader(r io.Reader, file *os.File) (*CSVSource, error) {
 
 // Next mengembalikan sampel berikutnya dari baris CSV, atau io.EOF di akhir
 // berkas. Context dibatalkan, sumber nil, dan sumber yang sudah ditutup
-// mengembalikan error.
+// mengembalikan error. Setiap field divalidasi UTF-8 dan ukurannya, dan
+// total byte satu rekaman dibatasi maxCSVRecordBytes.
 func (s *CSVSource) Next(ctx context.Context) (Sample, error) {
 	if err := checkContext(ctx); err != nil {
 		return Sample{}, err
@@ -125,20 +131,26 @@ func (s *CSVSource) Next(ctx context.Context) (Sample, error) {
 	}
 
 	fields := make(map[string]any, len(s.header))
+	var totalBytes int64
 	for i, name := range s.header {
 		value := ""
 		if i < len(record) {
 			value = record[i]
 		}
-		if len(value) > maxCSVFieldBytes {
-			return Sample{}, fmt.Errorf("%w: csv line %d field %q exceeds size limit", errs.ErrInvalidArgument, s.lineNo, name)
+		if len(value) > maxCSVFieldBytes || !utf8.ValidString(value) {
+			return Sample{}, fmt.Errorf("%w: csv line %d field %q exceeds size limit or is not valid UTF-8", errs.ErrInvalidArgument, s.lineNo, name)
+		}
+		totalBytes += int64(len(value))
+		if totalBytes > maxCSVRecordBytes {
+			return Sample{}, fmt.Errorf("%w: csv line %d exceeds record limit %d bytes", errs.ErrInvalidArgument, s.lineNo, maxCSVRecordBytes)
 		}
 		fields[name] = value
 	}
 	return NewSample(fields)
 }
 
-// Close menutup sumber dan file yang dibuka (jika ada). Idempoten.
+// Close menutup sumber dan closer yang dimiliki (berkas/object yang dipasang
+// lewat konstruktor pemilik). Idempoten.
 func (s *CSVSource) Close() error {
 	if s == nil {
 		return fmt.Errorf("%w: nil csv source", errs.ErrInvalidState)
@@ -147,6 +159,9 @@ func (s *CSVSource) Close() error {
 		return nil
 	}
 	s.closed = true
+	if s.closer != nil {
+		return s.closer.Close()
+	}
 	if s.file != nil {
 		return s.file.Close()
 	}

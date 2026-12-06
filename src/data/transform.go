@@ -79,8 +79,35 @@ func (c *TransformChain) Apply(ctx context.Context, sample Sample) (Sample, erro
 	return current, nil
 }
 
+// requireFieldsTransform adalah transform validasi dari RequireFields.
+type requireFieldsTransform struct {
+	required []string
+}
+
+// Apply memeriksa keberadaan semua field wajib dan mengembalikan salinan
+// sampel yang tidak berubah.
+func (t *requireFieldsTransform) Apply(ctx context.Context, sample Sample) (Sample, error) {
+	if err := checkContext(ctx); err != nil {
+		return Sample{}, err
+	}
+	for _, name := range t.required {
+		value, ok := sample.Value(name)
+		if !ok || value == nil {
+			return Sample{}, fmt.Errorf("%w: missing required field %q", errs.ErrInvalidArgument, name)
+		}
+	}
+	return sample.Clone(), nil
+}
+
+// TransformDescriptor melaporkan identitas stabil transform validasi ini.
+func (t *requireFieldsTransform) TransformDescriptor() (TransformDescriptor, bool) {
+	return TransformDescriptor{Name: "require-fields", Version: 1, Deterministic: true}, true
+}
+
 // RequireFields membentuk transform validasi yang memeriksa keberadaan field
-// bernama. Nama tidak boleh kosong dan duplikat diperbolehkan.
+// bernama. Nama tidak boleh kosong dan duplikat diperbolehkan. Transform
+// hasilnya berdeskriptor deterministik ("require-fields" v1) sehingga aman
+// dibungkus CachedTransform.
 func RequireFields(names ...string) (Transform, error) {
 	if len(names) == 0 {
 		return nil, fmt.Errorf("%w: no required field names", errs.ErrInvalidArgument)
@@ -91,18 +118,7 @@ func RequireFields(names ...string) (Transform, error) {
 			return nil, fmt.Errorf("%w: empty field name at position %d", errs.ErrInvalidArgument, position)
 		}
 	}
-	return TransformFunc(func(ctx context.Context, sample Sample) (Sample, error) {
-		if err := checkContext(ctx); err != nil {
-			return Sample{}, err
-		}
-		for _, name := range required {
-			value, ok := sample.Value(name)
-			if !ok || value == nil {
-				return Sample{}, fmt.Errorf("%w: missing required field %q", errs.ErrInvalidArgument, name)
-			}
-		}
-		return sample.Clone(), nil
-	}), nil
+	return &requireFieldsTransform{required: required}, nil
 }
 
 // CollateWithTransform membungkus collate dasar dengan transform yang diterapkan
