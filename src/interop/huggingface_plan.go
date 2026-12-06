@@ -26,11 +26,15 @@ type HuggingFacePlan struct {
 	BOS                   []int64
 	EOS                   []int64
 	PAD                   []int64
-	DoSample              bool
-	SamplingConfig        generation.SamplingConfig
-	MaxLength             int
-	MaxNewTokens          int
-	NumReturnSequences    int
+	// TieWordEmbeddings adalah nilai tie_word_embeddings config bila
+	// dinyatakan eksplisit (HasTieWordEmbeddings).
+	TieWordEmbeddings    bool
+	HasTieWordEmbeddings bool
+	DoSample             bool
+	SamplingConfig       generation.SamplingConfig
+	MaxLength            int
+	MaxNewTokens         int
+	NumReturnSequences   int
 }
 
 // ResolveHuggingFacePlan memetakan config.json dan generation_config.json yang
@@ -88,6 +92,8 @@ func ResolveHuggingFacePlan(config *HuggingFaceConfig, metadata *HuggingFaceGene
 		BOS:                   append([]int64(nil), config.BOS...),
 		EOS:                   append([]int64(nil), config.EOS...),
 		PAD:                   append([]int64(nil), config.PAD...),
+		TieWordEmbeddings:     config.TieWordEmbeddings,
+		HasTieWordEmbeddings:  config.HasTieWordEmbeddings,
 		DoSample:              false,
 		SamplingConfig:        generation.DefaultSamplingConfig(),
 		NumReturnSequences:    1,

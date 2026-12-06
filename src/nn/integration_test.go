@@ -1,4 +1,4 @@
-package integration
+package nn_test
 
 import (
 	"context"

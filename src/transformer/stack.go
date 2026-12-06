@@ -1,0 +1,156 @@
+package transformer
+
+import (
+	"math/rand"
+
+	"github.com/adhitiad/gotorch/src/autograd"
+	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/nn"
+)
+
+// attentionConfigFor membangun AttentionConfig dari konfigurasi ter-resolve.
+// Position learned ditangani di embedding, bukan di attention, sehingga
+// attention hanya menerima "rope" atau "none".
+func (r resolvedModelConfig) attentionConfig(causal bool, rng *rand.Rand) AttentionConfig {
+	position := ComponentPositionNone
+	if r.Position == ComponentPositionRoPE {
+		position = ComponentPositionRoPE
+	}
+	return AttentionConfig{
+		ModelDim:      r.HiddenDim,
+		QueryHeads:    r.QueryHeads,
+		KeyValueHeads: r.KVHeads,
+		HeadDim:       r.ResolvedHeadDim,
+		Causal:        causal,
+		DType:         r.ElementType,
+		RNG:           rng,
+		Position:      position,
+		RoPETheta:     r.RoPETheta,
+		MaxSeqLen:     r.MaxSeqLen,
+	}
+}
+
+// blockConfigFor membangun BlockConfig dari konfigurasi ter-resolve.
+func (r resolvedModelConfig) blockConfig(causal bool, rng *rand.Rand) BlockConfig {
+	return BlockConfig{
+		Attention:   r.attentionConfig(causal, rng),
+		HiddenDim:   r.Intermediate,
+		Norm:        r.Norm,
+		FeedForward: r.FeedForward,
+	}
+}
+
+func modelRNG(cfg ModelConfig) *rand.Rand {
+	if cfg.RNG != nil {
+		return cfg.RNG
+	}
+	return nn.NewRNG(1)
+}
+
+// CausalDecoderBlock adalah blok decoder-only: causal self-attention,
+// residual, norm, feed-forward, residual, norm akhir — pola yang sama
+// dengan EncoderBlock agar kedua stack konsisten.
+type CausalDecoderBlock struct {
+	*nn.ModuleBase
+	Attention         *MultiHeadAttention
+	Norm1             Norm
+	Norm2             Norm
+	FeedForward       func(*nn.Context, *autograd.Variable) (*autograd.Variable, error)
+	FeedForwardModule nn.Module
+}
+
+// NewCausalDecoderBlock membuat blok dekoder kausal. Attention selalu
+// causal; RoPE diterapkan internal oleh MultiHeadAttention bila
+// config.Position == "rope".
+func NewCausalDecoderBlock(name string, config BlockConfig) (*CausalDecoderBlock, error) {
+	base, err := nn.NewModule(name)
+	if err != nil {
+		return nil, err
+	}
+	attentionConfig := config.Attention
+	attentionConfig.Causal = true
+	attention, err := NewMultiHeadAttention("attention", attentionConfig)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	feedForward, forward, err := newFeedForward("feed_forward", config)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	for _, child := range []nn.Module{attention, norm1, feedForward, norm2} {
+		if err := base.RegisterModule(child); err != nil {
+			_ = base.Close()
+			return nil, err
+		}
+	}
+	return &CausalDecoderBlock{
+		ModuleBase:        base,
+		Attention:         attention,
+		Norm1:             norm1,
+		Norm2:             norm2,
+		FeedForward:       forward,
+		FeedForwardModule: feedForward,
+	}, nil
+}
+
+// Forward menjalankan blok kausal pre-norm pada input
+// [batch, time, modelDim]: norm1 -> causal attention -> residual ->
+// norm2 -> feed-forward -> residual. Pola ini sama dengan blok
+// Llama/Mistral/Qwen2, sehingga bobot checkpoint HF terpetakan langsung
+// (input_layernorm adalah norm1, post_attention_layernorm adalah norm2).
+// paddingMask memakai konvensi yang sama dengan MultiHeadAttention.
+func (b *CausalDecoderBlock) Forward(ctx *nn.Context, input *autograd.Variable, paddingMask []int64) (*autograd.Variable, error) {
+	if b == nil || ctx == nil || ctx.Tape == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	normalized, err := b.Norm1.Forward(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	attention, err := b.Attention.Forward(ctx, normalized, normalized, normalized, paddingMask)
+	if err != nil {
+		return nil, err
+	}
+	residual, err := ctx.Tape.Add(input, attention)
+	if err != nil {
+		return nil, err
+	}
+	normalized, err = b.Norm2.Forward(ctx, residual)
+	if err != nil {
+		return nil, err
+	}
+	projected, err := b.FeedForward(ctx, normalized)
+	if err != nil {
+		return nil, err
+	}
+	return ctx.Tape.Add(residual, projected)
+}
+
+// buildPositionEmbedding membuat embedding posisional terpelajar bila
+// skema posisi resolved adalah learned; selain itu nil.
+func buildPositionEmbedding(name string, r resolvedModelConfig, rng *rand.Rand) (*LearnedPositionEmbedding, error) {
+	if r.Position != ComponentPositionLearned {
+		return nil, nil
+	}
+	return NewLearnedPositionEmbedding(name, r.MaxSeqLen, r.HiddenDim, r.ElementType, rng)
+}
+
+// applyPosition menambahkan posisi terpelajar bila ada.
+func applyPosition(ctx *nn.Context, pos *LearnedPositionEmbedding, input *autograd.Variable) (*autograd.Variable, error) {
+	if pos == nil {
+		return input, nil
+	}
+	return pos.Forward(ctx, input)
+}

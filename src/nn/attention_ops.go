@@ -60,6 +60,11 @@ func embeddingBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 	return tensorResults(weight.withValues(gradWeight), tensorData{})
 }
 
+// ropeData applies the Hugging Face rotate_half convention: coordinate i in
+// the first half is paired with i+dim/2 in the second half, using the angle
+// for i. Adjacent pairing (GPT-J/interleaved) is intentionally not used here
+// because every checkpoint family accepted by the interop layer (llama,
+// mistral, qwen2) stores rotate_half weights.
 func ropeData(input, cosine, sine tensorData) (tensorData, error) {
 	if err := requireRank(input, 4); err != nil {
 		return tensorData{}, err
@@ -77,13 +82,14 @@ func ropeData(input, cosine, sine tensorData) (tensorData, error) {
 	}
 	output := make([]float64, len(input.values))
 	rows := batch * heads * length
+	half := columns / 2
 	for row := 0; row < rows; row++ {
 		position := row % length
 		base := row * columns
-		for pair := 0; pair < columns/2; pair++ {
-			first := base + pair*2
-			second := first + 1
-			angleIndex := position*(columns/2) + pair
+		for pair := 0; pair < half; pair++ {
+			first := base + pair
+			second := first + half
+			angleIndex := position*half + pair
 			cosineValue := cosine.values[angleIndex]
 			sineValue := sine.values[angleIndex]
 			left := input.values[first]
@@ -123,14 +129,15 @@ func ropeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 	}
 	columns := int(input.dims[3])
 	length := int(input.dims[2])
+	half := columns / 2
 	result := make([]float64, len(grad.values))
 	for row := 0; row < len(result)/columns; row++ {
 		position := row % length
 		base := row * columns
-		for pair := 0; pair < columns/2; pair++ {
-			first := base + pair*2
-			second := first + 1
-			angleIndex := position*(columns/2) + pair
+		for pair := 0; pair < half; pair++ {
+			first := base + pair
+			second := first + half
+			angleIndex := position*half + pair
 			cosineValue := cosine.values[angleIndex]
 			sineValue := sine.values[angleIndex]
 			firstGradient := grad.values[first]

@@ -230,31 +230,41 @@ func (t *WordPieceTokenizer) Encode(ctx context.Context, text string) (*Encoding
 
 	unkID, hasUNK := t.special[UNKName]
 
-	words := strings.Fields(text)
-	for wordIndex, word := range words {
+	spans := fieldWordSpans(text)
+	for wordIndex, ws := range spans {
+		word := ws.word
 		if wordIndex > 0 {
 			if spaceID, ok := t.vocab[" "]; ok {
 				ids = append(ids, spaceID)
 				tokens = append(tokens, " ")
-				offsets = append(offsets, [2]int64{0, 0})
+				offsets = append(offsets, [2]int64{spans[wordIndex-1].end, ws.start})
 				specialMask = append(specialMask, false)
 			}
 		}
 
 		subwords := t.tokenizeWord(word, unkID, hasUNK)
+		var rel int64
 		for _, sw := range subwords {
 			lookupKey := sw
 			if strings.HasPrefix(sw, wordPieceContinuation) {
 				lookupKey = strings.TrimPrefix(sw, wordPieceContinuation)
 			}
+			var width int64
+			if sw == UNKName {
+				width = int64(len(word)) - rel
+			} else {
+				width = int64(len(lookupKey))
+			}
 			id, ok := t.vocab[lookupKey]
 			if !ok {
 				id = unkID
 				sw = UNKName
+				width = int64(len(word)) - rel
 			}
 			ids = append(ids, id)
 			tokens = append(tokens, sw)
-			offsets = append(offsets, [2]int64{0, 0})
+			offsets = append(offsets, [2]int64{ws.start + rel, ws.start + rel + width})
+			rel += width
 			if _, special := t.special[sw]; special {
 				specialMask = append(specialMask, true)
 			} else {

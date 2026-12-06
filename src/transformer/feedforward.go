@@ -10,12 +10,15 @@ import (
 	"github.com/adhitiad/gotorch/src/nn"
 )
 
-// FeedForwardConfig mengonfigurasi jaringan posisi dua lapis.
+// FeedForwardConfig mengonfigurasi jaringan posisi dua lapis. Activation
+// kosong berarti GELU exact (erf); FeedForwardGELUTanh memilih pendekatan
+// tanh yang dipakai checkpoint gelu_new.
 type FeedForwardConfig struct {
-	ModelDim  int64
-	HiddenDim int64
-	DType     dtype.DType
-	RNG       *rand.Rand
+	ModelDim   int64
+	HiddenDim  int64
+	Activation string
+	DType      dtype.DType
+	RNG        *rand.Rand
 }
 
 // FeedForward adalah MLP posisi Linear -> aktivasi -> Linear.
@@ -26,7 +29,19 @@ type FeedForward struct {
 	Second     Projector
 }
 
-// NewFeedForward membuat MLP posisi dengan GELU.
+func newFeedForwardActivation(mode string) (*nn.Activation, error) {
+	switch mode {
+	case "", FeedForwardGELU:
+		return nn.NewGELU("activation")
+	case FeedForwardGELUTanh:
+		return nn.NewGELUTanh("activation")
+	default:
+		return nil, fmt.Errorf("%w: unsupported feed-forward activation %q", errs.ErrInvalidArgument, mode)
+	}
+}
+
+// NewFeedForward membuat MLP posisi dengan GELU exact (default) atau varian
+// tanh bila config.Activation = FeedForwardGELUTanh.
 func NewFeedForward(name string, config FeedForwardConfig) (*FeedForward, error) {
 	base, err := nn.NewModule(name)
 	if err != nil {
@@ -46,7 +61,7 @@ func NewFeedForward(name string, config FeedForwardConfig) (*FeedForward, error)
 		_ = base.Close()
 		return nil, err
 	}
-	activation, err := nn.NewGELU("activation")
+	activation, err := newFeedForwardActivation(config.Activation)
 	if err != nil {
 		_ = base.Close()
 		return nil, err

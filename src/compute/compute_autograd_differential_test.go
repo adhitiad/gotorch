@@ -1,4 +1,4 @@
-package integration
+package compute_test
 
 import (
 	"context"

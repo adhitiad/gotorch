@@ -75,7 +75,11 @@ type HuggingFaceConfig struct {
 	BOS                   []int64
 	EOS                   []int64
 	PAD                   []int64
-	Architecture          HuggingFaceArchitecture
+	// TieWordEmbeddings adalah nilai tie_word_embeddings yang dinyatakan
+	// eksplisit (HasTieWordEmbeddings membedakannya dari tidak dinyatakan).
+	TieWordEmbeddings    bool
+	HasTieWordEmbeddings bool
+	Architecture         HuggingFaceArchitecture
 }
 
 // Clone mengembalikan salinan config sehingga pemanggil tidak dapat mengubah

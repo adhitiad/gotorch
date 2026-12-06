@@ -1,6 +1,6 @@
 # GoTorch usage guide - English
 
-This guide covers 38 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 41 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -13,7 +13,8 @@ This guide covers 38 documented packages in `src/`, the root facade and 6 execut
 | Topic | Status | Import |
 | --- | --- | --- |
 | [`accelerator`](accelerator.md) | Experimental | `github.com/adhitiad/gotorch/src/accelerator` |
-| [`autograd`](autograd.md) | Implemented | `github.com/adhitiad/gotorch/src/autograd` |
+| [`autograd`](autograd.md) | Implemented | github.com/adhitiad/gotorch/src/autograd |
+| [udio](audio.md) | Implemented | `github.com/adhitiad/gotorch/src/audio` |
 | [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
 | [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
 | [`compute`](compute.md) | Implemented | `github.com/adhitiad/gotorch/src/compute` |
@@ -30,7 +31,8 @@ This guide covers 38 documented packages in `src/`, the root facade and 6 execut
 | [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |
 | [`linalg`](linalg.md) | Implemented | `github.com/adhitiad/gotorch/src/linalg` |
 | [`machine`](machine.md) | Implemented | `github.com/adhitiad/gotorch/src/machine` |
-| [`memory`](memory.md) | Implemented | `github.com/adhitiad/gotorch/src/memory` |
+| [`memory`](memory.md) | Implemented | github.com/adhitiad/gotorch/src/memory |
+| [multimodal](multimodal.md) | Implemented | `github.com/adhitiad/gotorch/src/multimodal` |
 | [`nn`](nn.md) | Implemented | `github.com/adhitiad/gotorch/src/nn` |
 | [`optim`](optim.md) | Implemented | `github.com/adhitiad/gotorch/src/optim` |
 | [`peft`](peft.md) | Implemented | `github.com/adhitiad/gotorch/src/peft` |
@@ -49,7 +51,8 @@ This guide covers 38 documented packages in `src/`, the root facade and 6 execut
 | [`training`](training.md) | Implemented | `github.com/adhitiad/gotorch/src/training` |
 | [`tpu`](tpu.md) | Experimental | `github.com/adhitiad/gotorch/src/tpu` |
 | [`npu`](npu.md) | Experimental | `github.com/adhitiad/gotorch/src/npu` |
-| [`transformer`](transformer.md) | Implemented | `github.com/adhitiad/gotorch/src/transformer` |
+| [`transformer`](transformer.md) | Implemented | github.com/adhitiad/gotorch/src/transformer |
+| [ision](vision.md) | Implemented | `github.com/adhitiad/gotorch/src/vision` |
 
 ## Executables
 

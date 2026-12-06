@@ -14,7 +14,7 @@ import (
 )
 
 const validManifestJSON = `{
-  "manifest_version": 1,
+  "manifest_version": 2,
   "matrix_version": 2,
   "architecture": "llama",
   "status": "experimental",
@@ -94,7 +94,7 @@ func TestParseModelCompatibilityManifestRejectsMalformedInput(t *testing.T) {
 		{"duplicate field", strings.Replace(validManifestJSON, `"architecture": "llama",`, `"architecture": "llama", "architecture": "llama",`, 1), errs.ErrInvalidSerialization},
 		{"trailing JSON", validManifestJSON + ` {}`, errs.ErrInvalidSerialization},
 		{"truncated", `{"manifest_version": 1`, errs.ErrInvalidSerialization},
-		{"bad manifest version", strings.Replace(validManifestJSON, `"manifest_version": 1`, `"manifest_version": 2`, 1), errs.ErrUnsupportedSerializationVersion},
+		{"bad manifest version", strings.Replace(validManifestJSON, `"manifest_version": 2`, `"manifest_version": 999`, 1), errs.ErrUnsupportedSerializationVersion},
 		{"bad matrix version", strings.Replace(validManifestJSON, `"matrix_version": 2`, `"matrix_version": 1`, 1), errs.ErrUnsupportedSerializationVersion},
 		{"unknown architecture", strings.Replace(validManifestJSON, `"llama"`, `"unknown-model"`, 1), errs.ErrUnsupportedOperation},
 		{"planned architecture", strings.Replace(validManifestJSON, `"llama"`, `"bert"`, 1), errs.ErrInvalidArgument},
@@ -120,7 +120,7 @@ func TestParseModelCompatibilityManifestRejectsMalformedInput(t *testing.T) {
 		{"unknown fixture dimension", strings.Replace(validManifestJSON, `"fixtures": []`, `"fixtures": [{"dimension": "unknown", "path": "x.json", "digest": "abcd"}]`, 1), errs.ErrInvalidArgument},
 		{"unsafe fixture path", strings.Replace(validManifestJSON, `"fixtures": []`, `"fixtures": [{"dimension": "config", "path": "../x.json", "digest": "abcd"}]`, 1), errs.ErrInvalidArgument},
 		{"bad fixture digest", strings.Replace(validManifestJSON, `"fixtures": []`, `"fixtures": [{"dimension": "config", "path": "x.json", "digest": "abcd"}]`, 1), errs.ErrInvalidSerialization},
-		{"string version", strings.Replace(validManifestJSON, `"manifest_version": 1`, "\"manifest_version\": \"1\"", 1), errs.ErrInvalidSerialization},
+		{"string version", strings.Replace(validManifestJSON, `"manifest_version": 2`, "\"manifest_version\": \"2\"", 1), errs.ErrInvalidSerialization},
 		{"missing field", strings.Replace(validManifestJSON, "  \"fixtures\": []\n", ``, 1), errs.ErrInvalidSerialization},
 		{"nested unknown field", strings.Replace(validManifestJSON, `"config": {"format": "huggingface", "version": 1}`, `"config": {"format": "huggingface", "version": 1, "secret": 1}`, 1), errs.ErrUnsupportedOperation},
 	}
@@ -248,7 +248,7 @@ func TestReadModelCompatibilityManifestFile(t *testing.T) {
 }
 
 func TestManifestVersionConstants(t *testing.T) {
-	if ManifestVersion != 1 || CompatibilityMatrixVersion != 2 {
+	if ManifestVersion != 2 || CompatibilityMatrixVersion != 2 {
 		t.Fatalf("versions = %d/%d", ManifestVersion, CompatibilityMatrixVersion)
 	}
 	if len(manifestDimensions) != 5 {

@@ -23,8 +23,9 @@ const (
 
 // Jenis feed-forward yang didukung blok transformer.
 const (
-	FeedForwardGELU   = "gelu"
-	FeedForwardSwiGLU = "swiglu"
+	FeedForwardGELU     = "gelu"
+	FeedForwardGELUTanh = "gelu_tanh"
+	FeedForwardSwiGLU   = "swiglu"
 )
 
 // BlockConfig mengonfigurasi satu blok encoder/dekoder.
@@ -60,7 +61,8 @@ func newFeedForward(name string, config BlockConfig) (nn.Module, func(*nn.Contex
 		mode = FeedForwardGELU
 	}
 	switch mode {
-	case FeedForwardGELU:
+	case FeedForwardGELU, FeedForwardGELUTanh:
+		settings.Activation = mode
 		module, err := NewFeedForward(name, settings)
 		if err != nil {
 			return nil, nil, err

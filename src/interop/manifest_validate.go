@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -108,6 +109,26 @@ func (a ManifestTokenizerArtifact) Validate() error {
 	}
 	if !hasVocab {
 		return fmt.Errorf("%w: manifest tokenizer requires a vocabulary asset", errs.ErrInvalidArgument)
+	}
+	if a.VocabularyDigest != "" {
+		if err := ValidateVocabularyDigest(a.VocabularyDigest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateVocabularyDigest memeriksa bentuk digest kosakata:
+// "sha256:" diikuti tepat 64 karakter hex lowercase.
+func ValidateVocabularyDigest(digest string) error {
+	const prefix = "sha256:"
+	if !strings.HasPrefix(digest, prefix) || len(digest) != len(prefix)+64 {
+		return fmt.Errorf("%w: vocabulary digest %q must be sha256:<64 hex>", errs.ErrInvalidArgument, digest)
+	}
+	for _, c := range digest[len(prefix):] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return fmt.Errorf("%w: vocabulary digest %q must be lowercase hex", errs.ErrInvalidArgument, digest)
+		}
 	}
 	return nil
 }

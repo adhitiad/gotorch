@@ -197,8 +197,16 @@ func NewSigmoid(name string) (*Activation, error) {
 // NewTanh membuat layer tanh.
 func NewTanh(name string) (*Activation, error) { return newActivation(name, OpTanh, tanhForward) }
 
-// NewGELU membuat layer GELU dengan pendekatan tanh.
-func NewGELU(name string) (*Activation, error) { return newActivation(name, OpGELU, geluForward) }
+// NewGELU membuat layer GELU exact (erf), sama dengan PyTorch nn.GELU()
+// dan ONNX Gelu approximate="none".
+func NewGELU(name string) (*Activation, error) {
+	return newActivation(name, OpGELU, geluExactForward)
+}
+
+// NewGELUTanh membuat layer GELU dengan pendekatan tanh (gelu_new).
+func NewGELUTanh(name string) (*Activation, error) {
+	return newActivation(name, OpGELUTanh, geluTanhForward)
+}
 
 // NewSiLU membuat layer SiLU/Swish.
 func NewSiLU(name string) (*Activation, error) { return newActivation(name, OpSiLU, siluForward) }

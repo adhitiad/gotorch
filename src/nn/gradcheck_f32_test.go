@@ -19,6 +19,7 @@ func TestActivationGradientsFloat32(t *testing.T) {
 		{"sigmoid", activationCase("sigmoid", NewSigmoid)},
 		{"tanh", activationCase("tanh", NewTanh)},
 		{"gelu", activationCase("gelu", NewGELU)},
+		{"gelu_tanh", activationCase("gelu_tanh", NewGELUTanh)},
 		{"silu", activationCase("silu", NewSiLU)},
 		{"softmax", functionalScalarCase(func(ctx *Context, leaf *autograd.Variable) (*autograd.Variable, error) {
 			return Softmax(ctx, leaf)

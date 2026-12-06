@@ -160,6 +160,43 @@ func buildSafetensorsBytes(header string, payload []byte) []byte {
 	return append(data, payload...)
 }
 
+func TestReadSafetensorsNamesWithoutPayload(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "weights.safetensors")
+	first := mustTensor(t, []float32{1, 2, 3}, 3)
+	defer first.Close()
+	second := mustTensor(t, []float64{4, 5}, 1, 2)
+	defer second.Close()
+	entries := []SafetensorsWriteEntry{
+		{Name: "zeta", Tensor: first},
+		{Name: "alpha", Tensor: second},
+	}
+	if err := WriteSafetensorsFile(path, entries, nil, DefaultSafetensorsLimits()); err != nil {
+		t.Fatalf("WriteSafetensorsFile: %v", err)
+	}
+	names, err := ReadSafetensorsNames(path, DefaultSafetensorsLimits())
+	if err != nil {
+		t.Fatalf("ReadSafetensorsNames: %v", err)
+	}
+	if len(names) != 2 || names[0] != "alpha" || names[1] != "zeta" {
+		t.Fatalf("names = %v, want [alpha zeta] sorted", names)
+	}
+
+	// Header rusak/terpotong harus ditolak tanpa membaca payload.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data[:safetensorsHeaderPrefixBytes], data[safetensorsHeaderPrefixBytes:safetensorsHeaderPrefixBytes+2]...)
+	broken := filepath.Join(dir, "broken.safetensors")
+	if err := os.WriteFile(broken, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadSafetensorsNames(broken, DefaultSafetensorsLimits()); !errors.Is(err, errs.ErrInvalidSerialization) {
+		t.Fatalf("truncated header error = %v, want ErrInvalidSerialization", err)
+	}
+}
+
 func TestSafetensorsRejectsMalformedHeaders(t *testing.T) {
 	limits := DefaultSafetensorsLimits()
 	cases := []struct {

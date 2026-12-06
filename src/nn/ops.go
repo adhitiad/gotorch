@@ -27,6 +27,7 @@ const (
 	OpSigmoid          = "nn.sigmoid"
 	OpTanh             = "nn.tanh"
 	OpGELU             = "nn.gelu"
+	OpGELUTanh         = "nn.gelu_tanh"
 	OpSiLU             = "nn.silu"
 	OpSoftmax          = "nn.softmax"
 	OpLogSoftmax       = "nn.log_softmax"
@@ -59,6 +60,7 @@ var nnOperations = []autograd.Operation{
 	{Name: OpSigmoid, Backward: sigmoidBackward},
 	{Name: OpTanh, Backward: tanhBackward},
 	{Name: OpGELU, Backward: geluBackward},
+	{Name: OpGELUTanh, Backward: geluTanhBackward},
 	{Name: OpSiLU, Backward: siluBackward},
 	{Name: OpSoftmax, Backward: softmaxBackward},
 	{Name: OpLogSoftmax, Backward: logSoftmaxBackward},

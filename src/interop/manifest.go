@@ -9,7 +9,9 @@ import (
 
 const (
 	// ManifestVersion adalah versi kontrak manifest kompatibilitas model.
-	ManifestVersion uint32 = 1
+	// Versi 2 menambahkan field opsional tokenizer.vocabulary_digest;
+	// manifest versi 1 tidak lagi diterima.
+	ManifestVersion uint32 = 2
 	// ManifestFileName adalah nama berkas manifest yang dikenal.
 	ManifestFileName = "compatibility.manifest.json"
 )
@@ -111,6 +113,10 @@ type ManifestConfigArtifact struct {
 type ManifestTokenizerArtifact struct {
 	Format Format
 	Assets []string
+	// VocabularyDigest adalah identitas kosakata opsional berbentuk
+	// "sha256:<64 hex lowercase>" (lihat data.ComputeVocabularyDigest).
+	// Kosong berarti tidak dinyatakan.
+	VocabularyDigest string
 }
 
 // ManifestWeightsArtifact mengidentifikasi tata letak bobot yang dimuat.

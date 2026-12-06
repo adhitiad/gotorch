@@ -36,7 +36,7 @@ const cliModelConfig = `{
 }`
 
 const cliModelManifest = `{
-  "manifest_version": 1,
+  "manifest_version": 2,
   "matrix_version": 2,
   "architecture": "llama",
   "status": "experimental",

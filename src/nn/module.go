@@ -84,6 +84,34 @@ func (m *ModuleBase) RegisterModule(child Module) error {
 	return nil
 }
 
+// ReplaceModule menggantikan satu modul anak yang sudah terdaftar dengan
+// modul pengganti lain. Pengganti wajib mempertahankan nama modul lama
+// agar nama parameter terkuantifikasi penuh (StateDict) tetap stabil;
+// mode latih induk diteruskan ke pengganti. Penggantian dipakai misalnya
+// untuk menukar Linear menjadi representasi terkuantisasi tanpa mengubah
+// pohon modul di sekitarnya.
+func (m *ModuleBase) ReplaceModule(old, replacement Module) error {
+	if m == nil || old == nil || replacement == nil {
+		return errs.ErrInvalidArgument
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return errs.ErrInvalidState
+	}
+	if replacement.Name() != old.Name() {
+		return fmt.Errorf("%w: replacement module %q must keep name %q", errs.ErrInvalidArgument, replacement.Name(), old.Name())
+	}
+	for index, child := range m.children {
+		if child == old {
+			m.children[index] = replacement
+			replacement.Train(m.training)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: module %q is not a child of %q", errs.ErrInvalidArgument, old.Name(), m.name)
+}
+
 // RegisterParameter menambahkan parameter dengan nama lokal yang unik.
 func (m *ModuleBase) RegisterParameter(name string, parameter *Parameter) error {
 	if m == nil || parameter == nil {

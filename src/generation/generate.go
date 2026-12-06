@@ -1,0 +1,220 @@
+package generation
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+
+	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
+)
+
+// Generator melakukan autoregressive generation dengan KV cache.
+//
+// Determinisme: Temperature==0 (greedy) selalu deterministik. Jalur
+// sampling menggunakan RNG dari NewGenerator; seed 0 berarti 42, dan
+// Generator dengan seed sama menghasilkan urutan token yang sama untuk
+// ForwardFn dan prompt yang sama. RNG tidak aman untuk pemakaian
+// Generator yang sama dari banyak goroutine secara bersamaan.
+type Generator struct {
+	// ForwardFn adalah fungsi forward model yang menerima input tokens dan KV cache,
+	// kemudian mengembalikan logits dan cache yang diperbarui. Logits harus
+	// berbentuk [batch, sequence, vocab] dengan batch efektif 1 (dimensi
+	// batch lain harus berukuran 1), dtype float32 atau float64. Mengembalikan
+	// cache nil berarti mempertahankan cache sebelumnya. Cache yang
+	// dikembalikan kepemilikannya berpindah ke Generator (cache lama
+	// ditutup saat digantikan).
+	ForwardFn func(ctx context.Context, inputIDs []int64, cache *KVCache) (logits *tensor.Tensor, newCache *KVCache, err error)
+	// Config adalah konfigurasi sampling. Divalidasi pada setiap panggilan
+	// Generate/GenerateStream.
+	Config SamplingConfig
+	// RNG adalah generator angka acak untuk sampling. Nil berarti RNG
+	// deterministik default (seed 42) dibuat saat generation dimulai.
+	RNG *rand.Rand
+	// MaxNewTokens adalah batas keras internal jumlah token baru; 0 berarti
+	// tanpa batas internal (hanya stop condition yang menghentikan).
+	// Nilai negatif ditolak.
+	MaxNewTokens int
+	// TokenToString mengubah token ID menjadi string (opsional).
+	TokenToString func(id int64) string
+}
+
+// NewGenerator membuat generator baru. Seed 0 pada config dinormalisasi
+// menjadi 42 agar sampling dapat direproduksi.
+func NewGenerator(forwardFn func(ctx context.Context, inputIDs []int64, cache *KVCache) (*tensor.Tensor, *KVCache, error), config SamplingConfig) *Generator {
+	if config.Seed == 0 {
+		config.Seed = 42
+	}
+	return &Generator{
+		ForwardFn: forwardFn,
+		Config:    config,
+		RNG:       rand.New(rand.NewSource(config.Seed)),
+	}
+}
+
+// Generate menghasilkan token secara autoregressive hingga stop condition
+// terpenuhi atau MaxNewTokens tercapai.
+func (g *Generator) Generate(ctx context.Context, promptIDs []int64, stop StopCondition) ([]GenerationResult, error) {
+	return g.GenerateStream(ctx, promptIDs, stop, nil)
+}
+
+// GenerateStream seperti Generate tetapi memanggil emit untuk setiap
+// token segera setelah dihasilkan (streaming sinkron pada goroutine
+// pemanggil). Emit nil berarti tanpa streaming. Kegagalan emit
+// menghentikan generation dan mengembalikan error pembungkusnya.
+// Stop condition wajib non-nil; gunakan StopOnMaxTokens atau
+// MaxNewTokens untuk membatasi jumlah token.
+func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop StopCondition, emit func(GenerationResult) error) ([]GenerationResult, error) {
+	if g == nil || g.ForwardFn == nil {
+		return nil, fmt.Errorf("%w: generator atau forward function tidak diinisialisasi", errs.ErrInvalidArgument)
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	if stop == nil {
+		return nil, fmt.Errorf("%w: stop condition must not be nil", errs.ErrInvalidArgument)
+	}
+	if g.MaxNewTokens < 0 {
+		return nil, fmt.Errorf("%w: MaxNewTokens %d must not be negative", errs.ErrInvalidArgument, g.MaxNewTokens)
+	}
+	if err := g.Config.Validate(); err != nil {
+		return nil, err
+	}
+	if g.RNG == nil {
+		g.RNG = rand.New(rand.NewSource(42))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	cache := NewKVCache(0)
+	defer cache.Close()
+	var results []GenerationResult
+	generated := make([]int64, 0)
+	inputIDs := make([]int64, len(promptIDs))
+	copy(inputIDs, promptIDs)
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		logits, newCache, err := g.ForwardFn(ctx, inputIDs, cache)
+		if err != nil {
+			return nil, fmt.Errorf("%w: forward gagal: %v", errs.ErrInvalidState, err)
+		}
+		if newCache != nil && newCache != cache {
+			cache.Close()
+			cache = newCache
+		}
+		lastLogits, err := sliceLastLogits(logits)
+		if logits != nil {
+			_ = logits.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		if g.Config.RepetitionPenalty != 1.0 && len(generated) > 0 {
+			applyRepetitionPenalty(lastLogits, generated, g.Config.RepetitionPenalty)
+		}
+		tokenID, logProb, err := sampleLogits(lastLogits, g.Config, g.RNG)
+		if err != nil {
+			return nil, err
+		}
+		tokenStr := ""
+		if g.TokenToString != nil {
+			tokenStr = g.TokenToString(tokenID)
+		}
+		result := GenerationResult{TokenID: tokenID, Token: tokenStr, LogProb: logProb}
+		results = append(results, result)
+		generated = append(generated, tokenID)
+		if emit != nil {
+			if err := emit(result); err != nil {
+				return nil, fmt.Errorf("%w: emit token: %w", errs.ErrInvalidState, err)
+			}
+		}
+		if stop(tokenID, tokenStr, generated) {
+			break
+		}
+		if g.MaxNewTokens > 0 && len(generated) >= g.MaxNewTokens {
+			break
+		}
+		inputIDs = []int64{tokenID}
+	}
+	return results, nil
+}
+
+// sliceLastLogits mengekstrak logits posisi terakhir sebagai []float64.
+// Logits harus berbentuk [batch..., sequence, vocab] dengan produk dimensi
+// batch efektif 1; generasi batch>1 tidak didukung secara eksplisit di
+// sini (satu stream sequence per Generator).
+func sliceLastLogits(logits *tensor.Tensor) ([]float64, error) {
+	if logits == nil {
+		return nil, fmt.Errorf("%w: nil logits tensor", errs.ErrInvalidArgument)
+	}
+	meta, err := logits.Metadata()
+	if err != nil {
+		return nil, err
+	}
+	dims := meta.Shape().Dims()
+	if len(dims) < 2 {
+		return nil, fmt.Errorf("%w: logits harus memiliki setidaknya 2 dimensi", errs.ErrInvalidShape)
+	}
+	batchProduct := int64(1)
+	for _, d := range dims[:len(dims)-2] {
+		batchProduct *= d
+	}
+	if batchProduct != 1 {
+		return nil, fmt.Errorf("%w: generation supports a single sequence (batch product %d)", errs.ErrInvalidShape, batchProduct)
+	}
+	vocabSize := dims[len(dims)-1]
+	lastSeqIdx := dims[len(dims)-2] - 1
+	if vocabSize <= 0 || lastSeqIdx < 0 {
+		return nil, fmt.Errorf("%w: logits shape %v has empty sequence or vocabulary", errs.ErrInvalidShape, dims)
+	}
+	indices := make([]int64, len(dims))
+	indices[len(dims)-2] = lastSeqIdx
+	values := make([]float64, int(vocabSize))
+	switch meta.DType() {
+	case dtype.Float32:
+		for i := int64(0); i < vocabSize; i++ {
+			indices[len(dims)-1] = i
+			v, err := tensor.At[float32](logits, indices...)
+			if err != nil {
+				return nil, err
+			}
+			values[i] = float64(v)
+		}
+	case dtype.Float64:
+		for i := int64(0); i < vocabSize; i++ {
+			indices[len(dims)-1] = i
+			v, err := tensor.At[float64](logits, indices...)
+			if err != nil {
+				return nil, err
+			}
+			values[i] = v
+		}
+	default:
+		return nil, fmt.Errorf("%w: logits dtype %v (float32/float64 only)", errs.ErrUnsupportedDType, meta.DType())
+	}
+	return values, nil
+}
+
+// applyRepetitionPenalty menurunkan probabilitas token yang sudah muncul
+// pada salinan logits yang dapat dimutasi.
+func applyRepetitionPenalty(values []float64, generated []int64, penalty float64) {
+	seen := make(map[int64]bool, len(generated))
+	for _, id := range generated {
+		seen[id] = true
+	}
+	for id := range seen {
+		if id < 0 || id >= int64(len(values)) {
+			continue
+		}
+		if values[id] > 0 {
+			values[id] /= penalty
+		} else {
+			values[id] *= penalty
+		}
+	}
+}

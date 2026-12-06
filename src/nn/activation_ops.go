@@ -43,15 +43,32 @@ func tanhForward(input tensorData) tensorData {
 
 const geluScale = 0.7978845608028654
 const geluCoefficient = 0.044715
+const geluInvSqrtTwoPi = 0.3989422804014327
 
-func geluForward(input tensorData) tensorData {
+// geluExactForward is the erf form used by PyTorch nn.GELU() and ONNX
+// Gelu(approximate="none"). Phi(x) is the standard normal CDF.
+func geluExactForward(input tensorData) tensorData {
+	return applyUnary(input, func(value float64) float64 {
+		return 0.5 * value * (1 + math.Erf(value/math.Sqrt2))
+	})
+}
+
+func geluExactPrime(value float64) float64 {
+	cdf := 0.5 * (1 + math.Erf(value/math.Sqrt2))
+	pdf := geluInvSqrtTwoPi * math.Exp(-0.5*value*value)
+	return cdf + value*pdf
+}
+
+// geluTanhForward is the tanh approximation used by Hugging Face gelu_new /
+// gelu_pytorch_tanh (GPT-2 and related checkpoints).
+func geluTanhForward(input tensorData) tensorData {
 	return applyUnary(input, func(value float64) float64 {
 		cubic := value*value*value*geluCoefficient + value
 		return 0.5 * value * (1 + math.Tanh(geluScale*cubic))
 	})
 }
 
-func geluPrime(value float64) float64 {
+func geluTanhPrime(value float64) float64 {
 	cubic := value*value*value*geluCoefficient + value
 	tangent := math.Tanh(geluScale * cubic)
 	derivative := 1 - tangent*tangent
@@ -115,7 +132,19 @@ func geluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 	}
 	result := make([]float64, len(grad.values))
 	for index, value := range input.values {
-		result[index] = grad.values[index] * geluPrime(value)
+		result[index] = grad.values[index] * geluExactPrime(value)
+	}
+	return tensorResults(grad.withValues(result))
+}
+
+func geluTanhBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+	grad, input, err := readBackwardPair(gradOutput, inputs)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]float64, len(grad.values))
+	for index, value := range input.values {
+		result[index] = grad.values[index] * geluTanhPrime(value)
 	}
 	return tensorResults(grad.withValues(result))
 }

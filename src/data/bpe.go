@@ -74,27 +74,24 @@ func (t *BPETokenizer) Encode(ctx context.Context, text string) (*Encoding, erro
 	offsets := make([][2]int64, 0)
 	specialMask := make([]bool, 0)
 
-	words := strings.Fields(text)
+	spans := fieldWordSpans(text)
 	spaceID, hasSpace := t.vocab[" "]
 
-	for wordIndex, word := range words {
-		if wordIndex > 0 {
-			if hasSpace {
-				ids = append(ids, spaceID)
-				tokens = append(tokens, " ")
-				offsets = append(offsets, [2]int64{0, 0})
-				specialMask = append(specialMask, false)
-			}
+	for wordIndex, ws := range spans {
+		if wordIndex > 0 && hasSpace {
+			ids = append(ids, spaceID)
+			tokens = append(tokens, " ")
+			offsets = append(offsets, [2]int64{spans[wordIndex-1].end, ws.start})
+			specialMask = append(specialMask, false)
 		}
 
-		unitIDs := t.wordToUnitIDs(word)
-		merged := t.applyMerges(unitIDs)
+		merged := t.applyMergesSpans(t.wordToUnitSpans(ws.word))
 
-		for _, id := range merged {
-			token := t.idToToken[id]
-			ids = append(ids, id)
+		for _, unit := range merged {
+			token := t.idToToken[unit.id]
+			ids = append(ids, unit.id)
 			tokens = append(tokens, token)
-			offsets = append(offsets, [2]int64{0, 0})
+			offsets = append(offsets, [2]int64{ws.start + unit.start, ws.start + unit.end})
 			if _, special := t.special[token]; special {
 				specialMask = append(specialMask, true)
 			} else {
@@ -108,7 +105,7 @@ func (t *BPETokenizer) Encode(ctx context.Context, text string) (*Encoding, erro
 		if unkID, ok := t.special[UNKName]; ok {
 			ids = append(ids, unkID)
 			tokens = append(tokens, UNKName)
-			offsets = append(offsets, [2]int64{0, 0})
+			offsets = append(offsets, [2]int64{0, int64(len(text))})
 			specialMask = append(specialMask, true)
 		}
 	}

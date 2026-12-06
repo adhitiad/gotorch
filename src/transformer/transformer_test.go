@@ -98,16 +98,19 @@ func TestRotaryEmbeddingContract(t *testing.T) {
 	want := make([]float64, len(values))
 	cosines := readFloatValues(t, rope.Cosine.Value())
 	sines := readFloatValues(t, rope.Sine.Value())
+	headDim := 4
+	half := headDim / 2
 	for index := range values {
-		position := (index % (2 * 4)) / 4
-		pair := (index % 4) / 2
-		angleIndex := position*2 + pair
-		left := values[index-index%2]
-		right := values[index-index%2+1]
-		if index%2 == 0 {
-			want[index] = left*cosines[angleIndex] - right*sines[angleIndex]
+		position := (index % (2 * headDim)) / headDim
+		column := index % headDim
+		pair := column % half
+		angleIndex := position*half + pair
+		first := index - column + pair
+		second := first + half
+		if column < half {
+			want[index] = values[first]*cosines[angleIndex] - values[second]*sines[angleIndex]
 		} else {
-			want[index] = right*cosines[angleIndex] + left*sines[angleIndex]
+			want[index] = values[second]*cosines[angleIndex] + values[first]*sines[angleIndex]
 		}
 	}
 	assertFloatClose(t, "rope values", variableValues(t, output), want, 1e-12)

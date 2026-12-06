@@ -281,3 +281,116 @@ func sliceBuffer(buffer *nn.Buffer, length int64) ([]float64, error) {
 	}
 	return values, nil
 }
+
+// LearnedPositionEmbedding adalah tabel posisi terpelajar [maxLength, dim]
+// yang dijumlahkan ke representasi token per posisi.
+type LearnedPositionEmbedding struct {
+	*nn.ModuleBase
+	Weight    *nn.Parameter
+	MaxLength int64
+	Dim       int64
+}
+
+// NewLearnedPositionEmbedding membuat tabel posisi dengan inisialisasi
+// normal deterministik dari rng yang diberikan.
+func NewLearnedPositionEmbedding(name string, maxLength, dimension int64, elementType dtype.DType, rng *rand.Rand) (*LearnedPositionEmbedding, error) {
+	base, err := nn.NewModule(name)
+	if err != nil {
+		return nil, err
+	}
+	if maxLength <= 0 || dimension <= 0 || rng == nil {
+		_ = base.Close()
+		return nil, errs.ErrInvalidArgument
+	}
+	elementType = resolveDType(elementType)
+	value, err := tensor.NewTensor(elementType, maxLength, dimension)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	values := make([]float64, int(maxLength*dimension))
+	scale := 1 / math.Sqrt(float64(dimension))
+	for index := range values {
+		values[index] = rng.NormFloat64() * scale
+	}
+	if elementType == dtype.Float32 {
+		converted := make([]float32, len(values))
+		for index, item := range values {
+			converted[index] = float32(item)
+		}
+		err = tensor.Write(value, converted)
+	} else {
+		err = tensor.Write(value, values)
+	}
+	if err != nil {
+		_ = value.Close()
+		_ = base.Close()
+		return nil, err
+	}
+	parameter, err := nn.NewParameter("weight", value, true)
+	_ = value.Close()
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterParameter("weight", parameter); err != nil {
+		_ = parameter.Close()
+		_ = base.Close()
+		return nil, err
+	}
+	return &LearnedPositionEmbedding{ModuleBase: base, Weight: parameter, MaxLength: maxLength, Dim: dimension}, nil
+}
+
+// Forward menambahkan vektor posisi terpelajar ke input [batch, time, dim].
+func (e *LearnedPositionEmbedding) Forward(ctx *nn.Context, input *autograd.Variable) (*autograd.Variable, error) {
+	if e == nil || e.ModuleBase == nil || ctx == nil || ctx.Tape == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	value, err := input.Value()
+	if err != nil {
+		return nil, err
+	}
+	dims, _, err := tensorDims(value)
+	_ = value.Close()
+	if err != nil {
+		return nil, err
+	}
+	if len(dims) != 3 || dims[2] != e.Dim {
+		return nil, fmt.Errorf("%w: learned position input %v, want [batch, time, %d]", errs.ErrInvalidShape, dims, e.Dim)
+	}
+	batch, length := dims[0], dims[1]
+	if length > e.MaxLength {
+		return nil, fmt.Errorf("%w: sequence length %d exceeds learned position max %d", errs.ErrInvalidShape, length, e.MaxLength)
+	}
+	indices := make([]int64, int(batch*length))
+	for b := int64(0); b < batch; b++ {
+		for t := int64(0); t < length; t++ {
+			indices[b*length+t] = t
+		}
+	}
+	indexTensor, err := tensor.NewTensor(dtype.Int64, batch*length)
+	if err != nil {
+		return nil, err
+	}
+	if err := tensor.Write(indexTensor, indices); err != nil {
+		_ = indexTensor.Close()
+		return nil, err
+	}
+	flat, err := variableFromTensor(ctx, indexTensor, false)
+	if err != nil {
+		return nil, err
+	}
+	weight, err := ctx.Variable(e.Weight)
+	if err != nil {
+		return nil, err
+	}
+	embedded, err := nn.Embedding(ctx, weight, flat)
+	if err != nil {
+		return nil, err
+	}
+	positioned, err := nn.Reshape(ctx, embedded, batch, length, e.Dim)
+	if err != nil {
+		return nil, err
+	}
+	return ctx.Tape.Add(input, positioned)
+}

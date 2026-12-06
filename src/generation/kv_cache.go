@@ -3,22 +3,12 @@
 package generation
 
 import (
-	"context"
 	"fmt"
-	"math"
-	"math/rand"
-	"sort"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
-
-// kvPair adalah pasangan indeks-nilai untuk sorting.
-type kvPair struct {
-	idx int
-	val float32
-}
 
 // KVCacheEntry menyimpan key dan value untuk satu layer pada satu posisi.
 type KVCacheEntry struct {
@@ -27,40 +17,91 @@ type KVCacheEntry struct {
 }
 
 // KVCache menyimpan state key-value untuk inferensi autoregressive.
-// Setiap layer memiliki entri cache sendiri. Cache memungkinkan inferensi
-// bertahap tanpa menghitung ulang key dan value untuk token yang sudah diproses.
+//
+// Kontrak layout: tensor yang disimpan memiliki layout
+// [batch, sequence, ...] — dimensi ke-1 adalah sequence length, sesuai
+// yang diasumsikan Len/LenAt/Append. ForwardFn pemanggil bertanggung
+// jawab atas layout ini.
+//
+// Kepemilikan: Set/TrySet/Append mengambil alih tensor yang diberikan
+// (tensor lama pada layer yang sama ditutup). Pada Append yang gagal,
+// pemanggil tetap memegang kepemilikan tensor yang diteruskan.
+//
+// Cache dapat dibatasi sequence length per layer dengan
+// NewKVCacheWithCapacity; cache adalah satu stream sequence (batch pada
+// tensor adalah dimensi batch tensor, bukan multi-sequence independen).
 type KVCache struct {
-	layers []*KVCacheEntry
+	layers    []*KVCacheEntry
+	maxSeqLen int64 // 0 = tidak terbatas
 }
 
-// NewKVCache membuat cache kosong dengan jumlah layer yang ditentukan.
+// NewKVCache membuat cache kosong tak terbatas dengan jumlah layer yang
+// ditentukan. Untuk batas memori eksplisit gunakan NewKVCacheWithCapacity.
 func NewKVCache(numLayers int) *KVCache {
-	return &KVCache{
-		layers: make([]*KVCacheEntry, numLayers),
-	}
+	return &KVCache{layers: make([]*KVCacheEntry, numLayers)}
 }
 
-// Len mengembalikan jumlah token yang sudah dicache per layer.
+// NewKVCacheWithCapacity membuat cache kosong yang membatasi sequence
+// length setiap layer sampai maxSeqLen token. Nilai maxSeqLen <= 0 sama
+// dengan tak terbatas.
+func NewKVCacheWithCapacity(numLayers int, maxSeqLen int64) *KVCache {
+	cache := NewKVCache(numLayers)
+	if maxSeqLen > 0 {
+		cache.maxSeqLen = maxSeqLen
+	}
+	return cache
+}
+
+// Capacity mengembalikan batas sequence length per layer (0 = tak terbatas).
+func (c *KVCache) Capacity() int64 {
+	if c == nil {
+		return 0
+	}
+	return c.maxSeqLen
+}
+
+// Layers mengembalikan jumlah layer cache.
+func (c *KVCache) Layers() int {
+	if c == nil {
+		return 0
+	}
+	return len(c.layers)
+}
+
+// Len mengembalikan jumlah token yang sudah dicache per layer (layer 0).
+// Tensor tanpa dimensi sequence yang dapat dikenali menghasilkan 0,
+// sesuai perilaku historis cache ini.
 func (c *KVCache) Len() int {
-	if c == nil || len(c.layers) == 0 || c.layers[0] == nil {
-		return 0
-	}
-	key := c.layers[0].Key
-	if key == nil {
-		return 0
-	}
-	metadata, err := key.Metadata()
+	n, err := c.LenAt(0)
 	if err != nil {
 		return 0
 	}
-	dims := metadata.Shape().Dims()
-	if len(dims) < 2 {
-		return 0
-	}
-	return int(dims[1]) // dimensi ke-1 adalah sequence length
+	return int(n)
 }
 
-// Reset mengosongkan seluruh cache.
+// LenAt mengembalikan sequence length cache pada satu layer. Layer tanpa
+// entri menghasilkan 0 tanpa error; entri tanpa dimensi sequence yang
+// valid menghasilkan error.
+func (c *KVCache) LenAt(layer int) (int64, error) {
+	if c == nil || layer < 0 || layer >= len(c.layers) || c.layers[layer] == nil || c.layers[layer].Key == nil {
+		return 0, nil
+	}
+	return sequenceLengthOf(c.layers[layer].Key)
+}
+
+func sequenceLengthOf(t *tensor.Tensor) (int64, error) {
+	meta, err := t.Metadata()
+	if err != nil {
+		return 0, err
+	}
+	dims := meta.Shape().Dims()
+	if len(dims) < 2 {
+		return 0, fmt.Errorf("%w: cache tensor rank %d, want at least 2 with sequence at dim 1", errs.ErrInvalidShape, len(dims))
+	}
+	return dims[1], nil
+}
+
+// Reset mengosongkan seluruh cache dan menutup tensor yang tersimpan di dalamnya.
 func (c *KVCache) Reset() {
 	if c == nil {
 		return
@@ -74,8 +115,8 @@ func (c *KVCache) Reset() {
 				_ = c.layers[i].Value.Close()
 			}
 		}
+		c.layers[i] = nil
 	}
-	c.layers = make([]*KVCacheEntry, len(c.layers))
 }
 
 // Get mengembalikan entry cache untuk layer tertentu.
@@ -86,15 +127,39 @@ func (c *KVCache) Get(layer int) *KVCacheEntry {
 	return c.layers[layer]
 }
 
-// Set menyimpan key dan value untuk layer tertentu.
+// Set menyimpan key dan value untuk layer tertentu, mengambil alih
+// kepemilikannya dan menutup tensor lama. Set adalah bentuk legacy
+// tanpa pemeriksaan kapasitas; gunakan TrySet untuk cache terbatas.
 func (c *KVCache) Set(layer int, key, value *tensor.Tensor) {
-	if c == nil || layer < 0 || layer >= len(c.layers) {
-		return
+	_ = c.TrySet(layer, key, value)
+}
+
+// TrySet seperti Set tetapi memvalidasi batas layer, rank tensor, dan
+// kapasitas sequence sebelum menyimpan. Pada error pemanggil tetap
+// memegang kepemilikan key/value.
+func (c *KVCache) TrySet(layer int, key, value *tensor.Tensor) error {
+	if c == nil {
+		return fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if layer < 0 || layer >= len(c.layers) {
+		return fmt.Errorf("%w: cache layer %d out of range [0,%d)", errs.ErrInvalidArgument, layer, len(c.layers))
+	}
+	if key == nil || value == nil {
+		return fmt.Errorf("%w: cache key/value must not be nil", errs.ErrInvalidArgument)
+	}
+	seqLen, err := sequenceLengthOf(key)
+	if err != nil {
+		return err
+	}
+	if c.maxSeqLen > 0 && seqLen > c.maxSeqLen {
+		return fmt.Errorf("%w: sequence length %d exceeds cache capacity %d", errs.ErrInvalidArgument, seqLen, c.maxSeqLen)
+	}
+	if _, err := sequenceLengthOf(value); err != nil {
+		return err
 	}
 	if c.layers[layer] == nil {
 		c.layers[layer] = &KVCacheEntry{}
 	}
-	// Tutup tensor lama jika ada
 	if c.layers[layer].Key != nil {
 		_ = c.layers[layer].Key.Close()
 	}
@@ -103,9 +168,104 @@ func (c *KVCache) Set(layer int, key, value *tensor.Tensor) {
 	}
 	c.layers[layer].Key = key
 	c.layers[layer].Value = value
+	return nil
 }
 
-// Close menutup semua tensor dalam cache.
+// Append menambahkan key/value baru ke ujung sequence layer tertentu
+// dengan penggabungan (concatenation) di sepanjang dimensi sequence.
+// Kepemilikan tensor yang diteruskan berpindah ke cache pada sukses
+// (tensor lama ditutup setelah penggabungan berhasil); pada error
+// pemanggil tetap memegang kepemilikannya. Hanya dtype float32/float64
+// kontinu yang didukung.
+func (c *KVCache) Append(layer int, key, value *tensor.Tensor) error {
+	if c == nil {
+		return fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if layer < 0 || layer >= len(c.layers) {
+		return fmt.Errorf("%w: cache layer %d out of range [0,%d)", errs.ErrInvalidArgument, layer, len(c.layers))
+	}
+	if key == nil || value == nil {
+		return fmt.Errorf("%w: cache key/value must not be nil", errs.ErrInvalidArgument)
+	}
+	entry := c.layers[layer]
+	if entry == nil || entry.Key == nil {
+		seqLen, err := sequenceLengthOf(key)
+		if err != nil {
+			return err
+		}
+		if c.maxSeqLen > 0 && seqLen > c.maxSeqLen {
+			return fmt.Errorf("%w: sequence length %d exceeds cache capacity %d", errs.ErrInvalidArgument, seqLen, c.maxSeqLen)
+		}
+		if _, err := sequenceLengthOf(value); err != nil {
+			return err
+		}
+		if c.layers[layer] == nil {
+			c.layers[layer] = &KVCacheEntry{}
+		}
+		c.layers[layer].Key = key
+		c.layers[layer].Value = value
+		return nil
+	}
+	currentLen, err := sequenceLengthOf(entry.Key)
+	if err != nil {
+		return err
+	}
+	newLen, err := sequenceLengthOf(key)
+	if err != nil {
+		return err
+	}
+	if c.maxSeqLen > 0 && currentLen+newLen > c.maxSeqLen {
+		return fmt.Errorf("%w: append would grow sequence to %d, exceeding cache capacity %d", errs.ErrInvalidArgument, currentLen+newLen, c.maxSeqLen)
+	}
+	mergedKey, err := concatSequence(entry.Key, key)
+	if err != nil {
+		return err
+	}
+	mergedValue, err := concatSequence(entry.Value, value)
+	if err != nil {
+		_ = mergedKey.Close()
+		return err
+	}
+	_ = entry.Key.Close()
+	_ = entry.Value.Close()
+	_ = key.Close()
+	_ = value.Close()
+	entry.Key = mergedKey
+	entry.Value = mergedValue
+	return nil
+}
+
+// SliceRange mengembalikan salinan entry layer yang diiris sepanjang
+// dimensi sequence pada [start, end). Tensor hasil adalah milik pemanggil
+// dan harus ditutup.
+func (c *KVCache) SliceRange(layer int, start, end int64) (*KVCacheEntry, error) {
+	if c == nil {
+		return nil, fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	entry := c.Get(layer)
+	if entry == nil || entry.Key == nil || entry.Value == nil {
+		return nil, fmt.Errorf("%w: cache layer %d is empty", errs.ErrInvalidArgument, layer)
+	}
+	total, err := sequenceLengthOf(entry.Key)
+	if err != nil {
+		return nil, err
+	}
+	if start < 0 || end < start || end > total {
+		return nil, fmt.Errorf("%w: slice [%d,%d) out of sequence length %d", errs.ErrInvalidShape, start, end, total)
+	}
+	keySlice, err := sliceSequence(entry.Key, start, end)
+	if err != nil {
+		return nil, err
+	}
+	valueSlice, err := sliceSequence(entry.Value, start, end)
+	if err != nil {
+		_ = keySlice.Close()
+		return nil, err
+	}
+	return &KVCacheEntry{Key: keySlice, Value: valueSlice}, nil
+}
+
+// Close menutup semua tensor dalam cache. Close berulang aman.
 func (c *KVCache) Close() error {
 	if c == nil {
 		return nil
@@ -128,422 +288,131 @@ func (c *KVCache) Close() error {
 	return firstErr
 }
 
-// SamplingConfig mengonfigurasi strategi sampling untuk generation.
-type SamplingConfig struct {
-	// Temperature mengontrol randomness: <1 lebih deterministik, >1 lebih acak.
-	// 0 atau negatif berarti greedy decoding.
-	Temperature float64
-	// TopK membatasi sampling pada K token teratas. 0 atau negatif berarti nonaktif.
-	TopK int
-	// TopP (nucleus sampling) membatasi sampling pada token dengan probabilitas
-	// kumulatif <= P. 0 atau negatif berarti nonaktif.
-	TopP float64
-	// RepetitionPenalty menurunkan probabilitas token yang sudah muncul.
-	// 1.0 berarti nonaktif. >1.0 menurunkan probabilitas token terulang.
-	RepetitionPenalty float64
-	// Seed untuk RNG sampling. 0 berarti menggunakan RNG default.
-	Seed int64
-}
-
-// DefaultSamplingConfig mengembalikan konfigurasi sampling default.
-func DefaultSamplingConfig() SamplingConfig {
-	return SamplingConfig{
-		Temperature:       1.0,
-		TopK:              0,
-		TopP:              0.0,
-		RepetitionPenalty: 1.0,
-		Seed:              42,
+func readFlatValues(t *tensor.Tensor) ([]float64, dtype.DType, []int64, error) {
+	meta, err := t.Metadata()
+	if err != nil {
+		return nil, dtype.Invalid, nil, err
 	}
-}
-
-// Validate memeriksa konfigurasi sampling.
-func (c SamplingConfig) Validate() error {
-	if c.Temperature < 0 {
-		return fmt.Errorf("%w: temperature harus non-negatif", errs.ErrInvalidArgument)
-	}
-	if c.TopP < 0 || c.TopP > 1 {
-		return fmt.Errorf("%w: topP harus dalam rentang [0,1]", errs.ErrInvalidArgument)
-	}
-	if c.RepetitionPenalty <= 0 {
-		return fmt.Errorf("%w: repetitionPenalty harus positif", errs.ErrInvalidArgument)
-	}
-	return nil
-}
-
-// GenerationResult adalah hasil dari satu langkah generation.
-type GenerationResult struct {
-	// TokenID adalah ID token yang dihasilkan.
-	TokenID int64
-	// Token adalah representasi string token (jika tersedia).
-	Token string
-	// LogProb adalah log probabilitas token yang dihasilkan.
-	LogProb float64
-}
-
-// StopCondition mengecek apakah generation harus berhenti.
-type StopCondition func(tokenID int64, token string, generated []int64) bool
-
-// StopOnToken membuat stop condition yang berhenti saat token tertentu muncul.
-func StopOnToken(tokenIDs ...int64) StopCondition {
-	tokenSet := make(map[int64]bool, len(tokenIDs))
-	for _, id := range tokenIDs {
-		tokenSet[id] = true
-	}
-	return func(tokenID int64, _ string, _ []int64) bool {
-		return tokenSet[tokenID]
-	}
-}
-
-// StopOnMaxTokens membuat stop condition yang berhenti setelah N token dihasilkan.
-func StopOnMaxTokens(maxTokens int) StopCondition {
-	return func(_ int64, _ string, generated []int64) bool {
-		return len(generated) >= maxTokens
-	}
-}
-
-// CompositeStopCondition menggabungkan beberapa stop condition dengan OR.
-func CompositeStopCondition(conditions ...StopCondition) StopCondition {
-	return func(tokenID int64, token string, generated []int64) bool {
-		for _, cond := range conditions {
-			if cond(tokenID, token, generated) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
-// Generator melakukan autoregressive generation dengan KV cache.
-type Generator struct {
-	// ForwardFn adalah fungsi forward model yang menerima input tokens dan KV cache,
-	// kemudian mengembalikan logits dan cache yang diperbarui.
-	ForwardFn func(ctx context.Context, inputIDs []int64, cache *KVCache) (logits *tensor.Tensor, newCache *KVCache, err error)
-	// Config adalah konfigurasi sampling.
-	Config SamplingConfig
-	// RNG adalah generator angka acak untuk sampling.
-	RNG *rand.Rand
-	// TokenToString mengubah token ID menjadi string (opsional).
-	TokenToString func(id int64) string
-}
-
-// NewGenerator membuat generator baru.
-func NewGenerator(forwardFn func(ctx context.Context, inputIDs []int64, cache *KVCache) (*tensor.Tensor, *KVCache, error), config SamplingConfig) *Generator {
-	if config.Seed == 0 {
-		config.Seed = 42
-	}
-	return &Generator{
-		ForwardFn: forwardFn,
-		Config:    config,
-		RNG:       rand.New(rand.NewSource(config.Seed)),
-	}
-}
-
-// Generate menghasilkan token secara autoregressive hingga stop condition terpenuhi.
-func (g *Generator) Generate(ctx context.Context, promptIDs []int64, stop StopCondition) ([]GenerationResult, error) {
-	if g == nil || g.ForwardFn == nil {
-		return nil, fmt.Errorf("%w: generator atau forward function tidak diinisialisasi", errs.ErrInvalidArgument)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	cache := NewKVCache(0) // akan diinisialisasi pada forward pertama
-	var results []GenerationResult
-	generated := make([]int64, 0)
-	inputIDs := make([]int64, len(promptIDs))
-	copy(inputIDs, promptIDs)
-
-	for {
-		if err := ctx.Err(); err != nil {
-			cache.Close()
-			return nil, err
-		}
-
-		// Forward pass dapatkan logits untuk posisi terakhir
-		logits, newCache, err := g.ForwardFn(ctx, inputIDs, cache)
+	dims := append([]int64(nil), meta.Shape().Dims()...)
+	switch meta.DType() {
+	case dtype.Float32:
+		items, err := tensor.Read[float32](t)
 		if err != nil {
-			cache.Close()
-			return nil, fmt.Errorf("%w: forward gagal: %v", errs.ErrInvalidState, err)
+			return nil, dtype.Invalid, nil, err
 		}
-		if cache.Len() == 0 {
-			cache = newCache
-		} else {
-			cache.Close()
-			cache = newCache
+		out := make([]float64, len(items))
+		for i, v := range items {
+			out[i] = float64(v)
 		}
-
-		// Ambil logits untuk posisi terakhir
-		lastLogits, err := g.sliceLast(logits)
+		return out, dtype.Float32, dims, nil
+	case dtype.Float64:
+		items, err := tensor.Read[float64](t)
 		if err != nil {
-			logits.Close()
-			cache.Close()
-			return nil, err
+			return nil, dtype.Invalid, nil, err
 		}
-		logits.Close()
-
-		// Terapkan repetition penalty
-		if g.Config.RepetitionPenalty != 1.0 && len(generated) > 0 {
-			if err := g.applyRepetitionPenalty(lastLogits, generated); err != nil {
-				lastLogits.Close()
-				cache.Close()
-				return nil, err
-			}
-		}
-
-		// Sampling
-		tokenID, logProb, err := g.sample(lastLogits)
-		lastLogits.Close()
-		if err != nil {
-			cache.Close()
-			return nil, err
-		}
-
-		// Buat hasil
-		tokenStr := ""
-		if g.TokenToString != nil {
-			tokenStr = g.TokenToString(tokenID)
-		}
-		result := GenerationResult{
-			TokenID: tokenID,
-			Token:   tokenStr,
-			LogProb: logProb,
-		}
-		results = append(results, result)
-		generated = append(generated, tokenID)
-
-		// Cek stop condition
-		if stop(tokenID, tokenStr, generated) {
-			break
-		}
-
-		// Siapkan input untuk langkah berikutnya
-		inputIDs = []int64{tokenID}
+		return items, dtype.Float64, dims, nil
+	default:
+		return nil, dtype.Invalid, nil, fmt.Errorf("%w: cache tensor dtype %v (float32/float64 only)", errs.ErrUnsupportedDType, meta.DType())
 	}
-
-	cache.Close()
-	return results, nil
 }
 
-// sliceLast mengambil logits untuk posisi terakhir dari tensor [batch, seq, vocab].
-func (g *Generator) sliceLast(logits *tensor.Tensor) (*tensor.Tensor, error) {
-	metadata, err := logits.Metadata()
+func writeFlatValues(elementType dtype.DType, dims []int64, values []float64) (*tensor.Tensor, error) {
+	out, err := tensor.NewTensor(elementType, dims...)
 	if err != nil {
 		return nil, err
 	}
-	dims := metadata.Shape().Dims()
+	if elementType == dtype.Float32 {
+		converted := make([]float32, len(values))
+		for i, v := range values {
+			converted[i] = float32(v)
+		}
+		err = tensor.Write(out, converted)
+	} else {
+		err = tensor.Write(out, values)
+	}
+	if err != nil {
+		_ = out.Close()
+		return nil, err
+	}
+	return out, nil
+}
+
+func checkConcatCompatible(a, b *tensor.Tensor) (dtype.DType, []int64, int64, int64, int64, error) {
+	aMeta, err := a.Metadata()
+	if err != nil {
+		return dtype.Invalid, nil, 0, 0, 0, err
+	}
+	bMeta, err := b.Metadata()
+	if err != nil {
+		return dtype.Invalid, nil, 0, 0, 0, err
+	}
+	aDims, bDims := aMeta.Shape().Dims(), bMeta.Shape().Dims()
+	if len(aDims) < 2 || len(bDims) < 2 {
+		return dtype.Invalid, nil, 0, 0, 0, fmt.Errorf("%w: cache tensors must have rank at least 2", errs.ErrInvalidShape)
+	}
+	if aMeta.DType() != bMeta.DType() {
+		return dtype.Invalid, nil, 0, 0, 0, fmt.Errorf("%w: cache tensor dtypes differ (%v vs %v)", errs.ErrInvalidShape, aMeta.DType(), bMeta.DType())
+	}
+	if len(aDims) != len(bDims) || aDims[0] != bDims[0] {
+		return dtype.Invalid, nil, 0, 0, 0, fmt.Errorf("%w: cache tensor shapes %v and %v are not concat-compatible", errs.ErrInvalidShape, aDims, bDims)
+	}
+	block := int64(1)
+	for _, d := range aDims[2:] {
+		block *= d
+	}
+	return aMeta.DType(), aDims, aDims[1], bDims[1], block, nil
+}
+
+func concatSequence(a, b *tensor.Tensor) (*tensor.Tensor, error) {
+	elementType, dims, seqA, seqB, block, err := checkConcatCompatible(a, b)
+	if err != nil {
+		return nil, err
+	}
+	aValues, _, _, err := readFlatValues(a)
+	if err != nil {
+		return nil, err
+	}
+	bValues, _, _, err := readFlatValues(b)
+	if err != nil {
+		return nil, err
+	}
+	outDims := append([]int64(nil), dims...)
+	outDims[1] = seqA + seqB
+	out := make([]float64, 0, len(aValues)+len(bValues))
+	perBatchA := seqA * block
+	perBatchB := seqB * block
+	batch := dims[0]
+	for batchIndex := int64(0); batchIndex < batch; batchIndex++ {
+		out = append(out, aValues[batchIndex*perBatchA:(batchIndex+1)*perBatchA]...)
+		out = append(out, bValues[batchIndex*perBatchB:(batchIndex+1)*perBatchB]...)
+	}
+	return writeFlatValues(elementType, outDims, out)
+}
+
+func sliceSequence(t *tensor.Tensor, start, end int64) (*tensor.Tensor, error) {
+	meta, err := t.Metadata()
+	if err != nil {
+		return nil, err
+	}
+	dims := append([]int64(nil), meta.Shape().Dims()...)
 	if len(dims) < 2 {
-		return nil, fmt.Errorf("%w: logits harus memiliki setidaknya 2 dimensi", errs.ErrInvalidShape)
+		return nil, fmt.Errorf("%w: cache tensor rank %d, want at least 2", errs.ErrInvalidShape, len(dims))
 	}
-	vocabSize := dims[len(dims)-1]
-	lastSeqIdx := dims[len(dims)-2] - 1
-
-	flat := make([]float32, vocabSize)
-	for i := int64(0); i < vocabSize; i++ {
-		indices := make([]int64, len(dims))
-		indices[len(dims)-2] = lastSeqIdx
-		indices[len(dims)-1] = i
-		val, err := tensor.At[float32](logits, indices...)
-		if err != nil {
-			return nil, err
-		}
-		flat[i] = val
-	}
-
-	result, err := tensor.NewTensor(dtype.Float32, vocabSize)
+	values, elementType, _, err := readFlatValues(t)
 	if err != nil {
 		return nil, err
 	}
-	if err := tensor.Write(result, flat); err != nil {
-		_ = result.Close()
-		return nil, err
+	block := int64(1)
+	for _, d := range dims[2:] {
+		block *= d
 	}
-	return result, nil
-}
-
-// applyRepetitionPenalty menurunkan probabilitas token yang sudah muncul.
-func (g *Generator) applyRepetitionPenalty(logits *tensor.Tensor, generated []int64) error {
-	penalty := float32(g.Config.RepetitionPenalty)
-	seen := make(map[int64]bool)
-	for _, id := range generated {
-		seen[id] = true
+	perBatch := dims[1] * block
+	out := make([]float64, 0, int(end-start)*int(block)*int(dims[0]))
+	for batchIndex := int64(0); batchIndex < dims[0]; batchIndex++ {
+		base := batchIndex*perBatch + start*block
+		out = append(out, values[base:base+(end-start)*block]...)
 	}
-
-	metadata, err := logits.Metadata()
-	if err != nil {
-		return err
-	}
-	dims := metadata.Shape().Dims()
-	vocabSize := dims[len(dims)-1]
-
-	// Baca semua nilai, modifikasi, lalu tulis kembali
-	values, err := tensor.Read[float32](logits)
-	if err != nil {
-		return err
-	}
-	for id := range seen {
-		if id < 0 || id >= vocabSize {
-			continue
-		}
-		val := values[id]
-		if val > 0 {
-			val = val / penalty
-		} else {
-			val = val * penalty
-		}
-		values[id] = val
-	}
-	return tensor.Write(logits, values)
-}
-
-// sample melakukan sampling dari logits sesuai konfigurasi.
-func (g *Generator) sample(logits *tensor.Tensor) (int64, float64, error) {
-	metadata, err := logits.Metadata()
-	if err != nil {
-		return 0, 0, err
-	}
-	dims := metadata.Shape().Dims()
-	vocabSize := dims[len(dims)-1]
-
-	values, err := tensor.Read[float32](logits)
-	if err != nil {
-		return 0, 0, err
-	}
-
-	// Terapkan temperature
-	if g.Config.Temperature > 0 && g.Config.Temperature != 1.0 {
-		invTemp := float32(1.0 / g.Config.Temperature)
-		for i := range values {
-			values[i] = values[i] * invTemp
-		}
-	}
-
-	// Terapkan top-k
-	if g.Config.TopK > 0 && g.Config.TopK < int(vocabSize) {
-		values = g.topK(values, g.Config.TopK)
-	}
-
-	// Terapkan top-p
-	if g.Config.TopP > 0 && g.Config.TopP < 1.0 {
-		values = g.topP(values, g.Config.TopP)
-	}
-
-	// Hitung probabilitas
-	probs, logProbs := g.softmax(values)
-
-	// Sample
-	randVal := g.RNG.Float64()
-	cumProb := 0.0
-	selectedID := int64(vocabSize - 1)
-	for i, p := range probs {
-		cumProb += float64(p)
-		if randVal <= cumProb {
-			selectedID = int64(i)
-			break
-		}
-	}
-
-	return selectedID, logProbs[selectedID], nil
-}
-
-// topK mempertahankan hanya K nilai terbesar, siswa di-set ke -inf.
-func (g *Generator) topK(values []float32, k int) []float32 {
-	result := make([]float32, len(values))
-	copy(result, values)
-
-	// Temukan k nilai terbesar
-	kvs := make([]kvPair, len(result))
-	for i, v := range result {
-		kvs[i] = kvPair{i, v}
-	}
-	sort.Slice(kvs, func(i, j int) bool {
-		return kvs[i].val > kvs[j].val
-	})
-	threshold := kvs[k-1].val
-
-	for i := range result {
-		if result[i] < threshold {
-			result[i] = -1e9
-		}
-	}
-	return result
-}
-
-// topP mempertahankan token dengan probabilitas kumulatif <= p.
-func (g *Generator) topP(values []float32, p float64) []float32 {
-	result := make([]float32, len(values))
-	copy(result, values)
-
-	// Urutkan menurun
-	kvs := make([]kvPair, len(result))
-	for i, v := range result {
-		kvs[i] = kvPair{i, v}
-	}
-	sort.Slice(kvs, func(i, j int) bool {
-		return kvs[i].val > kvs[j].val
-	})
-
-	// Hitung probabilitas kumulatif
-	probs := g.softmaxValues(kvs)
-	cumProb := 0.0
-	cutoffIdx := len(kvs)
-	for i, p := range probs {
-		cumProb += float64(p)
-		if cumProb >= float64(p) {
-			cutoffIdx = i + 1
-			break
-		}
-	}
-
-	// Set -inf untuk token di luar cutoff
-	threshold := kvs[cutoffIdx-1].val
-	for i := range result {
-		if result[i] < threshold {
-			result[i] = -1e9
-		}
-	}
-	return result
-}
-
-// softmaxValues menghitung probabilitas dari nilai yang sudah diurutkan.
-func (g *Generator) softmaxValues(kvs []kvPair) []float32 {
-	maxVal := kvs[0].val
-	for _, kv := range kvs {
-		if kv.val > maxVal {
-			maxVal = kv.val
-		}
-	}
-
-	var sum float64
-	probs := make([]float32, len(kvs))
-	for i, kv := range kvs {
-		probs[i] = float32(math.Exp(float64(kv.val - maxVal)))
-		sum += float64(probs[i])
-	}
-	for i := range probs {
-		probs[i] = float32(float64(probs[i]) / sum)
-	}
-	return probs
-}
-
-// softmax menghitung probabilitas dan log-probabilitas.
-func (g *Generator) softmax(values []float32) ([]float32, []float64) {
-	maxVal := values[0]
-	for _, v := range values {
-		if v > maxVal {
-			maxVal = v
-		}
-	}
-
-	var sum float64
-	probs := make([]float32, len(values))
-	logProbs := make([]float64, len(values))
-	for i, v := range values {
-		probs[i] = float32(math.Exp(float64(v - maxVal)))
-		sum += float64(probs[i])
-	}
-	for i := range probs {
-		probs[i] = float32(float64(probs[i]) / sum)
-		logProbs[i] = math.Log(float64(probs[i]))
-	}
-	return probs, logProbs
+	outDims := append([]int64(nil), dims...)
+	outDims[1] = end - start
+	return writeFlatValues(elementType, outDims, out)
 }

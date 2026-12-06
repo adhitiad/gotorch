@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -150,6 +151,17 @@ type safetensorsWeightLoad struct {
 	target string
 }
 
+// validateShardFileName menolak nama shard yang bukan nama berkas polos:
+// nama kosong, ".", "..", atau mengandung separator path mana pun ('/' atau
+// '\\', di semua platform) ditolak agar shard tidak dapat keluar dari
+// direktori muatan (manifest/indeks adalah data tak tepercaya).
+func validateShardFileName(name string) error {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return fmt.Errorf("%w: shard name %q must be a plain file name", errs.ErrInvalidArgument, name)
+	}
+	return nil
+}
+
 // LoadSafetensorsWeights mewujudkan tensor bernama dari shard yang direferensikan
 // indeks. Fungsi ini tidak membangun model, tokenizer atau jalur inferensi.
 func LoadSafetensorsWeights(ctx context.Context, dir string, index *SafetensorsIndex, options SafetensorsLoadOptions, limits SafetensorsLoadLimits) (*nn.StateDict, *WeightKeyDiagnostics, error) {
@@ -208,6 +220,9 @@ func LoadSafetensorsWeights(ctx context.Context, dir string, index *SafetensorsI
 	loaded := 0
 	for _, shard := range shards {
 		if err := ctx.Err(); err != nil {
+			return nil, diagnostics, err
+		}
+		if err := validateShardFileName(shard); err != nil {
 			return nil, diagnostics, err
 		}
 		path := filepath.Join(dir, shard)

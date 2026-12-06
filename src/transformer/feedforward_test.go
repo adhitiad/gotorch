@@ -26,6 +26,10 @@ func referenceLinear(input, weight []float64, rows, columns int) []float64 {
 }
 
 func referenceGELU(value float64) float64 {
+	return 0.5 * value * (1 + math.Erf(value/math.Sqrt2))
+}
+
+func referenceGELUTanh(value float64) float64 {
 	cubic := value*value*value*0.044715 + value
 	return 0.5 * value * (1 + math.Tanh(0.7978845608028654*cubic))
 }
@@ -82,6 +86,38 @@ func TestFeedForwardContractAndNumerics(t *testing.T) {
 	invalid.HiddenDim = 0
 	if _, err := NewFeedForward("invalid", invalid); !errors.Is(err, errs.ErrInvalidShape) {
 		t.Fatalf("dimensi invalid: error %v", err)
+	}
+
+	// Varian tanh harus dipilih eksplisit dan berbeda dari default exact.
+	tanhSettings := settings
+	tanhSettings.Activation = FeedForwardGELUTanh
+	tanhNetwork, err := NewFeedForward("ffn_tanh", tanhSettings)
+	if err != nil {
+		t.Fatalf("NewFeedForward tanh: %v", err)
+	}
+	defer tanhNetwork.Close()
+	setProjectorWeights(t, tanhNetwork.First, firstWeight)
+	setProjectorWeights(t, tanhNetwork.Second, secondWeight)
+	tanhTape, tanhCtx := newTestTape(t)
+	defer tanhTape.Close()
+	tanhInput := newVariable(t, tanhTape, newFloatTensor(t, dtype.Float64, []int64{2, 2, 2}, inputs), false)
+	tanhOutput, err := tanhNetwork.Forward(tanhCtx, tanhInput)
+	if err != nil {
+		t.Fatalf("Forward tanh: %v", err)
+	}
+	tanhHidden := referenceLinear(inputs, firstWeight, 3, 2)
+	for index := range tanhHidden {
+		tanhHidden[index] = referenceGELUTanh(tanhHidden[index])
+	}
+	assertFloatClose(t, "ffn tanh values", variableValues(t, tanhOutput), referenceLinear(tanhHidden, secondWeight, 2, 3), 1e-12)
+	if variableValues(t, tanhOutput)[0] == variableValues(t, output)[0] {
+		t.Fatal("tanh and exact GELU must not be treated as the same activation")
+	}
+
+	unsupported := settings
+	unsupported.Activation = "relu-ish"
+	if _, err := NewFeedForward("unsupported", unsupported); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("unsupported activation: error %v", err)
 	}
 }
 

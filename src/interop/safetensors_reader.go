@@ -56,6 +56,46 @@ func ReadSafetensorsFile(path string, limits SafetensorsLimits) (*SafetensorsFil
 	return ParseSafetensors(data, limits)
 }
 
+// ReadSafetensorsNames membaca dan memvalidasi header Safetensors lalu
+// mengembalikan nama tensor terurut tanpa memuat payload. Dipakai untuk
+// membangun indeks nama-ke-shard sebelum loader ketat membaca payload;
+// validasi kelengkapan payload tetap dilakukan saat payload dibaca.
+func ReadSafetensorsNames(path string, limits SafetensorsLimits) ([]string, error) {
+	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open safetensors file: %w", err)
+	}
+	defer file.Close()
+
+	var prefix [safetensorsHeaderPrefixBytes]byte
+	if _, err := io.ReadFull(file, prefix[:]); err != nil {
+		return nil, fmt.Errorf("%w: safetensors header prefix is truncated", errs.ErrInvalidSerialization)
+	}
+	headerLength := binary.LittleEndian.Uint64(prefix[:])
+	if headerLength > uint64(limits.MaxHeaderBytes) {
+		return nil, &ResourceLimitError{
+			Limit: "safetensors_header_bytes", Actual: int64(headerLength), Allowed: limits.MaxHeaderBytes,
+		}
+	}
+	header := make([]byte, int(headerLength))
+	if _, err := io.ReadFull(file, header); err != nil {
+		return nil, fmt.Errorf("%w: safetensors header is truncated", errs.ErrInvalidSerialization)
+	}
+	entries, _, err := decodeSafetensorsHeader(header, limits)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.name
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // ParseSafetensors memvalidasi header dan data Safetensors sebelum menerbitkan
 // SafetensorsFile. Buffer input tidak pernah dipertahankan.
 func ParseSafetensors(data []byte, limits SafetensorsLimits) (*SafetensorsFile, error) {

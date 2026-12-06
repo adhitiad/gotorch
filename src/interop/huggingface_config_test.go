@@ -79,6 +79,46 @@ func TestParseHuggingFaceConfigRejectsUnsupportedInput(t *testing.T) {
 	}
 }
 
+func TestHuggingFaceActivationVariants(t *testing.T) {
+	for _, tc := range []struct {
+		hiddenAct string
+		want      HuggingFaceFeedForward
+	}{
+		{"gelu", HuggingFaceFeedForwardGELU},
+		{"gelu_new", HuggingFaceFeedForwardGELUTanh},
+		{"gelu_pytorch_tanh", HuggingFaceFeedForwardGELUTanh},
+		{"silu", HuggingFaceFeedForwardSwiGLU},
+		{"swiglu", HuggingFaceFeedForwardSwiGLU},
+	} {
+		got, err := huggingFaceActivation(tc.hiddenAct)
+		if err != nil {
+			t.Fatalf("hidden_act %q: %v", tc.hiddenAct, err)
+		}
+		if got != tc.want {
+			t.Fatalf("hidden_act %q = %q, want %q", tc.hiddenAct, got, tc.want)
+		}
+	}
+	for _, hiddenAct := range []string{"", "relu", "gelu_fast"} {
+		if _, err := huggingFaceActivation(hiddenAct); !errors.Is(err, errs.ErrUnsupportedOperation) {
+			t.Fatalf("hidden_act %q: error %v, want unsupported", hiddenAct, err)
+		}
+	}
+
+	// GPT-2 memakai gelu_new; "gelu" (exact) tidak boleh diterima diam-diam.
+	gpt2 := HuggingFaceArchitecture{
+		ModelType: "gpt2", FeedForward: HuggingFaceFeedForwardGELUTanh,
+		Norm: HuggingFaceNormLayer, Position: HuggingFacePositionLearned,
+	}
+	values := &huggingFaceConfigValues{heads: 2, hiddenSize: 4, hiddenAct: "gelu"}
+	if err := validateHuggingFaceConfigShape(values, gpt2); err == nil {
+		t.Fatal("exact gelu must not validate for a gelu_new architecture")
+	}
+	values.hiddenAct = "gelu_new"
+	if err := validateHuggingFaceConfigShape(values, gpt2); err != nil {
+		t.Fatalf("gelu_new for GPT-2: %v", err)
+	}
+}
+
 func TestParseHuggingFaceConfigResourceLimits(t *testing.T) {
 	cases := []struct {
 		name    string

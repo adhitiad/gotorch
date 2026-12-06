@@ -149,7 +149,7 @@ func (r *manifestReader) readConfig(raw json.RawMessage) (ManifestConfigArtifact
 
 func (r *manifestReader) readTokenizer(raw json.RawMessage) (ManifestTokenizerArtifact, error) {
 	var result ManifestTokenizerArtifact
-	err := r.readFieldObject(raw, "tokenizer", []string{"format", "assets"}, []string{"format", "assets"}, func(key string, value json.RawMessage) error {
+	err := r.readFieldObject(raw, "tokenizer", []string{"format", "assets", "vocabulary_digest"}, []string{"format", "assets"}, func(key string, value json.RawMessage) error {
 		switch key {
 		case "format":
 			format, err := r.formatValue(value, key)
@@ -158,6 +158,10 @@ func (r *manifestReader) readTokenizer(raw json.RawMessage) (ManifestTokenizerAr
 		case "assets":
 			assets, err := r.readStringArray(value, "asset", r.limits.MaxAssets)
 			result.Assets = assets
+			return err
+		case "vocabulary_digest":
+			digest, err := r.stringValue(value, key)
+			result.VocabularyDigest = digest
 			return err
 		}
 		return nil

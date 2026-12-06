@@ -19,7 +19,7 @@ func fuzzNativeSeed() []byte {
 
 func FuzzParseModelCompatibilityManifest(f *testing.F) {
 	f.Add([]byte(validManifestJSON))
-	f.Add([]byte(`{"manifest_version":1`))
+	f.Add([]byte(`{"manifest_version":2`))
 	f.Add([]byte(nil))
 
 	f.Fuzz(func(t *testing.T, data []byte) {

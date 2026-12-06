@@ -211,6 +211,8 @@ func Embedding(ctx *Context, weight, indices *autograd.Variable) (*autograd.Vari
 }
 
 // RoPE menerapkan rotary position embedding pada tensor [batch, heads, time, dim].
+// Pasangan koordinat mengikuti konvensi Hugging Face rotate_half: koordinat i
+// dipasangkan dengan i+dim/2, dengan tabel kosinus/sinus [time, dim/2].
 func RoPE(ctx *Context, input, cosine, sine *autograd.Variable) (*autograd.Variable, error) {
 	data, err := variableData(input)
 	if err != nil {

@@ -35,14 +35,15 @@ func (n HuggingFaceNorm) Validate() error {
 type HuggingFaceFeedForward string
 
 const (
-	HuggingFaceFeedForwardGELU   HuggingFaceFeedForward = "gelu"
-	HuggingFaceFeedForwardSwiGLU HuggingFaceFeedForward = "swiglu"
+	HuggingFaceFeedForwardGELU     HuggingFaceFeedForward = "gelu"
+	HuggingFaceFeedForwardGELUTanh HuggingFaceFeedForward = "gelu_tanh"
+	HuggingFaceFeedForwardSwiGLU   HuggingFaceFeedForward = "swiglu"
 )
 
 // Validate memeriksa apakah jenis feed-forward dikenal.
 func (f HuggingFaceFeedForward) Validate() error {
 	switch f {
-	case HuggingFaceFeedForwardGELU, HuggingFaceFeedForwardSwiGLU:
+	case HuggingFaceFeedForwardGELU, HuggingFaceFeedForwardGELUTanh, HuggingFaceFeedForwardSwiGLU:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown Hugging Face feed-forward %q", errs.ErrInvalidArgument, f)
@@ -159,21 +160,21 @@ var huggingFaceArchitectureMatrix = []HuggingFaceArchitecture{
 		GoTorchArch: GoTorchArchTransformerDecoderBlock, Status: StatusExperimental,
 		Norm: HuggingFaceNormRMS, FeedForward: HuggingFaceFeedForwardSwiGLU,
 		Position: HuggingFacePositionRoPE, DTypes: huggingFaceDTypes,
-		Notes: "config mapping only; no LM head or full stack assembly",
+		Notes: "decoder-only builder available (BuildAndLoadDecoderOnlyModel); status remains experimental until real-checkpoint parity exists",
 	},
 	{
 		ModelType: "mistral", HFClasses: []string{"MistralModel", "MistralForCausalLM"},
 		GoTorchArch: GoTorchArchTransformerDecoderBlock, Status: StatusExperimental,
 		Norm: HuggingFaceNormRMS, FeedForward: HuggingFaceFeedForwardSwiGLU,
 		Position: HuggingFacePositionRoPE, DTypes: huggingFaceDTypes,
-		Notes: "config mapping only; no LM head or full stack assembly",
+		Notes: "decoder-only builder available (BuildAndLoadDecoderOnlyModel); status remains experimental until real-checkpoint parity exists",
 	},
 	{
 		ModelType: "qwen2", HFClasses: []string{"Qwen2Model", "Qwen2ForCausalLM"},
 		GoTorchArch: GoTorchArchTransformerDecoderBlock, Status: StatusExperimental,
 		Norm: HuggingFaceNormRMS, FeedForward: HuggingFaceFeedForwardSwiGLU,
 		Position: HuggingFacePositionRoPE, DTypes: huggingFaceDTypes,
-		Notes: "config mapping only; no LM head or full stack assembly",
+		Notes: "decoder-only builder available (BuildAndLoadDecoderOnlyModel); status remains experimental until real-checkpoint parity exists",
 	},
 	{
 		ModelType: "bert", HFClasses: []string{"BertModel"},
@@ -185,9 +186,9 @@ var huggingFaceArchitectureMatrix = []HuggingFaceArchitecture{
 	{
 		ModelType: "gpt2", HFClasses: []string{"GPT2Model", "GPT2LMHeadModel"},
 		GoTorchArch: GoTorchArchTransformerDecoderBlock, Status: StatusPlanned,
-		Norm: HuggingFaceNormLayer, FeedForward: HuggingFaceFeedForwardGELU,
+		Norm: HuggingFaceNormLayer, FeedForward: HuggingFaceFeedForwardGELUTanh,
 		Position: HuggingFacePositionLearned, DTypes: huggingFaceDTypes,
-		Notes: "learned positional embeddings are not implemented",
+		Notes: "learned positional embeddings are not implemented; hidden_act gelu_new (tanh approximation)",
 	},
 }
 

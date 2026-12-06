@@ -21,6 +21,15 @@ type AttentionConfig struct {
 	Causal        bool
 	DType         dtype.DType
 	RNG           *rand.Rand
+	// Position memilih skema posisi yang diterapkan attention pada
+	// proyeksi query/key: "" atau "none" berarti tidak ada, "rope"
+	// menerapkan RotaryEmbedding yang dibuat internal. Nilai lain ditolak.
+	Position string
+	// RoPETheta adalah basis RoPE; nol berarti default RotaryEmbedding (10000).
+	RoPETheta float64
+	// MaxSeqLen adalah panjang maksimum yang didukung RoPE; wajib positif
+	// bila Position == "rope".
+	MaxSeqLen int64
 }
 
 // MultiHeadAttention mencakup MHA, GQA, dan MQA dalam satu implementasi.
@@ -34,6 +43,9 @@ type MultiHeadAttention struct {
 	KVHeads    int64
 	HeadDim    int64
 	Causal     bool
+	// Rotary adalah tabel RoPE internal (nil bila Position bukan "rope").
+	// Buffer-nya terdaftar sebagai anak modul "rotary".
+	Rotary *RotaryEmbedding
 }
 
 // NewMultiHeadAttention membuat proyeksi q/k/v/o dengan RNG deterministik.
@@ -55,6 +67,17 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		queryHeads%kvHeads != 0 || config.HeadDim <= 0 || config.ModelDim != queryHeads*config.HeadDim {
 		_ = base.Close()
 		return nil, fmt.Errorf("%w: invalid attention configuration for %q", errs.ErrInvalidShape, name)
+	}
+	switch config.Position {
+	case "", "none":
+	case "rope":
+		if config.MaxSeqLen <= 0 {
+			_ = base.Close()
+			return nil, fmt.Errorf("%w: RoPE attention for %q needs positive MaxSeqLen", errs.ErrInvalidShape, name)
+		}
+	default:
+		_ = base.Close()
+		return nil, fmt.Errorf("%w: unsupported attention position %q", errs.ErrInvalidArgument, config.Position)
 	}
 	makeLinear := func(suffix string, in, out int64) (Projector, error) {
 		return nn.NewLinear(suffix, nn.LinearConfig{
@@ -87,6 +110,20 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 			return nil, err
 		}
 	}
+	var rotary *RotaryEmbedding
+	if config.Position == "rope" {
+		var err error
+		rotary, err = NewRotaryEmbedding("rotary", config.MaxSeqLen, config.HeadDim, elementType, config.RoPETheta)
+		if err != nil {
+			_ = base.Close()
+			return nil, err
+		}
+		if err := base.RegisterModule(rotary); err != nil {
+			_ = rotary.Close()
+			_ = base.Close()
+			return nil, err
+		}
+	}
 	return &MultiHeadAttention{
 		ModuleBase: base,
 		Query:      queryProjection,
@@ -97,6 +134,7 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		KVHeads:    kvHeads,
 		HeadDim:    config.HeadDim,
 		Causal:     config.Causal,
+		Rotary:     rotary,
 	}, nil
 }
 
@@ -153,6 +191,16 @@ func (a *MultiHeadAttention) Forward(ctx *nn.Context, query, key, value *autogra
 	valueHeadsVar, err := project(a.Value, value, keyShape[1], kvHeads)
 	if err != nil {
 		return nil, err
+	}
+	if a.Rotary != nil {
+		queryHeadsVar, err = a.Rotary.Forward(ctx, queryHeadsVar)
+		if err != nil {
+			return nil, err
+		}
+		keyHeadsVar, err = a.Rotary.Forward(ctx, keyHeadsVar)
+		if err != nil {
+			return nil, err
+		}
 	}
 	mask, err := a.attentionMask(ctx, batch, queryLength, keyShape[1], paddingMask, queryType)
 	if err != nil {

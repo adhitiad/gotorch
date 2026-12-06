@@ -55,25 +55,27 @@ func ParseHuggingFaceConfig(data []byte, limits HuggingFaceLimits) (*HuggingFace
 }
 
 type huggingFaceConfigValues struct {
-	modelType        string
-	architectures    []string
-	torchDType       string
-	vocabSize        int64
-	hiddenSize       int64
-	intermediateSize int64
-	layers           int64
-	heads            int64
-	kvHeads          int64
-	hasKVHeads       bool
-	maxPosition      int64
-	ropeTheta        float64
-	hiddenAct        string
-	layerNormEps     float64
-	rmsNormEps       float64
-	bos              []int64
-	eos              []int64
-	pad              []int64
-	seen             map[string]struct{}
+	modelType            string
+	architectures        []string
+	torchDType           string
+	vocabSize            int64
+	hiddenSize           int64
+	intermediateSize     int64
+	layers               int64
+	heads                int64
+	kvHeads              int64
+	hasKVHeads           bool
+	maxPosition          int64
+	ropeTheta            float64
+	hiddenAct            string
+	layerNormEps         float64
+	rmsNormEps           float64
+	bos                  []int64
+	eos                  []int64
+	pad                  []int64
+	tieWordEmbeddings    bool
+	hasTieWordEmbeddings bool
+	seen                 map[string]struct{}
 }
 
 func (v *huggingFaceConfigValues) assign(key string, raw json.RawMessage, limits HuggingFaceLimits) error {
@@ -130,7 +132,14 @@ func (v *huggingFaceConfigValues) assign(key string, raw json.RawMessage, limits
 		case "pad_token_id":
 			v.pad = values
 		}
-	case "tie_word_embeddings", "torchscript", "use_cache":
+	case "tie_word_embeddings":
+		var value bool
+		value, err = decodeHuggingFaceBool(raw, key)
+		if err == nil {
+			v.tieWordEmbeddings = value
+			v.hasTieWordEmbeddings = true
+		}
+	case "torchscript", "use_cache":
 		_, err = decodeHuggingFaceBool(raw, key)
 	case "transformers_version", "_name_or_path":
 		_, err = decodeHuggingFaceString(raw, key, limits)
@@ -219,6 +228,8 @@ func (v *huggingFaceConfigValues) finish(limits HuggingFaceLimits) (*HuggingFace
 		BOS:                   append([]int64(nil), v.bos...),
 		EOS:                   append([]int64(nil), v.eos...),
 		PAD:                   append([]int64(nil), v.pad...),
+		TieWordEmbeddings:     v.tieWordEmbeddings,
+		HasTieWordEmbeddings:  v.hasTieWordEmbeddings,
 		Architecture:          architecture,
 	}, nil
 }
@@ -241,6 +252,23 @@ func validateHuggingFaceClasses(modelType string, classes []string, value dtype.
 	return HuggingFaceArchitecture{}, fmt.Errorf("%w: Hugging Face class list for %q", errs.ErrUnsupportedOperation, modelType)
 }
 
+// huggingFaceActivation memetakan hidden_act ke keluarga feed-forward yang
+// benar-benar diimplementasikan. "gelu" adalah erf exact, sedangkan
+// "gelu_new"/"gelu_pytorch_tanh" adalah pendekatan tanh; keduanya tidak boleh
+// dianggap setara karena hasil numeriknya berbeda.
+func huggingFaceActivation(name string) (HuggingFaceFeedForward, error) {
+	switch name {
+	case "gelu":
+		return HuggingFaceFeedForwardGELU, nil
+	case "gelu_new", "gelu_pytorch_tanh":
+		return HuggingFaceFeedForwardGELUTanh, nil
+	case "silu", "swiglu":
+		return HuggingFaceFeedForwardSwiGLU, nil
+	default:
+		return "", fmt.Errorf("%w: Hugging Face hidden_act %q", errs.ErrUnsupportedOperation, name)
+	}
+}
+
 func validateHuggingFaceConfigShape(values *huggingFaceConfigValues, architecture HuggingFaceArchitecture) error {
 	if values.kvHeads != 0 && (values.kvHeads > values.heads || values.heads%values.kvHeads != 0) {
 		return fmt.Errorf("%w: Hugging Face num_key_value_heads must divide num_attention_heads", errs.ErrInvalidArgument)
@@ -248,21 +276,12 @@ func validateHuggingFaceConfigShape(values *huggingFaceConfigValues, architectur
 	if values.hiddenSize%values.heads != 0 {
 		return fmt.Errorf("%w: Hugging Face hidden_size must be divisible by num_attention_heads", errs.ErrInvalidArgument)
 	}
-	wantActivation := HuggingFaceFeedForwardGELU
-	if architecture.FeedForward == HuggingFaceFeedForwardSwiGLU {
-		wantActivation = HuggingFaceFeedForwardSwiGLU
+	activation, err := huggingFaceActivation(values.hiddenAct)
+	if err != nil {
+		return err
 	}
-	switch values.hiddenAct {
-	case "gelu", "gelu_new":
-		if wantActivation != HuggingFaceFeedForwardGELU {
-			return fmt.Errorf("%w: Hugging Face hidden_act %q does not match %s", errs.ErrUnsupportedOperation, values.hiddenAct, architecture.ModelType)
-		}
-	case "silu", "swiglu":
-		if wantActivation != HuggingFaceFeedForwardSwiGLU {
-			return fmt.Errorf("%w: Hugging Face hidden_act %q does not match %s", errs.ErrUnsupportedOperation, values.hiddenAct, architecture.ModelType)
-		}
-	default:
-		return fmt.Errorf("%w: Hugging Face hidden_act %q", errs.ErrUnsupportedOperation, values.hiddenAct)
+	if activation != architecture.FeedForward {
+		return fmt.Errorf("%w: Hugging Face hidden_act %q does not match %s feed-forward %q", errs.ErrUnsupportedOperation, values.hiddenAct, architecture.ModelType, architecture.FeedForward)
 	}
 	if architecture.Position == HuggingFacePositionRoPE && values.maxPosition <= 0 {
 		return fmt.Errorf("%w: Hugging Face RoPE config requires max_position_embeddings", errs.ErrInvalidArgument)
