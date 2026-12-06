@@ -1,0 +1,3 @@
+# Placeholder: audit records in this directory are git-ignored
+# (see /docs/internal/ in .gitignore). This file keeps the directory present
+# in fresh checkouts so docs validation passes on CI.
