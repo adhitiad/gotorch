@@ -364,6 +364,31 @@ func ValidateTopology(topology *Topology) error {
 	return nil
 }
 
+// RankIdentityForRank mengembalikan identitas penempatan rank dalam
+// topologi: node dan local rank pemilik rank global tersebut. Topologi
+// diasumsikan tervalidasi dengan ValidateTopology; rank yang absen
+// menghasilkan errs.ErrInvalidDistributedID.
+func (t *Topology) RankIdentityForRank(rank uint32) (RankIdentity, error) {
+	if t == nil {
+		return RankIdentity{}, fmt.Errorf("%w: nil topology", errs.ErrInvalidArgument)
+	}
+	for _, node := range t.Nodes {
+		for _, worker := range node.Workers {
+			if worker.Rank == rank {
+				return RankIdentity{
+					Rank:           worker.Rank,
+					LocalRank:      worker.LocalRank,
+					NodeID:         node.NodeID,
+					WorldSize:      t.WorldSize,
+					NumNodes:       t.NumNodes,
+					WorkersPerNode: t.WorkersPerNode,
+				}, nil
+			}
+		}
+	}
+	return RankIdentity{}, fmt.Errorf("%w: rank %d not present in topology", errs.ErrInvalidDistributedID, rank)
+}
+
 // BuildTopologyFromConfig membangun Topology dari ProcessLaunchConfig.
 func BuildTopologyFromConfig(config ProcessLaunchConfig) (*Topology, error) {
 	if err := config.Validate(); err != nil {

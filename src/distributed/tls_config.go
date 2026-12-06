@@ -1,9 +1,9 @@
 package distributed
 
 import (
-	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"time"
@@ -149,7 +149,7 @@ func ExtractCertificateInfo(certFile string) (*TLSCertificateInfo, error) {
 		return nil, fmt.Errorf("read certificate file: %w", err)
 	}
 
-	block, _ := pemDecode(certPEM)
+	block, _ := pem.Decode(certPEM)
 	if block == nil {
 		return nil, fmt.Errorf("failed to parse certificate PEM")
 	}
@@ -168,51 +168,11 @@ func ExtractCertificateInfo(certFile string) (*TLSCertificateInfo, error) {
 	}, nil
 }
 
-// pemDecode adalah pemandu sederhana untuk PEM block pertama dari data.
-func pemDecode(data []byte) (*pemBlock, []byte) {
-	// Implementasi sederhana tanpa mengimpor encoding/pem untuk menghindari dependencies tambahan.
-	start := 0
-	for start < len(data) {
-		if data[start] == '-' && start+11 < len(data) && string(data[start:start+11]) == "-----BEGIN " {
-			end := start + 11
-			for end < len(data) && data[end] != '-' {
-				end++
-			}
-			if end+7 <= len(data) && string(data[end:end+7]) == "-----END " {
-				endTypeEnd := end + 7
-				for endTypeEnd < len(data) && data[endTypeEnd] != '-' {
-					endTypeEnd++
-				}
-				if endTypeEnd+5 <= len(data) && bytes.Equal(data[endTypeEnd:endTypeEnd+5], []byte("-----")) {
-					blockData := data[start : endTypeEnd+5]
-					remainder := data[endTypeEnd+5:]
-					return &pemBlock{
-						Type:  string(data[start+11 : end]),
-						Bytes: blockData[start+12 : end-1],
-					}, remainder
-				}
-			}
-		}
-		start++
-	}
-	return nil, data
-}
-
-type pemBlock struct {
-	Type  string
-	Bytes []byte
-}
-
 // VerifyCertificateChain memverifikasi rantai sertifikat terhadap CA yang diberikan.
 func VerifyCertificateChain(certPEM []byte, caPEM []byte) error {
-	certBlock, _ := pemDecode(certPEM)
+	certBlock, _ := pem.Decode(certPEM)
 	if certBlock == nil {
 		return fmt.Errorf("failed to parse certificate PEM")
-	}
-
-	caBlock, _ := pemDecode(caPEM)
-	if caBlock == nil {
-		return fmt.Errorf("failed to parse CA PEM")
 	}
 
 	cert, err := x509.ParseCertificate(certBlock.Bytes)
@@ -221,7 +181,7 @@ func VerifyCertificateChain(certPEM []byte, caPEM []byte) error {
 	}
 
 	caPool := x509.NewCertPool()
-	if !caPool.AppendCertsFromPEM(caBlock.Bytes) {
+	if !caPool.AppendCertsFromPEM(caPEM) {
 		return fmt.Errorf("failed to append CA certificate to pool")
 	}
 

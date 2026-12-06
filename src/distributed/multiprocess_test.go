@@ -98,6 +98,10 @@ func TestMPWorkerProcess(t *testing.T) {
 		runMPNetworkWorker(t, cfg)
 	case "ddp":
 		runMPDDPWorker(t, cfg)
+	case "ddp-weighted":
+		runMPDDPWeightedWorker(t, cfg)
+	case "sharded":
+		runMPShardedWorker(t, cfg)
 	default:
 		t.Fatalf("mode worker tidak dikenal: %q", cfg.Mode)
 	}

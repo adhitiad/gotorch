@@ -133,7 +133,8 @@ func (m *Membership) Members() []*Member {
 	defer m.mu.RUnlock()
 	result := make([]*Member, 0, len(m.members))
 	for _, member := range m.members {
-		result = append(result, member)
+		memberCopy := *member
+		result = append(result, &memberCopy)
 	}
 	// Sort by rank for deterministic output.
 	for i := 0; i < len(result); i++ {
@@ -146,18 +147,31 @@ func (m *Membership) Members() []*Member {
 	return result
 }
 
-// Member returns the member with the given worker ID, or nil if not found.
+// Member returns a copy of the member with the given worker ID, or nil if
+// not found. The copy is safe for callers to read after the lock is released;
+// mutating it does not change internal state.
 func (m *Membership) Member(workerID WorkerID) *Member {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.members[workerID]
+	member := m.members[workerID]
+	if member == nil {
+		return nil
+	}
+	memberCopy := *member
+	return &memberCopy
 }
 
-// MemberByRank returns the member with the given rank, or nil if not found.
+// MemberByRank returns a copy of the member with the given rank, or nil if
+// not found. See Member for copy semantics.
 func (m *Membership) MemberByRank(rank uint32) *Member {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.byRank[rank]
+	member := m.byRank[rank]
+	if member == nil {
+		return nil
+	}
+	memberCopy := *member
+	return &memberCopy
 }
 
 // Register adds or updates a member. Returns true if the member is new.
@@ -183,6 +197,18 @@ func (m *Membership) Register(identity Identity) (bool, error) {
 	if existing, ok := m.members[workerID]; ok {
 		if occupant, taken := m.byRank[identity.Rank]; taken && occupant != existing {
 			return false, fmt.Errorf("%w: rank %d already taken", errs.ErrInvalidDistributedID, identity.Rank)
+		}
+		// Rejoin setelah kegagalan: identitas yang sama persis (termasuk
+		// rank) menghidupkan kembali member terminal menjadi ready.
+		if existing.State == MemberStateFailed || existing.State == MemberStateTerminated {
+			if existing.Rank != identity.Rank {
+				return false, fmt.Errorf("%w: rejoining worker %q must keep rank %d", errs.ErrInvalidDistributedID, identity.WorkerID, existing.Rank)
+			}
+			existing.Identity = identity
+			existing.LastSeen = now
+			existing.State = MemberStateReady
+			m.version++
+			return false, nil
 		}
 		oldRank := existing.Rank
 		// Re-registration: update state to ready if it was init or registering.

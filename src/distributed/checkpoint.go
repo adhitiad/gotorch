@@ -3,6 +3,8 @@
 package distributed
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -42,8 +44,14 @@ type DistributedCheckpoint struct {
 	Metadata map[string]string
 }
 
-// DefaultDistributedCheckpointVersion adalah versi format saat ini.
-const DefaultDistributedCheckpointVersion uint32 = 1
+// DefaultDistributedCheckpointVersion adalah versi format saat ini. Versi 2
+// menambah trailer checksum SHA-256 atas seluruh payload; versi 1 dibaca
+// sebagai legacy tanpa checksum.
+const DefaultDistributedCheckpointVersion uint32 = 2
+
+// legacyDistributedCheckpointVersion adalah versi format lama yang masih
+// dapat dibaca (tanpa checksum).
+const legacyDistributedCheckpointVersion uint32 = 1
 
 // maxDistributedCheckpointFileBytes membatasi ukuran file checkpoint yang dibaca.
 const maxDistributedCheckpointFileBytes int64 = 256 << 20
@@ -67,8 +75,13 @@ func (c *DistributedCheckpoint) MarshalBinary() ([]byte, error) {
 		return nil, err
 	}
 
+	version := c.Version
+	if version == 0 {
+		version = DefaultDistributedCheckpointVersion
+	}
+
 	buf := make([]byte, 0, 64+(len(c.ModelParams)+len(c.OptimizerParams))*4)
-	buf = appendCheckpointU32(buf, c.Version)
+	buf = appendCheckpointU32(buf, version)
 	buf = append(buf, []byte(c.RunID)...)
 	buf = append(buf, 0)
 	buf = appendCheckpointU64(buf, c.Epoch)
@@ -106,10 +119,19 @@ func (c *DistributedCheckpoint) MarshalBinary() ([]byte, error) {
 		buf = appendCheckpointU32(buf, valueLen)
 		buf = append(buf, v...)
 	}
+	if version == DefaultDistributedCheckpointVersion {
+		checksum := sha256.Sum256(buf)
+		buf = append(buf, checksum[:]...)
+	}
 	return buf, nil
 }
 
-// UnmarshalBinary mendekode checkpoint dari format biner.
+// UnmarshalBinary mendekode checkpoint dari format biner. Payload versi
+// saat ini terverifikasi checksum SHA-256 sebelum field apa pun dipercaya.
+// Receiver hanya berubah setelah seluruh payload lolos validasi (termasuk
+// tidak adanya byte sisa), sehingga kegagalan dekode tidak meninggalkan
+// receiver terisi sebagian. Versi legacy (1) dibaca tanpa checksum tetapi
+// tetap ditolak bila terdapat byte sisa.
 func (c *DistributedCheckpoint) UnmarshalBinary(data []byte) error {
 	if c == nil {
 		return fmt.Errorf("%w: nil checkpoint", errs.ErrInvalidArgument)
@@ -120,102 +142,133 @@ func (c *DistributedCheckpoint) UnmarshalBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if version != DefaultDistributedCheckpointVersion {
-		return fmt.Errorf("%w: distributed checkpoint version %d, supported %d",
-			errs.ErrUnsupportedSerializationVersion, version, DefaultDistributedCheckpointVersion)
+	if version != legacyDistributedCheckpointVersion && version != DefaultDistributedCheckpointVersion {
+		return fmt.Errorf("%w: distributed checkpoint version %d, supported %d and %d",
+			errs.ErrUnsupportedSerializationVersion, version, legacyDistributedCheckpointVersion, DefaultDistributedCheckpointVersion)
 	}
-	c.Version = version
+
+	body := data
+	if version == DefaultDistributedCheckpointVersion {
+		if len(data) < sha256.Size {
+			return fmt.Errorf("%w: distributed checkpoint truncated", errs.ErrInvalidSerialization)
+		}
+		payload := data[:len(data)-sha256.Size]
+		trailer := data[len(data)-sha256.Size:]
+		sum := sha256.Sum256(payload)
+		if subtle.ConstantTimeCompare(sum[:], trailer) != 1 {
+			return fmt.Errorf("%w: distributed checkpoint checksum mismatch", errs.ErrInvalidSerialization)
+		}
+		body = payload
+	}
 
 	runIDLen := 0
-	for offset+runIDLen < len(data) && data[offset+runIDLen] != 0 {
+	for offset+runIDLen < len(body) && body[offset+runIDLen] != 0 {
 		runIDLen++
 	}
-	if offset+runIDLen >= len(data) {
+	if offset+runIDLen >= len(body) {
 		return fmt.Errorf("%w: truncated run ID", errs.ErrInvalidSerialization)
 	}
-	c.RunID = RunID(data[offset : offset+runIDLen])
+	runID := RunID(body[offset : offset+runIDLen])
 	offset += runIDLen + 1
 
-	c.Epoch, offset, err = readCheckpointU64(data, offset)
+	epoch, offset, err := readCheckpointU64(body, offset)
 	if err != nil {
 		return err
 	}
-	c.WorldSize, offset, err = readCheckpointU32(data, offset)
+	worldSize, offset, err := readCheckpointU32(body, offset)
 	if err != nil {
 		return err
 	}
-	c.Rank, offset, err = readCheckpointU32(data, offset)
+	rank, offset, err := readCheckpointU32(body, offset)
 	if err != nil {
 		return err
 	}
-	batch, offset, err := readCheckpointU64(data, offset)
+	batch, offset, err := readCheckpointU64(body, offset)
 	if err != nil {
 		return err
 	}
-	c.Batch = int64(batch)
-	timestamp, offset, err := readCheckpointU64(data, offset)
+	timestamp, offset, err := readCheckpointU64(body, offset)
 	if err != nil {
 		return err
 	}
-	c.Timestamp = time.Unix(0, int64(timestamp))
-	dtypeVal, offset, err := readCheckpointU32(data, offset)
+	dtypeVal, offset, err := readCheckpointU32(body, offset)
 	if err != nil {
 		return err
 	}
-	c.DType = dtype.DType(dtypeVal)
 
-	if c.WorldSize == 0 || c.Rank >= c.WorldSize {
+	if worldSize == 0 || rank >= worldSize {
 		return fmt.Errorf("%w: distributed checkpoint world size/rank tidak konsisten: world=%d rank=%d",
-			errs.ErrInvalidState, c.WorldSize, c.Rank)
+			errs.ErrInvalidState, worldSize, rank)
 	}
 
-	modelCount, offset, err := readCheckpointU32(data, offset)
+	modelCount, offset, err := readCheckpointU32(body, offset)
 	if err != nil {
 		return err
 	}
-	c.ModelParams, offset, err = readCheckpointFloats(data, offset, modelCount)
+	modelParams, offset, err := readCheckpointFloats(body, offset, modelCount)
 	if err != nil {
 		return fmt.Errorf("model params: %w", err)
 	}
 
-	optimizerCount, offset, err := readCheckpointU32(data, offset)
+	optimizerCount, offset, err := readCheckpointU32(body, offset)
 	if err != nil {
 		return err
 	}
-	c.OptimizerParams, offset, err = readCheckpointFloats(data, offset, optimizerCount)
+	optimizerParams, offset, err := readCheckpointFloats(body, offset, optimizerCount)
 	if err != nil {
 		return fmt.Errorf("optimizer params: %w", err)
 	}
 
-	metaCount, offset, err := readCheckpointU32(data, offset)
+	metaCount, offset, err := readCheckpointU32(body, offset)
 	if err != nil {
 		return err
 	}
-	c.Metadata = make(map[string]string, metaCount)
+	// Setiap entri minimal memuat dua panjang uint32; batasi alokasi
+	// sebelum mempercayai header metadata.
+	if uint64(metaCount) > uint64(len(body)-offset)/8 {
+		return fmt.Errorf("%w: metadata count %d inconsistent with payload size", errs.ErrInvalidSerialization, metaCount)
+	}
+	metadata := make(map[string]string, metaCount)
 	for i := uint32(0); i < metaCount; i++ {
-		keyLen, next, err := readCheckpointU32(data, offset)
+		keyLen, next, err := readCheckpointU32(body, offset)
 		if err != nil {
 			return fmt.Errorf("metadata key length: %w", err)
 		}
 		offset = next
-		key, next, err := readCheckpointBytes(data, offset, keyLen)
+		key, next, err := readCheckpointBytes(body, offset, keyLen)
 		if err != nil {
 			return fmt.Errorf("metadata key: %w", err)
 		}
 		offset = next
 
-		valueLen, next, err := readCheckpointU32(data, offset)
+		valueLen, next, err := readCheckpointU32(body, offset)
 		if err != nil {
 			return fmt.Errorf("metadata value length: %w", err)
 		}
 		offset = next
-		value, next, err := readCheckpointBytes(data, offset, valueLen)
+		value, next, err := readCheckpointBytes(body, offset, valueLen)
 		if err != nil {
 			return fmt.Errorf("metadata value: %w", err)
 		}
 		offset = next
-		c.Metadata[string(key)] = string(value)
+		metadata[string(key)] = string(value)
 	}
+
+	if offset != len(body) {
+		return fmt.Errorf("%w: distributed checkpoint has %d trailing bytes", errs.ErrInvalidSerialization, len(body)-offset)
+	}
+
+	c.Version = version
+	c.RunID = runID
+	c.Epoch = epoch
+	c.WorldSize = worldSize
+	c.Rank = rank
+	c.Batch = int64(batch)
+	c.Timestamp = time.Unix(0, int64(timestamp))
+	c.DType = dtype.DType(dtypeVal)
+	c.ModelParams = modelParams
+	c.OptimizerParams = optimizerParams
+	c.Metadata = metadata
 	return nil
 }
 
@@ -291,12 +344,30 @@ func (c *DistributedCheckpoint) Save(path string) error {
 		return fmt.Errorf("create checkpoint dir: %w", err)
 	}
 
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(dir, ".checkpoint-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create checkpoint tmp: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := func() {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		cleanup()
 		return fmt.Errorf("write checkpoint tmp: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("sync checkpoint tmp: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		cleanup()
+		return fmt.Errorf("close checkpoint tmp: %w", err)
 	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("rename checkpoint: %w", err)
 	}
 

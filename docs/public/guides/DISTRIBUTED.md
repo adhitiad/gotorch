@@ -11,7 +11,7 @@ Distributed computing is a core architectural capability, but local execution re
 - Transport: authenticated, bounded, deadline-aware communication.
 - Collective engine: Broadcast, AllReduce, Reduce, AllGather, ReduceScatter, and Barrier, implemented locally as the in-process `CollectiveEngine` and over the network as the public `NetworkCollectiveEngine`.
 - Placement: maps tensors, parameters, and work to ranks.
-- Distributed training: initially data parallel/DDP; later tensor/model/pipeline parallelism. `DDPTrainer` accepts any `CollectiveExecutor`, so the local or network-backed collective can be used interchangeably. `GradientSynchronizer` captures autograd gradients from `nn.Context`, runs `AllReduce`, applies optional averaging/post-scale, and writes the global gradients back before `optimizer.Step`. `NewDDPTrainerWithResources` provides the tape/context-per-step integration path for this synchronization.
+- Distributed training: initially data parallel/DDP; later tensor/model/pipeline parallelism. `DDPTrainer` accepts any `CollectiveExecutor`, so the local or network-backed collective can be used interchangeably. `GradientSynchronizer` captures autograd gradients from `nn.Context`, runs `AllReduce`, applies optional averaging/post-scale, and writes the global gradients back before `optimizer.Step`. `NewDDPTrainerWithResources` provides the tape/context-per-step integration path for this synchronization. Gradient weighting is explicit (`DDPConfig.GradientWeighting`): legacy world-average (sum/world-size × accumulation post-scale), or exact sample/token weighting (local gradients scaled by the window's sample/token count, summed, then normalized by the all-reduced total). Constructors verify the sampler and cross-check engine rank/world identity when the engine exposes it. Collective operations are fail-fast with no automatic retry (sequence safety); recovery is restart from checkpoint.
 - Checkpoint: captures model, optimizer, scheduler, RNG, and progress state as applicable.
 - Recovery: detects failure and applies documented restart/rejoin policy.
 
@@ -83,6 +83,8 @@ engine, err := distributed.NewNetworkCollectiveEngine(distributed.NetworkCollect
 - Bounds: `MaxGatherElements` limits both `Shard` and `Gather`. Exceeding it returns `ResourceLimitError`. Count arithmetic is checked before allocation, and `context.Context` cancellation is observed at safe boundaries.
 - Local fast path: no network call happens in this implementation. Multi-process transport of shards remains a separate integration concern.
 
+`NetworkedShardedState` is the networked counterpart built on the same `ShardRanges` mapping: `AllGather` reconstructs the full vector with zero-padding (collectives require equal sizes), `ReduceScatterGrads` returns this rank's summed gradient shard, and `SaveCheckpoint`/`LoadShardCheckpoint` persist the local shard through `CheckpointManager.SaveWithManifest`/`LoadForResume` and reject layout/identity mismatches before any collective runs. This is sharded-state execution with bounded gathers — it is not a full FSDP trainer (no automatic per-forward parameter all-gather exists in the trainer layer), and state vectors are float32.
+
 Recovery limits are intentionally narrow and are exposed by `ShardRecoveryLimits`: elastic world resize, missing-shard recovery, and replication are not supported. Resume requires the same world size, rank, layout, and membership epoch; losing any shard requires a complete checkpoint and a full restart. A gather temporarily materialises the full state in memory, bounded by `MaxGatheredElements`.
 
 ## Checkpoint, recovery, and rescheduling
@@ -96,10 +98,14 @@ Recovery limits are intentionally narrow and are exposed by `ShardRecoveryLimits
 
 ## Multi-process testing
 
-Three integration tests launch real OS processes on one machine and communicate over TCP loopback:
+Integration tests launch real OS processes on one machine and communicate over TCP loopback:
 
 - `TestMultiProcessNetworkCollectives` verifies all six public collective operations (`Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, `Barrier`) through the real `NetworkCollectiveEngine` and TCP transport, for two and three worker processes, including chunked payload delivery and expected reduction order.
 - `TestMultiProcessDDPWithNetworkEngine` runs a two-worker data-parallel training loop through `DDPTrainer` wired to the `NetworkCollectiveEngine`, covering parameter broadcast and gradient all-reduce through the network transport.
+- `TestMultiProcessDDPWeightedConvergence` trains through the full `DDPTrainer.Train` path (resources variant) with exact sample weighting over uneven shards (7 samples, world 2) and checks both ranks converge to the same parameters.
+- `TestMultiProcessDDPWeightedTLS` runs the same weighted training over mutually authenticated TLS transport (`TLSPolicyRequired` with generated CA/certs).
+- `TestMultiProcessDDPWeightedWorkerDisconnect` kills one worker after the start barrier and checks the survivor fails bounded (collective timeout) instead of hanging.
+- `TestMultiProcessShardedStateRoundTrip` exercises networked sharded state across two OS processes: uneven-shard all-gather reconstruction, reduce-scatter gradient sums, per-rank manifest checkpoint save/load, and re-gather equality after reload.
 - `TestMultiProcessDDPNetworkTransport` trains a two-worker DDP example over TCP and checks that both workers converge.
 - `TestMultiProcessAllReduceOnOneMachine` verifies N-way all-reduce for two and three worker processes, including payload validation and sequence ordering.
 
@@ -156,7 +162,7 @@ All machines must be able to reach each other's `listen` address. The harness ha
 
 ## Measured single-host overhead
 
-The following samples were collected on Windows AMD64 with an AMD Ryzen 5 5600G, Go 1.27.4, TCP over `127.0.0.1`, `-benchtime=300ms`, five samples per case, and median values. Run the same commands on the target host before using these numbers for capacity planning:
+The following samples were collected on 2026-12-06 on Windows AMD64 with an AMD Ryzen 5 5600G, Go 1.27.4, TCP over `127.0.0.1`, `-benchtime=300ms`, five samples per case, and median values. Run the same commands on the target host before using these numbers for capacity planning:
 
 ```bash
 go test ./src/distributed -run '^$' -bench 'BenchmarkTCPTransportRoundTrip|BenchmarkTCPTransportAllReduceTwoWorkers' -benchmem -benchtime=300ms -count=5
@@ -167,10 +173,10 @@ go test ./src/distributed -run '^$' -bench 'BenchmarkDistributedCheckpointSave|B
 
 | Workload | Payload | Median | B/op | allocs/op |
 |---|---|---:|---:|---:|
-| TCP round trip | 64 B | 25.5 µs | 484 | 10 |
-| TCP round trip | 4 KiB | 25.2 µs | 14.0 KiB | 10 |
-| TCP round trip | 256 KiB | 370.2 µs | 803.7 KiB | 12 |
-| Two-worker all-reduce | 1024 float64 (8 KiB each direction) | 63.9 µs | 54.6 KiB | 20 |
+| TCP round trip | 64 B | 34.5 µs | 609 B | 10 |
+| TCP round trip | 4 KiB | 45.9 µs | 18.4 KiB | 10 |
+| TCP round trip | 256 KiB | 333.6 µs | 1.02 MiB | 12 |
+| Two-worker all-reduce | 1024 float64 (8 KiB each direction) | 111.2 µs | 71.9 KiB | 20 |
 
 The round-trip benchmark measures one `Send` plus one `Recv` on loopback, so it includes framing, allocation, and goroutine handoff. The all-reduce benchmark sends one gradient-shaped payload in each direction and is the synchronization cost used by the scaling measurement. `B/op` is heap allocation per operation from `-benchmem`, not process peak RSS.
 
@@ -178,11 +184,11 @@ The round-trip benchmark measures one `Send` plus one `Recv` on loopback, so it 
 
 | Workload | Parameters | Median | B/op |
 |---|---|---:|---:|
-| Atomic checkpoint save | 1,000 | 0.73 ms | 13.0 KiB |
-| Atomic checkpoint save | 100,000 | 1.80 ms | 1.09 MiB |
-| Checkpoint load | 1,000 | 0.090 ms | 17.4 KiB |
-| Checkpoint load | 100,000 | 0.94 ms | 1.49 MiB |
-| Recover dead worker checkpoint | 10,000 | 0.28 ms | 182 KiB |
+| Atomic checkpoint save | 1,000 | 2.00 ms | 13.2 KiB |
+| Atomic checkpoint save | 100,000 | 4.59 ms | 1.09 MiB |
+| Checkpoint load | 1,000 | 0.108 ms | 17.4 KiB |
+| Checkpoint load | 100,000 | 1.68 ms | 1.49 MiB |
+| Recover dead worker checkpoint | 10,000 | 0.358 ms | 182 KiB |
 
 `TestWorkerFailureDetectionLatency` configures an 80 ms heartbeat timeout and polls every 2 ms. The observed detection latency was about 81.6 ms, which is the timeout plus one poll interval. Detection is caller-driven by `CheckStale`; it is not a real-time guarantee.
 
@@ -192,15 +198,15 @@ The measurement uses a fixed total compute workload, eight steps, a 1024-element
 
 | Workers | Slowest worker elapsed | Sync time | Efficiency |
 |---:|---:|---:|---:|
-| 1 | 804.1 ms | 0 | 1.0000 |
-| 2 | 404.1 ms | 1.6 ms | 0.9949 |
-| 4 | 203.2 ms | 3.0 ms | 0.9892 |
+| 1 | 805.2 ms | 0 | 1.0000 |
+| 2 | 404.4 ms | 4.0 ms | 0.9954 |
+| 4 | 204.8 ms | 2.5 ms | 0.9830 |
 
 Efficiency is `T1 / (N * TN)`, where `T1` is the single-worker elapsed time and `TN` is the slowest worker elapsed time for `N` workers. Sync time and efficiency vary with host load; treat these values as samples, not bounds. These samples show that loopback TCP synchronization is a small fraction of the measured workload on this host. They do not measure cross-machine latency, packet loss, bandwidth limits, or heterogeneous hardware.
 
 ## Observability and failure handling
 
-`WorkerManager` exposes `HealthSnapshot` and optional structured `Logger`/`Metrics`. `Event` carries component, level, run/worker/rank/epoch/sequence, and error fields for log correlation. `MessageDedupe` provides receiver-side duplicate suppression for at-least-once delivery. `CheckStale` marks workers failed after heartbeat timeout; `TaskAssigner.RescheduleFailedWorker` and checkpoint recovery provide rescheduling/restart primitives. Network partition is surfaced as degraded/unhealthy health; automatic quorum reconfiguration and exactly-once delivery are not implemented.
+`WorkerManager` exposes `HealthSnapshot` and optional structured `Logger`/`Metrics`. `Event` carries component, level, run/worker/rank/epoch/sequence, and error fields for log correlation. `HeartbeatSupervisor` runs one bounded goroutine that periodically calls `CheckStale` (the timeout policy remains `ResourceLimits.HeartbeatTimeout`, the single source of truth); detection marks workers `Failed` and emits events but never restarts them — recovery is the coordinator's job via checkpoint restart or re-registration. `MessageDedupe` is wired into `NetworkCollectiveEngine` intake: duplicate (sender, sequence, op, kind, chunk) deliveries from the at-least-once transport are dropped before sequence processing, while stale or out-of-window sequences still fail the engine. Collectives are fail-fast with no automatic retry (sequence safety); the local `RetryExecutor`/`RetryBudget`/`IdempotencyStore` primitives apply to idempotent coordinator operations, not collective replay. A failed worker may rejoin only with its identical identity (including rank) via `Register`; `RemoveWorker` deletes terminal members and frees their ID and rank. Coordinator restart is re-registration into a fresh `Membership`/`WorkerManager` under the same `WorldID`. Checkpoint recovery composes deterministically: `LoadAllShards` loads every rank's shard with cross-rank manifest consistency enforced, then `ShardedStateManager.Restore` and `Gather` rebuild the global state — bounded by the manifest limits, and a corrupt latest checkpoint fails the whole load explicitly. Elastic world-size changes remain unsupported: resume requires the same world size, rank, layout, and membership epoch. Network partition is surfaced as degraded/unhealthy health and bounded collective timeouts; automatic quorum reconfiguration and exactly-once delivery are not implemented.
 
 ## Limits and support boundaries
 
@@ -208,7 +214,23 @@ Efficiency is `T1 / (N * TN)`, where `T1` is the single-worker elapsed time and 
 - **Transport:** `TCPTransport` provides framed TCP with optional mTLS. Secure network endpoints require `TLSPolicyRequired`, certificate/key pair, CA bundle, and `tls.RequireAndVerifyClientCert`; `AllowInsecure` is local-test only. Delivery is at-least-once at the transport boundary; duplicate suppression must be handled by sequence/idempotency (`MessageDedupe`, collective sequence checks).
 - **Collectives:** `Broadcast`, `AllReduce`, `Reduce`, `AllGather`, `ReduceScatter`, `Barrier` are implemented for local and network engines. Reduction correctness is validated on loopback/local process tests; multi-machine evidence is opt-in and not part of default CI.
 - **Workload/size:** payloads are bounded by `ResourceLimits` (message/tensor/queue/timeout). Large payloads are chunked by `NetworkCollectiveEngine`, but memory/throughput limits depend on host RAM, NIC, and configured limits. `DDPTrainerWithResources` is the supported autograd gradient-sync path for data parallel training.
-- **Recovery:** checkpoint manifests and `RecoverForRank`/`RescheduleFailedWorker` are primitives. Full deterministic restart across failed multi-host processes requires external orchestration and has not been demonstrated in CI.
+- **Recovery:** checkpoint manifests and `RecoverForRank`/`RescheduleFailedWorker` are primitives. Deterministic restart on one host from a shared checkpoint directory is test-covered (cross-rank shard reload + re-gather equality; a corrupt latest checkpoint fails the whole load). Full deterministic restart across failed multi-host processes requires external orchestration and has not been demonstrated in CI.
+
+## Support and evidence matrix
+
+Each row names its process/topology model and the evidence that backs it. "Loopback" means multiple OS processes on one host over `127.0.0.1`; it is not multi-host evidence.
+
+| Capability | Process/topology model | Correctness evidence | Performance evidence | Status / boundary |
+|---|---|---|---|---|
+| In-process collectives | Single process, network-free | `src/distributed` collective unit tests | No network cost by construction; no throughput claim made | Supported |
+| Network collectives over TCP | Loopback, 2–3 processes | `TestMultiProcessNetworkCollectives`, `TestMultiProcessAllReduceOnOneMachine` | TCP round-trip and two-worker all-reduce benchmarks (Measured single-host overhead) | Supported single-host; multi-host unproven |
+| DDP training (weighted/world-average) | Loopback processes | `TestMultiProcessDDPWeightedConvergence`, worker-disconnect test | Strong-scaling measurement (loopback sync fraction) | Supported single-host; fail-fast, no collective retry |
+| DDP over mutual TLS | Loopback processes | `TestMultiProcessDDPWeightedTLS` | No separate TLS throughput number; steady-state collectives reuse the TCP path | Supported where certificates are configured |
+| Networked sharded state | In-process loop + loopback 2-process | `TestNetworkedShardedState*`, `TestMultiProcessShardedStateRoundTrip` | Checkpoint save/load benchmarks | Substrate only — not an FSDP trainer; float32 state vectors |
+| Tensor/pipeline/expert parallelism | — | Design only (`TASK_7_PARALLELISM_DESIGN.md`, internal planning) | None | Designed, not implemented |
+| Multi-host deployment | Opt-in harness (`TestMultiMachineAllReduce`) | None in CI | None | Unsupported claim until a multi-machine run passes |
+| Checkpoint recovery / fault tolerance | Loopback + in-process | Fault-tolerance tests, `LoadAllShards` cross-rank recovery | Checkpoint load/recover benchmarks | Bounded fail-fast + checkpoint restart; no elastic resize |
+| Single-process recipes and checkpoint/resume | Single process | Recipe determinism and resume-equivalence tests | `src/training` benchmarks (samples/s, tokens/s, checkpoint save/load); run on the target host | Supported; numbers are environment-specific |
 
 ## Security
 

@@ -125,3 +125,43 @@ func (s *MetricSet) Len() int {
 	defer s.mu.Unlock()
 	return len(s.metrics)
 }
+
+// GradientNormMetric melacak norma gradien global terakhir.
+type GradientNormMetric struct {
+	mu    sync.Mutex
+	value float64
+}
+
+// NewGradientNormMetric membentuk GradientNormMetric baru.
+func NewGradientNormMetric() *GradientNormMetric {
+	return &GradientNormMetric{}
+}
+
+// Name implements Metric.
+func (m *GradientNormMetric) Name() string { return "grad_norm" }
+
+// Value implements Metric.
+func (m *GradientNormMetric) Value() float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.value
+}
+
+// Update implements Metric (digunakan melalui SetValue secara langsung).
+func (m *GradientNormMetric) Update(loss float64, batchSize int) {
+	// Tidak ada yang dilakukan; gunakan SetValue.
+}
+
+// SetValue menetukan norma gradien.
+func (m *GradientNormMetric) SetValue(v float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.value = v
+}
+
+// Reset implements Metric.
+func (m *GradientNormMetric) Reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.value = 0
+}

@@ -6,9 +6,11 @@ import (
 	"math/rand"
 	"os"
 
+	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
 	"github.com/adhitiad/gotorch/src/optim"
+	"github.com/adhitiad/gotorch/src/rng"
 )
 
 // ResumeResult adalah hasil dari operasi resume: checkpoint yang dimuat,
@@ -107,18 +109,38 @@ func (r *ResumeResult) RestoreOptimizer(optimizer optim.Optimizer, parameters []
 	return optimizer.UnmarshalState(parameters, r.Checkpoint.Optimizer)
 }
 
-// RestoreRNGState merekonstruksi state RNG dari seed dan jumlah pemanggilan.
+// RestoreRNGState merekonstruksi *rand.Rand dari seed dan jumlah
+// pemanggilan Int63. Kontrak hitungannya adalah panggilan Int63 primitif:
+// konsumsi melalui metode *rand.Rand lain (Intn, Float64, Shuffle) tidak
+// dihitung satu-per-panggilan-primitif yang sama, sehingga jalur ini hanya
+// eksak bila seluruh konsumsi sebelumnya lewat Int63. Untuk resume yang
+// eksak tanpa syarat, gunakan RestoreRNG (rng.Generator).
 func (r *ResumeResult) RestoreRNGState() *rand.Rand {
 	if r == nil || r.Checkpoint == nil {
 		return rand.New(rand.NewSource(42))
 	}
 	src := rand.NewSource(r.Checkpoint.RNGSeed)
 	// Fast-forward ke posisi yang sesuai dengan jumlah pemanggilan RNG.
-	rng := rand.New(src)
+	restored := rand.New(src)
 	for i := int64(0); i < r.Checkpoint.RNGDrawCount; i++ {
-		rng.Int63()
+		restored.Int63()
 	}
-	return rng
+	return restored
+}
+
+// RestoreRNG merekonstruksi rng.Generator dari seed dan jumlah draw
+// primitif checkpoint. Karena setiap metode Generator dibangun dari satu
+// primitif Uint64 yang terhitung, aliran yang dihasilkan identik dengan
+// aliran sebelum checkpoint untuk campuran metode apa pun.
+func (r *ResumeResult) RestoreRNG() *rng.Generator {
+	if r == nil || r.Checkpoint == nil {
+		return rng.New(42)
+	}
+	draws := r.Checkpoint.RNGDrawCount
+	if draws < 0 {
+		draws = 0
+	}
+	return rng.FromState(rng.State{Seed: r.Checkpoint.RNGSeed, DrawCount: uint64(draws)})
 }
 
 // RestoreSchedulerState mengembalikan langkah dan learning rate scheduler.
@@ -127,6 +149,56 @@ func (r *ResumeResult) RestoreSchedulerState() (step int64, lr float64) {
 		return 0, 0
 	}
 	return r.Checkpoint.SchedulerStep, r.Checkpoint.SchedulerLR
+}
+
+// RestoreScheduler memulihkan scheduler dari checkpoint. Bila state penuh
+// (format v3) tersedia, scheduler harus mengimplementasikan
+// optim.StatefulScheduler. Tanpa state penuh, checkpoint lama (v1/v2)
+// dipulihkan secara best-effort dari skalar langkah+LR yang terekam, juga
+// melalui StatefulScheduler. Bila checkpoint tidak merekam informasi
+// scheduler sama sekali, RestoreScheduler tidak melakukan apa pun.
+func (r *ResumeResult) RestoreScheduler(scheduler optim.Scheduler) error {
+	if r == nil || r.Checkpoint == nil {
+		return errs.ErrInvalidArgument
+	}
+	if scheduler == nil {
+		return fmt.Errorf("%w: nil scheduler", errs.ErrInvalidArgument)
+	}
+	checkpoint := r.Checkpoint
+	if len(checkpoint.SchedulerState) == 0 && checkpoint.SchedulerStep == 0 && checkpoint.SchedulerLR == 0 {
+		return nil
+	}
+	stateful, ok := scheduler.(optim.StatefulScheduler)
+	if !ok {
+		return fmt.Errorf("%w: scheduler does not implement optim.StatefulScheduler", errs.ErrUnsupportedOperation)
+	}
+	if len(checkpoint.SchedulerState) > 0 {
+		return stateful.UnmarshalState(checkpoint.SchedulerState)
+	}
+	encoded, err := optim.EncodeSchedulerState(optim.SchedulerState{
+		Step:                checkpoint.SchedulerStep,
+		CurrentLearningRate: checkpoint.SchedulerLR,
+	})
+	if err != nil {
+		return err
+	}
+	return stateful.UnmarshalState(encoded)
+}
+
+// RestoreSampler memulihkan sampler dari state yang terekam di checkpoint.
+// Checkpoint tanpa state sampler (misalnya format lama) ditolak secara
+// eksplisit agar resume tidak diam-diam memakai urutan yang salah.
+func (r *ResumeResult) RestoreSampler(sampler data.StatefulSampler) error {
+	if r == nil || r.Checkpoint == nil {
+		return errs.ErrInvalidArgument
+	}
+	if sampler == nil {
+		return fmt.Errorf("%w: nil sampler", errs.ErrInvalidArgument)
+	}
+	if len(r.Checkpoint.SamplerState) == 0 {
+		return fmt.Errorf("%w: checkpoint has no sampler state", errs.ErrUnsupportedOperation)
+	}
+	return sampler.UnmarshalState(r.Checkpoint.SamplerState)
 }
 
 // Validate memeriksa konsistensi checkpoint: model tidak nil, epoch/step
@@ -146,6 +218,30 @@ func (c *Checkpoint) Validate() error {
 	}
 	if c.LearningRate <= 0 {
 		return fmt.Errorf("%w: learning rate must be positive, got %g", errs.ErrInvalidArgument, c.LearningRate)
+	}
+	if c.Version != 0 && (c.Version < minCheckpointVersion || c.Version > checkpointVersion) {
+		return fmt.Errorf("%w: checkpoint version %d, supported %d..%d", errs.ErrUnsupportedSerializationVersion, c.Version, minCheckpointVersion, checkpointVersion)
+	}
+	if c.RNGDrawCount < 0 {
+		return fmt.Errorf("%w: rng draw count must be non-negative, got %d", errs.ErrInvalidArgument, c.RNGDrawCount)
+	}
+	if c.SchedulerStep < 0 {
+		return fmt.Errorf("%w: scheduler step must be non-negative, got %d", errs.ErrInvalidArgument, c.SchedulerStep)
+	}
+	if len(c.SchedulerState) > maxSchedulerStateBytes {
+		return fmt.Errorf("%w: scheduler state %d bytes exceeds %d", errs.ErrInvalidArgument, len(c.SchedulerState), maxSchedulerStateBytes)
+	}
+	if len(c.SamplerState) > maxSamplerStateBytes {
+		return fmt.Errorf("%w: sampler state %d bytes exceeds %d", errs.ErrInvalidArgument, len(c.SamplerState), maxSamplerStateBytes)
+	}
+	if uint64(len(c.RunID)) > maxCheckpointRunIDBytes {
+		return fmt.Errorf("%w: run id %d bytes exceeds %d", errs.ErrInvalidArgument, len(c.RunID), maxCheckpointRunIDBytes)
+	}
+	if c.WorldSize == 0 && c.Rank != 0 {
+		return fmt.Errorf("%w: rank must be 0 for a single-process checkpoint, got %d", errs.ErrInvalidArgument, c.Rank)
+	}
+	if c.WorldSize > 0 && c.Rank >= c.WorldSize {
+		return fmt.Errorf("%w: rank %d out of range for world size %d", errs.ErrInvalidArgument, c.Rank, c.WorldSize)
 	}
 	if c.RNGSeed == 0 && c.RNGDrawCount == 0 {
 		// Seed 0 adalah valid tetapi tidak ideal untuk reproduktivitas.
@@ -173,13 +269,21 @@ func CleanPartialCheckpoint(path string) error {
 }
 
 // SaveResumePoint menyimpan checkpoint sebagai titik resume. Ini adalah
-// wrapper di sekitar Checkpoint.Save untuk operasi resume.
-func SaveResumePoint(path string, epoch, step int64, learningRate float64, rngSeed, rngDrawCount, schedulerStep int64, schedulerLR float64, model *nn.StateDict, optimizer []byte, metadata map[string]string) error {
+// wrapper di sekitar Checkpoint.Save untuk operasi resume. Opsi diterapkan
+// sebelum penyimpanan; opsi yang gagal membatalkan penyimpanan.
+func SaveResumePoint(path string, epoch, step int64, learningRate float64, rngSeed, rngDrawCount, schedulerStep int64, schedulerLR float64, model *nn.StateDict, optimizer []byte, metadata map[string]string, opts ...CheckpointOption) error {
 	cp := NewCheckpoint(epoch, step, learningRate, rngSeed, model)
 	cp.RNGDrawCount = rngDrawCount
 	cp.SchedulerStep = schedulerStep
 	cp.SchedulerLR = schedulerLR
 	cp.Optimizer = optimizer
 	cp.Metadata = metadata
+	for _, opt := range opts {
+		if opt != nil {
+			if err := opt(cp); err != nil {
+				return err
+			}
+		}
+	}
 	return cp.Save(path)
 }

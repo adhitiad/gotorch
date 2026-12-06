@@ -154,7 +154,27 @@ func (w *WorkerManager) Register(identity Identity) error {
 		}
 	}
 
-	if _, exists := w.members[WorkerID(identity.WorkerID)]; exists {
+	if existing, exists := w.members[WorkerID(identity.WorkerID)]; exists {
+		// Rejoin: worker yang restart dengan identitas yang sama persis
+		// (termasuk rank) boleh mendaftar ulang setelah mencapai status
+		// terminal (Left/Failed). Tanpa pencocokan rank, pendaftaran ulang
+		// ditolak agar satu rank tidak berpindah pemilik diam-diam.
+		if existing.State == MemberStateLeft || existing.State == MemberStateFailed {
+			if existing.Rank != identity.Rank {
+				return fmt.Errorf("%w: rejoining worker %q must keep rank %d", errs.ErrInvalidDistributedID, identity.WorkerID, existing.Rank)
+			}
+			now := time.Now()
+			member := &Member{
+				Identity: identity,
+				State:    MemberStateRegistered,
+				JoinedAt: now,
+				LastSeen: now,
+			}
+			w.members[WorkerID(identity.WorkerID)] = member
+			w.byRank[identity.Rank] = member
+			w.version++
+			return nil
+		}
 		return fmt.Errorf("%w: worker %q already registered", errs.ErrInvalidDistributedID, identity.WorkerID)
 	}
 	if _, exists := w.byRank[identity.Rank]; exists {
@@ -257,6 +277,29 @@ func (w *WorkerManager) Leave(workerID WorkerID) error {
 	return nil
 }
 
+// RemoveWorker menghapus member terminal (Left/Failed) dari registry,
+// membebaskan worker ID dan rank-nya untuk dipakai ulang. Member
+// non-terminal tidak dapat dihapus agar cleanup tidak membuang worker
+// yang masih hidup.
+func (w *WorkerManager) RemoveWorker(workerID WorkerID) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	member, ok := w.members[workerID]
+	if !ok {
+		return fmt.Errorf("%w: worker %q not found", errs.ErrInvalidDistributedID, workerID)
+	}
+	if member.State != MemberStateLeft && member.State != MemberStateFailed {
+		return fmt.Errorf("%w: cannot remove worker %q in state %s", errs.ErrInvalidState, workerID, member.State)
+	}
+	delete(w.members, workerID)
+	if occupant, taken := w.byRank[member.Rank]; taken && occupant == member {
+		delete(w.byRank, member.Rank)
+	}
+	w.version++
+	return nil
+}
+
 // Fail menandai worker sebagai gagal.
 func (w *WorkerManager) Fail(workerID WorkerID) error {
 	w.mu.Lock()
@@ -271,18 +314,31 @@ func (w *WorkerManager) Fail(workerID WorkerID) error {
 	return nil
 }
 
-// Member mengembalikan member dengan worker ID tertentu, atau nil jika tidak ditemukan.
+// Member mengembalikan salinan member dengan worker ID tertentu, atau nil
+// jika tidak ditemukan. Salinan aman dibaca pemanggil setelah lock dilepas;
+// mutasi lewat salinan tidak mengubah state internal.
 func (w *WorkerManager) Member(workerID WorkerID) *Member {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return w.members[workerID]
+	member := w.members[workerID]
+	if member == nil {
+		return nil
+	}
+	memberCopy := *member
+	return &memberCopy
 }
 
-// MemberByRank mengembalikan member dengan rank tertentu, atau nil jika tidak ditemukan.
+// MemberByRank mengembalikan salinan member dengan rank tertentu, atau nil
+// jika tidak ditemukan. Lihat Member untuk semantik salinan.
 func (w *WorkerManager) MemberByRank(rank uint32) *Member {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
-	return w.byRank[rank]
+	member := w.byRank[rank]
+	if member == nil {
+		return nil
+	}
+	memberCopy := *member
+	return &memberCopy
 }
 
 // Members mengembalikan salinan semua member diurutkan menurut rank.
@@ -292,7 +348,8 @@ func (w *WorkerManager) Members() []*Member {
 
 	result := make([]*Member, 0, len(w.members))
 	for _, member := range w.members {
-		result = append(result, member)
+		memberCopy := *member
+		result = append(result, &memberCopy)
 	}
 	for i := 0; i < len(result); i++ {
 		for j := i + 1; j < len(result); j++ {

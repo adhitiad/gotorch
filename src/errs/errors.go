@@ -19,6 +19,8 @@ var (
 	ErrInvalidSerialization            = errors.New("gotorch: invalid tensor serialization")
 	ErrUnsupportedSerializationVersion = errors.New("gotorch: unsupported tensor serialization version")
 	ErrNoGradient                      = errors.New("gotorch: gradient is not available")
+	ErrNonFiniteGradient               = errors.New("gotorch: non-finite gradient")
+	ErrEarlyStopping                   = errors.New("gotorch: early stopping")
 	ErrGradientShapeMismatch           = errors.New("gotorch: gradient shape or dtype mismatch")
 	ErrOperationAlreadyRegistered      = errors.New("gotorch: autograd operation already registered")
 	ErrGraphCycle                      = errors.New("gotorch: graph contains a cycle")

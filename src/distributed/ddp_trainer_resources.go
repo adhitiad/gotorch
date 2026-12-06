@@ -62,12 +62,16 @@ func NewDDPTrainerWithResources(
 		callback = training.CallbackFunc(func(context.Context, string, ...any) error { return nil })
 	}
 
+	if err := validateDDPIdentity(dist, engine); err != nil {
+		return nil, err
+	}
 	worldSize := uint32(dist.WorldSize)
-	gradSync, err := NewGradientSynchronizer(engine, worldSize, GradientSyncConfig{
-		Averaging:             config.Averaging,
-		AllowMissingGradients: true,
-		PostScale:             1 / float64(config.GradientAccumulationSteps),
-	})
+	gradSync, err := NewGradientSynchronizer(engine, worldSize, config.synchronizerConfig())
+	if err != nil {
+		return nil, err
+	}
+
+	scaler, err := training.NewLossScaler(config.LossScale, config.LossScaleGrowthInterval)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +90,8 @@ func NewDDPTrainerWithResources(
 		worldSize:     worldSize,
 		engine:        engine,
 		gradSync:      gradSync,
+		scaler:        scaler,
+		clipper:       training.NewGradientClipper(config.GradientClipNorm),
 	}, nil
 }
 

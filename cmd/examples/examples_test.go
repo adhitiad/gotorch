@@ -30,6 +30,19 @@ func TestExampleOutputs(t *testing.T) {
 				"stage=4 restored_weight=2.0056 restored_bias=0.9881\n",
 		},
 		{
+			name: "mlp",
+			args: []string{"mlp"},
+			want: "stage=1 epochs=12 first_loss=545.1608 final_loss=2.9413\n" +
+				"stage=2 eval_loss=0.7842 decreased=true\n" +
+				"stage=3 resumed=true restored_eval_loss=0.7842\n",
+		},
+		{
+			name: "transformer",
+			args: []string{"transformer"},
+			want: "stage=1 epochs=4 first_loss=3.7450 final_loss=0.2880\n" +
+				"stage=2 eval_loss=0.1771\n",
+		},
+		{
 			name: "distributed",
 			args: []string{"distributed"},
 			want: "stage=1 run=example-run worker=worker-0 rank=0 world=2 added=true members=2 version=2\n" +

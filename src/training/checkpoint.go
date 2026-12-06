@@ -3,12 +3,11 @@
 package training
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"math"
-	"os"
-	"path/filepath"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
@@ -19,8 +18,17 @@ var checkpointMagic = [8]byte{'G', 'O', 'T', 'C', 'K', 'P', 'T', '0'}
 
 // checkpointVersion adalah versi format checkpoint saat ini. Setiap perubahan
 // yang tidak kompatibel mundur harus meningkatkan versi ini dan menambahkan
-// logika migrasi di UnmarshalBinary.
-const checkpointVersion uint32 = 2
+// logika migrasi di UnmarshalBinary. Versi 1 adalah layout asli (tanpa field
+// RNG draw/scheduler); versi 2 menambah skalar tersebut; versi 3 menambah
+// state scheduler/sampler, identitas terdistribusi, dan trailer checksum
+// SHA-256. MarshalBinary menulis layout sesuai Version struct (0 berarti
+// versi saat ini), sehingga versi tidak dikenal tetap termarshal dan
+// ditolak oleh UnmarshalBinary.
+const checkpointVersion uint32 = 3
+
+// minCheckpointVersion adalah versi format checkpoint terlama yang masih
+// dapat dibaca.
+const minCheckpointVersion uint32 = 1
 
 // maxCheckpointEntryBytes membatasi ukuran satu entri metadata untuk
 // mencegah alokasi berlebihan dari file yang bermusuhan.
@@ -29,9 +37,18 @@ const maxCheckpointEntryBytes = 1 << 30
 // maxCheckpointFileBytes membatasi ukuran file checkpoint yang dibaca dari disk.
 const maxCheckpointFileBytes int64 = 256 << 20
 
-// Checkpoint adalah snapshot lengkap dari 상태 pelatihan: bobot model,
-// status optimizer, status scheduler, progres pelatihan (epoch/step),
-// learning rate, seed RNG, dan jumlah pemanggilan RNG untuk reproduksi state.
+// Batas ukuran field-format v3. State scheduler/sampler bawaan berukuran
+// kecil; batas ini hanya pagar terhadap file bermusuhan.
+const (
+	maxSchedulerStateBytes  = 16 << 20
+	maxSamplerStateBytes    = 16 << 20
+	maxCheckpointRunIDBytes = 256
+)
+
+// Checkpoint adalah snapshot lengkap dari status pelatihan: bobot model,
+// status optimizer, status scheduler (skalar dan, pada format v3, state
+// terenkode), progres pelatihan (epoch/step), learning rate, seed RNG, dan
+// jumlah draw RNG untuk reproduksi state secara persis.
 type Checkpoint struct {
 	// Versi format checkpoint.
 	Version uint32
@@ -43,16 +60,32 @@ type Checkpoint struct {
 	LearningRate float64
 	// Seed RNG untuk reproduktivitas pelatihan.
 	RNGSeed int64
-	// Jumlah pemanggilan RNG sejak seeding (untuk merekonstruksi state RNG).
+	// RNGDrawCount adalah jumlah draw primitif RNG sejak seeding, dengan
+	// semantik paket rng.Generator: setiap panggilan Uint64 dihitung satu
+	// dan seluruh metode turunannya dibangun dari primitif itu, sehingga
+	// fast-forward sejumlah ini mereproduksi aliran secara persis.
 	RNGDrawCount int64
-	// Langkah scheduler (learning rate scheduler) saat checkpoint disimpan.
+	// SchedulerStep adalah langkah scheduler saat checkpoint disimpan
+	// (skalar kompatibilitas; state penuh ada di SchedulerState pada v3).
 	SchedulerStep int64
-	// Learning rate scheduler saat checkpoint disimpan.
+	// SchedulerLR adalah learning rate scheduler saat checkpoint disimpan.
 	SchedulerLR float64
 	// Model menyimpan salinan parameter dan buffer model.
 	Model *nn.StateDict
 	// Optimizer menyimpan status optimizer yang di-encode (hasil MarshalState).
 	Optimizer []byte
+	// SchedulerState adalah state scheduler terenkode
+	// (optim.StatefulScheduler.MarshalState). Kosong pada checkpoint v1/v2.
+	SchedulerState []byte
+	// SamplerState adalah state sampler terenkode
+	// (data.StatefulSampler.MarshalState). Kosong berarti tidak direkam.
+	SamplerState []byte
+	// RunID adalah identitas run terdistribusi. Kosong berarti proses tunggal.
+	RunID string
+	// Rank adalah rank worker dalam world. Hanya bermakna bila WorldSize > 0.
+	Rank uint32
+	// WorldSize adalah jumlah worker dalam world; 0 berarti proses tunggal.
+	WorldSize uint32
 	// Metadata adalah pasangan kunci-nilai opsional untuk catatan pelatihan.
 	Metadata map[string]string
 }
@@ -70,11 +103,21 @@ func NewCheckpoint(epoch, step int64, learningRate float64, rngSeed int64, model
 	}
 }
 
-// MarshalBinary menyandikan checkpoint menjadi format biner yang stabil.
-// Format: magic(8) + version(4) + epoch(8) + step(8) + learningRate(8) +
-// rngSeed(8) + rngDrawCount(8) + schedulerStep(8) + schedulerLR(8) +
-// metadataCount(4) + metadata entries + modelLen(8) + model +
-// optimizerLen(8) + optimizer.
+// MarshalBinary menyandikan checkpoint menjadi format biner yang stabil
+// sesuai Version struct (0 berarti format saat ini, checkpointVersion):
+//
+//	magic(8) + version(4) + epoch(8) + step(8) + learningRate(8) + rngSeed(8)
+//	+ [v2+] rngDrawCount(8) + schedulerStep(8) + schedulerLR(8)
+//	+ metadataCount(4) + metadata entries
+//	+ modelLen(8) + model + optimizerLen(8) + optimizer
+//	+ [v3] schedulerStateLen(8) + schedulerState
+//	+ [v3] samplerStateLen(8) + samplerState
+//	+ [v3] runIDLen(4) + runID + rank(4) + worldSize(4)
+//	+ [v3] sha256(seluruh byte sebelumnya)
+//
+// Field v3 hanya ditulis pada versi saat ini; menulis versi lama secara
+// eksplisit mempertahankan kompatibilitas fixture lama. Versi yang lebih
+// baru dari yang didukung tetap termarshal agar dapat ditolak pembaca.
 func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if c == nil {
 		return nil, errs.ErrInvalidArgument
@@ -82,6 +125,12 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if c.Model == nil {
 		return nil, fmt.Errorf("%w: model state is required", errs.ErrInvalidArgument)
 	}
+
+	version := c.Version
+	if version == 0 {
+		version = checkpointVersion
+	}
+	current := version == checkpointVersion
 
 	modelBytes, err := c.Model.MarshalBinary()
 	if err != nil {
@@ -92,6 +141,13 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	}
 	if uint64(len(c.Optimizer)) > uint64(maxCheckpointEntryBytes) {
 		return nil, errs.ErrShapeOverflow
+	}
+	if current {
+		if uint64(len(c.SchedulerState)) > maxSchedulerStateBytes ||
+			uint64(len(c.SamplerState)) > maxSamplerStateBytes ||
+			uint64(len(c.RunID)) > maxCheckpointRunIDBytes {
+			return nil, errs.ErrShapeOverflow
+		}
 	}
 
 	metadata := c.Metadata
@@ -106,14 +162,16 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 
 	buffer := make([]byte, 0, 256)
 	buffer = append(buffer, checkpointMagic[:]...)
-	buffer = appendUint32(buffer, c.Version)
+	buffer = appendUint32(buffer, version)
 	buffer = appendInt64(buffer, c.Epoch)
 	buffer = appendInt64(buffer, c.Step)
 	buffer = appendFloat64(buffer, c.LearningRate)
 	buffer = appendInt64(buffer, c.RNGSeed)
-	buffer = appendInt64(buffer, c.RNGDrawCount)
-	buffer = appendInt64(buffer, c.SchedulerStep)
-	buffer = appendFloat64(buffer, c.SchedulerLR)
+	if version >= 2 {
+		buffer = appendInt64(buffer, c.RNGDrawCount)
+		buffer = appendInt64(buffer, c.SchedulerStep)
+		buffer = appendFloat64(buffer, c.SchedulerLR)
+	}
 
 	buffer = appendUint32(buffer, uint32(len(names)))
 	for _, name := range names {
@@ -133,12 +191,32 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	buffer = appendUint64(buffer, uint64(len(c.Optimizer)))
 	buffer = append(buffer, c.Optimizer...)
 
+	if current {
+		buffer = appendUint64(buffer, uint64(len(c.SchedulerState)))
+		buffer = append(buffer, c.SchedulerState...)
+		buffer = appendUint64(buffer, uint64(len(c.SamplerState)))
+		buffer = append(buffer, c.SamplerState...)
+		buffer = appendUint32(buffer, uint32(len(c.RunID)))
+		buffer = append(buffer, c.RunID...)
+		buffer = appendUint32(buffer, c.Rank)
+		buffer = appendUint32(buffer, c.WorldSize)
+		checksum := sha256.Sum256(buffer)
+		buffer = append(buffer, checksum[:]...)
+	}
+
+	if uint64(len(buffer)) > uint64(maxCheckpointFileBytes) {
+		return nil, errs.ErrShapeOverflow
+	}
 	return buffer, nil
 }
 
 // UnmarshalBinary mendekode checkpoint dari format biner dan memvalidasi
-// versi, magic, serta konsistensi semua entri. Receiver harus nol atau sudah
-// ditutup.
+// versi, magic, checksum (versi saat ini), serta konsistensi semua entri.
+// Receiver hanya berubah setelah seluruh payload lolos validasi, sehingga
+// kegagalan dekode tidak meninggalkan receiver terisi sebagian. Versi 1
+// dan 2 dibaca sebagai migrasi: field yang belum ada pada versi tersebut
+// dibiarkan nol; versi lebih baru dari yang didukung ditolak dengan
+// errs.ErrUnsupportedSerializationVersion.
 func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	if c == nil {
 		return errs.ErrInvalidArgument
@@ -161,50 +239,66 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	offset := len(checkpointMagic)
 	version := binary.LittleEndian.Uint32(data[offset : offset+4])
 	offset += 4
-	if version != checkpointVersion && version != 1 {
-		return fmt.Errorf("%w: checkpoint version %d, supported %d and 1", errs.ErrUnsupportedSerializationVersion, version, checkpointVersion)
+	if version < minCheckpointVersion || version > checkpointVersion {
+		return fmt.Errorf("%w: checkpoint version %d, supported %d..%d", errs.ErrUnsupportedSerializationVersion, version, minCheckpointVersion, checkpointVersion)
 	}
 
-	epoch := int64(binary.LittleEndian.Uint64(data[offset:]))
+	// Versi saat ini terverifikasi integritasnya sebelum field apa pun
+	// dipercaya: trailer 32 byte terakhir adalah SHA-256 seluruh payload.
+	body := data
+	if version == checkpointVersion {
+		if len(data) < minV2Len+sha256.Size {
+			return errs.ErrInvalidSerialization
+		}
+		payload := data[:len(data)-sha256.Size]
+		trailer := data[len(data)-sha256.Size:]
+		sum := sha256.Sum256(payload)
+		if subtle.ConstantTimeCompare(sum[:], trailer) != 1 {
+			return fmt.Errorf("%w: checkpoint checksum mismatch", errs.ErrInvalidSerialization)
+		}
+		body = payload
+	}
+
+	epoch := int64(binary.LittleEndian.Uint64(body[offset:]))
 	offset += 8
-	step := int64(binary.LittleEndian.Uint64(data[offset:]))
+	step := int64(binary.LittleEndian.Uint64(body[offset:]))
 	offset += 8
-	learningRate := math.Float64frombits(binary.LittleEndian.Uint64(data[offset:]))
+	learningRate := math.Float64frombits(binary.LittleEndian.Uint64(body[offset:]))
 	offset += 8
-	rngSeed := int64(binary.LittleEndian.Uint64(data[offset:]))
+	rngSeed := int64(binary.LittleEndian.Uint64(body[offset:]))
 	offset += 8
 
 	var rngDrawCount int64
 	var schedulerStep int64
 	var schedulerLR float64
-	if version == checkpointVersion {
-		if len(data) < minV2Len {
+	if version >= 2 {
+		if len(body) < minV2Len {
 			return errs.ErrInvalidSerialization
 		}
-		rngDrawCount = int64(binary.LittleEndian.Uint64(data[offset:]))
+		rngDrawCount = int64(binary.LittleEndian.Uint64(body[offset:]))
 		offset += 8
-		schedulerStep = int64(binary.LittleEndian.Uint64(data[offset:]))
+		schedulerStep = int64(binary.LittleEndian.Uint64(body[offset:]))
 		offset += 8
-		schedulerLR = math.Float64frombits(binary.LittleEndian.Uint64(data[offset:]))
+		schedulerLR = math.Float64frombits(binary.LittleEndian.Uint64(body[offset:]))
 		offset += 8
 	}
 
-	if offset+4 > len(data) {
+	if offset+4 > len(body) {
 		return errs.ErrInvalidSerialization
 	}
-	metadataCount := int(binary.LittleEndian.Uint32(data[offset:]))
+	metadataCount := int(binary.LittleEndian.Uint32(body[offset:]))
 	offset += 4
-	if int64(metadataCount) > int64(len(data)-offset) {
+	if int64(metadataCount) > int64(len(body)-offset) {
 		return errs.ErrInvalidSerialization
 	}
 	metadata := make(map[string]string, metadataCount)
 	for index := 0; index < metadataCount; index++ {
-		name, next, err := decodeString(data, offset)
+		name, next, err := decodeString(body, offset)
 		if err != nil {
 			return err
 		}
 		offset = next
-		value, next, err := decodeString(data, offset)
+		value, next, err := decodeString(body, offset)
 		if err != nil {
 			return err
 		}
@@ -212,33 +306,68 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 		metadata[name] = value
 	}
 
-	if offset+8 > len(data) {
+	if offset+8 > len(body) {
 		return errs.ErrInvalidSerialization
 	}
-	modelLength := binary.LittleEndian.Uint64(data[offset:])
+	modelLength := binary.LittleEndian.Uint64(body[offset:])
 	offset += 8
-	if modelLength == 0 || modelLength > uint64(maxCheckpointEntryBytes) || modelLength > uint64(len(data)-offset) {
+	if modelLength == 0 || modelLength > uint64(maxCheckpointEntryBytes) || modelLength > uint64(len(body)-offset) {
 		return errs.ErrInvalidSerialization
 	}
 	model := new(nn.StateDict)
-	if err := model.UnmarshalBinary(data[offset : offset+int(modelLength)]); err != nil {
+	if err := model.UnmarshalBinary(body[offset : offset+int(modelLength)]); err != nil {
 		return err
 	}
 	offset += int(modelLength)
 
-	if offset+8 > len(data) {
+	if offset+8 > len(body) {
 		return errs.ErrInvalidSerialization
 	}
-	optimizerLength := binary.LittleEndian.Uint64(data[offset:])
+	optimizerLength := binary.LittleEndian.Uint64(body[offset:])
 	offset += 8
-	if optimizerLength > uint64(maxCheckpointEntryBytes) || optimizerLength > uint64(len(data)-offset) {
+	if optimizerLength > uint64(maxCheckpointEntryBytes) || optimizerLength > uint64(len(body)-offset) {
 		return errs.ErrInvalidSerialization
 	}
 	optimizer := make([]byte, optimizerLength)
-	copy(optimizer, data[offset:offset+int(optimizerLength)])
+	copy(optimizer, body[offset:offset+int(optimizerLength)])
 	offset += int(optimizerLength)
 
-	if offset != len(data) {
+	var schedulerState, samplerState []byte
+	var runID string
+	var rank, worldSize uint32
+	if version == checkpointVersion {
+		var err error
+		schedulerState, offset, err = decodeBoundedBytes(body, offset, maxSchedulerStateBytes)
+		if err != nil {
+			return err
+		}
+		samplerState, offset, err = decodeBoundedBytes(body, offset, maxSamplerStateBytes)
+		if err != nil {
+			return err
+		}
+		if offset+4 > len(body) {
+			return errs.ErrInvalidSerialization
+		}
+		runIDLen := binary.LittleEndian.Uint32(body[offset:])
+		offset += 4
+		if runIDLen > maxCheckpointRunIDBytes || uint64(runIDLen) > uint64(len(body)-offset) {
+			return errs.ErrInvalidSerialization
+		}
+		runID = string(body[offset : offset+int(runIDLen)])
+		offset += int(runIDLen)
+		if offset+4 > len(body) {
+			return errs.ErrInvalidSerialization
+		}
+		rank = binary.LittleEndian.Uint32(body[offset:])
+		offset += 4
+		if offset+4 > len(body) {
+			return errs.ErrInvalidSerialization
+		}
+		worldSize = binary.LittleEndian.Uint32(body[offset:])
+		offset += 4
+	}
+
+	if offset != len(body) {
 		return errs.ErrInvalidSerialization
 	}
 
@@ -252,144 +381,11 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	c.SchedulerLR = schedulerLR
 	c.Model = model
 	c.Optimizer = optimizer
+	c.SchedulerState = schedulerState
+	c.SamplerState = samplerState
+	c.RunID = runID
+	c.Rank = rank
+	c.WorldSize = worldSize
 	c.Metadata = metadata
 	return nil
 }
-
-// Save menyimpan checkpoint ke file secara atomic: tulis ke file sementara di
-// direktori yang sama, lalu rename. Jika gagal, file sementara dibersihkan.
-func (c *Checkpoint) Save(path string) error {
-	if c == nil {
-		return errs.ErrInvalidArgument
-	}
-	data, err := c.MarshalBinary()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".checkpoint-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
-}
-
-// Load membaca checkpoint dari file dan memvalidasi formatnya.
-func Load(path string) (*Checkpoint, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if info.Size() > maxCheckpointFileBytes {
-		return nil, fmt.Errorf("%w: checkpoint file exceeds %d bytes", errs.ErrInvalidArgument, maxCheckpointFileBytes)
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxCheckpointFileBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxCheckpointFileBytes {
-		return nil, fmt.Errorf("%w: checkpoint file exceeds %d bytes", errs.ErrInvalidArgument, maxCheckpointFileBytes)
-	}
-	c := &Checkpoint{}
-	if err := c.UnmarshalBinary(data); err != nil {
-		return nil, err
-	}
-	return c, nil
-}
-
-// MetadataEntry adalah satu pasang kunci-nilai metadata checkpoint.
-type MetadataEntry struct {
-	Name  string
-	Value string
-}
-
-// sortStrings mengurutkan slice string secara leksikografis (in-place).
-func sortStrings(names []string) {
-	for i := 0; i < len(names); i++ {
-		for j := i + 1; j < len(names); j++ {
-			if names[j] < names[i] {
-				names[i], names[j] = names[j], names[i]
-			}
-		}
-	}
-}
-
-// decodeString membaca string dengan panjang uint32 dari data pada offset.
-func decodeString(data []byte, offset int) (string, int, error) {
-	if offset+4 > len(data) {
-		return "", 0, errs.ErrInvalidSerialization
-	}
-	length := int(binary.LittleEndian.Uint32(data[offset:]))
-	offset += 4
-	if length < 1 || length > len(data)-offset {
-		return "", 0, errs.ErrInvalidSerialization
-	}
-	name := string(data[offset : offset+length])
-	return name, offset + length, nil
-}
-
-// appendUint32 menambahkan uint32 little-endian ke buffer.
-func appendUint32(buffer []byte, value uint32) []byte {
-	var encoded [4]byte
-	binary.LittleEndian.PutUint32(encoded[:], value)
-	return append(buffer, encoded[:]...)
-}
-
-// appendUint64 menambahkan uint64 little-endian ke buffer.
-func appendUint64(buffer []byte, value uint64) []byte {
-	var encoded [8]byte
-	binary.LittleEndian.PutUint64(encoded[:], value)
-	return append(buffer, encoded[:]...)
-}
-
-// appendInt64 menambahkan int64 little-endian ke buffer.
-func appendInt64(buffer []byte, value int64) []byte {
-	return appendUint64(buffer, uint64(value))
-}
-
-// appendFloat64 menambahkan float64 little-endian ke buffer.
-func appendFloat64(buffer []byte, value float64) []byte {
-	return appendUint64(buffer, math.Float64bits(value))
-}
-
-// WithMetadata menambahkan entri metadata ke checkpoint dan mengembalikan
-// checkpoint itu sendiri untuk pengaitan (chaining).
-func (c *Checkpoint) WithMetadata(name, value string) *Checkpoint {
-	if c.Metadata == nil {
-		c.Metadata = make(map[string]string)
-	}
-	c.Metadata[name] = value
-	return c
-}
-
-// CheckpointOption adalah opsi opsi untuk konfigurasi checkpoint.
-type CheckpointOption func(*Checkpoint) error

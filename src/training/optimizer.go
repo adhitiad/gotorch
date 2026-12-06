@@ -3,8 +3,6 @@ package training
 import (
 	"context"
 	"fmt"
-	"math"
-	"sync"
 	"time"
 
 	"github.com/adhitiad/gotorch/src/autograd"
@@ -15,90 +13,14 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// GradientClipper membatasi norma global gradien untuk mencegah meledaknya gradien.
-type GradientClipper struct {
-	maxNorm float64
-}
-
-// NewGradientClipper membentuk GradientClipper dengan norma maksimum.
-// Nilai maxNorm nol atau negatif berarti tidak ada clipping.
-func NewGradientClipper(maxNorm float64) *GradientClipper {
-	return &GradientClipper{maxNorm: maxNorm}
-}
-
-// Clip membaca gradien dari semua variabel, menghitung norma global, dan jika
-// melebihi maxNorm, menskalakan gradien agar norma sama dengan maxNorm.
-// Mengembalikan norma global sebelum clipping dan faktor skala yang diterapkan.
-func (c *GradientClipper) Clip(ctx *nn.Context, parameters []optim.Param) (globalNorm float64, scale float64, err error) {
-	if c.maxNorm <= 0 {
-		return 0, 1, nil
-	}
-
-	var sumSq float64
-	for _, p := range parameters {
-		variable, err := ctx.Variable(p.Parameter)
-		if err != nil {
-			return 0, 0, err
-		}
-		grad, err := variable.Grad()
-		if err != nil {
-			if err == errs.ErrNoGradient {
-				continue
-			}
-			return 0, 0, err
-		}
-		values, err := readFloatValues(grad)
-		grad.Close()
-		if err != nil {
-			return 0, 0, err
-		}
-		for _, v := range values {
-			sumSq += v * v
-		}
-	}
-
-	globalNorm = math.Sqrt(sumSq)
-	scale = 1.0
-	if globalNorm > c.maxNorm {
-		scale = c.maxNorm / globalNorm
-		for _, p := range parameters {
-			variable, err := ctx.Variable(p.Parameter)
-			if err != nil {
-				return 0, 0, err
-			}
-			grad, err := variable.Grad()
-			if err != nil {
-				if err == errs.ErrNoGradient {
-					continue
-				}
-				return 0, 0, err
-			}
-			values, err := readFloatValues(grad)
-			grad.Close()
-			if err != nil {
-				return 0, 0, err
-			}
-			for i := range values {
-				values[i] *= scale
-			}
-			scaled, err := tensorFromFloat64(values)
-			if err != nil {
-				return 0, 0, err
-			}
-			// SetGrad takes ownership of scaled; do not close it here.
-			if err := variable.SetGrad(scaled); err != nil {
-				scaled.Close()
-				return 0, 0, err
-			}
-		}
-	}
-
-	return globalNorm, scale, nil
-}
-
 // OptimizerTrainer menggabungkan optim.Optimizer dan optim.Scheduler ke dalam
-// loop pelatihan. Setelah backward dan clipping gradien, ia memanggil
-// optimizer.Step untuk setiap batch dan scheduler.Step untuk setiap epok.
+// loop pelatihan. Urutan per grup akumulasi yang dikendalikan trainer
+// adalah: nolkan gradien tape, jalankan langkah tiap micro-batch
+// (forward/backward pemilik langkah, gradien diskalakan rata-rata grup),
+// pemeriksaan loss scaling, clipping gradien, lalu optimizer.Step;
+// scheduler.Step dipanggil sekali di akhir setiap epok. Siklus hidupnya
+// sama dengan Trainer.Train: Run hanya berjalan dari status initialized
+// atau status terminal.
 type OptimizerTrainer struct {
 	epochs     int
 	numBatches int64
@@ -110,8 +32,10 @@ type OptimizerTrainer struct {
 	clipper    *GradientClipper
 	gradNorm   *GradientNormMetric
 	parameters []optim.Param
-	ctx        *nn.Context
 	tape       *autograd.Tape
+	lc         *lifecycle
+	accumSteps int
+	scaler     *LossScaler
 }
 
 // NewOptimizerTrainer membentuk OptimizerTrainer baru.
@@ -125,6 +49,7 @@ func NewOptimizerTrainer(
 	step TrainStepFunc,
 	callback Callback,
 	tape *autograd.Tape,
+	opts ...OptimizerTrainerOption,
 ) (*OptimizerTrainer, error) {
 	if epochs <= 0 {
 		return nil, fmt.Errorf("%w: epochs must be positive, got %d", errs.ErrInvalidArgument, epochs)
@@ -156,7 +81,7 @@ func NewOptimizerTrainer(
 		callback = CallbackFunc(func(ctx context.Context, hook string, args ...any) error { return nil })
 	}
 
-	return &OptimizerTrainer{
+	trainer := &OptimizerTrainer{
 		epochs:     epochs,
 		numBatches: numBatches,
 		step:       step,
@@ -167,12 +92,25 @@ func NewOptimizerTrainer(
 		clipper:    NewGradientClipper(clipNorm),
 		gradNorm:   gradNorm,
 		parameters: parameters,
-		ctx:        &nn.Context{Tape: tape},
 		tape:       tape,
-	}, nil
+		lc:         newLifecycle(),
+		accumSteps: 1,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(trainer)
+		}
+	}
+	if trainer.accumSteps < 1 {
+		return nil, fmt.Errorf("%w: gradient accumulation steps must be positive, got %d", errs.ErrInvalidArgument, trainer.accumSteps)
+	}
+	return trainer, nil
 }
 
 // Run menjalankan loop pelatihan dengan integrasi optimizer dan scheduler.
+// Langkah menerima context yang membawa *nn.Context grup berjalan (lihat
+// NNContextFromContext); langkah yang membangun graf autograd harus
+// memakainya agar gradiennya terbaca clipping/optimizer/loss scaler.
 func (t *OptimizerTrainer) Run(ctx context.Context) (*TrainResult, error) {
 	if t == nil {
 		return nil, fmt.Errorf("%w: nil optimizer trainer", errs.ErrInvalidArgument)
@@ -180,15 +118,22 @@ func (t *OptimizerTrainer) Run(ctx context.Context) (*TrainResult, error) {
 	if ctx == nil {
 		return nil, context.Canceled
 	}
+	if err := t.lc.begin(StateTraining, t.epochs, t.numBatches); err != nil {
+		return &TrainResult{Error: err}, err
+	}
 
 	start := time.Now()
 	result := &TrainResult{}
 
 	if err := t.callback.OnTrainStart(ctx, nil); err != nil {
+		t.lc.finish(ctx, err)
 		return result, err
 	}
 
 	for epoch := 1; epoch <= t.epochs; epoch++ {
+		if t.lc.stopRequested() {
+			break
+		}
 		if err := ctx.Err(); err != nil {
 			result.Error = err
 			break
@@ -197,25 +142,76 @@ func (t *OptimizerTrainer) Run(ctx context.Context) (*TrainResult, error) {
 		epochStart := time.Now()
 		epochResult := &EpochResult{Epoch: epoch}
 
+		t.lc.setEpoch(epoch)
 		if err := t.callback.OnEpochStart(ctx, epoch); err != nil {
+			t.lc.finish(ctx, err)
 			return result, err
 		}
 
 		t.metrics.Reset()
 
+		var groupCtx *nn.Context
+		var err error
+		var groupMicros int64
+		stopped := false
+		stepCtx := ctx
 		for batchIndex := int64(0); batchIndex < t.numBatches; batchIndex++ {
+			if t.lc.stopRequested() {
+				stopped = true
+				break
+			}
 			if err := ctx.Err(); err != nil {
 				result.Error = err
 				break
 			}
 
+			t.lc.setBatch(batchIndex)
 			if err := t.callback.OnBatchStart(ctx, epoch, batchIndex); err != nil {
+				t.lc.finish(ctx, err)
 				return result, err
 			}
 
-			loss, err := t.step(ctx, epoch, batchIndex)
+			// Awal grup akumulasi baru: nolkan gradien dan siapkan
+			// nn.Context segar untuk grup ini. Context yang sama dipakai
+			// langkah (lewat ctx), clipping, dan optimizer, sehingga
+			// gradien graf pemilik langkah terbaca trainer; context segar
+			// per grup memastikan snapshot variabel parameter mutakhir.
+			groupStart := batchIndex - batchIndex%int64(t.accumSteps)
+			if batchIndex == groupStart {
+				if err := t.tape.ZeroGrad(); err != nil {
+					if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, 0, err); cbErr != nil {
+						t.lc.finish(ctx, cbErr)
+						return result, cbErr
+					}
+					result.Error = err
+					epochResult.Error = err
+					break
+				}
+				groupCtx, err = nn.NewContext(t.tape)
+				if err != nil {
+					if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, 0, err); cbErr != nil {
+						t.lc.finish(ctx, cbErr)
+						return result, cbErr
+					}
+					result.Error = err
+					epochResult.Error = err
+					break
+				}
+				stepCtx = context.WithValue(ctx, nnContextKey{}, groupCtx)
+			}
+			if batchIndex == groupStart {
+				groupMicros = 0
+			}
+			groupSize := int64(t.accumSteps)
+			if remaining := t.numBatches - groupStart; remaining < groupSize {
+				groupSize = remaining
+			}
+			lastInGroup := batchIndex == groupStart+groupSize-1
+
+			loss, err := t.step(stepCtx, epoch, batchIndex)
 			if err != nil {
 				if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, 0, err); cbErr != nil {
+					t.lc.finish(ctx, cbErr)
 					return result, cbErr
 				}
 				result.Error = err
@@ -223,38 +219,76 @@ func (t *OptimizerTrainer) Run(ctx context.Context) (*TrainResult, error) {
 				break
 			}
 
+			groupMicros++
 			t.metrics.Update("loss", loss, 1)
 
-			// Clipping gradien sebelum optimizer step.
-			globalNorm, _, err := t.clipper.Clip(t.ctx, t.parameters)
-			if err != nil {
-				if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, err); cbErr != nil {
-					return result, cbErr
+			if lastInGroup {
+				// Weighting seragam eksak: gradien grup yang terakumulasi
+				// mentah di tape dirata-ratakan sekali di akhir grup
+				// (menskalakan per micro akan menggandakan pembagian pada
+				// micro awal karena gradien tape bersifat kumulatif).
+				if t.accumSteps > 1 {
+					if err := ScaleGradients(groupCtx, t.parameters, 1/float64(groupMicros)); err != nil {
+						if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, err); cbErr != nil {
+							t.lc.finish(ctx, cbErr)
+							return result, cbErr
+						}
+						result.Error = err
+						epochResult.Error = err
+						break
+					}
 				}
-				result.Error = err
-				epochResult.Error = err
-				break
-			}
-			if t.gradNorm != nil {
-				t.gradNorm.SetValue(globalNorm)
-			}
+				skipStep := false
+				if t.scaler != nil {
+					foundInf, scalerErr := t.scaler.UnscaleAndCheck(groupCtx, t.parameters)
+					if scalerErr != nil {
+						if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, scalerErr); cbErr != nil {
+							t.lc.finish(ctx, cbErr)
+							return result, cbErr
+						}
+						result.Error = scalerErr
+						epochResult.Error = scalerErr
+						break
+					}
+					skipStep = t.scaler.Update(foundInf)
+				}
+				if !skipStep {
+					// Clipping gradien sebelum optimizer step.
+					globalNorm, _, clipErr := t.clipper.Clip(groupCtx, t.parameters)
+					if clipErr != nil {
+						if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, clipErr); cbErr != nil {
+							t.lc.finish(ctx, cbErr)
+							return result, cbErr
+						}
+						result.Error = clipErr
+						epochResult.Error = clipErr
+						break
+					}
+					if t.gradNorm != nil {
+						t.gradNorm.SetValue(globalNorm)
+					}
 
-			// Optimizer memperbarui parameter.
-			if err := t.optimizer.Step(t.ctx, t.parameters); err != nil {
-				if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, err); cbErr != nil {
-					return result, cbErr
+					// Optimizer memperbarui parameter.
+					if err := t.optimizer.Step(groupCtx, t.parameters); err != nil {
+						if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, err); cbErr != nil {
+							t.lc.finish(ctx, cbErr)
+							return result, cbErr
+						}
+						result.Error = err
+						epochResult.Error = err
+						break
+					}
 				}
-				result.Error = err
-				epochResult.Error = err
-				break
 			}
 
 			if err := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, nil); err != nil {
+				t.lc.finish(ctx, err)
 				return result, err
 			}
+			t.lc.completeBatch()
 		}
 
-		if result.Error != nil {
+		if stopped || result.Error != nil {
 			break
 		}
 
@@ -263,6 +297,7 @@ func (t *OptimizerTrainer) Run(ctx context.Context) (*TrainResult, error) {
 		epochResult.Duration = time.Since(epochStart)
 
 		if err := t.callback.OnEpochEnd(ctx, epochResult); err != nil {
+			t.lc.finish(ctx, err)
 			return result, err
 		}
 
@@ -273,17 +308,21 @@ func (t *OptimizerTrainer) Run(ctx context.Context) (*TrainResult, error) {
 		// Scheduler step di akhir setiap epok.
 		if t.scheduler != nil {
 			if err := t.scheduler.Step(t.optimizer); err != nil {
+				t.lc.finish(ctx, err)
 				return result, err
 			}
 		}
+		t.lc.completeEpoch(epoch)
 	}
 
 	result.Duration = time.Since(start)
 
 	if cbErr := t.callback.OnTrainEnd(ctx, result); cbErr != nil {
+		t.lc.finish(ctx, cbErr)
 		return result, cbErr
 	}
 
+	t.lc.finish(ctx, result.Error)
 	return result, result.Error
 }
 
@@ -309,6 +348,50 @@ func (t *OptimizerTrainer) Metrics() *MetricSet {
 		return nil
 	}
 	return t.metrics
+}
+
+// State mengembalikan status siklus hidup trainer optimizer.
+func (t *OptimizerTrainer) State() TrainerState {
+	if t == nil {
+		return StateInitialized
+	}
+	return t.lc.State()
+}
+
+// Progress mengembalikan potret progres trainer optimizer saat ini.
+func (t *OptimizerTrainer) Progress() Progress {
+	if t == nil {
+		return Progress{State: StateInitialized}
+	}
+	return t.lc.Snapshot()
+}
+
+// Reset mengembalikan trainer optimizer ke status initialized dengan
+// progres nol. State optimizer dan scheduler tidak diubah oleh Reset.
+func (t *OptimizerTrainer) Reset() error {
+	if t == nil {
+		return fmt.Errorf("%w: nil optimizer trainer", errs.ErrInvalidArgument)
+	}
+	return t.lc.reset()
+}
+
+// Close menutup trainer optimizer secara permanen; Run setelah Close
+// ditolak. Close tidak menutup optimizer, scheduler, atau tape milik
+// pemanggil.
+func (t *OptimizerTrainer) Close() error {
+	if t == nil {
+		return fmt.Errorf("%w: nil optimizer trainer", errs.ErrInvalidArgument)
+	}
+	return t.lc.close()
+}
+
+// RequestStop meminta run yang sedang berjalan berhenti secara anggun pada
+// batas batch/epok berikutnya (status akhir completed, hasil parsial).
+func (t *OptimizerTrainer) RequestStop() {
+	if t == nil {
+		return
+	}
+	t.lc.requestStop()
 }
 
 // readFloatValues membaca nilai float64 dari tensor.
@@ -338,44 +421,4 @@ func readFloatValues(value *tensor.Tensor) ([]float64, error) {
 // tensorFromFloat64 membentuk tensor 1-D dari slice float64.
 func tensorFromFloat64(values []float64) (*tensor.Tensor, error) {
 	return tensor.From[float64](values, int64(len(values)))
-}
-
-// GradientNormMetric melacak norma gradien global terakhir.
-type GradientNormMetric struct {
-	mu    sync.Mutex
-	value float64
-}
-
-// NewGradientNormMetric membentuk GradientNormMetric baru.
-func NewGradientNormMetric() *GradientNormMetric {
-	return &GradientNormMetric{}
-}
-
-// Name implements Metric.
-func (m *GradientNormMetric) Name() string { return "grad_norm" }
-
-// Value implements Metric.
-func (m *GradientNormMetric) Value() float64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.value
-}
-
-// Update implements Metric (digunakan melalui SetValue secara langsung).
-func (m *GradientNormMetric) Update(loss float64, batchSize int) {
-	// Tidak ada yang dilakukan; gunakan SetValue.
-}
-
-// SetValue menetukan norma gradien.
-func (m *GradientNormMetric) SetValue(v float64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.value = v
-}
-
-// Reset implements Metric.
-func (m *GradientNormMetric) Reset() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.value = 0
 }

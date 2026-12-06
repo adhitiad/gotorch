@@ -59,6 +59,8 @@ jobs:
         run: |
           go run ./cmd/examples inference
           go run ./cmd/examples training
+          go run ./cmd/examples mlp
+          go run ./cmd/examples transformer
           go run ./cmd/examples distributed
       - name: Vet
         run: go vet ./...
@@ -76,6 +78,9 @@ jobs:
       - name: Benchmark smoke (Linux AMD64)
         if: runner.os == 'Linux' && matrix.goarch == 'amd64'
         run: go test -run=TestNoTests -bench=BenchmarkCPU -benchtime=100ms -count=3 -benchmem -v ./src/compute
+      - name: Training benchmark smoke (Linux AMD64)
+        if: runner.os == 'Linux' && matrix.goarch == 'amd64'
+        run: go test -run=TestNoTests -bench='BenchmarkMLPRecipeTrain|BenchmarkTransformerRecipe|BenchmarkCollectSFTSamplesDataOnly|BenchmarkTrainingCheckpoint' -benchtime=100ms -count=1 -benchmem ./src/training
   simd:
     name: SIMD experiment (${{ matrix.os }}, ${{ matrix.goarch }})
     strategy:

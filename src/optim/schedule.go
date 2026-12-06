@@ -1,6 +1,7 @@
 package optim
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"sync"
@@ -121,4 +122,119 @@ func WarmupSchedule(start, base float64, warmupSteps int64) (Scheduler, error) {
 		fraction := float64(step) / float64(warmupSteps)
 		return start + (base-start)*fraction
 	})
+}
+
+// SchedulerState adalah potret serialisasi satu scheduler: jumlah langkah
+// yang sudah diambil, learning rate dasar konstruksi, dan learning rate
+// terakhir. Semua jadwal bawaan adalah fungsi murni dari jumlah langkah,
+// sehingga memulihkan langkah akan mereproduksi urutan learning rate
+// berikutnya secara persis.
+type SchedulerState struct {
+	// Step adalah jumlah pemanggilan Step yang sudah terjadi.
+	Step int64
+	// BaseLearningRate adalah learning rate dasar saat konstruksi. Nilai 0
+	// berarti tidak diketahui (fallback skalar checkpoint lama) dan
+	// pemeriksaan kecocokan dasar dilewati saat restore.
+	BaseLearningRate float64
+	// CurrentLearningRate adalah learning rate terakhir (LastLearningRate).
+	CurrentLearningRate float64
+}
+
+// StatefulScheduler adalah Scheduler yang state-nya dapat diserialisasi
+// untuk checkpoint/resume. Semua scheduler bawaan paket ini memenuhinya.
+type StatefulScheduler interface {
+	Scheduler
+	MarshalState() ([]byte, error)
+	UnmarshalState(data []byte) error
+}
+
+var schedulerStateMagic = [4]byte{'G', 'S', 'C', 'H'}
+
+const schedulerStateVersion uint32 = 1
+
+// schedulerStateLen adalah ukuran pasti satu state scheduler terenkode:
+// magic(4) + version(4) + step(8) + base(8) + current(8).
+const schedulerStateLen = 32
+
+// EncodeSchedulerState menyandikan SchedulerState ke format biner berversi.
+func EncodeSchedulerState(state SchedulerState) ([]byte, error) {
+	if state.Step < 0 {
+		return nil, fmt.Errorf("%w: scheduler step must be non-negative, got %d", errs.ErrInvalidArgument, state.Step)
+	}
+	if state.BaseLearningRate < 0 || math.IsNaN(state.BaseLearningRate) || math.IsInf(state.BaseLearningRate, 0) {
+		return nil, fmt.Errorf("%w: scheduler base learning rate %g invalid", errs.ErrInvalidArgument, state.BaseLearningRate)
+	}
+	if state.CurrentLearningRate < 0 || math.IsNaN(state.CurrentLearningRate) || math.IsInf(state.CurrentLearningRate, 0) {
+		return nil, fmt.Errorf("%w: scheduler current learning rate %g invalid", errs.ErrInvalidArgument, state.CurrentLearningRate)
+	}
+	buffer := make([]byte, 0, schedulerStateLen)
+	buffer = append(buffer, schedulerStateMagic[:]...)
+	buffer = appendUint32(buffer, schedulerStateVersion)
+	buffer = appendUint64(buffer, uint64(state.Step))
+	buffer = appendUint64(buffer, math.Float64bits(state.BaseLearningRate))
+	buffer = appendUint64(buffer, math.Float64bits(state.CurrentLearningRate))
+	return buffer, nil
+}
+
+// DecodeSchedulerState mendekode dan memvalidasi state scheduler terenkode.
+func DecodeSchedulerState(data []byte) (SchedulerState, error) {
+	if len(data) != schedulerStateLen {
+		return SchedulerState{}, fmt.Errorf("%w: scheduler state size %d, want %d", errs.ErrInvalidSerialization, len(data), schedulerStateLen)
+	}
+	for index, item := range schedulerStateMagic {
+		if data[index] != item {
+			return SchedulerState{}, fmt.Errorf("%w: invalid scheduler state magic", errs.ErrInvalidSerialization)
+		}
+	}
+	version := binary.LittleEndian.Uint32(data[4:])
+	if version != schedulerStateVersion {
+		return SchedulerState{}, fmt.Errorf("%w: scheduler state version %d", errs.ErrUnsupportedSerializationVersion, version)
+	}
+	step := int64(binary.LittleEndian.Uint64(data[8:]))
+	base := math.Float64frombits(binary.LittleEndian.Uint64(data[16:]))
+	current := math.Float64frombits(binary.LittleEndian.Uint64(data[24:]))
+	if step < 0 || base < 0 || math.IsNaN(base) || math.IsInf(base, 0) ||
+		current < 0 || math.IsNaN(current) || math.IsInf(current, 0) {
+		return SchedulerState{}, fmt.Errorf("%w: scheduler state values out of range", errs.ErrInvalidSerialization)
+	}
+	return SchedulerState{Step: step, BaseLearningRate: base, CurrentLearningRate: current}, nil
+}
+
+var _ StatefulScheduler = (*baseScheduler)(nil)
+
+// MarshalState mengembalikan potret scheduler saat ini sebagai byte.
+func (s *baseScheduler) MarshalState() ([]byte, error) {
+	if s == nil {
+		return nil, fmt.Errorf("%w: nil scheduler", errs.ErrInvalidArgument)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return EncodeSchedulerState(SchedulerState{
+		Step:                s.step,
+		BaseLearningRate:    s.base,
+		CurrentLearningRate: s.current,
+	})
+}
+
+// UnmarshalState memulihkan scheduler dari potret terenkode. Seluruh
+// validasi dilakukan sebelum mutasi: state korup atau learning rate dasar
+// yang tidak cocok dengan konstruksi scheduler meninggalkan scheduler
+// tidak berubah.
+func (s *baseScheduler) UnmarshalState(data []byte) error {
+	if s == nil {
+		return fmt.Errorf("%w: nil scheduler", errs.ErrInvalidArgument)
+	}
+	state, err := DecodeSchedulerState(data)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if state.BaseLearningRate > 0 && state.BaseLearningRate != s.base {
+		return fmt.Errorf("%w: scheduler base learning rate %g does not match %g",
+			errs.ErrInvalidState, state.BaseLearningRate, s.base)
+	}
+	s.step = state.Step
+	s.current = state.CurrentLearningRate
+	return nil
 }

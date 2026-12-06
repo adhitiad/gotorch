@@ -402,7 +402,7 @@ func (m *CheckpointManager) LoadForResume(batch int64, resume ResumeContext) (*D
 	if err := manifest.ValidateForResume(resume); err != nil {
 		return nil, nil, err
 	}
-	if checkpoint.Version != DefaultDistributedCheckpointVersion ||
+	if (checkpoint.Version != legacyDistributedCheckpointVersion && checkpoint.Version != DefaultDistributedCheckpointVersion) ||
 		string(checkpoint.RunID) != manifest.RunID ||
 		checkpoint.Epoch != manifest.Epoch ||
 		checkpoint.Batch != manifest.Batch ||

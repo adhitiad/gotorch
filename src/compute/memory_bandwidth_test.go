@@ -243,8 +243,19 @@ func TestBufferPoolNoUseAfterReuse(t *testing.T) {
 // TestDispatchPolicyByDtypeShapeLayout verifies that dispatch selection
 // accounts for dtype, shape, layout, and workload size, not just build tag.
 func TestDispatchPolicyByDtypeShapeLayout(t *testing.T) {
-	registry, err := NewDefaultCPURegistry()
-	if err != nil {
+	// Registry dibangun eksplisit tanpa OpenBLAS agar kebijakan dispatch
+	// yang diuji (dtype/shape/layout/ukuran workload) deterministik dan
+	// tidak bergantung pada apakah library OpenBLAS terkonfigurasi lewat
+	// GOTORCH_OPENBLAS_LIBRARY di environment yang menjalankan test.
+	registry := NewRegistry()
+	if backend := NewSIMDCPUBackend(); backend != nil {
+		identity := KernelIdentity{Name: backend.Name(), Version: 1, Backend: backend.Kind(), Precedence: KernelPrecedenceSIMD}
+		if err := registry.RegisterKernel(identity, backend); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reference := NewReferenceCPUBackend()
+	if err := registry.RegisterKernel(KernelIdentity{Name: reference.Name(), Version: 1, Backend: reference.Kind(), Precedence: KernelPrecedenceReference}, reference); err != nil {
 		t.Fatal(err)
 	}
 

@@ -152,12 +152,21 @@ func newMPTransport(t *testing.T, cfg mpConfig) (*TCPTransport, []WorkerID) {
 		peerAddrs[id] = cfg.Addrs[rank]
 	}
 	self := WorkerID(fmt.Sprintf("w%d", cfg.Rank))
-	transport, err := NewTCPTransport(TCPTransportConfig{
+	transportConfig := TCPTransportConfig{
 		Self:          self,
 		Listen:        cfg.Addrs[cfg.Rank],
 		Peers:         peerAddrs,
 		AllowInsecure: true, // loopback multi-process test
-	})
+	}
+	if cfg.TLS {
+		tlsConfig, err := LoadTLSConfigFromFiles(cfg.CertFile, cfg.KeyFile, cfg.CAFile)
+		if err != nil {
+			t.Fatalf("LoadTLSConfigFromFiles: %v", err)
+		}
+		transportConfig.TLS = tlsConfig
+		transportConfig.AllowInsecure = false
+	}
+	transport, err := NewTCPTransport(transportConfig)
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)
 	}

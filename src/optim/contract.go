@@ -1,4 +1,26 @@
 // Package optim menyediakan pembaruan parameter berbasis gradien di atas nn.Context.
+//
+// Formula acuan (dipin oleh fixture analitik paket ini):
+//   - SGD: d = g + λw (coupled decay); v = μv + d; w -= η·applied. Tanpa
+//     momentum applied = d; dengan momentum applied = v; varian Nesterov
+//     memakai applied = v + μv dari v yang sudah diperbarui (berbeda dari
+//     formulasi PyTorch d + μv — dicatat eksplisit agar tidak tertukar).
+//   - Adam: momen pertama/kedua dengan koreksi bias per parameter; epsilon
+//     di luar akar. AdamW=false menambahkan λw ke gradien sebelum momen
+//     (coupled); AdamW=true menambahkan λw terpisah pada update sehingga
+//     decay tidak ikut dinormalisasi momen (terpisah).
+//
+// Toleransi deterministik: serialisasi state versi 1 adalah bit-exact
+// (vektor/skalar float64 bernama per parameter). State yang dipulihkan
+// melanjutkan trajektori yang sama dengan run tanpa interupsi dalam
+// toleransi parameter 1e-12 absolut untuk parameter float64. Learning rate
+// bukan bagian state; pemanggil menetapkannya ulang lewat SetLearningRate
+// saat resume.
+//
+// Migrasi state: hanya versi 1 yang ada saat ini. Versi asing ditolak
+// dengan errs.ErrUnsupportedSerializationVersion; perubahan format masa
+// depan wajib menambah migrasi eksplisit di decodeState, bukan penolakan
+// diam-diam.
 package optim
 
 import (

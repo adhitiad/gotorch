@@ -26,6 +26,22 @@ type NetworkCollectiveConfig struct {
 	Transport Transport
 }
 
+// Rank mengembalikan rank konfigurasi engine jaringan ini.
+func (e *NetworkCollectiveEngine) Rank() uint32 {
+	if e == nil {
+		return 0
+	}
+	return e.cfg.Rank
+}
+
+// WorldSize mengembalikan world size konfigurasi engine jaringan ini.
+func (e *NetworkCollectiveEngine) WorldSize() uint32 {
+	if e == nil {
+		return 0
+	}
+	return e.cfg.WorldSize
+}
+
 // NetworkCollectiveEngine menjalankan kolektif nyata melalui Transport.
 // Operasi bersifat serial dan ordered; pemanggil harus memanggil operasi yang
 // sama pada semua rank dengan urutan yang sama. AllReduce dan ReduceScatter
@@ -44,6 +60,7 @@ type NetworkCollectiveEngine struct {
 
 	stateMu sync.Mutex
 	failed  error
+	dedupe  *MessageDedupe
 }
 
 // NewNetworkCollectiveEngine membuat engine kolektif jaringan.
@@ -99,12 +116,17 @@ func NewNetworkCollectiveEngine(cfg NetworkCollectiveConfig) (*NetworkCollective
 			peers = append(peers, rank)
 		}
 	}
+	// Dedupe intake: transport bersifat at-least-once, sehingga pesan
+	// duplikat (pengiriman ulang identik) dibuang di nextMessage alih-alih
+	// meracuni sequence kolektif.
+	dedupe, _ := NewMessageDedupe(4096)
 	return &NetworkCollectiveEngine{
 		cfg:       cfg,
 		transport: cfg.Transport,
 		peerRanks: peers,
 		nextSeq:   1,
 		pending:   make(map[uint64][]*Message),
+		dedupe:    dedupe,
 	}, nil
 }
 
@@ -165,6 +187,14 @@ func (e *NetworkCollectiveEngine) nextMessage(ctx context.Context, seq uint64) (
 		message, err := e.transport.Recv(ctx)
 		if err != nil {
 			return nil, err
+		}
+		// Buang duplikat identik (sequence, op, kind, chunk) dari pengirim
+		// yang sama: transport at-least-once boleh mengirim ulang, dan
+		// duplikat tidak boleh dihitung sebagai kontribusi kedua.
+		if header, _, derr := decodeCollectivePayload(message.Payload); derr == nil {
+			if !e.dedupe.MarkMessage(message.WorkerID, message.Sequence, header.Op, header.Kind, header.ChunkIndex) {
+				continue
+			}
 		}
 		switch {
 		case message.Sequence < seq:

@@ -24,7 +24,11 @@ type mockPPOModel struct {
 }
 
 func newMockPPOModel(t *testing.T) *mockPPOModel {
-	base, err := nn.NewModule("mock_ppo")
+	return newMockPPOModelNamed(t, "mock_ppo")
+}
+
+func newMockPPOModelNamed(t *testing.T, name string) *mockPPOModel {
+	base, err := nn.NewModule(name)
 	if err != nil {
 		t.Fatalf("NewModule: %v", err)
 	}
@@ -279,8 +283,8 @@ func TestPPOTrainWithValueModel(t *testing.T) {
 	}
 
 	opt, _ := optim.NewSGD(optim.SGDConfig{LearningRate: 0.01})
-	policy := newMockPPOModel(t)
-	value := newMockPPOModel(t)
+	policy := newMockPPOModelNamed(t, "mock_ppo_policy")
+	value := newMockPPOModelNamed(t, "mock_ppo_value")
 	fwd := mockPPOForward(t)
 	valueFwd := mockPPOForward(t)
 
@@ -355,7 +359,7 @@ func TestComputePPOGrad(t *testing.T) {
 	logits := []float32{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8}
 	dims := []int64{1, 2, 4} // [batch=1, seq=2, vocab=4]
 	ids := []int64{1, 2, 3}  // promptLen=1, target ids = [2, 3]
-	grad := computePPOGrad(logits, dims, ids, 1, 1.0, 0.2)
+	grad := computePPOGrad(logits, dims, ids, 1, 1.0, 0, 0)
 	if len(grad) != len(logits) {
 		t.Fatalf("grad length = %d, want %d", len(grad), len(logits))
 	}

@@ -8,6 +8,21 @@ import (
 // Callback adalah kait yang dipanggil pada titik-titik kunci siklus pelatihan.
 // Implementasi harus aman untuk panggilan bersamaan dan tidak boleh memegang
 // kunci lama saat memanggil metode Trainer.
+//
+// Semantik eksekusi callback (berlaku untuk Trainer, TrainLoop, dan
+// OptimizerTrainer):
+//   - Sinkron pada goroutine yang menjalankan Train/Run. Callback yang
+//     memblokir akan memblokir pelatihan; tidak ada timeout per-kait,
+//     gunakan konteks untuk batas waktu.
+//   - Callback boleh memanggil State()/Progress() pada trainer yang sama
+//     (aman konkurensi). Callback tidak boleh memanggil Train/Run, Reset,
+//     atau Close pada trainer yang sama dari dalam kait: panggilan tersebut
+//     ditolak dengan errs.ErrInvalidState selama run aktif.
+//   - Error dari OnTrainStart menghentikan run sebelum langkah pertama dan
+//     OnTrainEnd tidak dipanggil. Error dari kait lain menghentikan run
+//     pada titik itu dan dikembalikan ke pemanggil; jalur error langkah
+//     memanggil OnBatchEnd/OnEpochEnd dengan error sebagai laporan sebelum
+//     OnTrainEnd dipanggil.
 type Callback interface {
 	// OnTrainStart dipanggil sekali sebelum pelatihan dimulai.
 	OnTrainStart(ctx context.Context, config *Config) error

@@ -105,22 +105,37 @@ type PPOValueFn = PPOForwardFn
 // PPOTrainer adalah trainer untuk Proximal Policy Optimization (PPO/RLHF).
 // Mendukung clipped objective, KL control terhadap model referensi,
 // value function, dan gradient accumulation.
+//
+// Batasan yang disengaja (terdokumentasi, bukan diam-diam): trainer ini
+// adalah satu-pass on-policy — rasio PPO selalu 1 karena policy lama sama
+// dengan policy saat ini, sehingga clipping rasio tidak pernah aktif dan
+// pemakaian ulang sampel selama beberapa epok adalah langkah policy-gradient
+// berulang, bukan reuse PPO multi-epok. Sampel dan reward disediakan
+// pemanggil (adapter lingkungan berada di luar trainer). Value model bila
+// tersedia ikut dilatih lewat backward value loss pada langkah yang sama.
 type PPOTrainer struct {
-	config      *PPOConfig
-	policyModel nn.Module
-	valueModel  nn.Module
-	refModel    nn.Module
-	optimizer   optim.Optimizer
-	tape        *autograd.Tape
-	ctx         *nn.Context
-	policyFn    PPOForwardFn
-	valueFn     PPOValueFn
-	refFn       PPOForwardFn
-	callback    Callback
-	numBatches  int64
-	accumSteps  int
-	accumStep   int
-	klCoef      float64
+	config       *PPOConfig
+	policyModel  nn.Module
+	valueModel   nn.Module
+	refModel     nn.Module
+	optimizer    optim.Optimizer
+	tape         *autograd.Tape
+	ctx          *nn.Context
+	policyFn     PPOForwardFn
+	valueFn      PPOValueFn
+	refFn        PPOForwardFn
+	callback     Callback
+	numBatches   int64
+	accumSteps   int
+	accumStep    int
+	klCoef       float64
+	klSum        float64
+	rewardSum    float64
+	valueLossSum float64
+	logpSum      float64
+	metricSteps  int64
+	epochKLSum   float64
+	epochKLCount int64
 }
 
 // NewPPOTrainer membentuk PPOTrainer baru.
@@ -236,6 +251,25 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 	if ctx == nil {
 		return nil, context.Canceled
 	}
+	if len(samples) == 0 {
+		return nil, fmt.Errorf("%w: ppo requires at least one sample", errs.ErrInvalidArgument)
+	}
+	t.klSum = 0
+	t.rewardSum = 0
+	t.valueLossSum = 0
+	t.logpSum = 0
+	t.metricSteps = 0
+	t.epochKLSum = 0
+	t.epochKLCount = 0
+	if t.policyModel != nil {
+		t.policyModel.Train(true)
+	}
+	if t.valueModel != nil {
+		t.valueModel.Train(true)
+	}
+	if t.refModel != nil {
+		t.refModel.Train(false)
+	}
 
 	start := time.Now()
 	result := &TrainResult{}
@@ -256,6 +290,8 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 		if err := t.callback.OnEpochStart(ctx, epoch); err != nil {
 			return result, err
 		}
+		t.epochKLSum = 0
+		t.epochKLCount = 0
 
 		var epochLoss float64
 		var batchCount int64
@@ -307,9 +343,9 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 			return result, err
 		}
 
-		// Kontrol KL adaptif: turunkan klCoef jika KL di bawah target, naikkan jika di atas.
-		if t.config.TargetKL > 0 {
-			t.adaptKLCoef(epochLoss)
+		// Kontrol KL adaptif dari KL epok terukur terhadap target.
+		if t.config.TargetKL > 0 && t.epochKLCount > 0 {
+			t.adaptKLCoef(t.epochKLSum / float64(t.epochKLCount))
 		}
 
 		result.EpochsCompleted = epoch
@@ -326,14 +362,18 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 	return result, result.Error
 }
 
-// adaptKLCoef menyesuaikan koefisien KL berdasarkan deviation dari target.
-func (t *PPOTrainer) adaptKLCoef(loss float64) {
-	// Heuristik sederhana: jika loss tinggi, kurangi tekanan KL; sebaliknya.
+// adaptKLCoef menyesuaikan koefisien KL secara proporsional terhadap KL
+// epok terukur: di atas 1.5x target koefisien naik 1.5x, di bawah
+// target/1.5 koefisien turun 1.5x, selalu dijepit ke [0.001, 10]. Tanpa
+// model referensi KL terukur selalu 0 sehingga koefisien hanya turun ke
+// lantai; pemanggil yang memakai TargetKL harus memasang refFn.
+func (t *PPOTrainer) adaptKLCoef(epochKL float64) {
 	const minCoef, maxCoef = 0.001, 10.0
-	if loss > 0 {
-		t.klCoef *= 0.99
-	} else {
-		t.klCoef *= 1.01
+	switch {
+	case epochKL > 1.5*t.config.TargetKL:
+		t.klCoef *= 1.5
+	case epochKL < t.config.TargetKL/1.5:
+		t.klCoef /= 1.5
 	}
 	if t.klCoef < minCoef {
 		t.klCoef = minCoef
@@ -343,12 +383,44 @@ func (t *PPOTrainer) adaptKLCoef(loss float64) {
 	}
 }
 
+// Metrics mengembalikan metrik kumulatif sejak awal Train terakhir:
+// "kl" (rata-rata sequence log-ratio policy terhadap referensi; 0 tanpa
+// model referensi), "reward", "value_loss", "policy_logprob", "kl_coef"
+// (nilai adaptif saat ini), dan "steps".
+func (t *PPOTrainer) Metrics() map[string]float64 {
+	if t == nil {
+		return map[string]float64{"kl": 0, "reward": 0, "value_loss": 0, "policy_logprob": 0, "kl_coef": 0, "steps": 0}
+	}
+	metrics := map[string]float64{"kl_coef": t.klCoef, "steps": float64(t.metricSteps)}
+	if t.metricSteps > 0 {
+		n := float64(t.metricSteps)
+		metrics["kl"] = t.klSum / n
+		metrics["reward"] = t.rewardSum / n
+		metrics["value_loss"] = t.valueLossSum / n
+		metrics["policy_logprob"] = t.logpSum / n
+	}
+	return metrics
+}
+
 // trainStep memproses satu sample PPO: forward policy, hitung log-prob,
 // KL terhadap referensi, advantage, clipped objective, value loss,
 // entropy, backward, gradient accumulation, dan optimizer step.
 func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
+	}
+	// Context baru per langkah (lihat SFTTrainer.trainStep).
+	stepCtx, err := nn.NewContext(t.tape)
+	if err != nil {
+		return 0, err
+	}
+	t.ctx = stepCtx
+
+	if len(sample.ResponseIDs) == 0 {
+		return 0, fmt.Errorf("%w: ppo sample response ids must not be empty", errs.ErrInvalidArgument)
+	}
+	if math.IsNaN(sample.Reward) || math.IsInf(sample.Reward, 0) {
+		return 0, fmt.Errorf("%w: ppo sample reward %g is not finite", errs.ErrInvalidArgument, sample.Reward)
 	}
 
 	// Gabungkan prompt dan response menjadi full sequence.
@@ -390,9 +462,19 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 		return 0, fmt.Errorf("read policy logits: %w", err)
 	}
 	policyDims := policyLogitsMeta.Shape().Dims()
+	for _, value := range policyLogits {
+		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			inputTensor.Close()
+			return 0, fmt.Errorf("%w: non-finite policy logits value %g", errs.ErrNonFiniteGradient, value)
+		}
+	}
 
 	// Hitung log-prob policy untuk response tokens.
-	policyLogProbs := sequenceLogProb(policyLogits, policyDims, inputIDs, promptLen)
+	policyLogProbs, err := sequenceLogProb(policyLogits, policyDims, inputIDs, promptLen)
+	if err != nil {
+		inputTensor.Close()
+		return 0, err
+	}
 
 	// Forward ref model untuk KL (tanpa gradien jika refFn tersedia).
 	var refLogProbs float64
@@ -414,32 +496,62 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 			return 0, fmt.Errorf("read ref logits: %w", err)
 		}
 		refDims := refLogitsMeta.Shape().Dims()
-		refLogProbs = sequenceLogProb(refLogits, refDims, inputIDs, promptLen)
-	}
-
-	// KL divergence per sequence: policy - ref.
-	kl := policyLogProbs - refLogProbs
-
-	// Value prediction dari value model (jika tersedia).
-	var valuePred float64
-	if t.valueFn != nil {
-		valueVar, err := t.valueFn(t.ctx, inputTensor)
+		for _, value := range refLogits {
+			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+				inputTensor.Close()
+				return 0, fmt.Errorf("%w: non-finite reference logits value %g", errs.ErrNonFiniteGradient, value)
+			}
+		}
+		refLogProbsValue, err := sequenceLogProb(refLogits, refDims, inputIDs, promptLen)
 		if err != nil {
 			inputTensor.Close()
 			return 0, err
 		}
+		refLogProbs = refLogProbsValue
+	}
+
+	// KL divergence per sequence: policy - ref. Tanpa model referensi KL
+	// tidak terdefinisi dan dilaporkan 0 (bukan log-prob policy mentah).
+	kl := 0.0
+	if t.refFn != nil {
+		kl = policyLogProbs - refLogProbs
+	}
+
+	// Value prediction dari value model (jika tersedia).
+	var valuePred float64
+	var valueVar *autograd.Variable
+	var valueDims []int64
+	if t.valueFn != nil {
+		vv, err := t.valueFn(t.ctx, inputTensor)
+		if err != nil {
+			inputTensor.Close()
+			return 0, err
+		}
+		valueVar = vv
 		valueTensor, err := valueVar.Value()
 		if err != nil {
+			inputTensor.Close()
+			return 0, err
+		}
+		valueMeta, err := valueTensor.Metadata()
+		if err != nil {
+			valueTensor.Close()
 			inputTensor.Close()
 			return 0, err
 		}
 		valueVals, err := tensor.Read[float32](valueTensor)
 		valueTensor.Close()
 		if err != nil {
+			inputTensor.Close()
 			return 0, err
 		}
+		valueDims = valueMeta.Shape().Dims()
 		if len(valueVals) > 0 {
 			valuePred = float64(valueVals[0])
+		}
+		if math.IsNaN(valuePred) || math.IsInf(valuePred, 0) {
+			inputTensor.Close()
+			return 0, fmt.Errorf("%w: non-finite value prediction %g", errs.ErrNonFiniteGradient, valuePred)
 		}
 	}
 
@@ -464,9 +576,30 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 	// Total loss: policy + value_coef * value - entropy_coef * entropy + kl_coef * KL.
 	totalLoss := policyLoss + t.config.ValueLossCoef*valueLoss - t.config.EntropyCoef*entropy + t.klCoef*kl
 
+	t.klSum += kl
+	t.rewardSum += sample.Reward
+	t.valueLossSum += valueLoss
+	t.logpSum += policyLogProbs
+	t.metricSteps++
+	t.epochKLSum += kl
+	t.epochKLCount++
+
 	// Buat gradient tensor untuk logits policy: d(totalLoss)/d(logits).
 	// d(policyLoss)/d(logits) aproksimasi: -(advantage) * (1{target} - softmax).
-	gradLogits := computePPOGrad(policyLogits, policyDims, inputIDs, promptLen, advantage, t.config.ClipEpsilon)
+	gradLogits := computePPOGrad(policyLogits, policyDims, inputIDs, promptLen, advantage, t.klCoef, t.config.EntropyCoef)
+	if len(gradLogits) != len(policyLogits) {
+		inputTensor.Close()
+		return 0, fmt.Errorf("%w: policy gradient computation failed", errs.ErrInvalidState)
+	}
+
+	// Weighting seragam yang eksak pada seed gradien sebelum backward:
+	// setiap micro-batch adalah satu sampel.
+	if t.accumSteps > 1 {
+		scale := float32(1.0 / float64(t.accumSteps))
+		for i := range gradLogits {
+			gradLogits[i] *= scale
+		}
+	}
 
 	gradTensor, err := tensor.NewTensor(dtype.Float32, policyDims...)
 	if err != nil {
@@ -488,7 +621,21 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 	gradTensor.Close()
 	inputTensor.Close()
 
-	// Gradient accumulation.
+	// Backward value head pada graph yang sama: loss value =
+	// ValueLossCoef * 0.5*(v-r)^2 sehingga gradien terhadap output value
+	// adalah coef*(v-r), diskalakan weighting akumulasi yang sama seperti
+	// policy. Tanpa ini value model tidak pernah dilatih.
+	if valueVar != nil && t.valueModel != nil {
+		valueGradValue := t.config.ValueLossCoef * (valuePred - sample.Reward)
+		if t.accumSteps > 1 {
+			valueGradValue /= float64(t.accumSteps)
+		}
+		if err := backwardValueScalar(t.tape, ctx, valueVar, valueDims, float32(valueGradValue)); err != nil {
+			return 0, err
+		}
+	}
+
+	// Gradient accumulation (weighting diterapkan pada seed gradien di atas).
 	t.accumStep++
 	if t.accumStep >= t.accumSteps {
 		if t.config.GradientClipNorm > 0 {
@@ -516,13 +663,55 @@ func (t *PPOTrainer) getParameters() []optim.Param {
 	for _, named := range t.policyModel.Parameters() {
 		params = append(params, optim.Param{Name: named.Name, Parameter: named.Parameter})
 	}
+	if t.valueModel != nil {
+		for _, named := range t.valueModel.Parameters() {
+			params = append(params, optim.Param{Name: named.Name, Parameter: named.Parameter})
+		}
+	}
 	return params
 }
 
-// computePPOGrad menghitung gradient w.r.t. logits untuk clipped PPO objective.
-// Gradient dLoss/dz_i = -advantage * (1{i==target} - softmax_i) untuk posisi
-// target pada response, diskalakan oleh jumlah posisi.
-func computePPOGrad(logits []float32, dims []int64, ids []int64, promptLen int, advantage float64, clipEps float64) []float32 {
+// backwardValueScalar menjalankan backward dengan gradien skalar pada
+// elemen pertama output value (konvensi value prediction elemen [0]).
+func backwardValueScalar(tape *autograd.Tape, ctx context.Context, valueVar *autograd.Variable, dims []int64, grad float32) error {
+	count := int64(1)
+	for _, dim := range dims {
+		if dim <= 0 {
+			return fmt.Errorf("%w: value dims %v invalid", errs.ErrInvalidArgument, dims)
+		}
+		count *= dim
+	}
+	values := make([]float32, count)
+	values[0] = grad
+	gradTensor, err := tensor.NewTensor(dtype.Float32, dims...)
+	if err != nil {
+		return err
+	}
+	if err := tensor.Write(gradTensor, values); err != nil {
+		gradTensor.Close()
+		return err
+	}
+	err = tape.BackwardWithGradient(ctx, valueVar, gradTensor)
+	gradTensor.Close()
+	if err != nil {
+		return fmt.Errorf("value backward: %w", err)
+	}
+	return nil
+}
+
+// computePPOGrad menghitung gradient w.r.t. logits dari objective
+// satu-pass on-policy yang dilaporkan trainStep:
+//
+//	J = -advantage * meanLogProb + klCoef * meanLogProb - entropyCoef * meanEntropy
+//
+// (rasio PPO bernilai 1 pada titik evaluasi karena policy lama adalah
+// policy saat ini, sehingga clipping rasio tidak aktif dan tidak ada
+// suku clamp elemen; klCoef yang adaptif dibaca pemanggil per langkah).
+// Untuk setiap posisi target: d(meanLogProb)/dz_i = (1{i==target} - p_i)/n
+// dan d(-meanEntropy)/dz_i = p_i*(logp_i + H_pos)/n, sehingga totalnya
+// (klCoef-advantage)*(1{i==target}-p_i)/n + entropyCoef*p_i*(logp_i+H_pos)/n.
+// Nilai dikembalikan nil bila bentuk logits tidak valid.
+func computePPOGrad(logits []float32, dims []int64, ids []int64, promptLen int, advantage, klCoef, entropyCoef float64) []float32 {
 	if len(dims) < 3 || len(logits) == 0 {
 		return nil
 	}
@@ -539,6 +728,7 @@ func computePPOGrad(logits []float32, dims []int64, ids []int64, promptLen int, 
 	if end > seqLen-1 {
 		end = seqLen - 1
 	}
+	coef := klCoef - advantage
 	grad := make([]float32, len(logits))
 	var count int
 	for s := start; s < end; s++ {
@@ -563,15 +753,26 @@ func computePPOGrad(logits []float32, dims []int64, ids []int64, promptLen int, 
 			exps[i] = math.Exp(float64(v - maxLogit))
 			sumExp += exps[i]
 		}
+		logSumExp := math.Log(sumExp)
+		var posEntropy float64
+		probs := make([]float64, vocabSize)
+		for i := range probs {
+			probs[i] = exps[i] / sumExp
+			if probs[i] > 0 {
+				posEntropy -= probs[i] * math.Log(probs[i])
+			}
+		}
 		for i := 0; i < vocabSize; i++ {
-			softmax := exps[i] / sumExp
-			g := -softmax
+			g := -probs[i]
 			if i == target {
 				g += 1.0
 			}
-			// Clipping: batasi gradient magnitude.
-			g = math.Max(-clipEps, math.Min(clipEps, g))
-			grad[base+i] += float32(-advantage * g)
+			delta := coef * g
+			if entropyCoef != 0 && probs[i] > 0 {
+				logp := float64(slice[i]-maxLogit) - logSumExp
+				delta += entropyCoef * probs[i] * (logp + posEntropy)
+			}
+			grad[base+i] += float32(delta)
 		}
 		count++
 	}

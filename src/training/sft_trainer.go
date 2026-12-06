@@ -95,6 +95,9 @@ type SFTTrainer struct {
 	numBatches int64
 	accumSteps int
 	accumStep  int
+	// accumTokens adalah total token ter-mask pada grup akumulasi berjalan,
+	// dipakai sebagai penyebut weighting token yang eksak.
+	accumTokens int64
 }
 
 // NewSFTTrainer membentuk SFTTrainer baru.
@@ -157,6 +160,9 @@ func (t *SFTTrainer) Train(ctx context.Context, samples []SFTSample) (*TrainResu
 	}
 	if ctx == nil {
 		return nil, context.Canceled
+	}
+	if t.model != nil {
+		t.model.Train(true)
 	}
 
 	start := time.Now()
@@ -248,6 +254,14 @@ func (t *SFTTrainer) trainStep(ctx context.Context, sample SFTSample) (float64, 
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	// Context baru per langkah: nn.Context meng-cache snapshot variabel
+	// parameter, sehingga context yang dipakai ulang lintas langkah akan
+	// memakai bobot basi setelah optimizer melangkah.
+	stepCtx, err := nn.NewContext(t.tape)
+	if err != nil {
+		return 0, err
+	}
+	t.ctx = stepCtx
 
 	// Gabungkan input_ids dan target_ids menjadi full sequence
 	inputIDs := make([]int64, 0, len(sample.InputIDs)+len(sample.TargetIDs))
@@ -315,7 +329,17 @@ func (t *SFTTrainer) trainStep(ctx context.Context, sample SFTSample) (float64, 
 	logitsDims := logitsMeta.Shape().Dims()
 
 	// Hitung loss dan gradient dengan masking
-	loss, gradLogits := computeCrossEntropyLoss(logitsValues, logitsDims, targetIDs, lossMask)
+	loss, gradLogits, tokenCount := computeCrossEntropyLoss(logitsValues, logitsDims, targetIDs, lossMask)
+
+	// Weighting token yang eksak dimulai di sini: seed gradien yang
+	// rata-rata per token diskalakan jumlah token micro-batch ini sebelum
+	// backward, sehingga tape mengakumulasi jumlah berbobot token; grup
+	// dinormalisasi oleh total token tepat sebelum optimizer step.
+	if t.accumSteps > 1 {
+		for i := range gradLogits {
+			gradLogits[i] *= float32(tokenCount)
+		}
+	}
 
 	// Buat gradient tensor untuk logits
 	gradTensor, err := tensor.NewTensor(dtype.Float32, logitsDims...)
@@ -334,9 +358,16 @@ func (t *SFTTrainer) trainStep(ctx context.Context, sample SFTSample) (float64, 
 	}
 	gradTensor.Close()
 
-	// Gradient accumulation
+	// Akumulasi penyebut weighting: total token ter-mask pada grup berjalan.
+	t.accumTokens += int64(tokenCount)
+
 	t.accumStep++
 	if t.accumStep >= t.accumSteps {
+		if t.accumSteps > 1 && t.accumTokens > 0 {
+			if err := ScaleGradients(t.ctx, t.getParameters(), 1/float64(t.accumTokens)); err != nil {
+				return 0, err
+			}
+		}
 		// Gradient clipping jika dikonfigurasi
 		if t.config.GradientClipNorm > 0 {
 			clipper := NewGradientClipper(t.config.GradientClipNorm)
@@ -357,6 +388,7 @@ func (t *SFTTrainer) trainStep(ctx context.Context, sample SFTSample) (float64, 
 		}
 
 		t.accumStep = 0
+		t.accumTokens = 0
 	}
 
 	return loss, nil
@@ -372,8 +404,9 @@ func (t *SFTTrainer) getParameters() []optim.Param {
 }
 
 // computeCrossEntropyLoss menghitung cross-entropy loss dengan masking.
-// Mengembalikan loss value dan gradient w.r.t. logits.
-func computeCrossEntropyLoss(logits []float32, logitsDims []int64, targetIDs []int64, lossMask []bool) (float64, []float32) {
+// Mengembalikan loss value (rata-rata per token ter-mask), gradient w.r.t.
+// logits (juga rata-rata per token), dan jumlah token ter-mask yang valid.
+func computeCrossEntropyLoss(logits []float32, logitsDims []int64, targetIDs []int64, lossMask []bool) (float64, []float32, int) {
 	batchSize := int(logitsDims[0])
 	seqLen := int(logitsDims[1])
 	vocabSize := int(logitsDims[2])
@@ -439,5 +472,5 @@ func computeCrossEntropyLoss(logits []float32, logitsDims []int64, targetIDs []i
 		}
 		totalLoss /= float64(totalMask)
 	}
-	return totalLoss, gradLogits
+	return totalLoss, gradLogits, totalMask
 }

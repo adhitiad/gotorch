@@ -20,8 +20,25 @@ func TestSIMDBackendDisabledBuildUsesScalarFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := registry.Backends(); len(names) != 1 || names[0] != "purego-reference" {
-		t.Fatalf("backends=%v, want scalar reference only", names)
+	// Backend SIMD harus absen pada build non-SIMD. Backend OpenBLAS boleh
+	// hadir bila library terkonfigurasi lewat GOTORCH_OPENBLAS_LIBRARY
+	// (build tag gotorch_blas); itu tidak terkait fallback SIMD.
+	names := registry.Backends()
+	hasReference := false
+	for _, name := range names {
+		switch name {
+		case "purego-reference":
+			hasReference = true
+		case "archsimd-cpu":
+			t.Fatalf("backends=%v, SIMD backend must be absent in disabled build", names)
+		case "openblas-cpu":
+			// Sah bila OpenBLAS terkonfigurasi; diabaikan untuk tujuan test ini.
+		default:
+			t.Fatalf("backends=%v contains unexpected backend %q", names, name)
+		}
+	}
+	if !hasReference {
+		t.Fatalf("backends=%v, want purego-reference registered", names)
 	}
 }
 

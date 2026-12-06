@@ -14,6 +14,8 @@ const helpText = `GoTorch progressive examples
 Usage:
   go run ./cmd/examples inference
   go run ./cmd/examples training
+  go run ./cmd/examples mlp
+  go run ./cmd/examples transformer
   go run ./cmd/examples distributed
   go run ./cmd/examples compiled
   go run ./cmd/examples interop
@@ -42,6 +44,10 @@ func run(args []string, out io.Writer) error {
 		return runInference(out)
 	case "training":
 		return runTraining(out)
+	case "mlp":
+		return runMLPRecipe(out)
+	case "transformer":
+		return runTransformerRecipe(out)
 	case "distributed":
 		return runDistributed(out)
 	case "compiled":

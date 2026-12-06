@@ -63,6 +63,22 @@ type CollectiveEngine struct {
 	nextSeq uint64
 }
 
+// Rank mengembalikan rank engine simulasi ini.
+func (e *CollectiveEngine) Rank() uint32 {
+	if e == nil {
+		return 0
+	}
+	return e.rank
+}
+
+// WorldSize mengembalikan world size engine simulasi ini.
+func (e *CollectiveEngine) WorldSize() uint32 {
+	if e == nil {
+		return 0
+	}
+	return e.worldSize
+}
+
 // NewCollectiveEngine membuat engine kolektif baru.
 func NewCollectiveEngine(rank uint32, worldSize uint32, limits ResourceLimits) *CollectiveEngine {
 	return &CollectiveEngine{

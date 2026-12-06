@@ -65,7 +65,44 @@ func (c DPOSConfig) Validate() error {
 	return nil
 }
 
+// validateDPOSample memeriksa kelengkapan satu sampel preferensi sebelum
+// forward apa pun dijalankan.
+func validateDPOSample(sample DPOSample) error {
+	if len(sample.PromptIDs) == 0 {
+		return fmt.Errorf("%w: prompt ids must not be empty", errs.ErrInvalidArgument)
+	}
+	if len(sample.ChosenIDs) == 0 {
+		return fmt.Errorf("%w: chosen ids must not be empty", errs.ErrInvalidArgument)
+	}
+	if len(sample.RejectedIDs) == 0 {
+		return fmt.Errorf("%w: rejected ids must not be empty", errs.ErrInvalidArgument)
+	}
+	return nil
+}
+
+// Metrics mengembalikan rata-rata metrik langkah yang selesai sejak awal
+// Train terakhir: "loss", "reward_margin" (beta * selisih log-ratio chosen
+// vs rejected, positif berarti policy lebih menyukai chosen), "log_ratio_mean"
+// (rata-rata log(policy/ref) per sequence), dan "steps".
+func (t *DPOTrainer) Metrics() map[string]float64 {
+	if t == nil || t.metricSteps == 0 {
+		return map[string]float64{"loss": 0, "reward_margin": 0, "log_ratio_mean": 0, "steps": 0}
+	}
+	n := float64(t.metricSteps)
+	return map[string]float64{
+		"loss":           t.lossSum / n,
+		"reward_margin":  t.marginSum / n,
+		"log_ratio_mean": t.logRatioSum / n,
+		"steps":          n,
+	}
+}
+
 // DPOTrainer adalah trainer untuk Direct Preference Optimization.
+//
+// Objective memakai log-probabilitas rata-rata per token completion
+// (sequenceLogProb), bukan jumlah seperti formulasi klasik; konsekuensinya
+// gradien per sampel ternormalisasi panjang completion. Lihat
+// sequenceLogProb untuk definisi persisnya.
 type DPOTrainer struct {
 	config       *DPOSConfig
 	policyModel  nn.Module
@@ -79,6 +116,10 @@ type DPOTrainer struct {
 	numBatches   int64
 	accumSteps   int
 	accumStep    int
+	lossSum      float64
+	marginSum    float64
+	logRatioSum  float64
+	metricSteps  int64
 }
 
 // NewDPOTrainer membentuk DPOTrainer baru.
@@ -143,6 +184,24 @@ func (t *DPOTrainer) Train(ctx context.Context, samples []DPOSample) (*TrainResu
 	}
 	if ctx == nil {
 		return nil, context.Canceled
+	}
+	if len(samples) == 0 {
+		return nil, fmt.Errorf("%w: dpo requires at least one sample", errs.ErrInvalidArgument)
+	}
+	for i := range samples {
+		if err := validateDPOSample(samples[i]); err != nil {
+			return nil, fmt.Errorf("sample %d: %w", i, err)
+		}
+	}
+	t.lossSum = 0
+	t.marginSum = 0
+	t.logRatioSum = 0
+	t.metricSteps = 0
+	if t.policyModel != nil {
+		t.policyModel.Train(true)
+	}
+	if t.refModel != nil {
+		t.refModel.Train(false)
 	}
 	start := time.Now()
 	result := &TrainResult{}
@@ -215,6 +274,12 @@ func (t *DPOTrainer) trainStep(ctx context.Context, sample DPOSample) (float64, 
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	// Context baru per langkah (lihat SFTTrainer.trainStep).
+	stepCtx, err := nn.NewContext(t.tape)
+	if err != nil {
+		return 0, err
+	}
+	t.ctx = stepCtx
 	chosenIDs := append(append([]int64{}, sample.PromptIDs...), sample.ChosenIDs...)
 	rejectedIDs := append(append([]int64{}, sample.PromptIDs...), sample.RejectedIDs...)
 	if len(chosenIDs) > t.config.MaxSeqLength {
@@ -241,7 +306,22 @@ func (t *DPOTrainer) trainStep(ctx context.Context, sample DPOSample) (float64, 
 		return 0, fmt.Errorf("fwdRefRejected: %w", err)
 	}
 
-	loss, gradChosen, gradRejected := computeDPOLoss(policyChosenLogps, policyRejectedLogps, refChosenLogps, refRejectedLogps, policyChosenLogits, policyRejectedLogits, policyChosenDims, policyRejectedDims, chosenIDs, rejectedIDs, len(sample.PromptIDs), t.config.Beta)
+	loss, gradChosen, gradRejected, err := computeDPOLoss(policyChosenLogps, policyRejectedLogps, refChosenLogps, refRejectedLogps, policyChosenLogits, policyRejectedLogits, policyChosenDims, policyRejectedDims, chosenIDs, rejectedIDs, len(sample.PromptIDs), t.config.Beta)
+	if err != nil {
+		return 0, err
+	}
+
+	// Weighting seragam yang eksak diterapkan pada seed gradien sebelum
+	// backward: setiap micro-batch adalah satu pasangan preferensi.
+	if t.accumSteps > 1 {
+		scale := float32(1.0 / float64(t.accumSteps))
+		for i := range gradChosen {
+			gradChosen[i] *= scale
+		}
+		for i := range gradRejected {
+			gradRejected[i] *= scale
+		}
+	}
 
 	if err := t.backwardWithGrad(ctx, policyChosenLogits, gradChosen, policyChosenDims); err != nil {
 		return 0, fmt.Errorf("bwdChosen: %w", err)
@@ -249,6 +329,10 @@ func (t *DPOTrainer) trainStep(ctx context.Context, sample DPOSample) (float64, 
 	if err := t.backwardWithGrad(ctx, policyRejectedLogits, gradRejected, policyRejectedDims); err != nil {
 		return 0, fmt.Errorf("bwdRejected: %w", err)
 	}
+	t.lossSum += loss
+	t.marginSum += t.config.Beta * ((policyChosenLogps - refChosenLogps) - (policyRejectedLogps - refRejectedLogps))
+	t.logRatioSum += ((policyChosenLogps - refChosenLogps) + (policyRejectedLogps - refRejectedLogps)) / 2
+	t.metricSteps++
 
 	t.accumStep++
 	if t.accumStep >= t.accumSteps {
@@ -298,7 +382,15 @@ func (t *DPOTrainer) forwardLogProbs(fn SFTForwardFn, ids []int64, promptLen int
 		return 0, nil, nil, err
 	}
 	dims := meta.Shape().Dims()
-	logps := sequenceLogProb(logitsValues, dims, ids, promptLen)
+	for _, value := range logitsValues {
+		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+			return 0, nil, nil, fmt.Errorf("%w: non-finite logits value %g", errs.ErrNonFiniteGradient, value)
+		}
+	}
+	logps, err := sequenceLogProb(logitsValues, dims, ids, promptLen)
+	if err != nil {
+		return 0, nil, nil, err
+	}
 	return logps, logitsVar, dims, nil
 }
 
@@ -327,14 +419,24 @@ func (t *DPOTrainer) getParameters() []optim.Param {
 	return params
 }
 
-func sequenceLogProb(logits []float32, dims []int64, ids []int64, promptLen int) float64 {
-	if len(dims) < 3 || len(logits) == 0 {
-		return 0
+// sequenceLogProb menghitung log-probabilitas rata-rata token completion
+// (posisi promptLen-1 .. len(ids)-2 memprediksi ids[s+1]). Varian DPO di
+// sini memakai log-probabilitas rata-rata per token, bukan jumlah seperti
+// formulasi DPO klasik; keputusan ini didokumentasikan dan dipin oleh
+// test finite-difference. Error dikembalikan bila bentuk logits tidak
+// valid atau tidak ada token completion yang dapat dinilai, alih-alih
+// diam-diam menghasilkan nol.
+func sequenceLogProb(logits []float32, dims []int64, ids []int64, promptLen int) (float64, error) {
+	if len(dims) < 3 {
+		return 0, fmt.Errorf("%w: logits dims %v must have at least 3 dimensions", errs.ErrInvalidArgument, dims)
+	}
+	if len(logits) == 0 {
+		return 0, fmt.Errorf("%w: empty logits", errs.ErrInvalidArgument)
 	}
 	seqLen := int(dims[len(dims)-2])
 	vocabSize := int(dims[len(dims)-1])
 	if seqLen <= 0 || vocabSize <= 0 {
-		return 0
+		return 0, fmt.Errorf("%w: logits seq/vocab dims %d/%d invalid", errs.ErrInvalidArgument, seqLen, vocabSize)
 	}
 	start := promptLen - 1
 	if start < 0 {
@@ -371,33 +473,42 @@ func sequenceLogProb(logits []float32, dims []int64, ids []int64, promptLen int)
 		count++
 	}
 	if count == 0 {
-		return 0
+		return 0, fmt.Errorf("%w: no valid completion tokens to score", errs.ErrInvalidArgument)
 	}
-	return total / float64(count)
+	return total / float64(count), nil
 }
 
-func computeDPOLoss(policyChosen, policyRejected, refChosen, refRejected float64, chosenLogits, rejectedLogits *autograd.Variable, chosenDims, rejectedDims []int64, chosenIDs, rejectedIDs []int64, promptLen int, beta float64) (float64, []float32, []float32) {
+func computeDPOLoss(policyChosen, policyRejected, refChosen, refRejected float64, chosenLogits, rejectedLogits *autograd.Variable, chosenDims, rejectedDims []int64, chosenIDs, rejectedIDs []int64, promptLen int, beta float64) (float64, []float32, []float32, error) {
 	logRatio := beta * ((policyChosen - refChosen) - (policyRejected - refRejected))
 	loss := -math.Log(sigmoid(logRatio))
 	// dLoss/d(policyChosen)= -beta*(1-sigmoid(logRatio)), dLoss/d(policyRejected)= beta*(1-sigmoid(logRatio))
 	weightChosen := -beta * (1 - sigmoid(logRatio))
 	weightRejected := beta * (1 - sigmoid(logRatio))
-	gradChosen := dpoGrad(chosenLogits, chosenDims, chosenIDs, promptLen, weightChosen)
-	gradRejected := dpoGrad(rejectedLogits, rejectedDims, rejectedIDs, promptLen, weightRejected)
-	return loss, gradChosen, gradRejected
+	gradChosen, err := dpoGrad(chosenLogits, chosenDims, chosenIDs, promptLen, weightChosen)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	gradRejected, err := dpoGrad(rejectedLogits, rejectedDims, rejectedIDs, promptLen, weightRejected)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	return loss, gradChosen, gradRejected, nil
 }
 
-func dpoGrad(logitsVar *autograd.Variable, dims []int64, ids []int64, promptLen int, weight float64) []float32 {
+func dpoGrad(logitsVar *autograd.Variable, dims []int64, ids []int64, promptLen int, weight float64) ([]float32, error) {
 	// Gradient terhadap logits: weight * d(mean logprob)/dlogits.
 	// dlogprob_s/dz_i = 1{i==target} - softmax_i, untuk token posisi s yang diprediksi.
+	if len(dims) < 3 {
+		return nil, fmt.Errorf("%w: logits dims %v must have at least 3 dimensions", errs.ErrInvalidArgument, dims)
+	}
 	logitsTensor, err := logitsVar.Value()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	values, err := tensor.Read[float32](logitsTensor)
 	logitsTensor.Close()
-	if err != nil || len(dims) < 3 {
-		return nil
+	if err != nil {
+		return nil, err
 	}
 	seqLen := int(dims[len(dims)-2])
 	vocabSize := int(dims[len(dims)-1])
@@ -449,7 +560,7 @@ func dpoGrad(logitsVar *autograd.Variable, dims []int64, ids []int64, promptLen 
 			grad[i] *= scale
 		}
 	}
-	return grad
+	return grad, nil
 }
 
 func sigmoid(x float64) float64 {

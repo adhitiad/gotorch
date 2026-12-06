@@ -24,7 +24,7 @@ GoTorch brings tensors, automatic differentiation, neural networks, training, in
 
 | Area                      | GoTorch stack                                                                   |
 | ------------------------- | ------------------------------------------------------------------------------- |
-| Language                  | Go 1.27.4                                                                       |
+| Language                  | [Go 1.27.4](https://go.dev/dl/)                                                 |
 | Core compute              | Pure Go reference kernels                                                       |
 | Optional CPU acceleration | Experimental SIMD; opt-in OpenBLAS adapter                                      |
 | Framework                 | Tensors, autograd, neural networks, optimizers, data, training, and inference   |
@@ -75,6 +75,11 @@ See the available examples:
 ```bash
 go run ./cmd/examples help
 ```
+
+## Toolchain
+
+- [Go](https://go.dev/) — this repository requires Go 1.27.4 (see `go.mod`); downloads are available at [go.dev/dl](https://go.dev/dl/).
+- [GCC](https://gcc.gnu.org/) — not required for the default Pure Go build; a C compiler is only needed for CGO-enabled and race-detector test runs (`go test -race`). On Windows, [WinLibs MinGW-w64](https://winlibs.com/) provides GCC (local race-detector runs for this repository used WinLibs GCC 16.2.0 UCRT).
 
 ## Platform support
 

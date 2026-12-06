@@ -211,6 +211,9 @@ func StateDictOf(module Module) (*StateDict, error) {
 }
 
 // LoadStateDict menyalin state ke parameter dan buffer yang bernama sama.
+// Seluruh entri divalidasi terlebih dahulu (nama dikenal, dtype dan bentuk
+// cocok dengan target) sebelum mutasi apa pun dilakukan, sehingga
+// kegagalan validasi tidak mengubah modul sama sekali.
 func LoadStateDict(module Module, state *StateDict) error {
 	if module == nil || state == nil || state.values == nil {
 		return errs.ErrInvalidArgument
@@ -223,26 +226,54 @@ func LoadStateDict(module Module, state *StateDict) error {
 	for _, named := range module.Buffers() {
 		buffers[named.Name] = named.Buffer
 	}
+
+	// Fase 1: validasi semua entri tanpa memutasi modul.
+	type pendingAssign struct {
+		name    string
+		isParam bool
+		target  *tensor.Tensor
+		source  *tensor.Tensor
+	}
+	pending := make([]pendingAssign, 0, len(state.values))
 	for _, name := range state.Names() {
 		value := state.values[name]
+		var target *tensor.Tensor
+		isParam := false
 		if parameter := parameters[name]; parameter != nil {
-			if err := assignTensor(parameter.Value(), value); err != nil {
-				return fmt.Errorf("%w: parameter %q: %w", errs.ErrInvalidState, name, err)
-			}
-			continue
+			target = parameter.Value()
+			isParam = true
+		} else if buffer := buffers[name]; buffer != nil {
+			target = buffer.Value()
+		} else {
+			return fmt.Errorf("%w: unknown state entry %q", errs.ErrInvalidArgument, name)
 		}
-		if buffer := buffers[name]; buffer != nil {
-			if err := assignTensor(buffer.Value(), value); err != nil {
-				return fmt.Errorf("%w: buffer %q: %w", errs.ErrInvalidState, name, err)
+		if err := validateTensorCompatible(target, value); err != nil {
+			kind := "buffer"
+			if isParam {
+				kind = "parameter"
 			}
-			continue
+			return fmt.Errorf("%w: %s %q: %w", errs.ErrInvalidState, kind, name, err)
 		}
-		return fmt.Errorf("%w: unknown state entry %q", errs.ErrInvalidArgument, name)
+		pending = append(pending, pendingAssign{name: name, isParam: isParam, target: target, source: value})
+	}
+
+	// Fase 2: terapkan semua entri yang sudah tervalidasi.
+	for _, item := range pending {
+		if err := assignTensor(item.target, item.source); err != nil {
+			kind := "buffer"
+			if item.isParam {
+				kind = "parameter"
+			}
+			return fmt.Errorf("%w: %s %q: %w", errs.ErrInvalidState, kind, item.name, err)
+		}
 	}
 	return nil
 }
 
-func assignTensor(target, source *tensor.Tensor) error {
+// validateTensorCompatible memeriksa bahwa source dapat disalin ke target:
+// keduanya tidak nil, dtype dan bentuk sama, dan dtype didukung penyalinan.
+// Daftar dtype yang didukung harus selaras dengan switch pada assignTensor.
+func validateTensorCompatible(target, source *tensor.Tensor) error {
 	if target == nil || source == nil {
 		return errs.ErrInvalidArgument
 	}
@@ -256,6 +287,25 @@ func assignTensor(target, source *tensor.Tensor) error {
 	}
 	if targetMeta.DType() != sourceMeta.DType() || !targetMeta.Shape().Equal(sourceMeta.Shape()) {
 		return errs.ErrGradientShapeMismatch
+	}
+	switch targetMeta.DType() {
+	case dtype.Bool, dtype.Int8, dtype.Int16, dtype.Int32, dtype.Int64,
+		dtype.Uint8, dtype.Uint16, dtype.Uint32, dtype.Uint64,
+		dtype.Float16, dtype.BFloat16, dtype.Float32, dtype.Float64,
+		dtype.Complex64, dtype.Complex128:
+		return nil
+	default:
+		return errs.ErrUnsupportedDType
+	}
+}
+
+func assignTensor(target, source *tensor.Tensor) error {
+	if err := validateTensorCompatible(target, source); err != nil {
+		return err
+	}
+	targetMeta, err := target.Metadata()
+	if err != nil {
+		return err
 	}
 	switch targetMeta.DType() {
 	case dtype.Bool:

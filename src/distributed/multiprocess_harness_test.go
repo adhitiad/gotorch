@@ -17,17 +17,21 @@ import (
 )
 
 const (
-	mpWorkerEnv = "GOTORCH_MP_WORKER"
-	mpRankEnv   = "GOTORCH_MP_RANK"
-	mpWorldEnv  = "GOTORCH_MP_WORLD"
-	mpAddrsEnv  = "GOTORCH_MP_ADDRS"
-	mpModeEnv   = "GOTORCH_MP_MODE"
-	mpStepsEnv  = "GOTORCH_MP_STEPS"
-	mpVectorEnv = "GOTORCH_MP_VECTOR"
-	mpWorkEnv   = "GOTORCH_MP_WORK"
-	mpResultEnv = "GOTORCH_MP_RESULT"
-	mpReadyEnv  = "GOTORCH_MP_READY"
-	mpStartEnv  = "GOTORCH_MP_START"
+	mpWorkerEnv  = "GOTORCH_MP_WORKER"
+	mpRankEnv    = "GOTORCH_MP_RANK"
+	mpWorldEnv   = "GOTORCH_MP_WORLD"
+	mpAddrsEnv   = "GOTORCH_MP_ADDRS"
+	mpModeEnv    = "GOTORCH_MP_MODE"
+	mpStepsEnv   = "GOTORCH_MP_STEPS"
+	mpVectorEnv  = "GOTORCH_MP_VECTOR"
+	mpWorkEnv    = "GOTORCH_MP_WORK"
+	mpResultEnv  = "GOTORCH_MP_RESULT"
+	mpReadyEnv   = "GOTORCH_MP_READY"
+	mpStartEnv   = "GOTORCH_MP_START"
+	mpTLSCertEnv = "GOTORCH_MP_TLS_CERT"
+	mpTLSKeyEnv  = "GOTORCH_MP_TLS_KEY"
+	mpTLSCAEnv   = "GOTORCH_MP_TLS_CA"
+	mpKillEnv    = "GOTORCH_MP_KILLRANK"
 )
 
 type mpConfig struct {
@@ -41,6 +45,11 @@ type mpConfig struct {
 	ResultFile string
 	ReadyFile  string
 	StartFile  string
+	TLS        bool
+	CertFile   string
+	KeyFile    string
+	CAFile     string
+	KillRank   int
 }
 
 type mpResult struct {
@@ -51,6 +60,8 @@ type mpResult struct {
 	Compute    time.Duration
 	Iterations uint64
 	Sink       uint64
+	Weight     float64
+	Bias       float64
 }
 
 func readMPConfig() (mpConfig, error) {
@@ -76,6 +87,15 @@ func readMPConfig() (mpConfig, error) {
 	if resultFile == "" {
 		return mpConfig{}, fmt.Errorf("result file kosong")
 	}
+	killRank := -1
+	if raw := os.Getenv(mpKillEnv); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			return mpConfig{}, fmt.Errorf("kill rank: %w", err)
+		}
+		killRank = parsed
+	}
+	certFile := os.Getenv(mpTLSCertEnv)
 	return mpConfig{
 		Rank:       rank,
 		World:      world,
@@ -87,11 +107,32 @@ func readMPConfig() (mpConfig, error) {
 		ResultFile: resultFile,
 		ReadyFile:  os.Getenv(mpReadyEnv),
 		StartFile:  os.Getenv(mpStartEnv),
+		TLS:        certFile != "",
+		CertFile:   certFile,
+		KeyFile:    os.Getenv(mpTLSKeyEnv),
+		CAFile:     os.Getenv(mpTLSCAEnv),
+		KillRank:   killRank,
 	}, nil
 }
 
-func runMPWorkers(t *testing.T, world int, mode string, steps, vector int, work uint64, timeout time.Duration) []mpResult {
+// mpRunOptions mengonfigurasi varian runMPWorkers: transport TLS bersama
+// (semua field sertifikat terisi), pembunuhan satu rank setelah barrier
+// (killRank rank>=1; 0 berarti tidak ada), dan toleransi kegagalan worker
+// yang diharapkan (allowFailure).
+type mpRunOptions struct {
+	certFile     string
+	keyFile      string
+	caFile       string
+	killRank     int
+	allowFailure bool
+}
+
+func runMPWorkers(t *testing.T, world int, mode string, steps, vector int, work uint64, timeout time.Duration, optsList ...mpRunOptions) []mpResult {
 	t.Helper()
+	var opts mpRunOptions
+	if len(optsList) > 0 {
+		opts = optsList[0]
+	}
 	addrs := reserveLoopbackAddrs(t, world)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -125,6 +166,16 @@ func runMPWorkers(t *testing.T, world int, mode string, steps, vector int, work 
 			fmt.Sprintf("%s=%s", mpReadyEnv, readyFile),
 			fmt.Sprintf("%s=%s", mpStartEnv, startFile),
 		)
+		if opts.certFile != "" {
+			cmd.Env = append(cmd.Env,
+				mpTLSCertEnv+"="+opts.certFile,
+				mpTLSKeyEnv+"="+opts.keyFile,
+				mpTLSCAEnv+"="+opts.caFile,
+			)
+		}
+		if opts.killRank != 0 {
+			cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%d", mpKillEnv, opts.killRank))
+		}
 		out := &bytes.Buffer{}
 		cmd.Stdout = out
 		cmd.Stderr = out
@@ -174,11 +225,19 @@ func runMPWorkers(t *testing.T, world int, mode string, steps, vector int, work 
 		}
 		fmt.Fprintf(&report, "--- worker %d err=%v ---\n%s\n", rank, processes[rank].err, processes[rank].out.String())
 	}
-	if failed {
+	if failed && !opts.allowFailure {
 		t.Fatalf("worker multi-process gagal\n%s", report.String())
 	}
 	results := make([]mpResult, 0, world)
 	for rank := range processes {
+		if processes[rank].err != nil {
+			results = append(results, mpResult{Rank: rank, OK: false})
+			continue
+		}
+		if _, statErr := os.Stat(processes[rank].result); statErr != nil && opts.allowFailure {
+			results = append(results, mpResult{Rank: rank, OK: false})
+			continue
+		}
 		results = append(results, readMPResult(t, processes[rank].result))
 	}
 	return results
@@ -224,9 +283,9 @@ func reserveLoopbackAddrs(t *testing.T, count int) []string {
 
 func writeMPResult(t *testing.T, path string, result mpResult) {
 	t.Helper()
-	line := fmt.Sprintf("rank=%d ok=%t elapsed_ns=%d sync_ns=%d compute_ns=%d iterations=%d sink=%d\n",
+	line := fmt.Sprintf("rank=%d ok=%t elapsed_ns=%d sync_ns=%d compute_ns=%d iterations=%d sink=%d weight=%.9g bias=%.9g\n",
 		result.Rank, result.OK, result.Elapsed.Nanoseconds(), result.Sync.Nanoseconds(),
-		result.Compute.Nanoseconds(), result.Iterations, result.Sink)
+		result.Compute.Nanoseconds(), result.Iterations, result.Sink, result.Weight, result.Bias)
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
 		t.Fatalf("tulis hasil worker: %v", err)
 	}
@@ -259,6 +318,10 @@ func readMPResult(t *testing.T, path string) mpResult {
 			result.Iterations, _ = strconv.ParseUint(raw, 10, 64)
 		case "sink":
 			result.Sink, _ = strconv.ParseUint(raw, 10, 64)
+		case "weight":
+			result.Weight, _ = strconv.ParseFloat(raw, 64)
+		case "bias":
+			result.Bias, _ = strconv.ParseFloat(raw, 64)
 		}
 	}
 	return result

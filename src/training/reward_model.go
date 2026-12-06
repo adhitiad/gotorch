@@ -161,13 +161,15 @@ func (c RewardTrainerConfig) Validate() error {
 
 // RewardTrainer melatih reward model dengan preference pairs.
 type RewardTrainer struct {
-	config     *RewardTrainerConfig
-	model      *RewardModel
-	optimizer  optim.Optimizer
-	tape       *autograd.Tape
-	ctx        *nn.Context
-	callback   Callback
-	numBatches int64
+	config      *RewardTrainerConfig
+	model       *RewardModel
+	optimizer   optim.Optimizer
+	tape        *autograd.Tape
+	ctx         *nn.Context
+	callback    Callback
+	numBatches  int64
+	lossSum     float64
+	metricSteps int64
 }
 
 // NewRewardTrainer membentuk RewardTrainer baru.
@@ -210,6 +212,11 @@ func (t *RewardTrainer) Train(ctx context.Context, pairs []RewardPair) (*TrainRe
 	}
 	if ctx == nil {
 		return nil, context.Canceled
+	}
+	t.lossSum = 0
+	t.metricSteps = 0
+	if t.model != nil && t.model.Module != nil {
+		t.model.Module.Train(true)
 	}
 	start := time.Now()
 	result := &TrainResult{}
@@ -286,6 +293,15 @@ func (t *RewardTrainer) trainStep(ctx context.Context, pair RewardPair) (float64
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	if len(pair.Chosen.InputIDs) == 0 || len(pair.Rejected.InputIDs) == 0 {
+		return 0, fmt.Errorf("%w: reward pair input ids must not be empty", errs.ErrInvalidArgument)
+	}
+	// Context baru per langkah (lihat SFTTrainer.trainStep).
+	stepCtx, err := nn.NewContext(t.tape)
+	if err != nil {
+		return 0, err
+	}
+	t.ctx = stepCtx
 	chosenVar, err := t.forwardIDs(pair.Chosen.InputIDs)
 	if err != nil {
 		return 0, err
@@ -302,24 +318,18 @@ func (t *RewardTrainer) trainStep(ctx context.Context, pair RewardPair) (float64
 	if err != nil {
 		return 0, err
 	}
+	if math.IsNaN(chosenVal) || math.IsInf(chosenVal, 0) || math.IsNaN(rejectedVal) || math.IsInf(rejectedVal, 0) {
+		return 0, fmt.Errorf("%w: non-finite reward values chosen=%g rejected=%g", errs.ErrNonFiniteGradient, chosenVal, rejectedVal)
+	}
 	loss := computeRewardLoss(chosenVal, rejectedVal)
-	gradLogit := float32((1.0 / (1.0 + math.Exp(-(chosenVal - rejectedVal)))) - 1.0)
-	chosenGrad, err := tensor.NewTensor(dtype.Float32, int64(1))
+	gradLogit := float32(sigmoid(chosenVal-rejectedVal) - 1.0)
+	chosenGrad, err := scalarGradTensor(chosenVar, gradLogit)
 	if err != nil {
 		return 0, err
 	}
-	if err := tensor.Write(chosenGrad, []float32{gradLogit}); err != nil {
-		chosenGrad.Close()
-		return 0, err
-	}
-	rejectedGrad, err := tensor.NewTensor(dtype.Float32, int64(1))
+	rejectedGrad, err := scalarGradTensor(rejectedVar, -gradLogit)
 	if err != nil {
 		chosenGrad.Close()
-		return 0, err
-	}
-	if err := tensor.Write(rejectedGrad, []float32{-gradLogit}); err != nil {
-		chosenGrad.Close()
-		rejectedGrad.Close()
 		return 0, err
 	}
 	err = t.tape.BackwardWithGradient(ctx, chosenVar, chosenGrad)
@@ -339,7 +349,18 @@ func (t *RewardTrainer) trainStep(ctx context.Context, pair RewardPair) (float64
 	if err := t.tape.ZeroGrad(); err != nil {
 		return 0, err
 	}
+	t.lossSum += loss
+	t.metricSteps++
 	return loss, nil
+}
+
+// Metrics mengembalikan rata-rata loss langkah sejak awal Train terakhir
+// beserta jumlah langkahnya.
+func (t *RewardTrainer) Metrics() map[string]float64 {
+	if t == nil || t.metricSteps == 0 {
+		return map[string]float64{"loss": 0, "steps": 0}
+	}
+	return map[string]float64{"loss": t.lossSum / float64(t.metricSteps), "steps": float64(t.metricSteps)}
 }
 
 func (t *RewardTrainer) forwardIDs(ids []int64) (*autograd.Variable, error) {
@@ -378,24 +399,37 @@ func (t *RewardTrainer) EvaluateReward(ctx context.Context, pairs []RewardPair) 
 	if len(pairs) == 0 {
 		return 0, nil
 	}
+	stepCtx, err := nn.NewContext(t.tape)
+	if err != nil {
+		return 0, err
+	}
+	t.ctx = stepCtx
 	correct := 0
 	for _, p := range pairs {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		// Gunakan skor eksplisit jika tersedia; jika tidak, evaluasi model.
+		// Bila model reward terkonfigurasi, skor selalu berasal dari model dan
+		// error forward diekspos apa adanya (tidak ada fallback diam-diam ke
+		// skor eksplisit pasangan). Skor eksplisit hanya dipakai tanpa model.
 		chosenScore := p.Chosen.Score
 		rejectedScore := p.Rejected.Score
 		if t.model != nil && (t.model.forwarder != nil || t.model.model != nil) {
-			if cv, err := t.forwardIDs(p.Chosen.InputIDs); err == nil {
-				if v, e := scalarFromVar(cv); e == nil {
-					chosenScore = v
-				}
+			cv, err := t.forwardIDs(p.Chosen.InputIDs)
+			if err != nil {
+				return 0, err
 			}
-			if rv, err := t.forwardIDs(p.Rejected.InputIDs); err == nil {
-				if v, e := scalarFromVar(rv); e == nil {
-					rejectedScore = v
-				}
+			chosenScore, err = scalarFromVar(cv)
+			if err != nil {
+				return 0, err
+			}
+			rv, err := t.forwardIDs(p.Rejected.InputIDs)
+			if err != nil {
+				return 0, err
+			}
+			rejectedScore, err = scalarFromVar(rv)
+			if err != nil {
+				return 0, err
 			}
 		}
 		if chosenScore > rejectedScore {
@@ -403,6 +437,32 @@ func (t *RewardTrainer) EvaluateReward(ctx context.Context, pairs []RewardPair) 
 		}
 	}
 	return float64(correct) / float64(len(pairs)), nil
+}
+
+// scalarGradTensor membentuk tensor gradien berbentuk sama dengan output
+// variabel, dengan grad hanya pada elemen pertama (konvensi skor skalar
+// elemen [0] yang dipakai reward model).
+func scalarGradTensor(v *autograd.Variable, grad float32) (*tensor.Tensor, error) {
+	value, err := v.Value()
+	if err != nil {
+		return nil, err
+	}
+	metadata, err := value.Metadata()
+	_ = value.Close()
+	if err != nil {
+		return nil, err
+	}
+	dims := metadata.Shape().Dims()
+	count := int64(1)
+	for _, dim := range dims {
+		if dim <= 0 {
+			return nil, fmt.Errorf("%w: invalid reward output dims %v", errs.ErrInvalidArgument, dims)
+		}
+		count *= dim
+	}
+	values := make([]float32, count)
+	values[0] = grad
+	return tensor.From(values, dims...)
 }
 
 func scalarFromVar(v *autograd.Variable) (float64, error) {
@@ -436,9 +496,15 @@ func setScalarGrad(v *autograd.Variable, g float32) error {
 	return nil
 }
 
+// computeRewardLoss adalah negative log-likelihood Bradley-Terry
+// -log(sigmoid(chosen-rejected)), dihitung dalam bentuk softplus yang
+// stabil untuk logit ekstrem (tanpa overflow exp).
 func computeRewardLoss(chosenReward float64, rejectedReward float64) float64 {
 	logit := chosenReward - rejectedReward
-	return -math.Log(1.0 / (1.0 + math.Exp(-logit)))
+	if logit >= 0 {
+		return math.Log1p(math.Exp(-logit))
+	}
+	return -logit + math.Log1p(math.Exp(logit))
 }
 
 func sortRewardSamples(samples []RewardSample) []RewardSample {

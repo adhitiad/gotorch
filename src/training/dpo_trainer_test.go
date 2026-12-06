@@ -144,39 +144,35 @@ func TestDPOTrainBasic(t *testing.T) {
 
 	opt, _ := optim.NewSGD(optim.SGDConfig{LearningRate: 0.01})
 
-	forwardFn := func(ctx *nn.Context, inputIDs *tensor.Tensor) (*autograd.Variable, error) {
-		out, err := tensor.NewTensor(dtype.Float32, int64(1), int64(1), int64(2))
-		if err != nil {
-			return nil, err
+	makeLogitsFn := func(pattern []float32) func(*nn.Context, *tensor.Tensor) (*autograd.Variable, error) {
+		return func(ctx *nn.Context, inputIDs *tensor.Tensor) (*autograd.Variable, error) {
+			meta, err := inputIDs.Metadata()
+			if err != nil {
+				return nil, err
+			}
+			seqLen := meta.Shape().Dims()[1]
+			data := make([]float32, 0, seqLen*int64(len(pattern)))
+			for s := int64(0); s < seqLen; s++ {
+				data = append(data, pattern...)
+			}
+			out, err := tensor.NewTensor(dtype.Float32, int64(1), seqLen, int64(len(pattern)))
+			if err != nil {
+				return nil, err
+			}
+			if err := tensor.Write(out, data); err != nil {
+				_ = out.Close()
+				return nil, err
+			}
+			outVar, err := tape.NewVariable(out, true)
+			if err != nil {
+				_ = out.Close()
+				return nil, err
+			}
+			return outVar, nil
 		}
-		if err := tensor.Write(out, []float32{1.0, 0.0}); err != nil {
-			_ = out.Close()
-			return nil, err
-		}
-		outVar, err := tape.NewVariable(out, true)
-		if err != nil {
-			_ = out.Close()
-			return nil, err
-		}
-		return outVar, nil
 	}
-
-	refForwardFn := func(ctx *nn.Context, inputIDs *tensor.Tensor) (*autograd.Variable, error) {
-		out, err := tensor.NewTensor(dtype.Float32, int64(1), int64(1), int64(2))
-		if err != nil {
-			return nil, err
-		}
-		if err := tensor.Write(out, []float32{0.0, 1.0}); err != nil {
-			_ = out.Close()
-			return nil, err
-		}
-		outVar, err := tape.NewVariable(out, true)
-		if err != nil {
-			_ = out.Close()
-			return nil, err
-		}
-		return outVar, nil
-	}
+	forwardFn := makeLogitsFn([]float32{1.0, 0.0, 0.0, 0.0})
+	refForwardFn := makeLogitsFn([]float32{0.0, 1.0, 0.0, 0.0})
 
 	trainer, err := NewDPOTrainer(
 		&DPOSConfig{Epochs: 1, LearningRate: 0.01, Beta: 0.1, MaxSeqLength: 10, GradientAccumulationSteps: 1},
