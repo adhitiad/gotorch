@@ -73,14 +73,32 @@ func sortedComplex(values []complex128) []complex128 {
 	return out
 }
 
+// closeComplexSlices membandingkan dua spektrum sebagai multiset: setiap
+// nilai got harus memiliki pasangan want terdekat yang belum terpakai dalam
+// toleransi. Pencocokan per indeks setelah sorting rapuh terhadap noise
+// floating-point ~1e-16 yang menggeser urutan pasangan konjugat antar
+// arsitektur (mis. kontrak FMA di ARM64).
 func closeComplexSlices(got, want []complex128, tolerance float64) bool {
 	if len(got) != len(want) {
 		return false
 	}
-	for i := range want {
-		if cmplx.Abs(got[i]-want[i]) > tolerance {
+	used := make([]bool, len(want))
+	for _, g := range got {
+		best := -1
+		bestDist := tolerance
+		for j, w := range want {
+			if used[j] {
+				continue
+			}
+			if d := cmplx.Abs(g - w); d <= bestDist {
+				bestDist = d
+				best = j
+			}
+		}
+		if best < 0 {
 			return false
 		}
+		used[best] = true
 	}
 	return true
 }

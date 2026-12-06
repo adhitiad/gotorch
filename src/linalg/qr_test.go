@@ -46,9 +46,13 @@ func TestQRTallAndWide(t *testing.T) {
 			requireMaxDiff(t, "Q^T Q = I", qtq, identityDense(k), 1e-12)
 			reconstructed := denseMatMul(qv, tc.rows, k, rv, tc.cols)
 			requireRelative(t, "A = Q*R", reconstructed, tc.data, 1e-12)
+			// Elemen di bawah diagonal R dihitung oleh refleksi Householder,
+			// bukan nol struktural, jadi residu floating-point ~1e-16 dapat
+			// muncul tergantung kontrak FMA arsitektur (mis. ARM64); pakai
+			// toleransi yang sama dengan pemeriksaan rekonstruksi di atas.
 			for i := 0; i < k; i++ {
 				for j := 0; j < i && j < tc.cols; j++ {
-					if rv[i*tc.cols+j] != 0 {
+					if math.Abs(rv[i*tc.cols+j]) > 1e-12 {
 						t.Fatalf("R[%d,%d] = %g, want 0 (upper)", i, j, rv[i*tc.cols+j])
 					}
 				}

@@ -110,8 +110,15 @@ func benchmarkEnvironment(b *testing.B) {
 
 func benchmarkCheckDifferential(b *testing.B, backend Backend, spec KernelSpec, inputs []Argument, output Argument) {
 	b.Helper()
+	benchmarkCheckDifferentialExec(b, func(ctx context.Context, spec KernelSpec, call Invocation) error {
+		return Run(ctx, backend, spec, call)
+	}, spec, inputs, output)
+}
+
+func benchmarkCheckDifferentialExec(b *testing.B, exec func(context.Context, KernelSpec, Invocation) error, spec KernelSpec, inputs []Argument, output Argument) {
+	b.Helper()
 	reference := benchmarkOutput(b, spec.DType, output.Metadata.Shape().Dims()...)
-	if err := Run(context.Background(), backend, spec, Invocation{Inputs: inputs, Outputs: []Argument{output}}); err != nil {
+	if err := exec(context.Background(), spec, Invocation{Inputs: inputs, Outputs: []Argument{output}}); err != nil {
 		b.Fatal(err)
 	}
 	if err := Run(context.Background(), NewReferenceCPUBackend(), spec, Invocation{Inputs: inputs, Outputs: []Argument{reference}}); err != nil {
@@ -194,6 +201,17 @@ func BenchmarkCPUSIMDThreshold(b *testing.B) {
 	if backend == nil {
 		b.Skip("SIMD backend is unavailable; build with GOEXPERIMENT=simd on a supported CPU")
 	}
+	// Dispatch lewat registry agar ukuran di bawah simdMinElements
+	// benar-benar mengerjakan fallback scalar; memanggil backend SIMD
+	// langsung di bawah cutoff hanya menghasilkan error unsupported.
+	registry := NewRegistry()
+	if err := registry.RegisterKernel(KernelIdentity{Name: backend.Name(), Version: 1, Backend: backend.Kind(), Precedence: KernelPrecedenceSIMD}, backend); err != nil {
+		b.Fatal(err)
+	}
+	reference := NewReferenceCPUBackend()
+	if err := registry.RegisterKernel(KernelIdentity{Name: reference.Name(), Version: 1, Backend: reference.Kind(), Precedence: KernelPrecedenceReference}, reference); err != nil {
+		b.Fatal(err)
+	}
 	for _, operation := range []string{OpAdd, OpSub, OpMul} {
 		for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 			for _, size := range []int64{16, 31, 32, 33, 64} {
@@ -203,14 +221,14 @@ func BenchmarkCPUSIMDThreshold(b *testing.B) {
 					out := benchmarkOutput(b, dt, size)
 					spec := KernelSpec{Operation: operation, DType: dt, Layout: tensor.LayoutContiguous}
 					call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
-					benchmarkCheckDifferential(b, backend, spec, call.Inputs, out)
+					benchmarkCheckDifferentialExec(b, registry.Execute, spec, call.Inputs, out)
 					width, _ := dt.Size()
 					b.SetBytes(size * width * 3)
 					b.ReportAllocs()
 					samplePeak, reportPeak := benchPeakHeapBytes(b)
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
-						if err := Run(context.Background(), backend, spec, call); err != nil {
+						if err := registry.Execute(context.Background(), spec, call); err != nil {
 							b.Fatal(err)
 						}
 						samplePeak()
