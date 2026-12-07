@@ -64,6 +64,61 @@ func NewAdam(config AdamConfig) (*Adam, error) {
 	}, nil
 }
 
+// AdamStateSnapshot adalah potret momen Adam yang belum dikoreksi bias.
+// Langkah di sini adalah jumlah langkah yang sudah selesai sebelum langkah
+// berikutnya; koreksi bias berikutnya memakai langkah+1.
+type AdamStateSnapshot struct {
+	Steps         map[string]int64
+	FirstMoments  map[string][]float64
+	SecondMoments map[string][]float64
+}
+
+// NewAdamWithState membuat Adam/AdamW dengan momen dan langkah yang sudah
+// dipulihkan. Peta dan setiap slice disalin. Ketiga peta harus memiliki kunci
+// yang sama; langkah negatif, panjang momen yang tidak sama, nama kosong,
+// dan nilai non-finite ditolak.
+func NewAdamWithState(config AdamConfig, snapshot AdamStateSnapshot) (*Adam, error) {
+	optimizer, err := NewAdam(config)
+	if err != nil {
+		return nil, err
+	}
+	if len(snapshot.Steps) != len(snapshot.FirstMoments) || len(snapshot.Steps) != len(snapshot.SecondMoments) {
+		return nil, fmt.Errorf("%w: Adam state maps must cover the same parameters", errs.ErrInvalidArgument)
+	}
+	steps := make(map[string]int64, len(snapshot.Steps))
+	moments := make(optimizerState, len(snapshot.Steps))
+	for name, step := range snapshot.Steps {
+		if name == "" {
+			return nil, fmt.Errorf("%w: optimizer state parameter name is required", errs.ErrInvalidArgument)
+		}
+		if step < 0 {
+			return nil, fmt.Errorf("%w: Adam step for %q must be non-negative", errs.ErrInvalidArgument, name)
+		}
+		first, hasFirst := snapshot.FirstMoments[name]
+		second, hasSecond := snapshot.SecondMoments[name]
+		if !hasFirst || !hasSecond {
+			return nil, fmt.Errorf("%w: Adam state for %q is incomplete", errs.ErrInvalidArgument, name)
+		}
+		if len(first) != len(second) {
+			return nil, fmt.Errorf("%w: Adam moments for %q have different lengths", errs.ErrInvalidArgument, name)
+		}
+		if err := validateFiniteVector(name, first); err != nil {
+			return nil, err
+		}
+		if err := validateFiniteVector(name, second); err != nil {
+			return nil, err
+		}
+		steps[name] = step
+		moments[name] = stateEntry{vectors: [][]float64{
+			append([]float64(nil), first...),
+			append([]float64(nil), second...),
+		}}
+	}
+	optimizer.steps = steps
+	optimizer.moments = moments
+	return optimizer, nil
+}
+
 // Name mengembalikan identifier optimizer.
 func (o *Adam) Name() string {
 	if o.adamW {

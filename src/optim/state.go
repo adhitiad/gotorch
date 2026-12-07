@@ -176,6 +176,15 @@ func appendUint64(buffer []byte, value uint64) []byte {
 	return append(buffer, encoded[:]...)
 }
 
+func validateFiniteVector(name string, values []float64) error {
+	for index, value := range values {
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return fmt.Errorf("%w: optimizer state %q value %d is not finite", errs.ErrInvalidArgument, name, index)
+		}
+	}
+	return nil
+}
+
 func validateStateEntry(name string, entry stateEntry, scalarCount int, vectorSizes ...int) error {
 	if len(entry.scalars) != scalarCount || len(entry.vectors) != len(vectorSizes) {
 		return fmt.Errorf("%w: optimizer state %q has incompatible layout", errs.ErrInvalidState, name)

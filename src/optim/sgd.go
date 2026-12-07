@@ -44,6 +44,29 @@ func NewSGD(config SGDConfig) (*SGD, error) {
 	}, nil
 }
 
+// NewSGDWithState membuat SGD dengan velocity yang sudah dipulihkan.
+// Peta dan setiap slice disalin; nama kosong dan nilai non-finite ditolak.
+// Panjang velocity terhadap parameter target divalidasi saat state dipakai
+// atau diserialisasi dengan parameter terkait.
+func NewSGDWithState(config SGDConfig, velocities map[string][]float64) (*SGD, error) {
+	optimizer, err := NewSGD(config)
+	if err != nil {
+		return nil, err
+	}
+	copied := make(map[string][]float64, len(velocities))
+	for name, velocity := range velocities {
+		if name == "" {
+			return nil, fmt.Errorf("%w: optimizer state parameter name is required", errs.ErrInvalidArgument)
+		}
+		if err := validateFiniteVector(name, velocity); err != nil {
+			return nil, err
+		}
+		copied[name] = append([]float64(nil), velocity...)
+	}
+	optimizer.velocities = copied
+	return optimizer, nil
+}
+
 // Name mengembalikan identifier optimizer.
 func (o *SGD) Name() string { return "sgd" }
 
