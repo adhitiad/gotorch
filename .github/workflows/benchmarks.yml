@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: 'Branch to benchmark (defaults to adhitiad_gpt)'
+        description: 'Branch to benchmark (defaults to main)'
         required: false
-        default: 'adhitiad_gpt'
+        default: 'main'
       benchtime:
         description: 'Go benchmark time per case'
         required: false
@@ -14,7 +14,7 @@ on:
       count:
         description: 'Number of benchmark samples per case'
         required: false
-        default: '3'
+        default: '5'
   schedule:
     - cron: '47 3 * * 1'
 
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.inputs.branch || 'adhitiad_gpt' }}
+          ref: ${{ github.event.inputs.branch || 'main' }}
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'
@@ -58,11 +58,49 @@ jobs:
           .github/scripts/collect-benchmarks.ps1
           -OutputDir "benchmarks/${{ matrix.os }}-${{ matrix.goarch }}"
           -Benchtime "${{ github.event.inputs.benchtime || '200ms' }}"
-          -Count ${{ github.event.inputs.count || '3' }}
+          -Count ${{ github.event.inputs.count || '5' }}
+      - name: Restore previous baseline
+        uses: actions/cache/restore@v4
+        with:
+          path: benchmarks/previous-results.json
+          key: benchmark-results-${{ matrix.os }}-${{ matrix.goarch }}-${{ github.run_id }}
+          restore-keys: |
+            benchmark-results-${{ matrix.os }}-${{ matrix.goarch }}-
+      - name: Compare against previous baseline
+        if: hashFiles('benchmarks/previous-results.json') != ''
+        shell: pwsh
+        run: |
+          & .github/scripts/compare-benchmarks.ps1 `
+            -BaselineJson 'benchmarks/previous-results.json' `
+            -CurrentJson 'benchmarks/${{ matrix.os }}-${{ matrix.goarch }}/results.json' `
+            -ReportJson 'benchmarks/${{ matrix.os }}-${{ matrix.goarch }}/compare-report.json'
+          $code = $LASTEXITCODE
+          if ($code -eq 3) {
+            Write-Host "::warning::Benchmark comparison inconclusive (noisy measurements exceed the CV band); baseline not advanced."
+            exit 0
+          }
+          if ($code -eq 0) {
+            New-Item -ItemType File -Path 'benchmarks/compare-pass.marker' | Out-Null
+            exit 0
+          }
+          exit $code
       - name: Upload baseline artifact
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: baseline-${{ matrix.os }}-${{ matrix.goarch }}
           path: benchmarks/${{ matrix.os }}-${{ matrix.goarch }}
           retention-days: 90
           if-no-files-found: error
+      - name: Stage baseline for cache
+        if: hashFiles('benchmarks/compare-pass.marker') != '' || hashFiles('benchmarks/previous-results.json') == ''
+        shell: pwsh
+        run: >
+          Copy-Item -LiteralPath 'benchmarks/${{ matrix.os }}-${{ matrix.goarch }}/results.json'
+          -Destination 'benchmarks/previous-results.json' -Force
+      - name: Save baseline cache
+        if: hashFiles('benchmarks/compare-pass.marker') != '' || hashFiles('benchmarks/previous-results.json') == ''
+        uses: actions/cache/save@v4
+        with:
+          path: benchmarks/previous-results.json
+          key: benchmark-results-${{ matrix.os }}-${{ matrix.goarch }}-${{ github.run_id }}
