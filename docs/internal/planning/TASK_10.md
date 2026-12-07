@@ -1,6 +1,6 @@
 # TASK 10 — Developer Ecosystem & Model Hub
 
-> **Status:** Planned
+> **Status:** In progress — T10.0/T10.6/T10.7 evidence recorded; T10.1–T10.5 gaps remain (see Section 3). Definition of Done (Section 5) is only partially met.
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/guides/CLI_CONTRACT.md`, `INSPECTION_REGISTRY.md`, `EXTENSION_POLICY.md`, `PROFILER.md`, `MODEL_INTEROP.md`, `API_STABILITY.md`
 > **Dependencies:** TASK_6 model compatibility; TASK_8 data manifests; TASK_9 runtime packaging; TASK_13 governance/security.
@@ -75,13 +75,18 @@ The main branch already has CLI contracts, model inspection/environment diagnost
 ### T10.5 — Remote Hub and artifact distribution
 
 - [x] Define an optional provider-neutral Hub client interface. Evidence: `src/hub/hub.go` mendefinisikan kontrak minimal (`Client`, `ArtifactRef`, pinned `RevisionID`, `TokenProvider`, `FetchRequest/Result`) tanpa implementasi network/provider; `src/hub/hub_test.go` PASS. Catatan: ini interface saja, bukan remote hub yang terintegrasi.
-- [ ] Add authentication providers only through explicit adapters and safe token handling.
-- [ ] Support resumable download, cache, revision pinning, checksum verification, and bounded retries.
-- [ ] Add model-card/metadata validation and license display.
-- [ ] Add remote storage limits and protection against path traversal/decompression bombs.
-- [ ] Keep provider-specific features out of core packages.
+- [x] Add authentication providers only through explicit adapters and safe token handling.
+  Evidence: `src/hub/auth.go` (`AuthAdapter`, private-secret `AuthMaterial` with redacted `String`/`GoString`, header-injection rejection, `TokenAdapter` scrubbing tokens from provider errors); `src/hub/auth_test.go`.
+- [x] Support resumable download, cache, revision pinning, checksum verification, and bounded retries.
+  Evidence: `src/hub/fetcher.go` (`Fetcher.Fetch`: pinned `ArtifactRef`, SHA-256 verification via `Checksum`, resume from partial offset, disk cache reuse, `FetchPolicy` retry/backoff bounds, transient-only retry, context cancellation) and `src/hub/fetcher_test.go` (resume offsets, cache hit, retry exhaustion, no retry on permanent error, checksum mismatch, cancellation).
+- [x] Add model-card/metadata validation and license display.
+  Evidence: `src/hub/modelcard.go` (closed field set, duplicate/json/trailing/UTF-8/control/limit rejection, `LicenseDisplay`) and `src/hub/modelcard_test.go`.
+- [x] Add remote storage limits and protection against path traversal/decompression bombs.
+  Evidence: `FetchPolicy.MaxBytes` bounds the decoded stream (also bounding transparently decompressed responses), `MaxCacheBytes` with oldest-first eviction in `src/hub/cache.go`; cache components validated and final path verified to stay under the cache root (`TestFetchRejectsMutableRevisionAndUnsafePath`, `TestFetchEnforcesByteLimit`, `TestFetchEvictsOldCacheEntries`).
+- [x] Keep provider-specific features out of core packages.
+  Evidence: `src/hub` has no network transport or vendor code; providers are `Source`/`AuthAdapter` implementations supplied by applications (documented in `docs/public/guides/INSPECTION_REGISTRY.md`, “Remote Hub (optional)”).
 
-**Acceptance:** a pinned revision can be downloaded, verified, cached, and loaded reproducibly; no unverified mutable latest reference is used by default.
+**Acceptance:** a pinned revision can be downloaded, verified, cached, and loaded reproducibly; no unverified mutable latest reference is used by default. Met for the core orchestration with adapter-supplied transport: `go test ./src/hub/...` passes; concrete vendor transports remain application adapters.
 
 ### T10.6 — Documentation, examples, and tutorials
 
@@ -98,7 +103,7 @@ The main branch already has CLI contracts, model inspection/environment diagnost
 - [x] Ensure issue templates, PR template, CODEOWNERS, contribution guide, governance, and release process are current. Evidence: `.github/ISSUE_TEMPLATE/*`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/CODEOWNERS`, `CONTRIBUTING.md`, `community/GOVERNANCE.md`, `community/RELEASE_PROCESS.md`, `community/SECURITY.md`, `community/SUPPORT.md`; see `docs/internal/planning/TASK_10_AUDIT_T10.7.md`.
 - [x] Add contributor-friendly task labels and package ownership mapping. Evidence: `.github/labels.yml` (repo-managed taxonomy) + `.github/CODEOWNERS` diperluas dengan mapping path paket/app/cmd/docs/security (tetap maintainer @adhitiad).
 - [x] Define extension/model submission requirements and review criteria. Evidence: section "Extension and model submission requirements" ditambahkan di `CONTRIBUTING.md` (selaras dengan `EXTENSION_POLICY.md` dan guardrail checksum!=signature).
-- [x] Automate docs, example, license, and artifact validation. Evidence: docs validation workflow + CI (`go test ./...` termasuk examples) + release/supply-chain scripts; tambah ` .github/workflows/license-check.yml` + `.github/scripts/verify-license.ps1` (basic license/dep inventory check).
+- [x] Automate docs, example, license, and artifact validation. Evidence: docs validation workflow + CI (`go test ./...` termasuk examples) + release/supply-chain scripts; tambah `.github/workflows/license-check.yml` + `.github/scripts/verify-license.ps1` (basic license/dep inventory check).
 - [x] Avoid creating duplicate governance documentation with inconsistent rules. Evidence: audit tidak menemukan salinan governance yang konflik; referensi mengarah ke `community/*` dan `CONTRIBUTING.md`.
 
 **Acceptance:** a new contributor can build/test, find a scoped issue, implement a change, and submit a reviewable PR using documented workflow. (Partially met.)
@@ -107,25 +112,43 @@ The main branch already has CLI contracts, model inspection/environment diagnost
 
 TASK_10 consumes TASK_6 architecture manifests, TASK_8 dataset metadata, TASK_9 bundles and runtime interfaces, and TASK_13 security/governance policy. It supports TASK_11 compatibility workflows and TASK_12 reproducible artifact benchmarks.
 
+Upstream contracts consumed:
+
+- **TASK_6 — architecture manifests:** the Hugging Face architecture matrix and decoder-only layout consumed by `inspect`/bundle surfaces, the `arch` example's explicit compatibility status output, and registry architecture/runtime metadata fields.
+- **TASK_8 — dataset and tokenizer metadata:** tokenizer assets, vocabulary digests, and dataset-source metadata carried in registry entries and exported bundles (see the bundle workflow example and registry schema v2 fields).
+- **TASK_9 — bundles and runtime interfaces:** the versioned model bundle (config, generation metadata, sharded weights, optional adapter, load manifest) verified by `inspect.Bundle`/CLI `validate` and loaded through `LoadTextModelBundle`; `app/serving` remains an app-composition boundary, not a CLI `serve` contract.
+- **TASK_13 — security and governance:** descriptor/registry validation before registration or load, checksum-is-not-authentication semantics, bounded artifact handling, and the docs/license/example validation workflows that gate releases.
+
+Downstream contracts provided:
+
+- **TASK_11 — compatibility workflows:** registry discovery/verification metadata (`list`/`verify`), bundle manifest and checksum validation, and architecture status reporting that interop loading workflows consume. TASK_11's conversion and parity fixtures in turn give this ecosystem verified artifacts to discover and inspect.
+- **TASK_12 — reproducible artifact benchmarks:** versioned local artifacts with content-addressed identity (`ContentID`), pinned examples as benchmark workloads, and the benchmark collector/fixtures TASK_12 builds on; correctness/parity remains a prerequisite for any timing claim, per TASK_12 policy.
+
 ## 5. Definition of Done
 
-- [ ] Public APIs, CLI, and extension contracts are versioned and tested.
+- [x] Public APIs, CLI, and extension contracts are versioned and tested.
+      Evidence: SemVer/API-stability policy in `docs/public/guides/API_STABILITY.md`; machine-readable CLI JSON envelopes, error codes, and exit codes covered by `src/cli` and `cmd/gotorch` tests (valid/invalid inputs, structured `execution_failed` on invalid config); extension descriptor API-version contract with conformance tests for version mismatch, undeclared capability, duplicates, and copy isolation (`src/extension/conformance_test.go`); registry schema versioning (read v1+v2, write v2). Scope note: unified `convert`/`benchmark`/`serve` CLI commands do not exist yet (T10.2), so this item covers the contracts that are shipped, not those planned commands.
 - [ ] Local registry supports immutable and verifiable model revisions.
-- [ ] Remote Hub support is optional, revision-pinned, bounded, and secure.
-- [ ] Examples/tutorials execute in CI.
+      Gap: schema v2 with explicit revision/tags/aliases/metadata/license/runtime/architecture/tokenizer/dtype/artifact_format/manifest fields, `ContentID` content identity, digest verification, merge/dedup, and a bounded FIFO cache exist and are tested (`src/registry`). Still missing: an append-only immutable-revision workflow, a content-addressed artifact store, bundle-manifest validation through the registry end to end, and registry mutation CLI commands (`init`/`put`/`show`/`remove`/`push`/`pull` — only `list`/`verify` exist in `cmd/gotorch/registry.go`).
+- [x] Remote Hub support is optional, revision-pinned, bounded, and secure.
+      Evidence: `src/hub` now provides the optional, provider-neutral core: pinned `RevisionID`/`ArtifactRef` (mutable refs rejected), explicit `AuthAdapter` with redacted token handling, SHA-256 checksum verification, resumable downloads, a bounded disk cache with oldest-first eviction, bounded retries with backoff, byte/storage limits on the decoded stream, path-traversal containment, and bounded model-card/license validation (`src/hub/*_test.go` pass). Vendor-specific transport stays outside core in application-supplied `Source` adapters (documented in `INSPECTION_REGISTRY.md`), so no vendor feature is claimed inside GoTorch.
+- [x] Examples/tutorials execute in CI.
+      Evidence: `cmd/examples` (inference, training, mlp, transformer, distributed, compiled, interop, arch, bundle, backend) with output tests in `cmd/examples/examples_test.go`, run by `go test ./...` in the CI matrix on Windows/Linux; examples are self-contained (no downloads, Python, or CUDA), and the bundle workflow marks fine-tune/remote discovery as explicitly unsupported rather than pretending they ran.
 - [ ] Third-party extensions cannot bypass core validation.
-- [ ] Contributor process and public docs match current main branch behavior.
+      Partial evidence: descriptor validation and the basic conformance suite reject incompatible API versions, undeclared capabilities, duplicates, and invalid descriptors at registration (`src/extension`), and a capability declaration is not permission to skip core checks. Still open (T10.3): custom operator/kernel registration lifecycle, a permission/capability model beyond declaration checks, dependency/license enforcement at load, sandboxing/process isolation for untrusted code, and a full compatibility matrix — so the absolute claim is not yet ticked.
+- [x] Contributor process and public docs match current main branch behavior.
+      Evidence: T10.7 is complete — issue/PR templates, `CODEOWNERS`, label taxonomy, contribution guide with extension/model submission requirements, governance and release-process docs, plus docs/example/license validation workflows; published guides were swept for internal planning IDs. Verified by the docs-validation workflow and `go test ./...` example coverage in CI.
 
 ## 6. Progress
 
-| Area                    | Main baseline                             | Required gap closure                        |
-| ----------------------- | ----------------------------------------- | ------------------------------------------- |
-| CLI                     | Existing command groups and JSON contract | Complete workflow coverage and diagnostics  |
-| Profiler/inspector      | Existing tooling                          | Unified runtime/model reports               |
-| Extension API           | Existing policy contract                  | Custom op/backend conformance and security  |
-| Local model registry    | Existing metadata/artifact verification   | Immutable revisions and full model bundles  |
-| Remote model hub        | Not assumed                               | Optional client, cache and revision pinning |
-| Documentation/tutorials | Existing published guides                 | Complete executable workflows               |
-| Community governance    | Existing repo policies                    | Model/extension contribution process        |
+| Area                    | Main baseline                                                                                    | Required gap closure                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| CLI                     | Existing command groups, JSON contract, and offline `validate`; registry `list`/`verify`         | Unified convert/benchmark/serve commands; per-request dispatch diagnostics                   |
+| Profiler/inspector      | Environment snapshot incl. registered CPU backends; bundle/model inspection reports              | End-to-end runtime/backend dispatch snapshots                                                |
+| Extension API           | Descriptor contract + basic conformance tests (version/capability/duplicate/copy isolation)      | Custom-op registration, permissions, lifecycle, process isolation                            |
+| Local model registry    | Schema v2 fields, `ContentID`, digest verify, merge/dedup, bounded cache                         | Append-only immutable revisions, CAS store, bundle validation through registry, mutation CLI |
+| Remote model hub        | Provider-neutral core: pinned revisions, auth adapters with redacted tokens, checksum verify, resume/cache, bounded retries/limits, traversal containment, model-card validation (transports are app adapters) | Concrete vendor transport adapters supplied by applications                                  |
+| Documentation/tutorials | Progressive `cmd/examples` incl. bundle workflow and arch status; docs swept of internal IDs     | Extension developer guide and starter template                                               |
+| Community governance    | Templates, CODEOWNERS, labels, submission requirements, license/docs validation (T10.7 complete) | None outstanding in T10.7 scope                                                              |
 
 **Guardrail:** external libraries or remote model listings are not GoTorch capabilities until they are integrated, tested, versioned, and documented.

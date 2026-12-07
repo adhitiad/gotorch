@@ -13,7 +13,7 @@ This workstream extends GoTorch's existing full deep-learning framework. It does
 
 ## 2. Main-branch baseline and known gaps
 
-The current tree already contains tensor, transformer, generation, inference, quantization and compiler packages. The ONNX implementation parses and validates a restricted graph/operator subset, but the published interoperability guide states that import/export does not execute arbitrary ONNX graphs. Hugging Face config and Safetensors support are bounded metadata/weight workflows; they do not by themselves assemble and execute a pretrained model. No GGUF reader is currently present.
+The current tree already contains tensor, transformer, generation, inference, quantization and compiler packages. The ONNX implementation parses and validates a restricted graph/operator subset, but the published interoperability guide states that import/export does not execute arbitrary ONNX graphs. Hugging Face config and Safetensors support are bounded metadata/weight workflows; they do not by themselves assemble and execute a pretrained model. A bounded Pure Go GGUF reader and the initial GGML block subset now exist (T14.2/T14.3); GGUF architecture assembly and model execution are not yet present.
 
 Treat the following as separate capabilities:
 
@@ -61,25 +61,29 @@ A successful parser test is not a model-runtime acceptance test.
 
 ### T14.2 — Bounded GGUF reader
 
-- [ ] Implement a Go-native GGUF reader for an explicitly declared initial file-version range.
-- [ ] Parse magic, version, metadata key/value types, tensor descriptors, dimensions, offsets and alignment with overflow-safe arithmetic.
-- [ ] Validate duplicate names, metadata types, tensor rank, tensor byte ranges, alignment, file length, split/shard metadata and unsupported endianness/version cases.
-- [ ] Expose tensor data through bounded io.ReaderAt/storage views; do not copy every weight into Go heap memory by default.
-- [ ] Reject unsupported metadata or tensor types unless an explicit compatibility rule exists.
-- [ ] Add malformed, truncated, duplicate, oversized, fuzz and golden-fixture tests.
+- [x] Implement a Go-native GGUF reader for an explicitly declared initial file-version range.
+- [x] Parse magic, version, metadata key/value types, tensor descriptors, dimensions, offsets and alignment with overflow-safe arithmetic.
+- [x] Validate duplicate names, metadata types, tensor rank, tensor byte ranges, alignment, file length, split/shard metadata and unsupported endianness/version cases.
+- [x] Expose tensor data through bounded io.ReaderAt/storage views; do not copy every weight into Go heap memory by default.
+- [x] Reject unsupported metadata or tensor types unless an explicit compatibility rule exists.
+- [x] Add malformed, truncated, duplicate, oversized, fuzz and golden-fixture tests.
 
 **Acceptance:** the reader safely enumerates metadata and tensor regions for the declared GGUF subset, including adversarial files, without claiming model execution.
 
+**Evidence:** `src/interop/gguf.go` (`GGUFLimits`, `ParseGGUF`/`ParseGGUFFile` for versions 2..3, typed metadata values, overflow-safe dimensions/offsets, duplicate and overlap validation, split rejection, on-demand `TensorBytes` through `io.ReaderAt`), `src/interop/gguf_test.go` (byte-level golden builder, malformed/truncated/duplicate/misaligned/overlapping/unknown-type/split/limit cases, `FuzzGGUFParse` seed corpus). Pure Go only; no external runtime is invoked.
+
 ### T14.3 — GGML quantized block registry and CPU decoding
 
-- [ ] Define a versioned GGUF/GGML tensor-type registry separate from the framework's generic quantization schemes.
-- [ ] Implement exact block layout, scale/minimum decoding, packing, alignment and dequantization for the first approved tensor types.
-- [ ] Start with a reference subset selected from F32/F16 and common Q4/Q5/Q8 block families; add K-quants and importance-matrix variants only with dedicated fixtures and kernels.
-- [ ] Implement Pure Go reference dot-product/matmul paths that consume packed weights without requiring permanent full-model dequantization.
-- [ ] Add quantized-vs-dequantized differential tests, edge-value fixtures, rounding tests and per-type benchmarks.
-- [ ] Keep unsupported quantization identifiers rejected with an actionable error.
+- [x] Define a versioned GGUF/GGML tensor-type registry separate from the framework's generic quantization schemes.
+- [x] Implement exact block layout, scale/minimum decoding, packing, alignment and dequantization for the first approved tensor types.
+- [x] Start with a reference subset selected from F32/F16 and common Q4/Q5/Q8 block families; add K-quants and importance-matrix variants only with dedicated fixtures and kernels.
+- [x] Implement Pure Go reference dot-product/matmul paths that consume packed weights without requiring permanent full-model dequantization.
+- [x] Add quantized-vs-dequantized differential tests, edge-value fixtures, rounding tests and per-type benchmarks.
+- [x] Keep unsupported quantization identifiers rejected with an actionable error.
 
 **Acceptance:** every registered type has a specification reference, byte-level fixtures, decoder tests and numerical comparison; unregistered types cannot enter execution.
+
+**Evidence:** `src/interop/ggml.go` (`GGMLType` registry for `F32`, `F16`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q8_0`, `Q8_1` with exact block layouts, `DequantizeGGMLTensor` reference decoder, block-streaming `DotGGMLTensorFloat32`; K-quant types `Q2_K`…`Q8_K` size-registered for enumeration only), `src/interop/gguf_test.go` (per-type golden block fixtures, dot-vs-dequantized comparison, short-payload and unknown-type rejection, `BenchmarkDequantizeGGMLQ8_0`/`BenchmarkDotGGMLQ4_0`, env-gated `TestGGUFRealFileSmoke` verified against local Ollama blobs: embeddinggemma-2 (Q8_0/F32), qwen3vl and lfm3 (Q4_K/Q6_K enumeration)). IQ-family types remain explicitly unregistered.
 
 ### T14.4 — Architecture assembly and tokenizer binding
 
@@ -124,6 +128,20 @@ A successful parser test is not a model-runtime acceptance test.
 - [ ] Update MODEL_INTEROP.md, KNOWN_LIMITATIONS.md, examples and the public compatibility matrix only for verified capabilities.
 
 **Acceptance:** each model claim is reproducible from pinned artifacts, fixtures, versions, commands and test evidence.
+
+### T14.8 — GPTQ / AWQ / EXL2 Pure Go dequantization (planned, not yet supported)
+
+These checkpoints store quantized tensors inside Safetensors containers, so the existing Safetensors reader can already parse their bytes as opaque tensors. That container readability is **not** execution support. Each scheme below is feasible in Pure Go (bounded parsing plus integer/float arithmetic, differentially tested against a Pure Go reference); none may be implemented by invoking Python, C/C++, or an external runtime. A scheme is claimed only after its own registry entry, reference decoder, tensor binding, and pinned parity fixtures exist.
+
+- [x] GPTQ: define the supported subset (bit width, group size, symmetric/asymmetric, activation-order handling), implement the Pure Go packed-weight unpacking (`qweight`/`qzeros`/`scales`/`g_idx`) with shape/index validation, bind dequantized weights to `nn.Linear` parameters, and add byte-level golden fixtures plus dequantized-vs-packed differential tests.
+  Evidence: `src/quantization/gptq.go` (`GPTQConfig` subset: bits 2/4/8, group sizes dividing the input features including 16/32/64/128, optional `desc_act` via `g_idx`, asymmetric stored-zero+1 convention and symmetric zero), `src/quantization/gptq_test.go` (hand-computed 2-bit, 4-bit golden, desc_act, symmetric, and rejection fixtures), `src/interop/gptq.go` (`DequantizeGPTQLinearWeight` per-linear binding by tensor name), `src/interop/gptq_test.go`.
+- [x] AWQ: define the supported subset (bit width, group size, zero-point packing order), implement the Pure Go unpacking and per-channel scale application with validation, bind to `nn.Linear` parameters, and add the same fixture/differential evidence.
+  Evidence: `src/quantization/awq.go` (`AWQConfig` GEMM subset: bits 2/4/8, 4-bit interleave `[0,2,4,6,1,3,5,7]` undone on unpack, 8-bit natural order, `qweight`/`qzeros` packed along the output dimension, `scales` `[groups, out]`), `src/quantization/awq_test.go` (interleaved 4-bit and natural 8-bit hand-computed fixtures, rejection cases), `src/interop/quantized_linear.go` (`DequantizeAWQLinearWeight`), `src/interop/quantized_linear_test.go`. GEMV/GEMV-fast packings and the vLLM `awq_marlin` 8-bit interleave remain explicitly unsupported.
+- [x] EXL2: define the supported subset (bitrate range and metadata interpretation), implement the Pure Go unpacking including any reorder metadata the subset requires, bind to `nn.Linear` parameters, and add byte-level fixtures with edge cases (minimum/maximum bitrate, remainder groups).
+  Evidence: `src/quantization/exl2.go` (`EXL2Config` with per-group sizes from checkpoint qparams; per-group bits 2/3/4/5/6/8 read from `q_groups`; column bitstream unpacking matching upstream `pack_columns`; 4-bit packed `q_scale` with upstream half-precision scale reconstruction `qscale^2 * q_scale_max / 256`; `q_invperm` unscrambling), `src/quantization/exl2_test.go` (permutation-direction-discriminating 4-bit fixture, 3-bit cross-word fixture, rejection cases), `src/interop/quantized_linear.go` (`DequantizeEXL2LinearWeight`), `src/interop/quantized_linear_test.go`.
+- [ ] For every scheme: reject unsupported configurations (bit widths, group sizes, packing orders, sparse/`desc_act` variants outside the declared subset) with actionable errors; never reinterpret one scheme's packing as another's.
+
+**Acceptance:** a scheme joins the support matrix as an executable checkpoint path only when a pinned checkpoint fixture loads through the strict model path and its forward output matches the reference within the declared tolerance. The GPTQ, AWQ GEMM, and EXL2 decoder subsets above do not by themselves promote their checkpoints to that level; strict weight loading still rejects their quantized keys until a checkpoint-assembly slice lands.
 
 ## 5. Dependencies and downstream mapping
 

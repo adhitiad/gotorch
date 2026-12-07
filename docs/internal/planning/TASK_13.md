@@ -1,6 +1,6 @@
 # TASK 13 — Production Hardening, Governance & Release
 
-> **Status:** Planned
+> **Status:** In progress — T13.0 baseline audit complete (see [TASK_13_AUDIT_T13.0.md](TASK_13_AUDIT_T13.0.md)); T13.1–T13.8 remain open
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/guides/API_STABILITY.md`, `SUPPORT_POLICY.md`, `SUPPLY_CHAIN.md`, `SECURITY.md`, `SECURITY_REVIEW.md`, `RELEASE_ENGINEERING.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** all workstreams that introduce runtime, artifact, compiler, model, distributed, or public API behavior.
@@ -24,11 +24,11 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 
 ### T13.0 — Production baseline audit
 
-- [ ] Audit main CI, release scripts, support policy, SemVer, changelog, checksum, dependency/license inventory, supply-chain policy, security review, fuzzing, stress tests, and current known limitations.
-- [ ] Map all current feature claims to evidence and compatibility class.
-- [ ] Identify critical/high security, reliability, data-integrity, and release blockers.
-- [ ] Check that published docs and actual code/tests are synchronized.
-- [ ] Establish an owner and remediation path for each release blocker.
+- [x] Audit main CI, release scripts, support policy, SemVer, changelog, checksum, dependency/license inventory, supply-chain policy, security review, fuzzing, stress tests, and current known limitations.
+- [x] Map all current feature claims to evidence and compatibility class.
+- [x] Identify critical/high security, reliability, data-integrity, and release blockers.
+- [x] Check that published docs and actual code/tests are synchronized.
+- [x] Establish an owner and remediation path for each release blocker.
 
 **Acceptance:** release readiness report references exact source/docs/workflow evidence and records unresolved risk.
 

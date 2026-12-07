@@ -166,6 +166,14 @@ The native container defines a versioned container around the existing binary pa
 
 `nn.StateDict` payloads use `NativeKindState` (`nn.StateDict`) and `NativeStatePayloadVersion = 1`. `training.Checkpoint` payloads use `NativeKindCheckpoint` (`training.Checkpoint`) and declare the checkpoint's own version (currently `2`) in the wrapper header. `MarshalNativeState`, `WriteNativeStateFile`, `MarshalNativeCheckpoint`, `WriteNativeCheckpointFile`, `ReadNativeFile`, `NativeFile.StateDict`, `NativeFile.Checkpoint`, `NativeFile.Verify` and `DefaultNativeLimits` expose this contract. Existing `nn.StateDict.MarshalBinary` and `training.Checkpoint.MarshalBinary` are unchanged; the wrapper adds versioning and integrity without invalidating earlier files.
 
+### GGUF (bounded reader subset)
+
+A Pure Go GGUF reader is available for an explicitly declared initial subset; it is implemented in Go with no Python, C/C++, llama.cpp, or other-language runtime dependency. `ParseGGUF` / `ParseGGUFFile` accept GGUF versions `2..3` only, validate magic, metadata key/value types, duplicate metadata and tensor names, tensor rank, overflow-safe element counts, alignment (`general.alignment`, default 32), tensor byte ranges, and non-overlapping regions under `GGUFLimits`. Split artifacts (`general.split.count` other than 1) and tensor types outside the registry are rejected explicitly. Tensor payloads are read on demand through the caller's `io.ReaderAt` source (`TensorBytes`, `TensorFloat32`); parsing does not copy whole weights into memory by default.
+
+The separate GGML registry (`GGMLTypes`) covers exactly `F32`, `F16`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q8_0`, and `Q8_1` as decodable types, with exact block layouts preserved — they are never reinterpreted as generic INT4/INT8 schemes. `DequantizeGGMLTensor` is the Pure Go reference decoder and `DotGGMLTensorFloat32` consumes packed blocks without materializing a full dequantized tensor. The K-quant types (`Q2_K`…`Q8_K`) are registered for block-size purposes only, so real files containing them enumerate and validate, but they have no decoder yet; IQ-family types, importance matrices, tensor types outside the registry, and architecture assembly/tokenizer binding are likewise **not** yet supported: a readable GGUF file is not yet an executable GoTorch model. (Verified against local Ollama GGUF blobs with an env-gated smoke test: `embeddinggemma-2` Q8_0/F32, `qwen3vl`, and `lfm3` Q4_K/Q6_K files all parse and enumerate; only their F32/F16/Q8_0 tensors decode.)
+
+GPTQ has a Pure Go dequantizer for a declared 4-bit-family subset (`quantization.DequantizeGPTQWeight`, bound per linear by `interop.DequantizeGPTQLinearWeight`): bits 2, 4, and 8 with packing along the input dimension, group sizes that divide the input features (including the common 16/32/64/128), optional `desc_act` group indices, and asymmetric or symmetric zero points. This converts one quantized linear weight to dense `[out, in]` form; full GPTQ checkpoint assembly into a model is not yet claimed, and unsupported bit widths or shapes are rejected explicitly. AWQ has a Pure Go dequantizer for the declared GEMM subset (`quantization.DequantizeAWQWeight`, bound per linear by `interop.DequantizeAWQLinearWeight`): bits 2, 4, and 8 packed along the output dimension, with the 4-bit `[0,2,4,6,1,3,5,7]` interleave undone and 8-bit in natural order; the incompatible GEMV and GEMV-fast/llm-awq packings, and the vLLM `awq_marlin` 8-bit interleave, are not supported. EXL2 likewise has a Pure Go decoder for its declared subset (`quantization.DequantizeEXL2Weight`, bound per linear by `interop.DequantizeEXL2LinearWeight`): per-group bit widths 2/3/4/5/6/8 read from `q_groups`, column bitstream packing, 4-bit packed scales with upstream half-precision scale reconstruction, and `q_invperm` unscrambling. As with GPTQ, these convert one quantized linear weight to dense form; full checkpoint assembly into an executable model is not yet claimed for any of the three schemes, and unsupported widths, shapes, or packing variants are rejected explicitly. GoTorch's native blockwise INT8/NF4/FP4 schemes are separate formats and do not imply GPTQ/AWQ/EXL2 compatibility.
+
 ### Hugging Face config metadata
 
 `float16`, `bfloat16`, `float32` and `float64` are implemented config dtype tokens mapped through `LookupDType(FormatHuggingFace, name)`. Their status is `experimental`. `auto` is unsupported as a dtype value because it must be resolved from weight metadata first.
@@ -195,6 +203,12 @@ The importer and exporter reject these cases instead of rewriting the graph. Exp
 
 Unknown tokens fail as well. Callers must not infer a dtype from a file name, tensor name or nearby metadata.
 
+### Architectures
+
+- Experimental mappings: `llama`, `mistral`, and `qwen2` (bounded config/generation metadata, plus the decoder-only build-and-load subset described above).
+- Planned mappings, declared for diagnosis and rejected by validation today: `bert` and `gpt2`.
+- Unsupported: every other Hugging Face `model_type`, and any class outside the accepted class list for a declared `model_type`. Loading weights alone never promotes an architecture out of this list.
+
 ## Conversion rules
 
 - There is no implicit dtype promotion, requantization, scaling or layout rewrite. A mismatch fails with `errs.ErrUnsupportedDType`, `errs.ErrUnsupportedOperation` or `errs.ErrInvalidArgument` depending on where it is detected.
@@ -202,6 +216,96 @@ Unknown tokens fail as well. Callers must not infer a dtype from a file name, te
 - Float16 and bfloat16 are stored as raw GoTorch bit patterns. ONNX requires `raw_data` and the exporter always emits `raw_data`; native stores the bits directly; Safetensors preserves the bits in storage and expands to float32 only at the compute boundary through `src/quantization`. No silent precision claim is made.
 - ONNX import produces a validated graph description and ONNX export serializes one. Neither executes the graph, performs constant folding, or maps an arbitrary external graph to a GoTorch architecture.
 - A Safetensors or native weight file is weights/checkpoint data only. It does not imply support for the source architecture, tokenizer, generation configuration or inference path; that support is reported per artifact by the compatibility manifests manifest. Sharded weight loading by itself materializes named tensors; the decoder-only builder described above additionally translates the declared llama/mistral/qwen2 layout keys and binds them to a constructed model under strict validation. Arbitrary parameter names outside that declared layout are rejected, not translated ad hoc.
+
+## Migrating PyTorch operations: differences and workarounds
+
+The table below is the operation-level migration guide for code that must be rewritten, not a compatibility shim. When a row says "reject", the correct migration is to fail conversion with that limitation recorded — not to approximate the PyTorch behaviour silently. Optimizer and scheduler variants have their own supported-subset rules in [Training and optimizer migration](#training-and-optimizer-migration); this table covers tensor/operator translation.
+
+| PyTorch pattern | Behavioural difference | Migration in GoTorch |
+|---|---|---|
+| Mixed-dtype arithmetic (`int + float`, dtype promotion tables) | PyTorch promotes operand dtypes automatically. GoTorch has no implicit promotion: a dtype mismatch fails with `errs.ErrUnsupportedDType`. | Convert operands explicitly to one declared dtype before the operation (usually float32/float64) and record the conversion; never rely on promotion. |
+| In-place updates (`add_`, `mul_`, `copy_`, `index_put_`, `relu_`) | GoTorch tensors are owned values; the public `Tensor` API has no in-place mutation surface, and autograd graphs treat variables as immutable snapshots. | Rewrite functionally: bind the result to a new variable/tensor and update the caller's reference. Code that aliases a tensor across an in-place update must be restructured so every consumer reads the new value. |
+| Advanced indexing, negative indices, negative strides | GoTorch indexing is bounds-checked with non-negative strides only; negative-stride views are unsupported. | Resolve negative indices during translation, express advanced indexing as explicit slice/select/gather steps over materialized tensors, and reject negative-stride views. |
+| `channels_last` layout | PyTorch may store NCHW activations in channels-last order. GoTorch convolution/pooling is documented for 2D spatial (NCHW) logical order. | Convert to contiguous NCHW order before import (the external converter materializes logical order); do not reinterpret raw bytes as if layout were preserved. |
+| Batched or broadcast matmul (`@` on rank > 2, `bmm` with broadcasting) | GoTorch matmul accepts rank-2 operands only. | Slice/loop over the batch dimension with rank-2 matmuls, or reshape away batching where the math allows; broadcast operands must be materialized explicitly. |
+| `linear` with transposed weight storage | PyTorch linear weight is `[out, in]` and may be a transposed view in memory. | Materialize the weight in logical `[out, in]` order for `nn.Linear`; bias is a separate explicit parameter. |
+| Conv/pool padding modes, NHWC, 1D/3D kernels | GoTorch maps only 2D spatial convolution/pooling with explicit padding. | Normalize to NCHW 2D form, make padding an explicit parameter, and reject non-2D kernels instead of padding them into shape. |
+| `avg_pool2d(count_include_pad=True)` | GoTorch average pooling does not support `count_include_pad=true`. | Reject the conversion, or pre-divide by the padded count outside the pool only when the surrounding graph is rewritten and re-verified; never silently drop the flag. |
+| `softmax(dim)` / `log_softmax(dim)` on an arbitrary axis | GoTorch `nn.Softmax`/`nn.LogSoftmax` operate on the **last** axis only. | Transpose the target axis to last, apply softmax, then transpose back (inverse permutation). |
+| `cat` on an arbitrary axis | GoTorch `nn.ConcatTime` concatenates only along the sequence/time position of its documented layouts. | Transpose the concatenation axis into the time position, concat, then transpose back — or restructure the tensor layout so time is already the concat axis. Prefer restructuring; transposes are easy to mislabel. |
+| `reshape(-1, ...)` / `view` on non-contiguous tensors | `nn.Reshape` takes explicit target dimensions (no `-1` inference), and tensor-level `Reshape` is a view that requires contiguous input. | Compute the inferred dimension from the element count in Go code, and materialize a contiguous copy before any view-style reshape. |
+| `permute` / `transpose` | Both map to an explicit axis permutation in GoTorch (`nn.Transpose` with a full permutation), not a lazily reinterpreted storage view. | Pass the full permutation explicitly; verify the inverse permutation used for gradients is the mathematical inverse of the forward one. |
+| `gelu(approximate='tanh')` (`gelu_new`) | Exact erf GELU and the tanh approximation are different numerics and are never interchangeable. | Use `nn.GELUTanh` for the tanh form and exact `nn.GELU` otherwise. ONNX import accepts only `approximate=none`; a tanh checkpoint must be renamed/re-exported, not silently mapped to exact GELU. |
+| Reductions `sum(dim, keepdim=True)` | GoTorch full reductions (`Sum`/`Mean`) collapse to a scalar; axis reductions are separate operations. | Use `SumAxes`/`MeanAxes` with explicit axes and `keepDims`. Compare results with the published tolerances — reduction order may differ between backends, so bitwise equality is not promised. |
+| `embedding(..., padding_idx=...)`, sparse gradients | GoTorch embedding is a dense row lookup; there is no `padding_idx` suppression or sparse-gradient path. | Handle padding externally (mask/zero the pad row's gradient in your own loss wiring) and densify sparse updates before the optimizer step, or reject the source. |
+| Dropout and random ops (`randn`, `multinomial`, ...) | Randomness is not portable: PyTorch generator sequences do not continue in GoTorch. | Inject an explicit GoTorch RNG (seeded and recorded), set module train/eval mode deliberately, and treat output sequences as Go-native draws, not PyTorch continuations. |
+| Dynamic shapes, control flow, custom ops, `torch.compile` graphs | GoTorch import accepts only the declared static ONNX subset; there is no graph-capture or tracing compatibility. | Export a static subgraph containing only listed operators, or rewrite the model in GoTorch APIs. Reject custom ops and data-dependent shapes at conversion with the limitation recorded. |
+| `checkpoint`/activation-checkpointing and hooks | GoTorch training supports its own checkpointing policies and callbacks; PyTorch hooks and checkpoint segments have no direct equivalent. | Re-express the boundary as explicit GoTorch checkpointing/callbacks around the same tensor operations; do not translate hook side effects implicitly. |
+
+## PyTorch checkpoint conversion strategy
+
+GoTorch core does not deserialize pickle or arbitrary Python objects. Files ending in `.pt`, `.pth`, `.bin`, `.pkl`, `.pickle`, or `.ckpt` are rejected by `CheckWeightSourceSupported` and by direct conversion-plan validation. This includes custom-object checkpoint payloads: they are not inspected, repaired, or executed by the core. `PyTorchConversionContractVersion = 1` records the rules below; `PyTorchConversionPathways`, `PyTorchConversionPlan.Validate`, and `ValidateConvertedPyTorchArtifact` expose them in `src/interop`.
+
+| Pathway | Source handled by core | Output validated by core | Boundary |
+|---|---|---|---|
+| `state_dict_safetensors` | Safetensors only | Safetensors | A state dict already exported as Safetensors is parsed with bounded dtype, shape, offset, and payload checks. |
+| `supported_onnx` | ONNX only | ONNX | Only the declared IR, opset, domain, dtype, and operator subset is imported and validated. |
+| `audited_external_converter` | Not opened by core | Safetensors | A separate converter process produces tensors; GoTorch validates only the resulting bounded artifact. |
+
+For a GoTorch-native state dict that is already in memory, `MarshalStateDictSafetensors` and `WriteStateDictSafetensorsFile` use the same bounded Safetensors writer and atomic file replacement as other Safetensors output. This does not read a PyTorch checkpoint; it publishes GoTorch tensors in a safe interchange format.
+
+An external converter is a trusted conversion environment, not a runtime dependency. If it loads a pickle-based `.pt` file, that loading step can execute code from the checkpoint, so it must run only on checkpoints from a trusted source in an isolated environment. The conversion plan must record the converter name, converter version, and PyTorch version as pinned values (floating references such as `latest` are rejected), identify the converter runtime, and acknowledge trusted execution. `RequiresPythonAtRuntime` must remain false: Python is never required to build, load, or run the converted GoTorch model. Those plan fields are provenance for operators; they are not executed or trusted as proof by GoTorch.
+
+`ValidateConvertedPyTorchArtifact` validates the plan and then opens only `OutputArtifact`. For Safetensors/external-converter output it reports tensor names and dtype counts after full header, offset, shape, and payload validation. For ONNX output it reports initializer count and node count after graph validation. A passing report proves that the output satisfies the bounded format contract. It does not prove converter provenance, authenticity, model quality, tokenizer agreement, or numerical equivalence with PyTorch.
+
+### Training and optimizer migration
+
+Model weights and training state are converted separately. Do not copy a PyTorch optimizer, scheduler, sampler, or RNG pickle object into GoTorch state fields. A trusted external converter first extracts a bounded, sanitized representation; GoTorch then validates that representation and emits its versioned native state. The sanitized representation is keyed by fully-qualified GoTorch parameter names, flattens each tensor in logical row-major order, and carries one hyperparameter set for the parameters it covers. `PyTorchTrainingContractVersion = 1` records this contract.
+
+Supported optimizer subset (`PyTorchOptimizerSupportMatrix`, `NewSGDFromPyTorchState`, `NewAdamFromPyTorchState`):
+
+- **SGD:** dense float32/float64 parameters, non-Nesterov, `dampening = 0`, `maximize = false`, momentum in `[0,1)`, and PyTorch's coupled L2 weight decay. With momentum, every parameter must have a velocity; with zero momentum, velocity state must be absent. PyTorch Nesterov is rejected because its lookahead expression differs from the GoTorch Nesterov formula.
+- **Adam:** dense float32/float64 parameters, `amsgrad = false`, `maximize = false`, explicit beta1/beta2/epsilon/weight-decay values, a non-negative completed-step count per parameter, and raw (uncorrected) `exp_avg` / `exp_avg_sq` moments. The migrated step count is preserved so the next step applies bias correction with `step+1`, exactly as the reference update. Adam uses coupled decay before the moments; AdamW uses the same moments with decoupled decay added to the update.
+- Every supplied parameter must have state of exactly the parameter's element count, and all state values must be finite. `exp_avg_sq` must additionally be non-negative. Missing, unknown, duplicated, or incorrectly sized entries fail before a GoTorch optimizer is returned.
+
+Supported scheduler subset (`NewSchedulerFromPyTorchState`): `constant`, `exponential`, `step_lr`, `linear`, `cosine` (without restarts), and `warmup`. The sanitized state carries the schedule definition, completed step, base learning rate, and current learning rate. Conversion recomputes the current learning rate from the schedule formula at that step and rejects a mismatch, then restores the native `optim.SchedulerState` (step, base learning rate, current learning rate). Reconstructing only a step count is not enough when the schedule definition differs.
+
+`NewTrainingCheckpointFromPyTorchStates` assembles the migrated model state, exactly one converted optimizer, optional scheduler state, progress, explicit RNG seed/draw count, and metadata into a current-version `training.Checkpoint`. It validates that the checkpoint learning rate matches a migrated scheduler when one is present, and marshals the result before returning it.
+
+Explicitly unsupported variants fail with `errs.ErrUnsupportedOperation` or a precise validation error instead of being approximated silently:
+
+- SGD dampening, PyTorch Nesterov, and `maximize = true`;
+- Adam/AdamW AMSGrad and `maximize = true`;
+- sparse-gradient optimizer state that has not first been densified and validated by the external converter;
+- heterogeneous parameter groups with different hyperparameters in one sanitized state;
+- custom optimizers, optimizer hooks, and distributed or sharded optimizer state (including ZeRO-style partitions);
+- custom/callable schedulers and schedulers outside the supported list, such as metric-dependent plateau scheduling, one-cycle schedules, warm-restart cosine schedules, and chained/sequential scheduler wrappers.
+
+Fallback when a state is outside the supported subset: construct the corresponding GoTorch optimizer/scheduler with the intended hyperparameters and start with fresh momentum/moments and a rebuilt schedule step. Record that the resumed trajectory will differ from an exact PyTorch continuation. GoTorch optimizer bytes remain a versioned native format accepted through the optimizer's own `UnmarshalState`; a PyTorch state dict is never accepted directly in that field.
+
+RNG and sampler state are not transferred as opaque PyTorch objects. Pin an explicit GoTorch RNG seed and record it with training progress; when resuming from a GoTorch checkpoint, `training.Checkpoint.RNGSeed` and `RNGDrawCount` (or sampler state where recorded) define the reproducible Go-side continuation. This produces deterministic GoTorch behaviour, not the same random sequence as PyTorch.
+
+## Python API and runtime boundary
+
+“PyTorch compatibility” is not one claim. GoTorch distinguishes three separate categories, recorded as a closed matrix by `PyTorchCompatibilityBoundaries` (`PyTorchBoundaryContractVersion = 1`). Success in one category does not imply success in either of the others.
+
+| Category | Meaning | GoTorch stance |
+|---|---|---|
+| Artifact migration | A file produced outside the core is parsed and validated as bounded data. | Supported only for the declared Safetensors, restricted ONNX, and sanitized optimizer/scheduler subsets above. Pickle checkpoints are rejected by the core. |
+| API translation | A PyTorch workflow is rewritten using equivalent GoTorch concepts. | Manual translation with Go examples; explicitly **not** source-level compatibility. |
+| Runtime binding | GoTorch embeds, links, or invokes a Python/PyTorch runtime as part of model execution. | Not adopted in core. The only accepted Python-adjacent role is a separate trusted converter process that produces artifacts for GoTorch to validate. |
+
+The following source-level compatibilities are explicitly **not** promised, even where a functional Go analogue exists:
+
+- `torch.Tensor` is not `tensor.Tensor`: GoTorch tensors are owned values with explicit copy/close and no implicit dtype promotion, while differentiable leaves are `autograd.Variable` values on a caller-provided tape.
+- `torch.nn.Module` is not a drop-in base class: models are composed from `nn.Module`/`ModuleBase` parts, registered parameters and buffers, and an explicit `nn.Context`. See `ExamplePyTorchCompatibilityBoundaries_moduleLinear`.
+- `torch.autograd` is not emulated: gradients are recorded on an explicit `autograd.Tape`, accumulated through caller-driven `Backward`, and read from variables. See `ExamplePyTorchCompatibilityBoundaries_tensorAutograd`.
+- `torch.compile` has no decorator, graph-capture, or source compatibility. Compiled execution, where used, is through explicitly built and validated GoTorch compiler graph/`Session` APIs and their declared operator subset.
+- `torch.distributed` has no API compatibility. Distributed execution uses GoTorch's own run/rank/world identity, membership, transport, and collective contracts.
+
+Minimal Python interoperability was evaluated against a concrete-benefit bar. The benefit that survives that bar is **trusted external conversion**: a pinned converter outside the core can turn a trusted PyTorch checkpoint into bounded Safetensors/ONNX artifacts or the sanitized training-state representation above, after which GoTorch validates the output independently. Embedding a Python interpreter, linking LibTorch, or making core execution call a Python subprocess/RPC bridge was not adopted: it would couple core builds to a foreign runtime, import a large untrusted-code execution surface into the trusted parsing boundary, and add failure modes without providing a migration capability beyond validated artifacts plus Go-native execution. That decision can be revisited only for a named missing capability with an isolated process boundary, pinned versions, a bounded versioned protocol, conformance tests, and proof that core builds and failure isolation are unchanged. Until then, `RequiresPythonAtRuntime` must remain false.
+
+Failure isolation follows from the boundary rather than from a fallback path inside a bridge: the core never invokes a Python converter, so a converter crash, hang, or malicious output cannot execute inside GoTorch. Mismatched or unbounded output is rejected by the same bounded parsers used for every artifact, and a failed conversion leaves any already-validated GoTorch state untouched. Applications that choose to orchestrate an external converter own that process boundary themselves; GoTorch supplies only the plan validation and artifact validation contracts.
 
 ## Model compatibility manifest
 
@@ -222,6 +326,7 @@ The parity test fixtures in `src/interop/parity_manifest_test.go` cover all five
 - Errors preserve context and are matched with `errors.Is`/`errors.As`: `errs.ErrUnsupportedOperation` for unsupported operators, domains, opsets and attributes; `errs.ErrUnsupportedDType` for unsupported or disallowed dtypes; `errs.ErrUnsupportedSerializationVersion` for version/opset range failures; `errs.ErrInvalidSerialization` for malformed, duplicate, truncated or inconsistent input; `interop.ResourceLimitError`/`interop.IsResourceLimit` for limit breaches; `interop.WeightKeyError` for strict key diagnostics (wrapping `errs.ErrInvalidArgument`); and `interop.ErrIntegrityMismatch` for native or manifest fixture digest mismatches. Invalid builder input returns `errs.ErrInvalidArgument` instead of panicking.
 - `LookupOperator` and `LookupDType` return copies; callers cannot mutate the global matrix. `ValidateMatrix` rejects duplicate keys, inverted opset ranges, unknown GoTorch operation names and mappings without a valid dtype. `SafetensorsIndex.Clone` and its accessors likewise return copies instead of internal maps, as do `ModelCompatibilityManifest.Clone`, `OperationNames` and `FixturePaths`.
 - All external files are untrusted. Size, count, shape, offset, string and nesting checks happen before allocation or copying. Native digests detect corruption but are not authentication or signatures. No blanket compatibility claim is allowed: support is reported per architecture/config, tokenizer, weight format, dtype, inference path and tested platform.
+- The compatibility regression suite in `src/interop/regression_suite_test.go` pins the contract versions above, the PyTorch 2.4.0 reference-fixture version and tolerances, deterministic reference-model forward/bundle parity, Safetensors/native/ONNX round trips with corruption rejection, default-CPU-registry versus Pure Go reference parity, schema-version upgrade boundaries, and the published unsupported lists. Changing a pinned version, fixture tolerance, or unsupported entry without updating that suite and this document is a compatibility change.
 
 ## Direct Go workflow
 
