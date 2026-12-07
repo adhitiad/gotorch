@@ -90,12 +90,32 @@ A change is breaking when it:
 
 Compatible changes include adding an exported identifier, adding an optional field that older readers ignore under a documented schema rule, adding a command or flag without changing existing output, widening accepted inputs without changing prior results, and fixing behavior to match its documented contract.
 
+## Deprecation procedure
+
+Deprecating a supported contract is a release activity, not a code-only edit:
+
+1. Announce in the changelog of the release that introduces the deprecation: the successor (or the explicit statement that there is none), the last version that will carry the surface, and the migration step.
+2. Mark every exported identifier in the deprecated surface with a `Deprecated:` doc comment naming the replacement and the removal release.
+3. Keep behavior and tests intact for the published window in the compatibility-class table (at least one later minor release, or one major release after `v1.0.0`), and keep compatibility tests exercising the deprecated path until removal.
+4. Remove only in the first release after the window closes, at the version bump its class requires, with a changelog entry and migration notes in the same change.
+
+There is no deprecation register file: the changelog announcement plus `Deprecated:` markers are the register. At the `v1.0.0` baseline no supported API is deprecated (`git grep "Deprecated:" src/` is empty); any future entry must appear in both places.
+
+## Experimental promotion and removal
+
+The accelerator rules above are the instance; the general procedure for every experimental surface is:
+
+- **Promotion to Supported** requires: parity/differential evidence against the Pure Go reference path where a reference exists, a support matrix naming versions/dtypes/operations/platforms, hardware-free CI coverage for the surface, benchmark evidence where performance is claimed, and an explicit update to this document and the release notes in the same change. A capability bit, coverage entry, or passing fixture alone never promotes a surface.
+- **Removal or breaking change** of an experimental surface after `v1.0.0` requires at least a `MINOR` release and a release-note entry; patch releases avoid it unless correctness or security requires it, in which case the advisory/migration rules below apply.
+- Before `v1.0.0`, experimental surfaces follow the `v0.x` minor rules. Removing an experimental *label* without the promotion evidence is a breaking change at the promoted class.
+
 ## Change process
 
 - Every change that touches the public API must state its compatibility class and version impact in the change description.
 - Fundamental cross-package contract changes require an architecture decision record and must update this document, the affected API page and tests in the same change.
 - Breaking changes require a CHANGELOG entry and migration notes before the tag is created.
 - Serialization and CLI contract changes require compatibility tests with fixtures from the previous published format.
+- Every pull request runs the API compatibility gate (`.github/scripts/check-api-compat.ps1`, diffing normalized `go doc -all` declarations against the PR base). Flagged candidates must be triaged by a reviewer as compatible (for example call-compatible variadic additions or documented format-version constant bumps whose readers still accept the previous version) or the change carries the `api-breaking-approved` label and the required version bump; a breaking change cannot enter a patch release silently.
 - Documentation validation, native platform CI and the release checklist must pass before a version is tagged.
 - Security fixes that cannot wait for the normal deprecation cycle are published with an advisory, the smallest safe version bump and an explicit migration step.
 

@@ -35,7 +35,7 @@ This page records limits that apply to the current module and its verification m
 
 - Core local tensor operations do not open network connections. Distributed behavior exists only when an application wires a transport and world membership.
 - The bundled collective engines are deterministic single-process simulations. Multi-process ordering, retry and recovery are deployment responsibilities.
-- Authentication is an interface contract. The no-op authenticator and in-memory transport are for local tests only; a real deployment must supply authenticated transport before exposing a worker endpoint.
+- Authentication is an interface contract. The no-op authenticator and in-memory transport are for local tests only; a real deployment must supply authenticated transport before exposing a worker endpoint. The secure TCP transport rejects a nil or no-op authenticator fail-closed; plaintext/no-op paths require the explicit `AllowInsecure` opt-in.
 - A graph identifier is process-local and is not a content hash. Cross-process identity must come from an application-owned versioned artifact.
 - See [distributed computing](DISTRIBUTED.md) and the [security review](SECURITY_REVIEW.md).
 

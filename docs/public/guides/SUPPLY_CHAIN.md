@@ -22,7 +22,12 @@ This page describes how GoTorch reduces the risk of tampered dependencies and un
 | Import boundary | `go list -deps` for the default and `gotorch_blas` builds must not introduce a non-standard module outside the allowlist. |
 | Clean release source | Release scripts refuse a dirty worktree unless `-AllowDirty` is explicitly supplied for a local dry run. |
 | Reproducible build inputs | Artifacts use `CGO_ENABLED=0`, `-trimpath` and `-buildvcs=false`. |
-| Artifact verification | `SHA256SUMS` covers every binary and `SOURCE_SHA256SUMS`; `manifest.json` records tag, commit and Go version. |
+| Artifact verification | `SHA256SUMS` covers every binary, `SOURCE_SHA256SUMS`, and `sbom.spdx.json`; `manifest.json` records tag, commit and Go version. |
+| SBOM | `.github/scripts/generate-sbom.ps1` emits an SPDX 2.3 JSON inventory (`sbom.spdx.json`) from `go list -m -json all` for the tagged module graph; the release artifact script includes it in the artifact set and in `SHA256SUMS`. An SBOM is an inventory, not a signature. |
+| Toolchain and action pinning | Every workflow installs Go via `go-version-file: go.mod` (the exact pinned toolchain, never a floating `1.27.x`), and every GitHub Action is pinned to a full commit SHA with the version recorded in a comment. Bumps are deliberate changes reviewed like dependency changes. |
+| Artifact verification | `.github/scripts/verify-release-artifacts.ps1` re-checks a built artifact set against `manifest.json` and `SHA256SUMS` (hashes, sizes, coverage, SBOM-to-commit binding, `gotorch.Version` agreement; optionally `SOURCE_SHA256SUMS` against the checkout). The release workflow runs it fail-closed before publishing. |
+| Provenance attestation | The release workflow generates a GitHub artifact attestation (SLSA-style build provenance via OIDC, `actions/attest-build-provenance`) for the command binaries and `sbom.spdx.json`. Verify with `gh attestation verify <file> --repo adhitiad/gotorch`. Attestation binds artifacts to the workflow run that built them; it does not weaken the reproducible-build inputs above. |
+| Immutable tags | A repository tag ruleset (`v*`) blocks tag deletion and non-fast-forward tag updates, so published tags cannot be moved or replaced. |
 | Optional native code | OpenBLAS is loaded only when a build tag and an explicit library path are supplied; it is never vendored. |
 
 Run the check directly:
@@ -49,11 +54,17 @@ The script is also called by `.github/scripts/verify-release.ps1`, so the same g
 
 Security updates follow the same procedure with an advisory and the smallest safe version bump; see [support policy](SUPPORT_POLICY.md).
 
+## Review cadence
+
+- **Per change:** any `go.mod`/`go.sum`/`LICENSE` change runs the license check workflow and the supply-chain verification in CI before merge.
+- **Weekly:** `.github/workflows/supply-chain-review.yml` re-verifies the recorded module graph, license inventory, and `go mod verify` on a clean checkout, and scans for known vulnerabilities with a pinned `govulncheck` version (bumped deliberately, never floating). A red weekly run is triaged like any other security finding.
+- **Per release:** the release gate re-runs the full verification matrix (section above) on the tagged commit; a dependency changed without inventory, license, and changelog updates fails closed.
+
 ## Limits
 
 - The Go module proxy and checksum database are trusted infrastructure. This policy verifies consistency with them; it does not replace them.
 - The license hash identifies the reviewed text. It is not a legal determination or a guarantee about future upstream edits.
-- No binary signing, SLSA provenance attestation or full SBOM is produced at this version. Artifact checksums and the source manifest are the available verification material.
+- An SPDX SBOM (`sbom.spdx.json`) is produced for every release artifact set, and the release workflow attests the binaries and SBOM with GitHub OIDC build provenance (verify via `gh attestation verify`). Key-based binary signing (for example GPG/minisign over the artifacts) was evaluated but is **not** enabled: the repository has no configured signing identity from the project owner, and enabling it would additionally require key custody and consumer verification procedures. Until that decision is made, checksums plus attestation are the verification material; do not present the SBOM itself as a signature.
 - A dependency added without updating the allowlist and documentation fails the check rather than being silently accepted.
 - A deployment that supplies its own OpenBLAS library remains responsible for that library's provenance and license.
 

@@ -1,6 +1,6 @@
 # TASK 13 — Production Hardening, Governance & Release
 
-> **Status:** In progress — T13.0 baseline audit complete (see [TASK_13_AUDIT_T13.0.md](TASK_13_AUDIT_T13.0.md)); T13.1–T13.8 remain open
+> **Status:** In progress — T13.0 baseline audit complete (see [TASK_13_AUDIT_T13.0.md](TASK_13_AUDIT_T13.0.md)); T13.1 complete; T13.2 items 2–6 done (item 1 pending concluded native CI after landing); T13.3 complete; T13.4 complete; T13.5 complete; T13.6 complete; T13.7 complete; T13.8 in progress (final readiness report in audit §17 — verdict NOT READY TO TAG pending concluded native CI on the pushed commit; per-workstream evidence mapping in §19)
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/guides/API_STABILITY.md`, `SUPPORT_POLICY.md`, `SUPPLY_CHAIN.md`, `SECURITY.md`, `SECURITY_REVIEW.md`, `RELEASE_ENGINEERING.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** all workstreams that introduce runtime, artifact, compiler, model, distributed, or public API behavior.
@@ -34,90 +34,90 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 
 ### T13.1 — Security engineering
 
-- [ ] Maintain threat models for model files, checkpoints, datasets, graph definitions, extension packages, CLI inputs, and remote workers.
-- [ ] Enforce bounded allocation, path validation, decompression limits, parser depth/record limits, timeouts, and concurrency limits.
-- [ ] Audit transport authentication, secret handling, logs, telemetry, and remote control endpoints.
-- [ ] Review extension/plugin trust boundaries; no implicit sandbox claims.
-- [ ] Add dependency vulnerability and license review cadence.
-- [ ] Define security issue intake, severity triage, disclosure, patch, and advisory process.
-- [ ] Add fuzz seeds/regressions for every security-relevant parser.
+- [x] Maintain threat models for model files, checkpoints, datasets, graph definitions, extension packages, CLI inputs, and remote workers.
+- [x] Enforce bounded allocation, path validation, decompression limits, parser depth/record limits, timeouts, and concurrency limits.
+- [x] Audit transport authentication, secret handling, logs, telemetry, and remote control endpoints.
+- [x] Review extension/plugin trust boundaries; no implicit sandbox claims.
+- [x] Add dependency vulnerability and license review cadence.
+- [x] Define security issue intake, severity triage, disclosure, patch, and advisory process.
+- [x] Add fuzz seeds/regressions for every security-relevant parser.
 
 **Acceptance:** critical/high findings have remediation or documented risk acceptance; tests cover previously reported issues.
 
 ### T13.2 — Reliability and resource safety
 
 - [ ] Run native platform tests, race checks, stress suites, and long-duration workloads.
-- [ ] Test goroutine, file descriptor, memory, buffer, connection, and cache cleanup.
-- [ ] Test cancellation, shutdown, partial failure, corrupted state, disk-full, and OOM-budget paths.
-- [ ] Add reliability test matrix for concurrent model load/reload/inference, training checkpoint, and distributed worker recovery.
-- [ ] Keep failure diagnostics data-safe.
-- [ ] Add bounded-resource defaults and explicit override policy.
+- [x] Test goroutine, file descriptor, memory, buffer, connection, and cache cleanup.
+- [x] Test cancellation, shutdown, partial failure, corrupted state, disk-full, and OOM-budget paths.
+- [x] Add reliability test matrix for concurrent model load/reload/inference, training checkpoint, and distributed worker recovery.
+- [x] Keep failure diagnostics data-safe.
+- [x] Add bounded-resource defaults and explicit override policy.
 
 **Acceptance:** release-critical resource leaks and unbounded work are resolved or blocked from supported status.
 
 ### T13.3 — API and format governance
 
-- [ ] Enforce published SemVer rules for exported API, CLI, extension descriptors, serialization, checkpoints, and compatibility matrices.
-- [ ] Require ADR for fundamental cross-package contracts.
-- [ ] Require deprecation period and migration guide for supported APIs.
-- [ ] Define experimental API promotion/removal procedure.
-- [ ] Add compatibility tests and schema-version checks.
-- [ ] Maintain support windows for Go version and supported platforms.
+- [x] Enforce published SemVer rules for exported API, CLI, extension descriptors, serialization, checkpoints, and compatibility matrices.
+- [x] Require ADR for fundamental cross-package contracts.
+- [x] Require deprecation period and migration guide for supported APIs.
+- [x] Define experimental API promotion/removal procedure.
+- [x] Add compatibility tests and schema-version checks.
+- [x] Maintain support windows for Go version and supported platforms.
 
 **Acceptance:** changes declare compatibility class and version impact; breaking changes cannot silently enter a patch release.
 
 ### T13.4 — Supply chain and release provenance
 
-- [ ] Audit dependencies, checksums, licenses, toolchain pinning, and build scripts.
-- [ ] Generate SBOM for module/build artifacts where supported by the release environment.
-- [ ] Evaluate artifact provenance/attestation and release signing without weakening reproducibility.
-- [ ] Verify release assets against manifests and checksums.
-- [ ] Protect immutable tags and prevent publish from unverified commits.
-- [ ] Ensure release native CI matrix completes before module publication.
-- [ ] Retain release notes, verification artifacts, and rollback instructions.
+- [x] Audit dependencies, checksums, licenses, toolchain pinning, and build scripts.
+- [x] Generate SBOM for module/build artifacts where supported by the release environment.
+- [x] Evaluate artifact provenance/attestation and release signing without weakening reproducibility.
+- [x] Verify release assets against manifests and checksums.
+- [x] Protect immutable tags and prevent publish from unverified commits.
+- [x] Ensure release native CI matrix completes before module publication.
+- [x] Retain release notes, verification artifacts, and rollback instructions.
 
 **Acceptance:** each tag has exact commit identity, reproducible build metadata, checksum, and successful required verification.
 
 ### T13.5 — Platform and backend support policy
 
-- [ ] Maintain Windows AMD64 primary and Linux AMD64/Linux ARM64 compatibility commitments.
-- [ ] Keep CGO-free core build verified.
-- [ ] List opt-in build tags, native library versions, and experimental backend limits.
-- [ ] Separate CPU reference, experimental SIMD, OpenBLAS, GPU reference, TPU/NPU adapter, and any future physical hardware support.
-- [ ] Require native hardware runner tests before declaring physical accelerator execution supported.
-- [ ] Add deprecation/retirement policy for unsupported targets.
+- [x] Maintain Windows AMD64 primary and Linux AMD64/Linux ARM64 compatibility commitments.
+- [x] Keep CGO-free core build verified.
+- [x] List opt-in build tags, native library versions, and experimental backend limits.
+- [x] Separate CPU reference, experimental SIMD, OpenBLAS, GPU reference, TPU/NPU adapter, and any future physical hardware support.
+- [x] Require native hardware runner tests before declaring physical accelerator execution supported.
+- [x] Add deprecation/retirement policy for unsupported targets.
 
 **Acceptance:** support matrix agrees with build tags, native CI, published evidence, and known limitations.
 
 ### T13.6 — Governance and contributor operations
 
-- [ ] Keep CONTRIBUTING, Code of Conduct, issue forms, pull request template, CODEOWNERS, and project tracking consistent.
-- [ ] Define maintainer responsibilities, review requirements, release approval, and escalation.
-- [ ] Define ownership for core tensor, numerical, compiler, model, data, runtime, security, and backend areas.
-- [ ] Require test/evidence checklist for performance, numerical, security, and compatibility changes.
-- [ ] Keep contributor process welcoming while ensuring public API and security reviews are mandatory where needed.
-- [ ] Review repository agent instructions against actual CI and branch policy.
+- [x] Keep CONTRIBUTING, Code of Conduct, issue forms, pull request template, CODEOWNERS, and project tracking consistent.
+- [x] Define maintainer responsibilities, review requirements, release approval, and escalation.
+- [x] Define ownership for core tensor, numerical, compiler, model, data, runtime, security, and backend areas.
+- [x] Require test/evidence checklist for performance, numerical, security, and compatibility changes.
+- [x] Keep contributor process welcoming while ensuring public API and security reviews are mandatory where needed.
+- [x] Review repository agent instructions against actual CI and branch policy.
 
 **Acceptance:** contributor policies are actionable, non-contradictory, and match repository automation.
 
 ### T13.7 — Observability and operational readiness
 
-- [ ] Define safe structured log fields and correlation IDs.
-- [ ] Expose runtime health, memory, concurrency, backend dispatch, and failure metrics.
-- [ ] Define diagnostic retention and data redaction.
-- [ ] Add operational runbooks for releases, migration, incident response, data corruption, and backend failure.
-- [ ] Keep local library usage independent of hosted observability services.
+- [x] Define safe structured log fields and correlation IDs.
+- [x] Expose runtime health, memory, concurrency, backend dispatch, and failure metrics.
+- [x] Define diagnostic retention and data redaction.
+- [x] Add operational runbooks for releases, migration, incident response, data corruption, and backend failure.
+- [x] Keep local library usage independent of hosted observability services.
 
 **Acceptance:** maintainers can diagnose failures without collecting sensitive tensor/model/request payloads.
 
 ### T13.8 — Release gate and final review
 
 - [ ] Verify `gofmt`, `go test ./...`, `go vet ./...`, race tests on Linux, examples, build tags, CGO-free builds, and native platform matrix.
-- [ ] Run relevant fuzz, stress, security, benchmark, and compatibility checks.
+- [x] Run relevant fuzz, stress, security, benchmark, and compatibility checks.
 - [ ] Verify `gotorch.Version`, tag, changelog section, release manifest, and module path.
-- [ ] Verify release artifacts and checksums.
-- [ ] Audit public docs for stale feature claims and internal planning terminology.
-- [ ] Produce final release readiness report with passed, failed, skipped, and not-applicable checks.
+- [x] Verify release artifacts and checksums.
+- [x] Audit public docs for stale feature claims and internal planning terminology.
+- [x] Produce final release readiness report with passed, failed, skipped, and not-applicable checks.
 
 **Acceptance:** no tag is released while a required check fails or any critical release blocker remains unresolved.
 
@@ -127,12 +127,12 @@ TASK_13 spans TASK_4–TASK_12. Each workstream must feed its own test, benchmar
 
 ## 5. Definition of Done
 
-- [ ] Security, reliability, platform, API, and support risks are reviewed.
+- [x] Security, reliability, platform, API, and support risks are reviewed.
 - [ ] Required native CI and release checks pass.
-- [ ] Supply-chain artifacts and release provenance are available.
-- [ ] Governance and contribution workflows match repository policy.
-- [ ] Public documentation matches actual supported behavior.
-- [ ] Release readiness report lists exact evidence and remaining limitations.
+- [x] Supply-chain artifacts and release provenance are available.
+- [x] Governance and contribution workflows match repository policy.
+- [x] Public documentation matches actual supported behavior.
+- [x] Release readiness report lists exact evidence and remaining limitations.
 
 ## 6. Progress
 

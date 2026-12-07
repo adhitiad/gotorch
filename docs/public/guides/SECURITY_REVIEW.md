@@ -2,7 +2,7 @@
 
 ## Scope
 
-This document describes the threat model and the checks enforced at the boundaries that consume untrusted data: model files, manifests, tensor serialization, graph definitions, and distributed messages. It is a guide for users and operators; maintainer evidence and findings are not published here.
+This document describes the threat model and the checks enforced at the boundaries that consume untrusted data: model files, checkpoints, datasets, manifests, tensor serialization, graph definitions, extension descriptors, CLI/file inputs, and distributed messages. It is a guide for users and operators; maintainer evidence and findings are not published here.
 
 GoTorch treats model files, checkpoints, datasets, graphs and remote messages as untrusted input. Local tensor operations do not open network connections. Distributed components are used only when an application explicitly wires a transport and a world membership.
 
@@ -15,6 +15,10 @@ GoTorch treats model files, checkpoints, datasets, graphs and remote messages as
 | Graph definitions | Nodes, values and producer links | Cycles, forged producer links, nil dereference | Identity and registration checks, acyclic DFS, bounded validation |
 | Distributed wire | Encoded messages from peers | Truncated fields, huge declared payload, unknown message types | Bounded chunk reads, payload limit before allocation, strict trailing-byte rejection |
 | Membership and collectives | Registration, rank changes, sequence numbers | Rank collision, stale routing, sequence races | Rank remapping, duplicate rejection, synchronized sequence allocation |
+| Checkpoints | Training/distributed checkpoint files, optimizer and scheduler state | Oversized or malformed binary state, format-version confusion | File-size limits before decode, versioned schemas rejected when unknown, bounded state decoding |
+| Datasets | JSONL/CSV and streaming sources, dataset manifests, tokenizer assets | Oversized records, decompression bombs, malicious manifest limits/keys | Streaming reads with record/field/depth limits, manifest byte and count caps, validated shard keys (path safety), bounded tokenizer-config reads |
+| Extensions | Extension descriptors and in-process registrations | Capability escalation, validation bypass by third-party code | Descriptor validation only — registration is trusted in-process code, **not a sandbox**; untrusted code requires process isolation |
+| CLI and local file inputs | Flags, paths, registry/inspect arguments | Traversal through artifact paths, oversized arguments | Downstream bounded loaders for every opened file; bounded text arguments in the CLI; same-principal local input still never bypasses parser limits |
 
 ## Model files and manifests
 
@@ -40,17 +44,41 @@ Registration requires matching run, epoch and world size. Re-registering a known
 
 Collective sequence numbers are allocated under a mutex and stop at exhaustion. Nil tensors are rejected before any dereference. The in-memory transport used for local testing closes through a separate signal so concurrent send, receive and close do not close a channel that other goroutines are still using.
 
+## Checkpoints and datasets
+
+Checkpoint decoders read through a byte limit before decoding and reject unknown serialization versions instead of guessing a layout; optimizer/scheduler/RNG state is decoded with the same bounded, version-checked paths as tensor state. Dataset ingestion is streaming-first: JSONL/CSV sources, manifest-driven limits (compressed/uncompressed bytes, record count and size, field size, nesting depth, image pixels), and shard-key path validation bound the work before records are materialized. Tokenizer assets are read under an explicit byte limit. A manifest can declare stricter limits than the defaults; it cannot widen the parser's own caps.
+
+## Extensions and CLI inputs
+
+Extension descriptors are validated as data (fields, versions, declared capabilities), but registering an extension executes Go code supplied by the calling application. That is a trusted-code boundary, not a sandbox: never register third-party code you would not run in-process, and isolate untrusted extensions in a separate process. CLI flags and paths are same-principal local input, yet everything opened through them still passes the bounded parsers above, and path-valued inputs go through the same relative-path validation as archive entries.
+
 ## Fuzz coverage
 
 The following native Go fuzz harnesses bound their own input sizes and do not use the network or filesystem:
 
+54 tracked targets across 18 `src/` packages plus `app/serving` at the time of writing. Keep this table in the same change as any fuzz target addition or removal (`git grep "func Fuzz" -- "src/*/*_test.go" "app/*/*_test.go"` re-derives it):
+
 | Package | Targets |
 |---|---|
-| `src/interop` | `FuzzParseModelCompatibilityManifest`, `FuzzParseNative`, `FuzzParseSafetensorsIndex`, `FuzzParseHuggingFaceConfig`, `FuzzParseHuggingFaceGeneration`, `FuzzParseONNX` |
-| `src/tensor` | `FuzzTensorUnmarshalBinary` |
+| `src/audio` | `FuzzDecodeWAVBytes` |
+| `src/autograd` | `FuzzAutogradBinaryOps`, `FuzzAutogradGraphLifetime`, `FuzzTensorMetadataShapes` |
+| `src/compiler` | `FuzzGraphValidate`, `FuzzUnmarshalIR` |
+| `src/compute` | `FuzzSIMDBinaryDifferential` |
+| `src/data` | `FuzzJSONLSourceNext`, `FuzzCSVSourceNext`, `FuzzTokenizerConfigLoad`, `FuzzReadManifest`, `FuzzSamplerStates`, `FuzzDataDecodeImage`, `FuzzCompressedReaderStream` |
+| `src/distributed` | `FuzzMessageUnmarshalBinary`, `FuzzDecodeCollectivePayload`, `FuzzDistributedCheckpointUnmarshalBinary`, `FuzzParseManifest`, `FuzzDistributedSamplerState`, `FuzzCollectiveAssembler` |
+| `src/hub` | `FuzzParseModelCard` |
+| `src/interop` | `FuzzParseModelCompatibilityManifest`, `FuzzParseNative`, `FuzzParseSafetensors`, `FuzzParseSafetensorsIndex`, `FuzzParseHuggingFaceConfig`, `FuzzParseHuggingFaceGeneration`, `FuzzParseONNX`, `FuzzGGUFParse`, `FuzzDequantizeGGMLTensor`, `FuzzReadModelBundlePlan`, `FuzzValidateOperator`, `FuzzValidateDType`, `FuzzValidateHuggingFaceArchitecture` |
+| `src/nn` | `FuzzStateDictUnmarshalBinary` |
+| `src/optim` | `FuzzDecodeState`, `FuzzDecodeSchedulerState` |
+| `src/quantization` | `FuzzDoubleQuantParamsUnmarshalBinary`, `FuzzNF4BlockedRoundTrip`, `FuzzQuantParamsUnmarshalBinary` |
+| `src/ragged` | `FuzzRaggedUnmarshalBinary` |
+| `src/registry` | `FuzzParseRegistry` |
 | `src/shape` | `FuzzShapeNew` |
-| `src/compiler` | `FuzzGraphValidate` |
-| `src/distributed` | `FuzzMessageUnmarshalBinary` |
+| `src/sparse` | `FuzzCOOUnmarshalBinary`, `FuzzCSRUnmarshalBinary` |
+| `src/tensor` | `FuzzTensorUnmarshalBinary`, `FuzzTensorViewIndexNoPanic`, `FuzzTensorStridedMixedReadWrite`, `FuzzTensorCastRoundtripFloat32Float64`, `FuzzShapeStrideInvariants` |
+| `src/training` | `FuzzTrainingCheckpointUnmarshalBinary`, `FuzzLossScalerUnmarshalState` |
+| `src/vision` | `FuzzDecodeImageBytes` |
+| `app/serving` | `FuzzDecodeInferRequest` |
 
 Run one target with:
 
@@ -62,9 +90,13 @@ Short smoke runs are suitable for local iteration. Longer runs belong in a dedic
 
 ## Residual risks
 
-- Authentication is an interface contract. A deployment must provide a real authenticator and secure transport before exposing a worker endpoint; the no-op authenticator and transport are for local tests only.
+- Authentication is an interface contract. A deployment must provide a real authenticator and secure transport before exposing a worker endpoint; the no-op authenticator and transport are for local tests only. The secure TCP transport enforces this fail-closed: with `AllowInsecure` disabled it rejects a nil or no-op authenticator (and `DefaultSecureTransportConfig` no longer supplies one), so an accept-all authenticator cannot be enabled silently on the authenticated path. The explicit opt-in remains `AllowInsecure` for loopback/local tests.
 - Collective engines in this repository use deterministic single-process simulations. Multi-process ordering, retry and recovery behavior must be validated by the deployment's transport layer.
 - Graph identifiers are unique within one process but are not a content hash. Use versioned model artifacts for cross-process identity.
 - Fuzzing finds reachable malformed-input failures; it does not prove absence of faults. Regression seeds are kept beside the corresponding package and run as ordinary tests.
+- Peer identity binding is a deployment responsibility: `AuthenticatePeer` receives only the remote address, and the TCP transport does not derive a `WorkerID` from the peer certificate. mTLS authenticates the channel and collective validation binds a claimed sender to the roster, but issuing per-worker certificates and any certificate-to-worker mapping remain the deployment's job — a holder of any CA-valid certificate must be treated as a cluster insider.
+- Checkpoint and registry digests are integrity checks, not authenticity: an unkeyed SHA-256 can be recomputed by whoever can write the checkpoint/registry directory (legacy distributed checkpoint v1 is also accepted without a checksum for compatibility). Treat those directories as a trusted-writer boundary; sign artifacts elsewhere if writers are untrusted.
+- `app/serving` ships no built-in authentication or per-client rate limiting: the `Auth`/`RateLimit` hooks must be wired by the integrator (or by an external gateway), and the bundled limiter is global, not per-client. Integrator errors are no longer reflected to clients (generic messages only), but hook absence is a deployment decision, not a package guarantee.
+- Declared-size collective assembly allocates up to the configured tensor limits before all chunks arrive, and future-sequence buffering is byte-bounded by the lookahead window times the tensor limit. Integrators raising `MaxTensorBytes` raise that bound with it; size limits are the control.
 
 See [Security model](SECURITY.md), [Distributed computing](DISTRIBUTED.md), [Model interoperability](MODEL_INTEROP.md) and [Testing and benchmarks](TESTING_BENCHMARKS.md).

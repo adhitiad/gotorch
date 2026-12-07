@@ -44,6 +44,7 @@ This directory contains documentation intended for publication. It describes shi
 - [Supply-chain policy](guides/SUPPLY_CHAIN.md)
 - [Publishing on pkg.go.dev](guides/PUBLISHING.md)
 - [Release engineering](guides/RELEASE_ENGINEERING.md)
+- [Operability: diagnostics, structured logs, and runbooks](guides/OPERABILITY.md)
 - [Go AI ecosystem](guides/AI_ECOSYSTEM.md)
 
 ## Usage guides

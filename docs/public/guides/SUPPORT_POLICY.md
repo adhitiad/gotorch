@@ -26,6 +26,10 @@ A supported patch release is backward compatible within its line unless a docume
 
 Other operating systems and architectures are not covered by the release matrix. A contribution for an unlisted target is welcome, but a local cross-build does not change the supported-platform list. Optional native libraries such as OpenBLAS are supplied by the deployment and are not part of the Go module or its release artifacts.
 
+The supported Go toolchain window is the `go` directive in `go.mod` (currently the `1.27.x` line, verified as `1.27.x` in CI and pinned exactly by the release scripts). Raising the `go` directive is a compatibility decision: it changes the minimum consumer toolchain, must be recorded in the changelog, and must land with native CI evidence on the platform matrix above.
+
+Retiring a supported platform or build configuration follows the deprecation rules in [API stability](API_STABILITY.md): announce it in the changelog at least one minor release before removal, state the supported replacement in migration notes, and remove it from the matrix and CI only in the first release after that window. Platforms can enter the matrix sooner than they can leave it; a target is never dropped silently in a patch release.
+
 ## API surface support
 
 Only documented contracts in the public API references, guides, usage pages, CLI contract, versioned formats and extension descriptors are supported. Exported identifiers without a published contract are internal for compatibility purposes. Compatibility classes are defined in [API stability](API_STABILITY.md):
