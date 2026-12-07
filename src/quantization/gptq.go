@@ -17,6 +17,10 @@ type GPTQConfig struct {
 	Bits      int  `json:"bits"`
 	GroupSize int  `json:"group_size"`
 	DescAct   bool `json:"desc_act"`
+	// Sparse menyatakan varian GPTQ sparse terstruktur (mis. 2:4). Varian
+	// itu memakai packing bitmask yang berbeda dan tidak didukung;
+	// menyetelnya adalah error eksplisit, bukan tebakan tafsir.
+	Sparse bool `json:"sparse,omitempty"`
 }
 
 // DequantizeGPTQWeight mendekode satu bobot Linear GPTQ menjadi tensor
@@ -36,6 +40,9 @@ type GPTQConfig struct {
 //
 // Hasil adalah (q - zero) * scale per elemen, ditranspos ke [out, in].
 func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQConfig) (*tensor.Tensor, error) {
+	if cfg.Sparse {
+		return nil, fmt.Errorf("%w: GPTQ sparse variant is unsupported; only the dense packed subset is implemented", errs.ErrUnsupportedOperation)
+	}
 	if cfg.Bits != 2 && cfg.Bits != 4 && cfg.Bits != 8 {
 		return nil, fmt.Errorf("%w: GPTQ bits %d is unsupported; only 2/4/8-bit subset is implemented", errs.ErrUnsupportedOperation, cfg.Bits)
 	}
@@ -46,6 +53,9 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 	}
 	if cfg.DescAct && gidx == nil {
 		return nil, fmt.Errorf("%w: GPTQ desc_act requires g_idx", errs.ErrInvalidArgument)
+	}
+	if !cfg.DescAct && gidx != nil {
+		return nil, fmt.Errorf("%w: GPTQ g_idx is present but desc_act is false; refusing to apply activation-order grouping implicitly (set DescAct=true to use g_idx)", errs.ErrInvalidArgument)
 	}
 
 	qDims, err := gptqTensorDims("qweight", qweight)
@@ -69,7 +79,7 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 	}
 	groups := inFeatures / groupSize
 
-	scaleValues, err := gptqScaleValues(scales, groups, outFeatures)
+	scaleValues, err := gptqScaleValues("GPTQ", scales, groups, outFeatures)
 	if err != nil {
 		return nil, err
 	}
@@ -145,24 +155,24 @@ func gptqTensorDims(name string, value *tensor.Tensor) ([]int64, error) {
 	return metadata.Shape().Dims(), nil
 }
 
-func gptqScaleValues(scales *tensor.Tensor, groups, outFeatures int64) ([]float32, error) {
+func gptqScaleValues(scheme string, scales *tensor.Tensor, groups, outFeatures int64) ([]float32, error) {
 	dims, err := gptqTensorDims("scales", scales)
 	if err != nil {
 		return nil, err
 	}
 	if len(dims) != 2 || dims[0] != groups || dims[1] != outFeatures {
-		return nil, fmt.Errorf("%w: GPTQ scales shape %v, want [%d %d]", errs.ErrInvalidArgument, dims, groups, outFeatures)
+		return nil, fmt.Errorf("%w: %s scales shape %v, want [%d %d]", errs.ErrInvalidArgument, scheme, dims, groups, outFeatures)
 	}
 	metadata, err := scales.Metadata()
 	if err != nil {
-		return nil, fmt.Errorf("GPTQ scales: %w", err)
+		return nil, fmt.Errorf("%s scales: %w", scheme, err)
 	}
 	var values []float32
 	switch metadata.DType() {
 	case dtype.Float16:
 		bits, err := tensor.Read[tensor.Float16Bits](scales)
 		if err != nil {
-			return nil, fmt.Errorf("GPTQ scales: %w", err)
+			return nil, fmt.Errorf("%s scales: %w", scheme, err)
 		}
 		values = make([]float32, len(bits))
 		for i, b := range bits {
@@ -171,14 +181,14 @@ func gptqScaleValues(scales *tensor.Tensor, groups, outFeatures int64) ([]float3
 	case dtype.Float32:
 		values, err = tensor.Read[float32](scales)
 		if err != nil {
-			return nil, fmt.Errorf("GPTQ scales: %w", err)
+			return nil, fmt.Errorf("%s scales: %w", scheme, err)
 		}
 	default:
-		return nil, fmt.Errorf("%w: GPTQ scales dtype %s, want float16 or float32", errs.ErrUnsupportedDType, metadata.DType())
+		return nil, fmt.Errorf("%w: %s scales dtype %s, want float16 or float32", errs.ErrUnsupportedDType, scheme, metadata.DType())
 	}
 	for i, value := range values {
 		if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
-			return nil, fmt.Errorf("%w: GPTQ scales value %d is not finite", errs.ErrInvalidArgument, i)
+			return nil, fmt.Errorf("%w: %s scales value %d is not finite", errs.ErrInvalidArgument, scheme, i)
 		}
 	}
 	return values, nil

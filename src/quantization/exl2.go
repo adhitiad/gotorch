@@ -14,6 +14,10 @@ import (
 type EXL2Config struct {
 	GroupSizes  []int64 `json:"group_sizes"`
 	OutFeatures int64   `json:"out_features"`
+	// Sparse menyatakan varian EXL2 sparsity. Varian itu memakai makna
+	// baris tersimpan yang berbeda dan tidak didukung; menyetelnya adalah
+	// error eksplisit, bukan tebakan tafsir.
+	Sparse bool `json:"sparse,omitempty"`
 }
 
 // DequantizeEXL2Weight mendekode satu bobot Linear EXL2 menjadi tensor
@@ -36,6 +40,9 @@ type EXL2Config struct {
 //
 // Nilai terdekode adalah (q - 2^(bits-1)) * scale untuk grup barisnya.
 func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.Tensor, cfg EXL2Config) (*tensor.Tensor, error) {
+	if cfg.Sparse {
+		return nil, fmt.Errorf("%w: EXL2 sparse variant is unsupported; only the dense subset is implemented", errs.ErrUnsupportedOperation)
+	}
 	if qweight == nil || qscale == nil || qscaleMax == nil || qgroups == nil || qinvperm == nil {
 		return nil, fmt.Errorf("%w: EXL2 q_weight, q_scale, q_scale_max, q_groups, and q_invperm are required", errs.ErrInvalidArgument)
 	}

@@ -1,0 +1,784 @@
+// Package inference menyediakan runtime model untuk artefak terkuantisasi
+// (GGUF dan ONNX terbatas) dalam TASK_14. File ini mengimplementasikan
+// T14.4 (architecture assembly dan tokenizer binding untuk GGUF): pemetaan
+// metadata GGUF ke ModelDescriptor, binding tensor bernama ke parameter
+// modul GoTorch, konstruksi LoadedModel dari artefak GGUF, dan Forward()
+// yang dieksekusi melalui transformer.DecoderOnlyModel + nn backend.
+//
+// Parser GGUF (src/interop/gguf.go) mengembalikan ModelArtifact; loader di
+// sini mengambil ModelArtifact, memvalidasi arsitektur dan dimensi, lalu
+// menghasilkan LoadedModel yang dapat dieksekusi melalui ModelSession.
+//
+// Kode ini Pure Go dan tidak memanggil Python, CGo, atau runtime eksternal
+// apa pun.
+package inference
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/adhitiad/gotorch/src/autograd"
+	"github.com/adhitiad/gotorch/src/data"
+	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/interop"
+	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/tensor"
+	"github.com/adhitiad/gotorch/src/transformer"
+)
+
+// ggufMetadataKey adalah kunci metadata GGUF yang dikenal untuk familie
+// model decoder-only (llama/mistral/qwen2-style).
+const (
+	ggufKeyArchitecture    = "general.architecture"
+	ggufKeyVocabSize       = "llama.vocab_size"
+	ggufKeyEmbeddingLength = "llama.embedding_length"
+	ggufKeyBlockCount      = "llama.block_count"
+	ggufKeyHeadCount       = "llama.attention.head_count"
+	ggufKeyHeadCountKV     = "llama.attention.head_count_kv"
+	ggufKeyContextLength   = "llama.context_length"
+	ggufKeyRopeTheta       = "llama.rope.theta"
+	ggufKeyRopeDim         = "llama.rope.dimension_count"
+	ggufKeyBosTokenId      = "tokenizer.ggml.bos_token_id"
+	ggufKeyEosTokenId      = "tokenizer.ggml.eos_token_id"
+	ggufKeyUnknownTokenId  = "tokenizer.ggml.unknown_token_id"
+	ggufKeyPaddingTokenId  = "tokenizer.ggml.padding_token_id"
+	ggufKeyTokenizerModel  = "tokenizer.ggml.model"
+	ggufKeyTokenList       = "tokenizer.ggml.tokens"
+	ggufKeyTokenScores     = "tokenizer.ggml.scores"
+	ggufKeyTokenMerges     = "tokenizer.ggml.merges"
+)
+
+// ggufArchitectureSet adalah himpunan arsitektur GGUF yang didukung subset
+// awal TASK_14. Setiap entri memetakan nama arsitektur GGUF ke deskriptor
+// GoTorch dan algoritme tokenizer default.
+var ggufArchitectureSet = map[string]ggufArchInfo{
+	"llama": {
+		descriptorID:      "decoder-only",
+		descriptorVersion: 1,
+		kind:              "decoder-only",
+		format:            ModelFormatGGUF,
+		norm:              "rms",
+		feedForward:       "swiglu",
+		position:          "rope",
+		tokenizer:         "bpe",
+		lmHead:            true,
+		tiedWeights:       false,
+	},
+	"mistral": {
+		descriptorID:      "decoder-only",
+		descriptorVersion: 1,
+		kind:              "decoder-only",
+		format:            ModelFormatGGUF,
+		norm:              "rms",
+		feedForward:       "swiglu",
+		position:          "rope",
+		tokenizer:         "bpe",
+		lmHead:            true,
+		tiedWeights:       false,
+	},
+	"qwen2": {
+		descriptorID:      "decoder-only",
+		descriptorVersion: 1,
+		kind:              "decoder-only",
+		format:            ModelFormatGGUF,
+		norm:              "rms",
+		feedForward:       "swiglu",
+		position:          "rope",
+		tokenizer:         "bpe",
+		lmHead:            true,
+		tiedWeights:       false,
+	},
+}
+
+// ggufArchInfo menyimpan pemetaan arsitektur GGUF ke ModelDescriptor.
+type ggufArchInfo struct {
+	descriptorID      string
+	descriptorVersion int
+	kind              string
+	format            ModelFormat
+	norm              string
+	feedForward       string
+	position          string
+	tokenizer         string
+	lmHead            bool
+	tiedWeights       bool
+}
+
+// GGUFModelLoader membangun LoadedModel dari ModelArtifact GGUF. Loader
+// memvalidasi metadata, dimensi, dan tipe tensor sebelum alokasi model.
+type GGUFModelLoader struct {
+	artifact *ModelArtifact
+	file     *interop.GGUFFile
+	options  LoadOptions
+}
+
+// NewGGUFModelLoader membuat loader untuk artefak GGUF. Artefak harus sudah
+// divalidasi dan berformat GGUF.
+func NewGGUFModelLoader(artifact *ModelArtifact, file *interop.GGUFFile, opts LoadOptions) (*GGUFModelLoader, error) {
+	if artifact == nil {
+		return nil, fmt.Errorf("%w: nil model artifact", errs.ErrInvalidArgument)
+	}
+	if file == nil {
+		return nil, fmt.Errorf("%w: nil GGUF file", errs.ErrInvalidArgument)
+	}
+	if artifact.Format != ModelFormatGGUF {
+		return nil, fmt.Errorf("%w: artifact format %q is not GGUF", errs.ErrInvalidArgument, artifact.Format)
+	}
+	return &GGUFModelLoader{artifact: artifact, file: file, options: opts}, nil
+}
+
+// Load membangun ModelDescriptor, memvalidasi tensor, menyusun
+// transformer.DecoderOnlyModel, mengikat bobot GGUF ke parameter model, dan
+// menghasilkan LoadedModel yang dapat dieksekusi. Model yang dihasilkan
+// menutup sumber daya GGUF melalui Close.
+func (l *GGUFModelLoader) Load(ctx context.Context) (LoadedModel, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	desc, err := l.buildDescriptor()
+	if err != nil {
+		return nil, err
+	}
+	if err := desc.Validate(); err != nil {
+		return nil, err
+	}
+	if err := l.validateTensors(desc); err != nil {
+		return nil, err
+	}
+
+	// Resolusi deskriptor arsitektur GoTorch dari registry transformer.
+	archDesc, ok := transformer.LookupArchitecture(desc.ID, desc.Version)
+	if !ok || archDesc.Kind != transformer.ArchitectureKindDecoderOnly {
+		return nil, fmt.Errorf("%w: architecture descriptor %q is not a registered decoder-only descriptor", errs.ErrUnsupportedArchitecture, desc.ID)
+	}
+
+	// Bangun ModelConfig dari metadata GGUF.
+	targetDType := dtype.Float32
+	switch strings.ToUpper(desc.DType) {
+	case "F32", "FLOAT32":
+		targetDType = dtype.Float32
+	case "F64", "FLOAT64":
+		targetDType = dtype.Float64
+	default:
+		return nil, fmt.Errorf("%w: model dtype %q is not supported (float32/float64 only)", errs.ErrUnsupportedDType, desc.DType)
+	}
+
+	tied := false
+	cfg := transformer.ModelConfig{
+		VocabularySize:  desc.VocabularySize,
+		HiddenDim:       desc.HiddenSize,
+		Layers:          desc.Layers,
+		QueryHeads:      desc.QueryHeads,
+		KeyValueHeads:   desc.KeyValueHeads,
+		IntermediateDim: 0, // 4*HiddenDim oleh default
+		MaxSeqLen:       desc.MaxPositionEmbeddings,
+		RoPETheta:       desc.RoPETheta,
+		Norm:            archDesc.Norm,
+		FeedForward:     archDesc.FeedForward,
+		Position:        archDesc.Position,
+		TieWeights:      &tied,
+		LMHead:          &archDesc.LMHead,
+		DType:           targetDType,
+		RNG:             nn.NewRNG(1),
+	}
+	model, err := transformer.NewDecoderOnlyModel("model", archDesc, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	// Muat bobot dari artefak GGUF ke StateDict.
+	state, loadedKeys, err := l.loadWeights(model, targetDType)
+	if err != nil {
+		_ = model.Close()
+		return nil, err
+	}
+	defer state.Close()
+
+	if err := nn.LoadStateDict(model, state); err != nil {
+		_ = model.Close()
+		return nil, fmt.Errorf("load state dict: %w", err)
+	}
+
+	// Kelengkapan: setiap parameter model wajib terisi.
+	loaded := make(map[string]struct{}, loadedKeys)
+	for _, name := range state.Names() {
+		loaded[name] = struct{}{}
+	}
+	for _, named := range model.Parameters() {
+		if _, ok := loaded[named.Name]; !ok {
+			_ = model.Close()
+			return nil, fmt.Errorf("%w: model parameter %q was not loaded from GGUF artifact", errs.ErrInvalidArgument, named.Name)
+		}
+	}
+
+	// Bangun tokenizer dari metadata GGUF bila tersedia.
+	tokenizer, err := l.buildTokenizer(desc)
+	if err != nil {
+		_ = model.Close()
+		return nil, fmt.Errorf("build tokenizer: %w", err)
+	}
+
+	ggufModel := &ggufLoadedModel{
+		desc:      desc,
+		manifest:  l.buildManifest(desc),
+		file:      l.file,
+		tensors:   l.artifact.TensorInfos,
+		model:     model,
+		modelDT:   targetDType,
+		tokenizer: tokenizer,
+	}
+	return ggufModel, nil
+}
+
+// buildDescriptor mengubah metadata GGUF menjadi ModelDescriptor.
+func (l *GGUFModelLoader) buildDescriptor() (*ModelDescriptor, error) {
+	archName, ok := l.metadataString(ggufKeyArchitecture)
+	if !ok || strings.TrimSpace(archName) == "" {
+		return nil, fmt.Errorf("%w: GGUF metadata %q is required", errs.ErrUnsupportedArchitecture, ggufKeyArchitecture)
+	}
+	info, supported := ggufArchitectureSet[strings.ToLower(archName)]
+	if !supported {
+		return nil, fmt.Errorf("%w: GGUF architecture %q is not in the supported initial subset", errs.ErrUnsupportedArchitecture, archName)
+	}
+	vocabSize := l.metadataInt64(ggufKeyVocabSize)
+	hiddenSize := l.metadataInt64(ggufKeyEmbeddingLength)
+	layers := l.metadataInt64(ggufKeyBlockCount)
+	queryHeads := l.metadataInt64(ggufKeyHeadCount)
+	kvHeads := l.metadataInt64(ggufKeyHeadCountKV)
+	contextLen := l.metadataInt64(ggufKeyContextLength)
+	ropeTheta := l.metadataFloat64(ggufKeyRopeTheta)
+
+	if vocabSize <= 0 {
+		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyVocabSize)
+	}
+	if hiddenSize <= 0 {
+		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyEmbeddingLength)
+	}
+	if layers <= 0 {
+		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyBlockCount)
+	}
+	if queryHeads <= 0 {
+		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyHeadCount)
+	}
+	if kvHeads < 0 {
+		return nil, fmt.Errorf("%w: GGUF metadata %q must not be negative", errs.ErrUnsupportedArchitecture, ggufKeyHeadCountKV)
+	}
+	if kvHeads > 0 && queryHeads%kvHeads != 0 {
+		return nil, fmt.Errorf("%w: GGUF %q %d must divide %q %d", errs.ErrUnsupportedArchitecture, ggufKeyHeadCountKV, kvHeads, ggufKeyHeadCount, queryHeads)
+	}
+	if contextLen <= 0 {
+		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyContextLength)
+	}
+
+	dtypeStr := l.options.DType
+	if dtypeStr == "" {
+		dtypeStr = "F32"
+	}
+	quantType := "none"
+	for _, ti := range l.artifact.TensorInfos {
+		if ti.QuantType != "" && ti.QuantType != "none" {
+			quantType = ti.QuantType
+			break
+		}
+	}
+
+	tokenizerAlgo := l.options.TokenizerAlgorithm
+	if tokenizerAlgo == "" {
+		tokenizerAlgo = info.tokenizer
+	}
+	if tokenizerAlgo == "" {
+		tokenizerAlgo = "bpe"
+	}
+
+	maxContext := l.options.MaxContext
+	if maxContext <= 0 {
+		maxContext = contextLen
+	}
+
+	return &ModelDescriptor{
+		ID:                    info.descriptorID,
+		Version:               info.descriptorVersion,
+		Kind:                  info.kind,
+		Format:                info.format,
+		QuantType:             quantType,
+		DType:                 dtypeStr,
+		VocabularySize:        vocabSize,
+		HiddenSize:            hiddenSize,
+		Layers:                layers,
+		QueryHeads:            queryHeads,
+		KeyValueHeads:         kvHeads,
+		MaxPositionEmbeddings: maxContext,
+		RoPETheta:             ropeTheta,
+		TokenizerAlgorithm:    tokenizerAlgo,
+		ContextLimit:          maxContext,
+		SupportedTasks:        []string{"text-generation"},
+	}, nil
+}
+
+// validateTensors memeriksa bahwa tensor yang diharapkan oleh deskriptor
+// tersedia dalam artefak.
+func (l *GGUFModelLoader) validateTensors(desc *ModelDescriptor) error {
+	names := make(map[string]struct{}, len(l.artifact.TensorInfos))
+	for _, ti := range l.artifact.TensorInfos {
+		names[ti.Name] = struct{}{}
+	}
+	expected := l.expectedTensorNames(desc)
+	missing := make([]string, 0, len(expected))
+	for _, name := range expected {
+		if _, ok := names[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		sort.Strings(missing)
+		return fmt.Errorf("%w: GGUF artifact is missing required tensors: %s", errs.ErrMissingWeights, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+// expectedTensorNames mengembalikan daftar nama tensor yang diharapkan untuk
+// deskriptor decoder-only.
+func (l *GGUFModelLoader) expectedTensorNames(desc *ModelDescriptor) []string {
+	names := []string{
+		"token_embd.weight",
+		"output_norm.weight",
+		"output.weight",
+	}
+	for i := int64(0); i < desc.Layers; i++ {
+		prefix := fmt.Sprintf("blk.%d.", i)
+		names = append(names,
+			prefix+"attn_norm.weight",
+			prefix+"attn_q.weight",
+			prefix+"attn_k.weight",
+			prefix+"attn_v.weight",
+			prefix+"attn_output.weight",
+			prefix+"ffn_norm.weight",
+			prefix+"ffn_gate.weight",
+			prefix+"ffn_down.weight",
+			prefix+"ffn_up.weight",
+		)
+	}
+	return names
+}
+
+// buildManifest menghasilkan ModelManifest dari deskriptor dan artefak.
+func (l *GGUFModelLoader) buildManifest(desc *ModelDescriptor) *ModelManifest {
+	mode := []string{"forward"}
+	if l.options.StrictWeights {
+		mode = append(mode, "strict")
+	}
+	return &ModelManifest{
+		Architecture:        desc.ID,
+		DescriptorID:        desc.ID,
+		DescriptorVersion:   desc.Version,
+		Revision:            l.artifact.Revision,
+		TokenizerAssets:     append([]string(nil), desc.TokenizerAssets...),
+		WeightSources:       []string{l.artifact.Path},
+		SourceDType:         "GGUF",
+		LoadDType:           desc.DType,
+		TiedWeights:         false,
+		InferenceModes:      mode,
+		SupportedOperations: []string{"forward"},
+		Checksums:           nil,
+	}
+}
+
+// metadataString mengembalikan nilai string metadata GGUF dan statusnya.
+func (l *GGUFModelLoader) metadataString(key string) (string, bool) {
+	if l.file == nil {
+		return "", false
+	}
+	v, ok := l.file.Metadata(key)
+	if !ok {
+		return "", false
+	}
+	if v.Type != interop.GGUFValueString {
+		return "", false
+	}
+	return v.String, true
+}
+
+// metadataInt64 mengembalikan nilai integer metadata GGUF sebagai int64.
+func (l *GGUFModelLoader) metadataInt64(key string) int64 {
+	v, ok := l.file.Metadata(key)
+	if !ok {
+		return 0
+	}
+	switch v.Type {
+	case interop.GGUFValueUint8, interop.GGUFValueUint16, interop.GGUFValueUint32, interop.GGUFValueUint64:
+		return int64(v.UInt64)
+	case interop.GGUFValueInt8, interop.GGUFValueInt16, interop.GGUFValueInt32, interop.GGUFValueInt64:
+		return v.Int64
+	default:
+		return 0
+	}
+}
+
+// metadataFloat64 mengembalikan nilai float metadata GGUF sebagai float64.
+func (l *GGUFModelLoader) metadataFloat64(key string) float64 {
+	v, ok := l.file.Metadata(key)
+	if !ok {
+		return 0
+	}
+	switch v.Type {
+	case interop.GGUFValueFloat32:
+		return float64(v.Float64)
+	case interop.GGUFValueFloat64:
+		return v.Float64
+	default:
+		return 0
+	}
+}
+
+// loadWeights membaca semua tensor GGUF, mendekuantisasikan ke float32,
+// mengonversi ke dtype target, dan memasukkannya ke StateDict dengan nama
+// parameter aktual model. Mengembalikan StateDict dan jumlah kunci yang
+// dimuat.
+func (l *GGUFModelLoader) loadWeights(model *transformer.DecoderOnlyModel, targetDType dtype.DType) (*nn.StateDict, int, error) {
+	nameMap := model.ParameterNameMap() // logical -> actual
+
+	state := nn.NewStateDict()
+	loaded := 0
+	for _, ti := range l.artifact.TensorInfos {
+		logicalName, ok := ggufNameToLogical(ti.Name)
+		if !ok {
+			// Tensor yang tidak dikenal diabaikan (tidak diharapkan oleh model).
+			continue
+		}
+		actualName, ok := nameMap[logicalName]
+		if !ok {
+			return nil, 0, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
+		}
+
+		values, err := l.file.TensorFloat32(ti.Name)
+		if err != nil {
+			return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+		}
+
+		// Bangun tensor dari nilai float32 dengan dimensi tensor info.
+		value, err := tensor.From(values, ti.Dimensions...)
+		if err != nil {
+			return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+		}
+
+		// Konversi ke dtype target bila diperlukan.
+		if targetDType == dtype.Float64 {
+			f64, err := tensor.Read[float32](value)
+			_ = value.Close()
+			if err != nil {
+				return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+			}
+			f64Vals := make([]float64, len(f64))
+			for i, v := range f64 {
+				f64Vals[i] = float64(v)
+			}
+			value, err = tensor.From(f64Vals, ti.Dimensions...)
+			if err != nil {
+				return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+			}
+		}
+
+		if err := state.Put(actualName, value); err != nil {
+			_ = value.Close()
+			return nil, 0, fmt.Errorf("tensor %q -> %q: %w", ti.Name, actualName, err)
+		}
+		loaded++
+	}
+	return state, loaded, nil
+}
+
+// ggufNameToLogical memetakan nama tensor GGUF ke nama parameter logis
+// model GoTorch decoder-only.
+func ggufNameToLogical(name string) (string, bool) {
+	switch {
+	case name == "token_embd.weight":
+		return "embedding.weight", true
+	case name == "output_norm.weight":
+		return "final_norm.weight", true
+	case name == "output.weight":
+		return "lm_head.weight", true
+	}
+	// blk.<i>.<component>.weight
+	parts := strings.SplitN(name, ".", 3)
+	if len(parts) != 3 || parts[0] != "blk" {
+		return "", false
+	}
+	_, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", false
+	}
+	component := parts[2]
+	logicalComponent, ok := ggufComponentToLogical(component)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("layers.%s.%s", parts[1], logicalComponent), true
+}
+
+// ggufComponentToLogical memetakan nama komponen tensor GGUF ke nama
+// komponen parameter logis model GoTorch decoder-only. Nama parameter
+// aktual model menggunakan struktur pohon modul (mis. attention.query,
+// feed_forward.gate), yang diubah menjadi nama logis kanonik oleh
+// transformer.logicalParameterName.
+func ggufComponentToLogical(component string) (string, bool) {
+	switch component {
+	case "attn_norm.weight":
+		return "norm1.weight", true
+	case "attn_q.weight":
+		return "attention.query.weight", true
+	case "attn_k.weight":
+		return "attention.key.weight", true
+	case "attn_v.weight":
+		return "attention.value.weight", true
+	case "attn_output.weight":
+		return "attention.output.weight", true
+	case "ffn_norm.weight":
+		return "norm2.weight", true
+	case "ffn_gate.weight":
+		return "feed_forward.gate.weight", true
+	case "ffn_down.weight":
+		return "feed_forward.down.weight", true
+	case "ffn_up.weight":
+		return "feed_forward.up.weight", true
+	default:
+		return "", false
+	}
+}
+
+// ggufLoadedModel adalah implementasi LoadedModel untuk artefak GGUF.
+type ggufLoadedModel struct {
+	desc      *ModelDescriptor
+	manifest  *ModelManifest
+	file      *interop.GGUFFile
+	tensors   []TensorInfo
+	model     *transformer.DecoderOnlyModel
+	modelDT   dtype.DType
+	tokenizer data.Tokenizer
+}
+
+func (m *ggufLoadedModel) Descriptor() *ModelDescriptor { return m.desc }
+func (m *ggufLoadedModel) Manifest() *ModelManifest     { return m.manifest }
+func (m *ggufLoadedModel) Tokenizer() data.Tokenizer    { return m.tokenizer }
+
+// Forward menjalankan forward model GGUF melalui transformer.DecoderOnlyModel
+// dan autograd.nn Backend. Input adalah token ID [batch, time]; output adalah
+// logits [batch, time, vocab] (atau hidden states bila tidak ada LM head).
+func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache any) (any, any, error) {
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	if len(inputIDs) == 0 {
+		return nil, nil, fmt.Errorf("%w: empty input token ids", errs.ErrInvalidArgument)
+	}
+	if m.model == nil {
+		return nil, nil, fmt.Errorf("%w: model is not initialized", errs.ErrInvalidState)
+	}
+	if m.file == nil {
+		return nil, nil, fmt.Errorf("%w: GGUF file is closed", errs.ErrStorageReleased)
+	}
+	_ = cache // KV cache untuk generasi akan ditangani di T14.6
+
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	tape := autograd.NewTape()
+	defer tape.Close()
+	nnCtx, err := nn.NewContext(tape)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := nn.RegisterOperations(tape); err != nil {
+		return nil, nil, err
+	}
+
+	tokens, err := tensor.From(inputIDs, 1, int64(len(inputIDs)))
+	if err != nil {
+		return nil, nil, err
+	}
+	input, err := tape.NewVariable(tokens, false)
+	_ = tokens.Close()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	out, err := m.model.Forward(nnCtx, input, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	value, err := out.Value()
+	if err != nil {
+		return nil, nil, err
+	}
+	retained, err := value.Retain()
+	if err != nil {
+		return nil, nil, err
+	}
+	return retained, nil, nil
+}
+
+// Close melepaskan model transformer dan file GGUF. Idempotent.
+func (m *ggufLoadedModel) Close(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	var firstErr error
+	if m.model != nil {
+		if err := m.model.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		m.model = nil
+	}
+	if m.file != nil {
+		if err := m.file.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		m.file = nil
+	}
+	return firstErr
+}
+
+// SupportedGGUFArchitectures mengembalikan daftar arsitektur GGUF yang
+// didukung subset awal.
+func SupportedGGUFArchitectures() []string {
+	archs := make([]string, 0, len(ggufArchitectureSet))
+	for name := range ggufArchitectureSet {
+		archs = append(archs, name)
+	}
+	sort.Strings(archs)
+	return archs
+}
+
+// GGUFTensorNamesForArch mengembalikan daftar nama tensor GGUF yang diharapkan
+// untuk arsitektur dan jumlah lapisan yang diberikan. Digunakan untuk
+// validasi artefak sebelum konstruksi model.
+func GGUFTensorNamesForArch(arch string, layers int64) ([]string, error) {
+	if _, ok := ggufArchitectureSet[strings.ToLower(arch)]; !ok {
+		return nil, fmt.Errorf("%w: unsupported GGUF architecture %q", errs.ErrUnsupportedArchitecture, arch)
+	}
+	if layers < 1 {
+		return nil, fmt.Errorf("%w: layers must be positive, got %d", errs.ErrInvalidArgument, layers)
+	}
+	loader := &GGUFModelLoader{}
+	tmpDesc := &ModelDescriptor{Layers: layers}
+	return loader.expectedTensorNames(tmpDesc), nil
+}
+
+// validateGGUFModelName adalah pemeriksaan internal untuk memastikan nama
+// tensor GGUF mengikuti konvensi yang diharapkan. Digunakan oleh tes.
+func validateGGUFModelName(name string) bool {
+	_, ok := ggufNameToLogical(name)
+	return ok
+}
+
+// buildTokenizer membangun data.Tokenizer dari metadata tokenizer GGUF
+// bila tersedia dan lengkap. Mengembalikan nil (tanpa error) bila metadata
+// tokenizer tidak ada (model tetap dapat dipakai tanpa tokenizer bawaan);
+// metadata yang ada tetapi tidak konsisten (duplikat token, merge rusak,
+// vocab melebihi ukuran embedding) adalah error eksplisit.
+func (l *GGUFModelLoader) buildTokenizer(desc *ModelDescriptor) (data.Tokenizer, error) {
+	modelType, ok := l.metadataString(ggufKeyTokenizerModel)
+	if !ok {
+		return nil, nil
+	}
+	var mode ggufTokenizerMode
+	switch strings.ToLower(strings.TrimSpace(modelType)) {
+	case "bpe", "byte-bpe", "gpt2":
+		mode = ggufTokenizerByteBPE
+	case "llama":
+		mode = ggufTokenizerSPM
+	default:
+		return nil, fmt.Errorf("%w: GGUF tokenizer model %q is not supported", errs.ErrUnsupportedTokenizer, modelType)
+	}
+
+	tokenNames, present, err := l.metadataStringArrayStrict(ggufKeyTokenList)
+	if err != nil {
+		return nil, err
+	}
+	if !present || len(tokenNames) == 0 {
+		return nil, nil
+	}
+	if desc != nil && desc.VocabularySize > 0 && int64(len(tokenNames)) > desc.VocabularySize {
+		return nil, fmt.Errorf("%w: GGUF tokenizer has %d tokens but model vocabulary size is %d", errs.ErrIncompatibleTokenizer, len(tokenNames), desc.VocabularySize)
+	}
+
+	// Aturan merge wajib berbentuk tepat "kiri kanan"; aturan rusak adalah
+	// error, bukan diam-diam dilewati.
+	rawMerges, _, err := l.metadataStringArrayStrict(ggufKeyTokenMerges)
+	if err != nil {
+		return nil, err
+	}
+	merges := make([]ggufMergeRule, 0, len(rawMerges))
+	for i, rule := range rawMerges {
+		parts := strings.Split(rule, " ")
+		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+			return nil, fmt.Errorf("%w: malformed GGUF merge rule %d %q (want \"left right\")", errs.ErrUnsupportedTokenizer, i, rule)
+		}
+		merges = append(merges, ggufMergeRule{left: parts[0], right: parts[1], rank: i})
+	}
+
+	// Special token hanya didaftarkan bila kunci metadata benar-benar ada.
+	specials := make(map[string]int64)
+	for _, spec := range []struct{ name, key string }{
+		{"bos_token", ggufKeyBosTokenId},
+		{"eos_token", ggufKeyEosTokenId},
+		{"unk_token", ggufKeyUnknownTokenId},
+		{"pad_token", ggufKeyPaddingTokenId},
+	} {
+		if id, present := l.metadataInt64Present(spec.key); present && id >= 0 && id < int64(len(tokenNames)) {
+			specials[spec.name] = id
+		}
+	}
+
+	tokenizer, err := newGGUFTokenizer(mode, tokenNames, merges, specials)
+	if err != nil {
+		return nil, err
+	}
+	return tokenizer, nil
+}
+
+// metadataInt64Present membaca nilai integer metadata hanya bila kuncinya
+// benar-benar dinyatakan dalam artefak.
+func (l *GGUFModelLoader) metadataInt64Present(key string) (int64, bool) {
+	v, ok := l.file.Metadata(key)
+	if !ok {
+		return 0, false
+	}
+	switch v.Type {
+	case interop.GGUFValueUint8, interop.GGUFValueUint16, interop.GGUFValueUint32, interop.GGUFValueUint64:
+		return int64(v.UInt64), true
+	case interop.GGUFValueInt8, interop.GGUFValueInt16, interop.GGUFValueInt32, interop.GGUFValueInt64:
+		return v.Int64, true
+	default:
+		return 0, false
+	}
+}
+
+// metadataStringArrayStrict membaca array string dari metadata GGUF.
+// Kunci tidak ada menghasilkan present=false; array yang ada tetapi bukan
+// array string menghasilkan error, karena membuang elemen diam-diam akan
+// menggeser indeks token.
+func (l *GGUFModelLoader) metadataStringArrayStrict(key string) ([]string, bool, error) {
+	v, ok := l.file.Metadata(key)
+	if !ok {
+		return nil, false, nil
+	}
+	if v.Type != interop.GGUFValueArray {
+		return nil, true, fmt.Errorf("%w: GGUF metadata %q must be an array", errs.ErrInvalidSerialization, key)
+	}
+	result := make([]string, 0, len(v.Array))
+	for i, elem := range v.Array {
+		if elem.Type != interop.GGUFValueString {
+			return nil, true, fmt.Errorf("%w: GGUF metadata %q element %d is not a string", errs.ErrInvalidSerialization, key, i)
+		}
+		result = append(result, elem.String)
+	}
+	return result, true, nil
+}
+
+// Catatan: tokenizer.ggml.scores tidak dipakai oleh jalur BPE ini;
+// urutan daftar merges adalah peringkat merge.

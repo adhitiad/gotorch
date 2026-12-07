@@ -2,18 +2,24 @@ package quantization
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // AWQConfig mendeskripsikan subset AWQ GEMM yang didekode
-// DequantizeAWQWeight. Hanya layout GEMM yang didukung: varian GEMV dan
-// GEMV-fast/llm-awq memiliki packing berbeda dan ditolak secara implisit
-// karena bentuk tensornya tidak cocok dengan subset ini.
+// DequantizeAWQWeight. Hanya layout GEMM yang didukung: varian GEMV,
+// GEMV-fast/llm-awq, dan marlin memiliki urutan lane berbeda dan ditolak
+// secara eksplisit melalui bidang Packing, bukan ditebak dari bentuk.
 type AWQConfig struct {
 	Bits      int `json:"bits"`
 	GroupSize int `json:"group_size"`
+	// Packing menyatakan varian packing checkpoint: "" atau "gemm" untuk
+	// subset yang diimplementasikan. Varian "gemv", "gemv-fast"/"llm-awq",
+	// dan "marlin"/"awq_marlin" memakai urutan lane berbeda dan ditolak
+	// secara eksplisit agar tidak tertukar tafsir dengan packing GEMM.
+	Packing string `json:"packing,omitempty"`
 }
 
 // awqPackOrder4 adalah urutan interleave lane INT4 AWQ: lane terpaket l
@@ -37,6 +43,11 @@ var awqInversePackOrder4 = [8]int{0, 4, 1, 5, 2, 6, 3, 7}
 //
 // Hasil adalah (code - zero) * scale per elemen, ditranspos ke [out, in].
 func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) (*tensor.Tensor, error) {
+	switch packing := strings.ToLower(strings.TrimSpace(cfg.Packing)); packing {
+	case "", "gemm":
+	default:
+		return nil, fmt.Errorf("%w: AWQ packing %q is unsupported; only the GEMM packing subset is implemented (GEMV/GEMV-fast/marlin variants use a different lane order)", errs.ErrUnsupportedOperation, cfg.Packing)
+	}
 	if cfg.Bits != 2 && cfg.Bits != 4 && cfg.Bits != 8 {
 		return nil, fmt.Errorf("%w: AWQ bits %d is unsupported; only the GEMM 2/4/8-bit subset is implemented", errs.ErrUnsupportedOperation, cfg.Bits)
 	}
@@ -67,7 +78,7 @@ func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) 
 	}
 	groups := inFeatures / groupSize
 
-	scaleValues, err := gptqScaleValues(scales, groups, outFeatures)
+	scaleValues, err := gptqScaleValues("AWQ", scales, groups, outFeatures)
 	if err != nil {
 		return nil, err
 	}

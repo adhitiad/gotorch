@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -36,22 +37,35 @@ type ONNXLimits struct {
 	MaxDepth        int   `json:"max_depth"`
 	MaxInputs       int   `json:"max_inputs"`
 	MaxOutputs      int   `json:"max_outputs"`
+	// AllowExternalData mengontrol apakah initializer dengan data_location
+	// EXTERNAL boleh dimuat dari berkas sibling. Nilai nol (default) berarti
+	// data eksternal ditolak; pengimpor dalam memori tanpa direktori basis
+	// selalu menolaknya.
+	AllowExternalData bool `json:"allow_external_data,omitempty"`
+	// MaxExternalDataBytes membatasi total byte payload eksternal yang
+	// dimuat untuk satu model. Wajib positif bila AllowExternalData true.
+	MaxExternalDataBytes int64 `json:"max_external_data_bytes,omitempty"`
+	// MaxExternalTensors membatasi jumlah initializer eksternal. Wajib
+	// positif bila AllowExternalData true.
+	MaxExternalTensors int `json:"max_external_tensors,omitempty"`
 }
 
 // DefaultONNXLimits mengembalikan batas konservatif untuk model lokal.
 func DefaultONNXLimits() ONNXLimits {
 	return ONNXLimits{
-		MaxFileBytes:    256 << 20,
-		MaxMessageBytes: 16 << 20,
-		MaxNodes:        10000,
-		MaxTensors:      4096,
-		MaxAttributes:   64,
-		MaxDims:         16,
-		MaxElements:     1 << 26,
-		MaxStringBytes:  4096,
-		MaxDepth:        16,
-		MaxInputs:       64,
-		MaxOutputs:      64,
+		MaxFileBytes:         256 << 20,
+		MaxMessageBytes:      16 << 20,
+		MaxNodes:             10000,
+		MaxTensors:           4096,
+		MaxAttributes:        64,
+		MaxDims:              16,
+		MaxElements:          1 << 26,
+		MaxStringBytes:       4096,
+		MaxDepth:             16,
+		MaxInputs:            64,
+		MaxOutputs:           64,
+		MaxExternalDataBytes: 256 << 20,
+		MaxExternalTensors:   4096,
 	}
 }
 
@@ -66,6 +80,12 @@ func (l ONNXLimits) Validate() error {
 	}
 	if int64(l.MaxMessageBytes) > l.MaxFileBytes {
 		return fmt.Errorf("%w: ONNX message limit must not exceed file limit", errs.ErrInvalidArgument)
+	}
+	if l.MaxExternalDataBytes < 0 || l.MaxExternalTensors < 0 {
+		return fmt.Errorf("%w: ONNX external data limits must not be negative", errs.ErrInvalidArgument)
+	}
+	if l.AllowExternalData && (l.MaxExternalDataBytes <= 0 || l.MaxExternalTensors <= 0) {
+		return fmt.Errorf("%w: ONNX external data limits must be positive when external data is allowed", errs.ErrInvalidArgument)
 	}
 	return nil
 }
@@ -150,6 +170,14 @@ type ONNXModel struct {
 	shapes       map[string][]int64
 	types        map[string]dtype.DType
 	limits       ONNXLimits
+
+	// externalBaseDir adalah direktori basis untuk menyelesaikan lokasi
+	// data eksternal. Kosong berarti data eksternal tidak dapat dimuat.
+	externalBaseDir string
+	// externalCount dan externalBytes melacak penggunaan batas eksternal
+	// selama penguraian (direset pada setiap Parse).
+	externalCount int
+	externalBytes int64
 }
 
 // ImportONNX membaca dan memvalidasi file ONNX dengan batas yang diberikan.
@@ -171,11 +199,28 @@ func ImportONNX(path string, limits ONNXLimits) (*ONNXModel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read ONNX file: %w", err)
 	}
-	return ParseONNX(data, limits)
+	// Data eksternal diselesaikan terhadap direktori file model.
+	return parseONNX(data, limits, filepath.Dir(path))
 }
 
 // ParseONNX mengurai ModelProto ONNX dari memori dan memvalidasi graph.
+// Tensor dengan data_location EXTERNAL selalu ditolak di sini karena byte
+// dalam memori tidak memiliki direktori basis; gunakan
+// ParseONNXWithBaseDir bila data eksternal diperlukan.
 func ParseONNX(data []byte, limits ONNXLimits) (*ONNXModel, error) {
+	return parseONNX(data, limits, "")
+}
+
+// ParseONNXWithBaseDir mengurai ModelProto ONNX dari memori dengan
+// direktori basis untuk menyelesaikan lokasi tensor eksternal. Direktori
+// basis wajib berada di dalam atau sama dengan direktori lokasi setiap
+// tensor eksternal; path absolut dan traversal ditolak. Data eksternal
+// juga memerlukan limits.AllowExternalData.
+func ParseONNXWithBaseDir(data []byte, limits ONNXLimits, baseDir string) (*ONNXModel, error) {
+	return parseONNX(data, limits, baseDir)
+}
+
+func parseONNX(data []byte, limits ONNXLimits, externalBaseDir string) (*ONNXModel, error) {
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
@@ -185,11 +230,12 @@ func ParseONNX(data []byte, limits ONNXLimits) (*ONNXModel, error) {
 		}
 	}
 	model := &ONNXModel{
-		Opsets:       make(map[string]int64),
-		initializers: make(map[string]*tensor.Tensor),
-		shapes:       make(map[string][]int64),
-		types:        make(map[string]dtype.DType),
-		limits:       limits,
+		Opsets:          make(map[string]int64),
+		initializers:    make(map[string]*tensor.Tensor),
+		shapes:          make(map[string][]int64),
+		types:           make(map[string]dtype.DType),
+		limits:          limits,
+		externalBaseDir: externalBaseDir,
 	}
 	reader := newPBReader(data, limits, 0)
 	if err := parseModelProto(reader, model); err != nil {

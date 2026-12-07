@@ -5,6 +5,8 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/shape"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 func validateONNXModel(model *ONNXModel) error {
@@ -89,10 +91,11 @@ func validateONNXNode(node *ONNXNode, opset int64, produced map[string]struct{},
 		return fmt.Errorf("%w: ONNX domain %q for operator %q", errs.ErrUnsupportedOperation, node.Domain, node.OpType)
 	}
 	mapping, ok := LookupOperator(node.OpType, opset)
-	if !ok {
+	registryEntry, isExecutable := LookupExecutableOperator(node.Domain, node.OpType, opset)
+	if !ok && !isExecutable {
 		return fmt.Errorf("%w: ONNX operator %q at opset %d", errs.ErrUnsupportedOperation, node.OpType, opset)
 	}
-	if mapping.Status == StatusUnsupported {
+	if ok && mapping.Status == StatusUnsupported {
 		return fmt.Errorf("%w: ONNX operator %q is explicitly unsupported", errs.ErrUnsupportedOperation, node.OpType)
 	}
 	for _, input := range node.Inputs {
@@ -107,6 +110,11 @@ func validateONNXNode(node *ONNXNode, opset int64, produced map[string]struct{},
 		if _, exists := produced[output]; exists {
 			return fmt.Errorf("%w: operator %q redefines %q", errs.ErrInvalidSerialization, node.OpType, output)
 		}
+	}
+	if !ok {
+		// Operator hanya ada di registry eksekusi tertutup (QDQ/QOperator):
+		// validasi atribut dan daftarkan dtype/bentuk output dari registry.
+		return registerExecutableNodeOutputs(node, model, registryEntry)
 	}
 	operationDType, known := nodeInputDType(node, model)
 	if known {
@@ -238,4 +246,144 @@ func attributeText(node *ONNXNode, name string) string {
 		return ""
 	}
 	return attribute.Text
+}
+
+// registerExecutableNodeOutputs memvalidasi atribut terhadap registry
+// tertutup dan mendaftarkan dtype/bentuk output untuk operator yang hanya
+// ada di registry eksekusi (QDQ/QOperator). Node.GoTorchOp dicatat sebagai
+// nama kernel registry agar pengimpor tahu jalur eksekusinya.
+func registerExecutableNodeOutputs(node *ONNXNode, model *ONNXModel, entry ONNXExecutableOp) error {
+	for name := range node.Attributes {
+		if !entry.AllowsAttribute(name) {
+			return fmt.Errorf("%w: operator %q attribute %q is not allowed", errs.ErrUnsupportedOperation, node.OpType, name)
+		}
+	}
+	knownType := func(index int) (dtype.DType, bool) {
+		if index < 0 || index >= len(node.Inputs) || node.Inputs[index] == "" {
+			return dtype.Invalid, false
+		}
+		value, ok := model.types[node.Inputs[index]]
+		return value, ok
+	}
+	knownShape := func(index int) ([]int64, bool) {
+		if index < 0 || index >= len(node.Inputs) || node.Inputs[index] == "" {
+			return nil, false
+		}
+		dims, ok := model.shapes[node.Inputs[index]]
+		return dims, ok
+	}
+	setOutput := func(index int, dt dtype.DType, dims []int64, dimsKnown bool) {
+		if index < 0 || index >= len(node.Outputs) {
+			return
+		}
+		output := node.Outputs[index]
+		if _, exists := model.types[output]; exists {
+			return
+		}
+		model.types[output] = dt
+		if dimsKnown {
+			model.shapes[output] = append([]int64(nil), dims...)
+		}
+	}
+
+	switch entry.KernelKind {
+	case ONNXKernelQDQQuantize:
+		if dt, known := knownType(0); known && dt != dtype.Float32 {
+			return fmt.Errorf("%w: QuantizeLinear input dtype %s", errs.ErrUnsupportedDType, dt)
+		}
+		outType := dtype.Int8
+		if dt, known := knownType(2); known {
+			if dt != dtype.Int8 && dt != dtype.Uint8 {
+				return fmt.Errorf("%w: QuantizeLinear zero_point dtype %s", errs.ErrUnsupportedDType, dt)
+			}
+			outType = dt
+		}
+		dims, dimsKnown := knownShape(0)
+		setOutput(0, outType, dims, dimsKnown)
+	case ONNXKernelQDQDequantize:
+		if dt, known := knownType(0); known && dt != dtype.Int8 && dt != dtype.Uint8 {
+			return fmt.Errorf("%w: DequantizeLinear input dtype %s", errs.ErrUnsupportedDType, dt)
+		}
+		dims, dimsKnown := knownShape(0)
+		setOutput(0, dtype.Float32, dims, dimsKnown)
+	case ONNXKernelQOperator:
+		switch node.OpType {
+		case "DynamicQuantizeLinear":
+			if dt, known := knownType(0); known && dt != dtype.Float32 {
+				return fmt.Errorf("%w: DynamicQuantizeLinear input dtype %s", errs.ErrUnsupportedDType, dt)
+			}
+			dims, dimsKnown := knownShape(0)
+			setOutput(0, dtype.Uint8, dims, dimsKnown)
+			setOutput(1, dtype.Float32, []int64{}, true)
+			setOutput(2, dtype.Uint8, []int64{}, true)
+		case "MatMulInteger":
+			for i := 0; i < 2; i++ {
+				if dt, known := knownType(i); known && dt != dtype.Int8 {
+					return fmt.Errorf("%w: MatMulInteger input %d dtype %s", errs.ErrUnsupportedDType, i, dt)
+				}
+			}
+			aDims, aKnown := knownShape(0)
+			bDims, bKnown := knownShape(1)
+			if aKnown && bKnown {
+				if len(aDims) != 2 || len(bDims) != 2 {
+					return fmt.Errorf("%w: MatMulInteger requires rank-2 inputs", errs.ErrUnsupportedOperation)
+				}
+				if aDims[1] != bDims[0] {
+					return fmt.Errorf("%w: MatMulInteger dimensions %d and %d do not match", errs.ErrInvalidSerialization, aDims[1], bDims[0])
+				}
+				setOutput(0, dtype.Int32, []int64{aDims[0], bDims[1]}, true)
+			} else {
+				setOutput(0, dtype.Int32, nil, false)
+			}
+		case "QLinearAdd":
+			aType, aKnown := knownType(0)
+			bType, bKnown := knownType(1)
+			if aKnown && aType != dtype.Int8 && aType != dtype.Uint8 {
+				return fmt.Errorf("%w: QLinearAdd input A dtype %s", errs.ErrUnsupportedDType, aType)
+			}
+			if bKnown && bType != dtype.Int8 && bType != dtype.Uint8 {
+				return fmt.Errorf("%w: QLinearAdd input B dtype %s", errs.ErrUnsupportedDType, bType)
+			}
+			if aKnown && bKnown && aType != bType {
+				return fmt.Errorf("%w: QLinearAdd inputs A and B dtypes %s and %s differ", errs.ErrInvalidSerialization, aType, bType)
+			}
+			outType := dtype.Int8
+			if aKnown {
+				outType = aType
+			}
+			if dt, known := knownType(7); known {
+				if dt != dtype.Int8 && dt != dtype.Uint8 {
+					return fmt.Errorf("%w: QLinearAdd c_zero_point dtype %s", errs.ErrUnsupportedDType, dt)
+				}
+				outType = dt
+			}
+			aDims, aDimsKnown := knownShape(0)
+			bDims, bDimsKnown := knownShape(1)
+			if aDimsKnown && bDimsKnown {
+				aShape, err := shape.New(aDims...)
+				if err != nil {
+					return err
+				}
+				bShape, err := shape.New(bDims...)
+				if err != nil {
+					return err
+				}
+				broadcast, err := tensor.BroadcastShapes(aShape, bShape)
+				if err != nil {
+					return err
+				}
+				setOutput(0, outType, broadcast.Dims(), true)
+			} else {
+				setOutput(0, outType, nil, false)
+			}
+		default:
+			return fmt.Errorf("%w: ONNX operator %q has no registered parser output rule", errs.ErrUnsupportedOperation, node.OpType)
+		}
+	default:
+		return fmt.Errorf("%w: ONNX operator %q kernel kind %s has no registered parser output rule", errs.ErrUnsupportedOperation, node.OpType, entry.KernelKind)
+	}
+
+	node.GoTorchOp = entry.KernelName
+	node.Status = StatusExperimental
+	return nil
 }

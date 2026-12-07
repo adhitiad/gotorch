@@ -149,9 +149,26 @@ func TestT113ONNXRejectsDynamicShape(t *testing.T) {
 	}
 }
 
-// TestT113ONNXRejectsQuantizedOps verifies quantized operators are rejected.
+// TestT113ONNXRejectsQuantizedOps verifies quantized operators outside the
+// closed executable registry are rejected, and QDQ operators with dtypes
+// outside their declared subset are rejected. (QuantizeLinear /
+// DequantizeLinear entered the registry in T14.5 with float32/int8/uint8
+// subsets; QLinearConv remains unregistered.)
 func TestT113ONNXRejectsQuantizedOps(t *testing.T) {
-	for _, op := range []string{"QLinearConv", "QuantizeLinear", "DequantizeLinear"} {
+	t.Run("QLinearConv", func(t *testing.T) {
+		data := onnxModelBytes(8, 13, onnxGraph(
+			[][]byte{onnxValueInfo("x", 10, 2, 2)},
+			[][]byte{onnxValueInfo("y", 10, 2, 2)},
+			[][]byte{onnxNode("q", "QLinearConv", []string{"x"}, []string{"y"})},
+			nil,
+		))
+		if _, err := ParseONNX(data, DefaultONNXLimits()); err == nil {
+			t.Fatalf("quantized ONNX operator %q was accepted, want rejection", "QLinearConv")
+		} else if !errors.Is(err, errs.ErrUnsupportedOperation) {
+			t.Fatalf("quantized operator %q error = %v, want ErrUnsupportedOperation", "QLinearConv", err)
+		}
+	})
+	for _, op := range []string{"QuantizeLinear", "DequantizeLinear"} {
 		t.Run(op, func(t *testing.T) {
 			data := onnxModelBytes(8, 13, onnxGraph(
 				[][]byte{onnxValueInfo("x", 10, 2, 2)},
@@ -161,8 +178,8 @@ func TestT113ONNXRejectsQuantizedOps(t *testing.T) {
 			))
 			if _, err := ParseONNX(data, DefaultONNXLimits()); err == nil {
 				t.Fatalf("quantized ONNX operator %q was accepted, want rejection", op)
-			} else if !errors.Is(err, errs.ErrUnsupportedOperation) {
-				t.Fatalf("quantized operator %q error = %v, want ErrUnsupportedOperation", op, err)
+			} else if !errors.Is(err, errs.ErrUnsupportedDType) {
+				t.Fatalf("quantized operator %q error = %v, want ErrUnsupportedDType", op, err)
 			}
 		})
 	}

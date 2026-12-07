@@ -99,6 +99,9 @@ func ValidateMatrix() error {
 	if err := validateOperatorMatrix(); err != nil {
 		return fmt.Errorf("operator matrix: %w", err)
 	}
+	if err := validateExecutableRegistry(); err != nil {
+		return fmt.Errorf("executable registry: %w", err)
+	}
 	if err := validateDTypeMatrix(); err != nil {
 		return fmt.Errorf("dtype matrix: %w", err)
 	}

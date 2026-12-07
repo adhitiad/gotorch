@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -21,6 +22,10 @@ func parseTensorProto(r *pbReader, model *ONNXModel) error {
 	doubleData := []float64(nil)
 	uint64Data := []uint64(nil)
 	var typedCount int
+	externalEntries := make(map[string]string)
+	externalEntryCount := 0
+	var dataLocation int64
+	var externalOffsetField int64
 	for r.pos < len(r.data) {
 		field, wire, err := r.tag()
 		if err != nil {
@@ -79,6 +84,43 @@ func parseTensorProto(r *pbReader, model *ONNXModel) error {
 			var values []uint64
 			values, err = readPackedUint64s(r, wire, &typedCount, r.limits.MaxElements)
 			uint64Data = append(uint64Data, values...)
+		case 13: // external_data (StringStringEntryProto)
+			externalEntryCount++
+			if externalEntryCount > 64 {
+				err = resourceCountLimit("onnx_external_entries", externalEntryCount, 64)
+				break
+			}
+			err = r.subMessage("external_data entry", func(nested *pbReader) error {
+				key, value, entryErr := parseStringStringEntry(nested)
+				if entryErr != nil {
+					return entryErr
+				}
+				if _, duplicate := externalEntries[key]; duplicate {
+					return fmt.Errorf("%w: duplicate external_data key %q", errs.ErrInvalidSerialization, key)
+				}
+				externalEntries[key] = value
+				return nil
+			})
+		case 14: // data_location (0=DEFAULT, 1=EXTERNAL)
+			var value uint64
+			value, err = readSingleVarint(r, wire, "data_location")
+			if err == nil {
+				if value > 1 {
+					err = fmt.Errorf("%w: ONNX data_location %d is invalid", errs.ErrInvalidSerialization, value)
+				} else {
+					dataLocation = int64(value)
+				}
+			}
+		case 15: // offset (external file offset, bila dinyatakan sebagai field)
+			var value uint64
+			value, err = readSingleVarint(r, wire, "external offset")
+			if err == nil {
+				if value > uint64(maxNativeInt64) {
+					err = fmt.Errorf("%w: external offset overflows", errs.ErrInvalidSerialization)
+				} else {
+					externalOffsetField = int64(value)
+				}
+			}
 		default:
 			err = r.skip(wire)
 		}
@@ -115,6 +157,76 @@ func parseTensorProto(r *pbReader, model *ONNXModel) error {
 		if typedCount != 0 {
 			return fmt.Errorf("%w: initializer %q mixes raw_data and typed data", errs.ErrInvalidSerialization, name)
 		}
+	}
+	isExternal := dataLocation == 1 || len(externalEntries) > 0
+	if isExternal {
+		if len(rawData) > 0 || typedCount > 0 {
+			return fmt.Errorf("%w: initializer %q mixes external data with inline data", errs.ErrInvalidSerialization, name)
+		}
+		if !r.limits.AllowExternalData {
+			return fmt.Errorf("%w: initializer %q uses external data; set AllowExternalData in ONNXLimits to load it", errs.ErrUnsupportedOperation, name)
+		}
+		if model.externalBaseDir == "" {
+			return fmt.Errorf("%w: initializer %q uses external data but no base directory is configured; use ParseONNXWithBaseDir or ImportONNX", errs.ErrUnsupportedOperation, name)
+		}
+		for key := range externalEntries {
+			switch key {
+			case "basepath":
+				// Lokasi selalu diselesaikan terhadap direktori model;
+				// basepath yang mengalihkan resolusi tidak didukung dan
+				// tidak boleh diabaikan diam-diam.
+				if v := strings.TrimSpace(externalEntries[key]); v != "" && v != "." {
+					return fmt.Errorf("%w: initializer %q external_data basepath %q is not supported; locations resolve against the model directory", errs.ErrUnsupportedOperation, name, externalEntries[key])
+				}
+			case "location", "offset", "length", "checksum":
+			default:
+				return fmt.Errorf("%w: initializer %q has unsupported external_data key %q", errs.ErrUnsupportedOperation, name, key)
+			}
+		}
+		location, ok := externalEntries["location"]
+		if !ok || location == "" {
+			return fmt.Errorf("%w: initializer %q external_data requires a location", errs.ErrInvalidSerialization, name)
+		}
+		offset := externalOffsetField
+		if rawOffset, present := externalEntries["offset"]; present {
+			offset, err = parseExternalDecimal(rawOffset, "offset")
+			if err != nil {
+				return fmt.Errorf("initializer %q: %w", name, err)
+			}
+		}
+		length := expectedBytes
+		if rawLength, present := externalEntries["length"]; present {
+			length, err = parseExternalDecimal(rawLength, "length")
+			if err != nil {
+				return fmt.Errorf("initializer %q: %w", name, err)
+			}
+			if length != expectedBytes {
+				return fmt.Errorf("%w: initializer %q external length is %d bytes, want %d", errs.ErrInvalidSerialization, name, length, expectedBytes)
+			}
+		}
+		if expectedBytes > r.limits.MaxExternalDataBytes {
+			return &ResourceLimitError{Limit: "onnx_external_bytes", Actual: expectedBytes, Allowed: r.limits.MaxExternalDataBytes}
+		}
+		model.externalCount++
+		if model.externalCount > r.limits.MaxExternalTensors {
+			return &ResourceLimitError{Limit: "onnx_external_tensors", Actual: int64(model.externalCount), Allowed: int64(r.limits.MaxExternalTensors)}
+		}
+		model.externalBytes += expectedBytes
+		if model.externalBytes > r.limits.MaxExternalDataBytes {
+			return &ResourceLimitError{Limit: "onnx_external_bytes", Actual: model.externalBytes, Allowed: r.limits.MaxExternalDataBytes}
+		}
+		resolved, resolveErr := resolveONNXExternalPath(model.externalBaseDir, location)
+		if resolveErr != nil {
+			return fmt.Errorf("initializer %q: %w", name, resolveErr)
+		}
+		externalData, readErr := readONNXExternalBytes(resolved, offset, length)
+		if readErr != nil {
+			return fmt.Errorf("initializer %q: %w", name, readErr)
+		}
+		if checksumErr := verifyONNXExternalChecksum(externalEntries["checksum"], externalData); checksumErr != nil {
+			return fmt.Errorf("initializer %q: %w", name, checksumErr)
+		}
+		rawData = externalData
 	}
 	created, err := buildONNXTensor(valueType, dims, rawData, floatData, int32Data, int64Data, doubleData, uint64Data, expected)
 	if err != nil {

@@ -78,6 +78,7 @@ func cloneOperator(m OperatorMapping) OperatorMapping {
 }
 
 var floatDTypes = []dtype.DType{dtype.Float32, dtype.Float64}
+var quantizedDTypes = []dtype.DType{dtype.Int8, dtype.Uint8}
 
 // operatorMatrix adalah satu-satunya sumber kebenaran untuk operator ONNX yang
 // menjadi target P11-004 dan P11-005. Entri berstatus StatusExperimental dan

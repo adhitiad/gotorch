@@ -38,4 +38,20 @@ var (
 
 	// ErrInternal mencerminkan kegagalan internal framework yang bukan disebabkan input pengguna yang tidak valid.
 	ErrInternal = errors.New("gotorch: internal failure")
+
+	// ErrUnsupportedArchitecture dikembalikan bila arsitektur model tidak termasuk
+	// subset yang didukung runtime TASK_14 (format tidak implies arsitektur dieksekusi).
+	ErrUnsupportedArchitecture = errors.New("gotorch: unsupported model architecture")
+	// ErrUnsupportedQuantization dikembalikan bila tipe kuantisasi tensor tidak terdaftar
+	// atau tidak dapat dieksekusi oleh subset awal.
+	ErrUnsupportedQuantization = errors.New("gotorch: unsupported quantization type")
+	// ErrUnsupportedTokenizer dikembalikan bila aset/algoritme tokenizer tidak dapat
+	// diikat pada revisi model.
+	ErrUnsupportedTokenizer = errors.New("gotorch: unsupported tokenizer")
+	// ErrMissingWeights dikembalikan bila bobot parameter yang diperlukan tidak ada
+	// dalam artefak yang dimuat.
+	ErrMissingWeights = errors.New("gotorch: missing model weights")
+	// ErrIncompatibleTokenizer dikembalikan bila kosakata tokenizer tidak cocok
+	// dengan ukuran embedding model.
+	ErrIncompatibleTokenizer = errors.New("gotorch: incompatible tokenizer")
 )
