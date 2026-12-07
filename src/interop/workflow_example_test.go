@@ -124,3 +124,90 @@ func ExampleExportONNX_directGo() {
 	// 1
 	// add
 }
+
+// ExampleTranslatePyTorchTensorAndAutograd_directGo menunjukkan terjemahan
+// manual dari tensor yang dapat diturunkan dan backward eksplisit. Ini bukan
+// kompatibilitas source-level torch.Tensor atau torch.autograd.
+func ExamplePyTorchCompatibilityBoundaries_tensorAutograd() {
+	tape, err := nn.NewTape()
+	workflowMust(err)
+	defer tape.Close()
+
+	ctx, err := nn.NewContext(tape)
+	workflowMust(err)
+
+	value, err := tensor.From([]float64{1.5, 2}, 2)
+	workflowMust(err)
+	defer value.Close()
+
+	variable, err := ctx.Tape.NewVariable(value, true)
+	workflowMust(err)
+	product, err := ctx.Tape.Mul(variable, variable)
+	workflowMust(err)
+
+	forward, err := product.Value()
+	workflowMust(err)
+	defer forward.Close()
+	forwardValues, err := tensor.Read[float64](forward)
+	workflowMust(err)
+	fmt.Println(forwardValues)
+
+	workflowMust(tape.Backward(context.Background(), product))
+	gradient, err := variable.Grad()
+	workflowMust(err)
+	defer gradient.Close()
+	gradientValues, err := tensor.Read[float64](gradient)
+	workflowMust(err)
+	fmt.Println(gradientValues)
+
+	// Output:
+	// [2.25 4]
+	// [3 4]
+}
+
+// ExampleTranslatePyTorchModuleLinear_directGo menunjukkan modul linear yang
+// ditulis ulang dengan komposisi nn.Module GoTorch. Ini bukan drop-in
+// torch.nn.Module atau nn.Linear.
+func ExamplePyTorchCompatibilityBoundaries_moduleLinear() {
+	tape, err := nn.NewTape()
+	workflowMust(err)
+	defer tape.Close()
+
+	ctx, err := nn.NewContext(tape)
+	workflowMust(err)
+
+	layer, err := nn.NewLinear("fc", nn.LinearConfig{
+		In: 2, Out: 1, DType: dtype.Float64, Bias: true,
+	})
+	workflowMust(err)
+	defer layer.Close()
+	workflowMust(layer.Weight.Update(func(values []float64) ([]float64, error) {
+		values[0], values[1] = 2, 3
+		return values, nil
+	}))
+	workflowMust(layer.Bias.Update(func(values []float64) ([]float64, error) {
+		values[0] = 1
+		return values, nil
+	}))
+
+	input, err := tensor.From([]float64{4, 5}, 1, 2)
+	workflowMust(err)
+	defer input.Close()
+	inputVariable, err := tape.NewVariable(input, false)
+	workflowMust(err)
+
+	output, err := layer.Forward(ctx, inputVariable)
+	workflowMust(err)
+	outputValue, err := output.Value()
+	workflowMust(err)
+	defer outputValue.Close()
+	outputValues, err := tensor.Read[float64](outputValue)
+	workflowMust(err)
+
+	fmt.Println(outputValues)
+	fmt.Println(len(layer.Parameters()))
+
+	// Output:
+	// [24]
+	// 2
+}
