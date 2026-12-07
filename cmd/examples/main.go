@@ -19,6 +19,8 @@ Usage:
   go run ./cmd/examples distributed
   go run ./cmd/examples compiled
   go run ./cmd/examples interop
+  go run ./cmd/examples arch
+  go run ./cmd/examples bundle
   go run ./cmd/examples backend
   go run ./cmd/examples help
 `
@@ -54,6 +56,10 @@ func run(args []string, out io.Writer) error {
 		return runCompiled(out)
 	case "interop":
 		return runInterop(out)
+	case "arch":
+		return runArch(out)
+	case "bundle":
+		return runBundleWorkflow(out)
 	case "backend":
 		return runBackend(out)
 	default:

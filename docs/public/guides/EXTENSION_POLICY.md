@@ -22,3 +22,9 @@ Adding a capability, descriptor field or API version is a compatibility change. 
 go test ./src/extension -count=1
 go test ./cmd/gotorch -count=1
 ```
+## Troubleshooting
+
+- `ErrIncompatibleAPI`: extension declares an `APIVersion` different from the current `extension.APIVersion`. Update the extension for the supported API version; do not bypass the check.
+- `ErrCapabilityNotDeclared`: `Resolve` requested a capability not declared in descriptor; declare only capabilities actually implemented.
+- Duplicate name/invalid descriptor: registration fails before the extension is stored. Fix descriptor fields (name/version/capabilities/metadata) and retry.
+- Security boundary: in-process registration is not a sandbox. Untrusted third-party code requires process isolation/sandboxing before it can be considered safe.

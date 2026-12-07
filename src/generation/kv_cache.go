@@ -33,6 +33,11 @@ type KVCacheEntry struct {
 type KVCache struct {
 	layers    []*KVCacheEntry
 	maxSeqLen int64 // 0 = tidak terbatas
+	policy    CachePolicy
+	// offset adalah jumlah token yang sudah dibuang dari depan cache oleh
+	// EvictOldest. ForwardFn yang memakai eviction wajib menambahkan offset
+	// ini saat menghitung posisi absolut token baru.
+	offset int64
 }
 
 // NewKVCache membuat cache kosong tak terbatas dengan jumlah layer yang
@@ -42,14 +47,36 @@ func NewKVCache(numLayers int) *KVCache {
 }
 
 // NewKVCacheWithCapacity membuat cache kosong yang membatasi sequence
-// length setiap layer sampai maxSeqLen token. Nilai maxSeqLen <= 0 sama
-// dengan tak terbatas.
+// length setiap layer sampai maxSeqLen token dengan kebijakan
+// CacheEvictionReject. Nilai maxSeqLen <= 0 sama dengan tak terbatas.
 func NewKVCacheWithCapacity(numLayers int, maxSeqLen int64) *KVCache {
 	cache := NewKVCache(numLayers)
 	if maxSeqLen > 0 {
 		cache.maxSeqLen = maxSeqLen
 	}
+	cache.policy = CachePolicy{Capacity: cache.maxSeqLen, Eviction: CacheEvictionReject}
 	return cache
+}
+
+// NewKVCacheWithPolicy membuat cache kosong dengan kapasitas dan kebijakan
+// eviction eksplisit. Policy divalidasi sebelum cache dialokasikan.
+func NewKVCacheWithPolicy(numLayers int, policy CachePolicy) (*KVCache, error) {
+	if err := policy.Validate(); err != nil {
+		return nil, err
+	}
+	policy = policy.normalized()
+	cache := NewKVCache(numLayers)
+	cache.maxSeqLen = policy.Capacity
+	cache.policy = policy
+	return cache, nil
+}
+
+// Policy mengembalikan kebijakan cache yang disimpan saat konstruksi.
+func (c *KVCache) Policy() CachePolicy {
+	if c == nil {
+		return CachePolicy{Eviction: CacheEvictionReject}
+	}
+	return c.policy
 }
 
 // Capacity mengembalikan batas sequence length per layer (0 = tak terbatas).
@@ -58,6 +85,16 @@ func (c *KVCache) Capacity() int64 {
 		return 0
 	}
 	return c.maxSeqLen
+}
+
+// PositionOffset mengembalikan jumlah token yang sudah dibuang dari depan
+// cache. Nilainya nol selama EvictOldest belum pernah dipanggil atau setelah
+// Reset.
+func (c *KVCache) PositionOffset() int64 {
+	if c == nil {
+		return 0
+	}
+	return c.offset
 }
 
 // Layers mengembalikan jumlah layer cache.
@@ -117,6 +154,7 @@ func (c *KVCache) Reset() {
 		}
 		c.layers[i] = nil
 	}
+	c.offset = 0
 }
 
 // Get mengembalikan entry cache untuk layer tertentu.
@@ -263,6 +301,96 @@ func (c *KVCache) SliceRange(layer int, start, end int64) (*KVCacheEntry, error)
 		return nil, err
 	}
 	return &KVCacheEntry{Key: keySlice, Value: valueSlice}, nil
+}
+
+// EvictOldest membuang n token tertua dari depan setiap layer yang terisi
+// dan menaikkan PositionOffset sebesar n. Operasi bersifat atomik: bila satu
+// layer gagal divalidasi atau diiris, cache tidak berubah. Layer yang seluruh
+// sequence-nya dibuang menjadi kosong. Pemanggil harus memastikan ForwardFn
+// memakai PositionOffset untuk posisi absolut.
+func (c *KVCache) EvictOldest(n int64) error {
+	if c == nil {
+		return fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if n < 0 {
+		return fmt.Errorf("%w: eviction count %d must not be negative", errs.ErrInvalidArgument, n)
+	}
+	if n == 0 {
+		return nil
+	}
+	type pendingEviction struct {
+		layer int
+		entry *KVCacheEntry
+	}
+	pending := make([]pendingEviction, 0, len(c.layers))
+	closePending := func() {
+		for _, p := range pending {
+			if p.entry != nil {
+				_ = p.entry.Key.Close()
+				_ = p.entry.Value.Close()
+			}
+		}
+	}
+	for i, entry := range c.layers {
+		if entry == nil || entry.Key == nil {
+			continue
+		}
+		if entry.Value == nil {
+			closePending()
+			return fmt.Errorf("%w: cache layer %d has a key without a value", errs.ErrInvalidShape, i)
+		}
+		seqLen, err := sequenceLengthOf(entry.Key)
+		if err != nil {
+			closePending()
+			return err
+		}
+		valueLen, err := sequenceLengthOf(entry.Value)
+		if err != nil {
+			closePending()
+			return err
+		}
+		if valueLen != seqLen {
+			closePending()
+			return fmt.Errorf("%w: cache layer %d key length %d differs from value length %d", errs.ErrInvalidShape, i, seqLen, valueLen)
+		}
+		if n > seqLen {
+			closePending()
+			return fmt.Errorf("%w: cannot evict %d tokens from layer %d with sequence length %d", errs.ErrInvalidArgument, n, i, seqLen)
+		}
+		if n == seqLen {
+			pending = append(pending, pendingEviction{layer: i})
+			continue
+		}
+		keySlice, err := sliceSequence(entry.Key, n, seqLen)
+		if err != nil {
+			closePending()
+			return err
+		}
+		valueSlice, err := sliceSequence(entry.Value, n, seqLen)
+		if err != nil {
+			_ = keySlice.Close()
+			closePending()
+			return err
+		}
+		pending = append(pending, pendingEviction{layer: i, entry: &KVCacheEntry{Key: keySlice, Value: valueSlice}})
+	}
+	if len(pending) == 0 {
+		return fmt.Errorf("%w: cache is empty", errs.ErrInvalidArgument)
+	}
+	for _, p := range pending {
+		old := c.layers[p.layer]
+		if old != nil {
+			if old.Key != nil {
+				_ = old.Key.Close()
+			}
+			if old.Value != nil {
+				_ = old.Value.Close()
+			}
+		}
+		c.layers[p.layer] = p.entry
+	}
+	c.offset += n
+	return nil
 }
 
 // Close menutup semua tensor dalam cache. Close berulang aman.

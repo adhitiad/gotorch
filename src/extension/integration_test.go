@@ -43,7 +43,7 @@ func TestExtensionCapabilitiesDoNotRelaxRegistryValidation(t *testing.T) {
 		},
 		{
 			name: "schema version",
-			data: `{"schema_version":2,"entries":[]}`,
+			data: `{"schema_version":3,"entries":[]}`,
 			want: errs.ErrUnsupportedSerializationVersion,
 		},
 		{

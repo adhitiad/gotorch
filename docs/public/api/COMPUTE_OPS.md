@@ -41,7 +41,7 @@ Ini adalah spesifikasi referensi untuk implementasi Pure Go. Jalur optimasi (SIM
 | gather | `gather` | Indexing | float32, float64 data, int32/int64 index | 2 input | shape index | Contiguous output | Tidak diizinkan | Ya | Tidak |
 | scatter | `scatter` | Indexing | float32, float64 data/src, int32/int64 index | 3 input | shape data | Contiguous output | Tidak diizinkan | Ya | Tidak |
 
-> **Catatan:** Comparison `gt/lt/eq` mengembalikan mask float 0/1 pada dtype yang sama (kontrak bool-mask end-to-end belum tersedia). `gather/scatter` menerima index `int32/int64`; index negatif dinormalisasi dan bounds dicek. Katalog/prioritas: [`docs/internal/planning/TASK_4_OP_CATALOG.md`](../../internal/planning/TASK_4_OP_CATALOG.md).
+> **Catatan:** Comparison `gt/lt/eq` mengembalikan mask float 0/1 pada dtype yang sama (kontrak bool-mask end-to-end belum tersedia). `gather/scatter` menerima index `int32/int64`; index negatif dinormalisasi dan bounds dicek. Katalog/prioritas operasi dipelihara di dokumen perencanaan maintainer internal.
 
 ---
 

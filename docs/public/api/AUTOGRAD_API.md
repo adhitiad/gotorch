@@ -185,7 +185,7 @@ Supported for higher order: `add`, `sub`, `mul`, `div`, `neg`, `exp`, `log`, `su
 
 Tensor snapshots are isolated from external mutation. Each Tape protects graph structure and committed gradient state. Backward and JVP execute one at a time per Tape; graph mutation, ZeroGrad and Close return errs.ErrInvalidState while an execution is active. Custom callbacks should honor ctx cancellation and must not call graph mutation methods on the same Tape. Separate Tapes have independent locks and may be used concurrently.
 
-## Semantics (T4.6)
+## Semantics
 
 - **View/mutation:** autograd menyimpan snapshot nilai yang di-copy saat `NewVariable`/`Apply`. Mutasi tensor eksternal atau view setelah direkam tidak mengubah nilai node graph. In-place mutation pada tensor yang sudah berpartisipasi di graph bukan kontrak yang didukung; gunakan operasi yang mengembalikan tensor baru.
 - **Detach:** `Variable.Detach()` mengembalikan leaf baru pada Tape yang sama dengan nilai copy dan `requiresGrad=false`; tidak berbagi riwayat graph.

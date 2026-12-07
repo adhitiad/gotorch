@@ -90,3 +90,73 @@ func validateDigest(digest string) error {
 	}
 	return nil
 }
+
+func validateSlug(value string, maxBytes int, label string) error {
+	if value == "" || len(value) > maxBytes {
+		return fmt.Errorf("%w: %s must be between 1 and %d bytes", errs.ErrInvalidArgument, label, maxBytes)
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		digit := c >= '0' && c <= '9'
+		if !letter && !digit && c != '-' && c != '_' && c != '.' {
+			return fmt.Errorf("%w: %s %q contains an invalid character", errs.ErrInvalidArgument, label, value)
+		}
+	}
+	return nil
+}
+
+func validateStringList(values []string, maxItems, maxBytes int, label string) error {
+	if len(values) > maxItems {
+		return fmt.Errorf("%w: %s limit %d exceeded", errs.ErrInvalidArgument, label, maxItems)
+	}
+	seen := make(map[string]struct{}, len(values))
+	for _, v := range values {
+		if err := validateSlug(v, maxBytes, label); err != nil {
+			return err
+		}
+		if _, ok := seen[v]; ok {
+			return fmt.Errorf("%w: duplicate %s %q", errs.ErrInvalidArgument, label, v)
+		}
+		seen[v] = struct{}{}
+	}
+	return nil
+}
+
+func validateOptionalText(value string, maxBytes int, label string) error {
+	if value == "" {
+		return nil
+	}
+	if len(value) > maxBytes || strings.ContainsRune(value, 0) {
+		return fmt.Errorf("%w: %s must be at most %d bytes", errs.ErrInvalidArgument, label, maxBytes)
+	}
+	return nil
+}
+
+func validateMetadata(metadata map[string]string) error {
+	if len(metadata) > MaxMetadataEntries {
+		return fmt.Errorf("%w: metadata limit %d exceeded", errs.ErrInvalidArgument, MaxMetadataEntries)
+	}
+	for k, v := range metadata {
+		if err := validateSlug(k, MaxMetadataKeyBytes, "metadata key"); err != nil {
+			return err
+		}
+		lk := strings.ToLower(k)
+		for _, bad := range []string{"token", "secret", "password", "credential", "api_key", "private_key"} {
+			if strings.Contains(lk, bad) {
+				return fmt.Errorf("%w: metadata key %q is not allowed", errs.ErrInvalidArgument, k)
+			}
+		}
+		if len(v) > MaxMetadataValueBytes || strings.ContainsRune(v, 0) {
+			return fmt.Errorf("%w: metadata value for %q must be at most %d bytes", errs.ErrInvalidArgument, k, MaxMetadataValueBytes)
+		}
+	}
+	return nil
+}
+
+func validateOptionalSlug(value string, maxBytes int, label string) error {
+	if value == "" {
+		return nil
+	}
+	return validateSlug(value, maxBytes, label)
+}

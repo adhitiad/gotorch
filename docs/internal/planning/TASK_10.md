@@ -23,58 +23,58 @@ The main branch already has CLI contracts, model inspection/environment diagnost
 
 ### T10.0 — Developer experience audit
 
-- [ ] Audit CLI, registry, inspector, profiler, extension descriptor, API docs, examples, templates, and contributor workflow.
-- [ ] Map current behavior to public contracts and identify drift.
-- [ ] Test fresh install, first model inspect, local registry push/pull, and extension loading in clean environments.
-- [ ] Identify missing developer tools without duplicating existing CLI commands.
+- [x] Audit CLI, registry, inspector, profiler, extension descriptor, API docs, examples, templates, and contributor workflow. Evidence: `docs/internal/planning/TASK_10_AUDIT_T10.0.md`; focused tests PASS (`go test ./src/cli ./src/registry ./src/inspect ./src/profiler ./src/extension ./cmd/gotorch -count=1`).
+- [x] Map current behavior to public contracts and identify drift. Evidence: `TASK_10_AUDIT_T10.0.md` sections 2-3 (contract mapping + drift/gaps).
+- [x] Test fresh install, first model inspect, local registry push/pull, and extension loading in clean environments. Evidence (local clean-temp workspace, same module checkout, 2026-12-07): `gotorch --format=json version/env` PASS; `gotorch --format=json model --dir <temp config dir>` PASS on valid config and returns structured `execution_failed` on invalid config; registry roundtrip smoke PASS for `registry list`/`registry verify` on temp `models.json` + artifact digest. Gaps found: CLI registry hanya `list/verify` (tidak ada `init/put/show/remove/push/pull`), sehingga “push/pull” CLI belum ada; extension loading dibuktikan oleh unit/integration tests (`go test ./src/extension -count=1`), bukan clean-environment plugin load E2E.
+- [x] Identify missing developer tools without duplicating existing CLI commands. Evidence: `TASK_10_AUDIT_T10.0.md` section 3 + smoke gap; scoped backlog (non-duplicative): (1) registry mutation commands (`init/put/remove/show`) atau workflow import/export yang jelas, (2) command `validate`/`convert`/`benchmark`/`serve` hanya bila kontraknya belum tercakup command existing, (3) command/example smoke matrix otomatis di CI, (4) extension conformance runner (out-of-process boundary untuk untrusted code).
 
-**Acceptance:** all existing commands and public examples have automated smoke tests and current docs.
+**Acceptance:** all existing commands and public examples have automated smoke tests and current docs. (Not met yet.)
 
 ### T10.1 — Stable developer API and package ergonomics
 
-- [ ] Audit naming, error messages/sentinels, configuration objects, context usage, ownership, and zero-value behavior.
+- [x] Audit naming, error messages/sentinels, configuration objects, context usage, ownership, and zero-value behavior. Evidence: `docs/internal/planning/TASK_10_AUDIT_T10.1.md` (focused code inspection + local test evidence).
 - [ ] Provide consistent constructors/options and typed configuration validation.
 - [ ] Publish API examples for tensor, autograd, training, inference, data, compiler, and distributed use.
 - [ ] Keep advanced/internal APIs out of the supported surface until contracts are stable.
-- [ ] Add migration notes for public API changes.
+- [x] Add migration notes for public API changes. Evidence: `docs/public/guides/MIGRATION.md` section "Main branch (unreleased)" mencatat perubahan additif terbaru (`CachePolicy`/`PrefixCache`, `LoadTextModelBundle`, OpenCL `DiscoverProbed`/`Diagnose`, `EnvironmentInfo.Backends`) dengan caveat kompatibilitas.
 
-**Acceptance:** new developer workflows use documented APIs and pass API compatibility checks.
+**Acceptance:** new developer workflows use documented APIs and pass API compatibility checks. (Not met yet.)
 
 ### T10.2 — CLI and inspection experience
 
-- [ ] Extend CLI only for concrete workflows: inspect, validate, convert, benchmark, profile, registry, and serve.
-- [ ] Keep stable machine-readable JSON envelopes, error codes, exit codes, and stdout/stderr behavior.
-- [ ] Add inspectable backend/runtime/model compatibility snapshots.
-- [ ] Add structured diagnostics for unsupported model/operator/backend paths.
-- [ ] Verify command help and examples on Windows and Linux.
+- [ ] Extend CLI only for concrete workflows: inspect, validate, convert, benchmark, profile, registry, and serve. Progress: existing commands include inspect/env/model(profile)/registry/tokenize/version/help; `model --verify` adds offline bundle verification; `validate --dir` validates bundle manifest/checksum offline when manifest exists, else model metadata (`cmd/gotorch`, test `TestRunValidateCommandModelDir` PASS). Belum ada command convert/benchmark/serve terpadu; `serve` tetap app composition (`app/serving`) sampai ada kontrak CLI konkret.
+- [x] Keep stable machine-readable JSON envelopes, error codes, exit codes, and stdout/stderr behavior. Evidence: `src/cli` contract + `cmd/gotorch` tests PASS; invalid command returns structured error/exit usage.
+- [ ] Add inspectable backend/runtime/model compatibility snapshots. Progress: `inspect.Environment()` menyertakan snapshot backend CPU terdaftar (`name/kind/precedence`) + compatibility matrix; `Bundle`/`Model` memberi metadata model. Belum ada snapshot runtime/backend dispatch end-to-end.
+- [ ] Add structured diagnostics for unsupported model/operator/backend paths. Progress: CLI envelope sudah memberi `status/error.code/error.message` terstruktur (`invalid_argument`/`execution_failed`/`unknown_command`); `inspect.Environment()` melaporkan `Problems`; `model/validate` memberi error terstruktur untuk config/model invalid. Belum ada diagnostik operator/backend dispatch end-to-end per request.
+- [ ] Verify command help and examples on Windows and Linux. Progress: Windows local smoke PASS (`gotorch --help`, `gotorch --format=json help`, invalid command exit usage, `gotorch --format=json version/env/model/validate`, `cmd/examples help/inference`); Linux covered by CI matrix (`go test ./...`/build/vet/race jobs) but no manual Linux interactive smoke in this session.
 
-**Acceptance:** CLI automation is stable and all commands have tests for valid/invalid inputs.
+**Acceptance:** CLI automation is stable and all commands have tests for valid/invalid inputs. (Not fully met: convert/benchmark/serve belum ada; belum semua command punya matriks valid/invalid lengkap.)
 
 ### T10.3 — Extension and custom operator ecosystem
 
-- [ ] Audit existing extension descriptor and API-version contract.
+- [x] Audit existing extension descriptor and API-version contract. Evidence: `docs/internal/planning/TASK_10_AUDIT_T10.3.md`; existing tests PASS (`go test ./src/extension -count=1`).
 - [ ] Define custom operator registration, validation hooks, dtype/shape inference, kernel backend registration, and lifecycle.
 - [ ] Sandboxing/process isolation is required for untrusted third-party code; do not claim in-process extension loading is a security sandbox.
 - [ ] Add permission/capability model and dependency/license checks.
-- [ ] Add extension conformance suite and compatibility matrix.
+- [ ] Add extension conformance suite and compatibility matrix. Progress: `src/extension/conformance_test.go` menambah tes konformance dasar (API version mismatch, undeclared capability, duplicate, invalid descriptor, metadata credential key rejection, descriptor copy isolation). Belum ada compatibility matrix/lifecycle/permission checks.
 - [ ] Provide starter template and minimal working examples.
 
-**Acceptance:** extensions cannot skip core checks and incompatibilities fail during load/registration rather than during arbitrary execution.
+**Acceptance:** extensions cannot skip core checks and incompatibilities fail during load/registration rather than during arbitrary execution. (Not met yet.)
 
 ### T10.4 — Local Model Hub evolution
 
-- [ ] Extend local model registry with immutable revisions, manifests, tags, aliases, metadata, and checksums.
-- [ ] Define content-addressed artifact identity and integrity verification.
-- [ ] Support model bundles with config, tokenizer, weights, compatibility manifest, and optional runtime/cache files.
-- [ ] Add bounded import/export, deduplication, cache policy, and eviction.
-- [ ] Track architecture, tokenizer, dtype, artifact format, license, revision, and supported runtime.
-- [ ] Never treat a checksum as identity authentication or a signature.
+- [ ] Extend local model registry with immutable revisions, manifests, tags, aliases, metadata, and checksums. Progress: schema v2 (read v1+v2, write v2) + field opsional `revision,tags,aliases,metadata,license,runtime,architecture,tokenizer,dtype,artifact_format,manifest` dengan validasi ketat/batas/anti credential-key (`src/registry`); tes round-trip v1->v2 + unknown field/duplicate tag/alias/revision PASS. Belum ada immutable revision workflow append-only penuh/manifest bundle validation end-to-end.
+- [ ] Define content-addressed artifact identity and integrity verification. Progress: Entry.ContentID() memberi identitas konten deterministik dari metadata+digest artefak tervalidasi (integritas, bukan auth/signature); Verify tetap verifikasi digest. Belum ada CAS store/artifact address penuh.
+- [ ] Support model bundles with config, tokenizer, weights, compatibility manifest, and optional runtime/cache files. Progress: field manifest (path relatif tervalidasi) ada di registry entry; belum ada validasi/load bundle manifest terpadu lewat registry.
+- [ ] Add bounded import/export, deduplication, cache policy, and eviction. Progress: ReadFile/WriteFile + Merge/MergeDedup (dedup by ContentID) + EntryCache bounded FIFO eviction (MaxEntries/MaxBytes) dengan tes. Belum ada import/export CLI workflow penuh/disk artifact cache.
+- [x] Track architecture, tokenizer, dtype, artifact format, license, revision, and supported runtime. Evidence: field eksplisit schema v2 + validasi + test round-trip (TestV2ExplicitFieldsRoundTrip) PASS.
+- [x] Never treat a checksum as identity authentication or a signature. Evidence: komentar kode `src/registry` + `docs/public/guides/INSPECTION_REGISTRY.md` menyatakan checksum hanya verifikasi integritas.
 
-**Acceptance:** registry revisions are reproducible and bundle manifests validate before loading.
+**Acceptance:** registry revisions are reproducible and bundle manifests validate before loading. (Not met yet.)
 
 ### T10.5 — Remote Hub and artifact distribution
 
-- [ ] Define an optional provider-neutral Hub client interface.
+- [x] Define an optional provider-neutral Hub client interface. Evidence: `src/hub/hub.go` mendefinisikan kontrak minimal (`Client`, `ArtifactRef`, pinned `RevisionID`, `TokenProvider`, `FetchRequest/Result`) tanpa implementasi network/provider; `src/hub/hub_test.go` PASS. Catatan: ini interface saja, bukan remote hub yang terintegrasi.
 - [ ] Add authentication providers only through explicit adapters and safe token handling.
 - [ ] Support resumable download, cache, revision pinning, checksum verification, and bounded retries.
 - [ ] Add model-card/metadata validation and license display.
@@ -85,23 +85,23 @@ The main branch already has CLI contracts, model inspection/environment diagnost
 
 ### T10.6 — Documentation, examples, and tutorials
 
-- [ ] Create progressive examples that are executable in CI.
-- [ ] Provide one complete workflow from model discovery to load, infer, fine-tune, export, and serve as features become supported.
-- [ ] Add architecture-specific examples with explicit compatibility status.
-- [ ] Add extension developer guide and troubleshooting/reference pages.
-- [ ] Keep published docs free of internal planning IDs and status language.
+- [x] Create progressive examples that are executable in CI. Evidence: `cmd/examples` (inference/training/mlp/transformer/distributed/compiled/interop/backend, help) + `cmd/examples/examples_test.go`; `go test ./cmd/examples -count=1` PASS (tercakup oleh `go test ./...` di CI). Tanpa dependensi eksternal model/Python/CUDA.
+- [x] Provide one complete workflow from model discovery to load, infer, fine-tune, export, and serve as features become supported. Evidence: `cmd/examples bundle` (`cmd/examples/bundle_workflow.go`, `TestBundleWorkflowExampleOutput`) menjalankan subset decoder-only lokal yang didukung: export bundle sintetis -> verify (`inspect.Bundle`) -> load (`LoadTextModelBundle`) -> generate/infer -> export bundle baru -> serve lokal (`app/serving` + httptest `/v1/infer`). `fine_tune` ditandai eksplisit `skipped` karena jalur fine-tune+reload end-to-end untuk subset runtime bundle ini belum diklaim didukung; discover remote hub juga belum didukung.
+- [x] Add architecture-specific examples with explicit compatibility status. Evidence: `cmd/examples arch` (`cmd/examples/arch.go`) mencetak status kompatibilitas arsitektur HF registry (`experimental`/`planned`, lookup found/status) secara eksplisit; test `TestArchExampleOutput` PASS.
+- [ ] Add extension developer guide and troubleshooting/reference pages. Progress: `docs/public/guides/EXTENSION_POLICY.md` ditambah troubleshooting; developer guide/starter template masih belum ada.
+- [x] Keep published docs free of internal planning IDs and status language. Evidence: referensi ID/path planning internal dibersihkan dari docs publik (termasuk ADR/API/guides yang sebelumnya memuat TASK/T IDs).
 
-**Acceptance:** examples run with declared dependencies on supported platforms; public docs only describe shipped behavior.
+**Acceptance:** examples run with declared dependencies on supported platforms; public docs only describe shipped behavior. (Met for documented supported subset; fine-tune/remote discover in bundle workflow explicitly marked unsupported.)
 
 ### T10.7 — Contributor tools and community integration
 
-- [ ] Ensure issue templates, PR template, CODEOWNERS, contribution guide, governance, and release process are current.
-- [ ] Add contributor-friendly task labels and package ownership mapping.
-- [ ] Define extension/model submission requirements and review criteria.
-- [ ] Automate docs, example, license, and artifact validation.
-- [ ] Avoid creating duplicate governance documentation with inconsistent rules.
+- [x] Ensure issue templates, PR template, CODEOWNERS, contribution guide, governance, and release process are current. Evidence: `.github/ISSUE_TEMPLATE/*`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/CODEOWNERS`, `CONTRIBUTING.md`, `community/GOVERNANCE.md`, `community/RELEASE_PROCESS.md`, `community/SECURITY.md`, `community/SUPPORT.md`; see `docs/internal/planning/TASK_10_AUDIT_T10.7.md`.
+- [x] Add contributor-friendly task labels and package ownership mapping. Evidence: `.github/labels.yml` (repo-managed taxonomy) + `.github/CODEOWNERS` diperluas dengan mapping path paket/app/cmd/docs/security (tetap maintainer @adhitiad).
+- [x] Define extension/model submission requirements and review criteria. Evidence: section "Extension and model submission requirements" ditambahkan di `CONTRIBUTING.md` (selaras dengan `EXTENSION_POLICY.md` dan guardrail checksum!=signature).
+- [x] Automate docs, example, license, and artifact validation. Evidence: docs validation workflow + CI (`go test ./...` termasuk examples) + release/supply-chain scripts; tambah ` .github/workflows/license-check.yml` + `.github/scripts/verify-license.ps1` (basic license/dep inventory check).
+- [x] Avoid creating duplicate governance documentation with inconsistent rules. Evidence: audit tidak menemukan salinan governance yang konflik; referensi mengarah ke `community/*` dan `CONTRIBUTING.md`.
 
-**Acceptance:** a new contributor can build/test, find a scoped issue, implement a change, and submit a reviewable PR using documented workflow.
+**Acceptance:** a new contributor can build/test, find a scoped issue, implement a change, and submit a reviewable PR using documented workflow. (Partially met.)
 
 ## 4. Dependencies and mapping
 

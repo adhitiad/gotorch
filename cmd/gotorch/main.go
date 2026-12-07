@@ -85,6 +85,7 @@ func newRegistry() *cli.Registry {
 		{Name: "tokenize", Group: cli.GroupData, Description: "Encode and decode text with a tokenizer"},
 		{Name: "env", Group: cli.GroupInspect, Description: "Show environment diagnostics"},
 		{Name: "model", Group: cli.GroupInspect, Description: "Inspect metadata in a local model directory"},
+		{Name: "validate", Group: cli.GroupInspect, Description: "Validate a local model or bundle directory offline"},
 		{Name: "registry", Group: cli.GroupRegistry, Description: "List or verify local model registry metadata"},
 		{Name: "profile", Group: cli.GroupProfile, Description: "Show execution plan and memory estimates"},
 	} {
@@ -127,6 +128,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return emitData(stdout, stderr, opts.format, name, dataResult)
 	case "model":
 		dataResult, code, err := runModel(opts.rest[1:])
+		if err != nil {
+			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
+		}
+		return emitData(stdout, stderr, opts.format, name, dataResult)
+	case "validate":
+		dataResult, code, err := runValidate(opts.rest[1:])
 		if err != nil {
 			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
 		}

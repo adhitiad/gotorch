@@ -78,8 +78,22 @@ func main {
 - 結果チャネルは無制限にバッファリングされません。容量は `maxQueue` に従います。
 - リクエストの優先度、リクエスト単位のタイムアウト、組み込みのレイテンシ指標はまだありません。
 
+## ランタイムとサービング計画（実験的）
+
+`inference` は限られたモデルサービング向けのランタイムプリミティブも提供します。
+
+- `ModelRuntime` は `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed` のライフサイクル、in-flight/キューの上限、ワークスペース計上、キャンセル、識別子/機能のスナップショットを管理します。
+- `TextGenerator` は注入された `ForwardFn` 上でオフラインのトークン生成を実行します。
+- `LoadTextModelBundle` は宣言済みの decoder-only GoTorch/Hugging Face bundle（manifest/config/generation metadata、厳密な safetensors 重み、tokenizer assets）をエンドツーエンドで読み込み、利用可能な `TextGenerator` を返します。現在の bundle path は token history 全体に対する full forward を実行し（transformer 内部 KV cache 再利用なし）、`CacheEvictionOldest` は拒否します。cache/context 制限は適用されます。
+- `RequestScheduler` は上限付き FIFO のリクエスト受け入れ、最大待機時間、キャンセルを提供します。
+- `ResolveServingPlan` は明示的な `BackendPolicy` から `compute.Backend` を選択し、未対応の操作を検証し、フォールバック理由を記録し、診断を分類します（`cpu_reference`、`cpu_simd`、`cpu_blas`、`gpu_reference`、`real_device`）。`gpu_reference` はホストメモリの参照経路であり、ハードウェア高速化として報告されることはありません。
+- `ArtifactFingerprint` と `ArtifactCache` は決定論的なモデル/形状/バックエンドのフィンガープリントと上限付きメタデータキャッシュを提供します。
+
+これらの API は実験的です。モデルバンドルのエンドツーエンド読み込み、実行アーティファクトのコンパイル、バックエンドや量子化の高速化の主張は行いません。
+
 ## 関連項目
 
 - [`generation` パッケージ](generation.md)
+- [サービング API コントラクト](../../guides/SERVING_API.md)
 - [`training` パッケージ](training.md)
 - [`cmd/inference` の例](cmd-inference.md)

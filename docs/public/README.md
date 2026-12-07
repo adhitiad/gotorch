@@ -27,6 +27,7 @@ This directory contains documentation intended for publication. It describes shi
 - [Glossary](guides/GLOSSARY.md)
 - [Model interoperability](guides/MODEL_INTEROP.md)
 - [Direct Go model workflows](guides/GO_MODEL_WORKFLOWS.md)
+- [Serving API contract](guides/SERVING_API.md)
 - [Testing and benchmarks](guides/TESTING_BENCHMARKS.md)
 - [Stress and resource leak testing](guides/STRESS_TESTING.md)
 - [Performance baselines](guides/PERFORMANCE_BASELINES.md)

@@ -311,6 +311,19 @@ func ExportDecoderOnlyModel(plan *HuggingFacePlan, model *transformer.DecoderOnl
 	}
 	manifest := ModelManifestFor(plan, report, opts.Revision, tokenizerAssets, []string{ModelBundleWeightsFile}, opts.VocabularyDigest)
 	manifest.Adapter = adapterInfo
+	checksumNames := []string{ModelBundleConfigFile, ModelBundleGenerationFile, ModelBundleWeightsFile}
+	checksumNames = append(checksumNames, tokenizerAssets...)
+	if adapterInfo != nil {
+		checksumNames = append(checksumNames, adapterInfo.File)
+	}
+	manifest.Checksums = make(map[string]string, len(checksumNames))
+	for _, name := range checksumNames {
+		sum, err := FileChecksum(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		manifest.Checksums[name] = sum
+	}
 	if err := manifest.Validate(); err != nil {
 		return nil, err
 	}
@@ -343,31 +356,7 @@ func LoadModelBundle(ctx context.Context, dir string, injectOpts *peft.InjectLoR
 	if ctx == nil {
 		return nil, nil, nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
-	manifestData, err := readBoundedFile(filepath.Join(dir, ModelBundleManifestFile), maxBundleFileBytes)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	var manifest ModelLoadManifest
-	if err := json.Unmarshal(manifestData, &manifest); err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: decode model manifest: %v", errs.ErrInvalidSerialization, err)
-	}
-	if err := manifest.Validate(); err != nil {
-		return nil, nil, nil, err
-	}
-	config, err := ReadHuggingFaceConfigFile(filepath.Join(dir, ModelBundleConfigFile), DefaultHuggingFaceLimits())
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	var generationMetadata *HuggingFaceGenerationMetadata
-	if data, rerr := readBoundedFile(filepath.Join(dir, ModelBundleGenerationFile), maxBundleFileBytes); rerr == nil {
-		generationMetadata, err = ParseHuggingFaceGeneration(data, DefaultHuggingFaceLimits())
-		if err != nil {
-			return nil, nil, nil, err
-		}
-	} else if !os.IsNotExist(rerr) {
-		return nil, nil, nil, rerr
-	}
-	plan, err := ResolveHuggingFacePlan(config, generationMetadata)
+	manifest, plan, err := ReadModelBundlePlan(dir)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -411,7 +400,7 @@ func LoadModelBundle(ctx context.Context, dir string, injectOpts *peft.InjectLoR
 		return nil, nil, nil, err
 	}
 	if manifest.Adapter == nil {
-		return model, nil, &manifest, nil
+		return model, nil, manifest, nil
 	}
 	if injectOpts == nil {
 		return fail(fmt.Errorf("%w: bundle contains an adapter but no injection options were given", errs.ErrInvalidArgument))
@@ -434,5 +423,5 @@ func LoadModelBundle(ctx context.Context, dir string, injectOpts *peft.InjectLoR
 	if err := adapter.LoadState(adapterData); err != nil {
 		return failAdapter(err)
 	}
-	return model, adapter, &manifest, nil
+	return model, adapter, manifest, nil
 }

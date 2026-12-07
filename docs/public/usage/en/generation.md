@@ -6,6 +6,8 @@
 
 `generation` provides autoregressive decoding with a per-layer KV cache, sampling (greedy, top-k, top-p, penalties), and composable stop conditions. `forwardFn` is injected by the caller, so the package does not depend on any particular model architecture.
 
+`Generator.CachePolicy` controls per-request KV cache bounds (`Capacity`, `Eviction`). The default zero value is an unbounded cache with explicit reject semantics for normalized policy handling; set a positive `Capacity` to bound context growth. `CacheEvictionOldest` is only safe when the `forwardFn`/model uses `KVCache.PositionOffset()` for absolute positions.
+
 ## Usage
 
 ```go

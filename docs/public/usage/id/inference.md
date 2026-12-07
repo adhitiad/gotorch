@@ -78,8 +78,22 @@ func main {
 - Kanal hasil tidak di-buffer tanpa batas; kapasitasnya mengikuti `maxQueue`.
 - Belum ada prioritasi permintaan, timeout per permintaan, atau metrik latensi bawaan.
 
+## Runtime dan perencanaan serving (eksperimental)
+
+`inference` juga menyediakan primitif runtime untuk serving model terbatas:
+
+- `ModelRuntime` mengelola lifecycle `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed`, batas in-flight/antrean, akuntansi workspace, pembatalan, serta snapshot identitas/kapabilitas.
+- `TextGenerator` menjalankan generasi token offline di atas `ForwardFn` yang diinjeksi.
+- `LoadTextModelBundle` memuat bundle decoder-only GoTorch/Hugging Face yang dideklarasikan secara end-to-end (manifest/config/generation metadata, bobot safetensors ketat, aset tokenizer) dan mengembalikan `TextGenerator` siap pakai. Path bundle saat ini menjalankan forward penuh atas riwayat token (tanpa reuse KV-cache internal transformer) dan menolak `CacheEvictionOldest`; batas cache/konteks tetap diberlakukan.
+- `RequestScheduler` menyediakan penerimaan permintaan FIFO terbatas dengan waktu tunggu maksimum dan pembatalan.
+- `ResolveServingPlan` memilih `compute.Backend` dari `BackendPolicy` eksplisit, memvalidasi operasi yang tidak didukung, mencatat alasan fallback, dan mengklasifikasikan diagnostik (`cpu_reference`, `cpu_simd`, `cpu_blas`, `gpu_reference`, `real_device`). `gpu_reference` adalah jalur referensi host-memory dan tidak pernah dilaporkan sebagai akselerasi hardware.
+- `ArtifactFingerprint` dan `ArtifactCache` menyediakan fingerprint model/shape/backend deterministik dan cache metadata terbatas.
+
+API ini eksperimental: belum memuat bundle model end-to-end, belum mengompilasi artefak eksekusi, dan tidak mengklaim speedup backend atau kuantisasi.
+
 ## Lihat juga
 
 - [Paket `generation`](generation.md)
+- [Kontrak API serving](../../guides/SERVING_API.md)
 - [Paket `training`](training.md)
 - [Contoh `cmd/inference`](cmd-inference.md)

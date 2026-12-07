@@ -165,3 +165,18 @@ func TestRunRegistryCommands(t *testing.T) {
 		t.Fatalf("unknown = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
+
+func TestRunValidateCommandModelDir(t *testing.T) {
+	dir := writeCLIModel(t)
+	code, stdout, stderr := execute("--format=json", "validate", "--dir="+dir)
+	if code != cli.ExitOK || stderr != "" {
+		t.Fatalf("run = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	result := decodeEnvelope(t, stdout)
+	if result.Command != "validate" || result.Status != "ok" {
+		t.Fatalf("envelope = %+v", result)
+	}
+	if !strings.Contains(string(result.Data), `"model_type":"llama"`) {
+		t.Fatalf("validate data = %s", result.Data)
+	}
+}

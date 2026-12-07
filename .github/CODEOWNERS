@@ -1,8 +1,37 @@
-# Repository-wide ownership. Replace this placeholder with a team when one exists.
+# Repository-wide ownership. Replace @adhitiad with a team when one exists.
 * @adhitiad
+
+# Core packages
+/src/tensor/ @adhitiad
+/src/dtype/ @adhitiad
+/src/device/ @adhitiad
+/src/autograd/ @adhitiad
+/src/nn/ @adhitiad
+/src/optim/ @adhitiad
+/src/training/ @adhitiad
+/src/data/ @adhitiad
+/src/compute/ @adhitiad
+/src/runtime/ @adhitiad
+/src/compiler/ @adhitiad
+/src/inference/ @adhitiad
+/src/generation/ @adhitiad
+/src/interop/ @adhitiad
+/src/distributed/ @adhitiad
+/src/serving/ @adhitiad
+/src/cli/ @adhitiad
+/src/registry/ @adhitiad
+/src/hub/ @adhitiad
+/src/extension/ @adhitiad
+/src/inspect/ @adhitiad
+/src/profiler/ @adhitiad
+
+# Apps / commands
+/app/ @adhitiad
+/cmd/ @adhitiad
 
 # Governance, release, and security changes require maintainer attention.
 /community/ @adhitiad
 /.github/ @adhitiad
 /.agent/ @adhitiad
 /docs/ @adhitiad
+/security/ @adhitiad

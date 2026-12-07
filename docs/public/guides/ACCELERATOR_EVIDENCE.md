@@ -15,10 +15,19 @@ This page records reproducible evidence for every optional accelerator path the 
 The following claims are **not** made and are not implied by this evidence:
 
 - No physical GPU, TPU or NPU execution is measured.
-- No vendor runtime, driver or SDK is loaded, probed or required.
+- No vendor runtime, driver or SDK is loaded, probed or required for the reference/contract paths above (except the OpenCL Windows probe noted below, which is probing only).
 - No hardware numerical parity or hardware throughput is claimed.
 - Declared capability bits are metadata; they do not prove an operator implementation.
 - TPU and NPU coverage entries remain at `experimental`; nothing on those paths is marked `parity-verified`.
+
+## Runtime diagnostics: detected/probed vs executable hardware backend
+
+Runtime diagnostics must distinguish these states:
+
+- **detected/probed**: a vendor/runtime library or device was observed by a probe (for example OpenCL DLL/platform/device enumeration). This proves visibility only. It does **not** prove GoTorch can allocate device memory, transfer buffers, create queues/streams, compile/load kernels, or execute kernels on that device.
+- **executable hardware backend**: a GoTorch backend has a real runtime path that can allocate, transfer, synchronize, and execute supported kernels on physical hardware, with tests/benchmarks on that hardware.
+
+Current OpenCL status (`src/gpu/opencl`): Windows probe can detect AMD OpenCL devices (local evidence: `gfx90c`), and `DiscoverProbed` maps them to `accelerator.Descriptor` with empty capabilities. `Diagnose()` reports `detected_probed` when a runtime/device is found and never reports `executable_hardware_backend` until a real execution path exists. `Available()` remains false for execution.
 
 ## GPU parity method
 

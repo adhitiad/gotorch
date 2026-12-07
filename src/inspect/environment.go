@@ -29,6 +29,13 @@ type MemoryInfo struct {
 	AvailableBytes int64 `json:"available_bytes"`
 }
 
+// BackendSnapshot adalah ringkasan backend CPU yang terdeteksi/terdaftar.
+type BackendSnapshot struct {
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	Precedence int    `json:"precedence"`
+}
+
 // EnvironmentInfo adalah snapshot lingkungan kerja GoTorch.
 type EnvironmentInfo struct {
 	GoVersion      string                `json:"go_version"`
@@ -41,6 +48,7 @@ type EnvironmentInfo struct {
 	CPU            CPUInfo               `json:"cpu"`
 	Memory         MemoryInfo            `json:"memory"`
 	Compatibility  interop.MatrixSummary `json:"compatibility"`
+	Backends       []BackendSnapshot     `json:"backends"`
 	Problems       []Problem             `json:"problems"`
 }
 
@@ -65,6 +73,7 @@ func Environment() EnvironmentInfo {
 			Features:     []string{},
 		},
 		Compatibility: interop.Summary(),
+		Backends:      []BackendSnapshot{},
 		Problems:      []Problem{},
 	}
 	if !target.Supported() {
@@ -96,6 +105,28 @@ func Environment() EnvironmentInfo {
 				"total memory is not reported on this platform"))
 		}
 	}
+	reg, err := compute.NewDefaultCPURegistry()
+	if err != nil {
+		info.Problems = append(info.Problems, newProblem(ProblemDeviceDetection, err.Error()))
+	} else {
+		for _, k := range reg.Kernels() {
+			info.Backends = append(info.Backends, BackendSnapshot{Name: k.Name, Kind: backendKindName(k.Backend), Precedence: k.Precedence})
+		}
+		_ = reg.Close()
+	}
 	sortProblems(info.Problems)
 	return info
+}
+
+func backendKindName(kind compute.BackendKind) string {
+	switch kind {
+	case compute.BackendReference:
+		return "reference"
+	case compute.BackendSIMD:
+		return "simd"
+	case compute.BackendBLAS:
+		return "blas"
+	default:
+		return "unknown"
+	}
 }

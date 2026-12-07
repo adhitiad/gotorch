@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	// SchemaVersion adalah versi berkas metadata registry yang diterima.
-	SchemaVersion = 1
+	// SchemaVersion adalah versi berkas metadata registry yang ditulis.
+	SchemaVersion = 2
+	// SchemaVersionV1 adalah versi lama yang masih dapat dibaca.
+	SchemaVersionV1 = 1
 	// DefaultFileName adalah nama berkas registry yang dipakai contoh CLI.
 	DefaultFileName = "models.json"
 
@@ -36,6 +38,22 @@ const (
 	MaxDescriptionBytes = 256
 	// MaxPathBytes membatasi panjang jalur relatif dan jalur berkas registry.
 	MaxPathBytes = 1024
+	// MaxRevisionBytes membatasi panjang revisi immutable.
+	MaxRevisionBytes = 128
+	// MaxTags membatasi jumlah tag/alias.
+	MaxTags = 16
+	// MaxTagBytes membatasi panjang tag/alias.
+	MaxTagBytes = 64
+	// MaxMetadataEntries membatasi jumlah metadata.
+	MaxMetadataEntries = 32
+	// MaxMetadataKeyBytes membatasi panjang key metadata.
+	MaxMetadataKeyBytes = 64
+	// MaxMetadataValueBytes membatasi panjang value metadata.
+	MaxMetadataValueBytes = 256
+	// MaxLicenseBytes membatasi panjang lisensi.
+	MaxLicenseBytes = 128
+	// MaxRuntimeBytes membatasi panjang runtime identifier.
+	MaxRuntimeBytes = 128
 )
 
 // Limits mengumpulkan batas berkas registry dan batas inspeksi model.
@@ -61,6 +79,7 @@ func (l Limits) Validate() error {
 }
 
 // Artifact adalah berkas lokal yang digest SHA-256-nya dicatat di registry.
+// Digest adalah verifikasi integritas, bukan autentikasi identitas atau tanda tangan.
 type Artifact struct {
 	Path   string `json:"path"`
 	Digest string `json:"digest"`
@@ -69,16 +88,36 @@ type Artifact struct {
 // Entry adalah satu model dalam registry lokal. Directory harus relatif terhadap
 // berkas registry agar berkas tersebut dapat dipindah bersama modelnya.
 type Entry struct {
-	Name        string     `json:"name"`
-	Version     string     `json:"version"`
-	Directory   string     `json:"directory"`
-	Description string     `json:"description"`
-	Artifacts   []Artifact `json:"artifacts"`
+	Name           string            `json:"name"`
+	Version        string            `json:"version"`
+	Directory      string            `json:"directory"`
+	Description    string            `json:"description"`
+	Artifacts      []Artifact        `json:"artifacts"`
+	Revision       string            `json:"revision,omitempty"`
+	Tags           []string          `json:"tags,omitempty"`
+	Aliases        []string          `json:"aliases,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+	License        string            `json:"license,omitempty"`
+	Runtime        string            `json:"runtime,omitempty"`
+	Architecture   string            `json:"architecture,omitempty"`
+	Tokenizer      string            `json:"tokenizer,omitempty"`
+	DType          string            `json:"dtype,omitempty"`
+	ArtifactFormat string            `json:"artifact_format,omitempty"`
+	Manifest       string            `json:"manifest,omitempty"`
 }
 
 // Clone mengembalikan salinan bebas alias dari entry.
 func (e Entry) Clone() Entry {
 	e.Artifacts = append([]Artifact(nil), e.Artifacts...)
+	e.Tags = append([]string(nil), e.Tags...)
+	e.Aliases = append([]string(nil), e.Aliases...)
+	if e.Metadata != nil {
+		m := make(map[string]string, len(e.Metadata))
+		for k, v := range e.Metadata {
+			m[k] = v
+		}
+		e.Metadata = m
+	}
 	return e
 }
 
@@ -104,6 +143,48 @@ func (e Entry) Validate() error {
 			return err
 		}
 		if err := validateDigest(artifact.Digest); err != nil {
+			return err
+		}
+	}
+	if e.Revision != "" {
+		if err := validateSlug(e.Revision, MaxRevisionBytes, "revision"); err != nil {
+			return err
+		}
+	}
+	if err := validateStringList(e.Tags, MaxTags, MaxTagBytes, "tag"); err != nil {
+		return err
+	}
+	if err := validateStringList(e.Aliases, MaxTags, MaxTagBytes, "alias"); err != nil {
+		return err
+	}
+	for _, alias := range e.Aliases {
+		if alias == e.Name {
+			return fmt.Errorf("%w: alias %q conflicts with model name", errs.ErrInvalidArgument, alias)
+		}
+	}
+	if err := validateMetadata(e.Metadata); err != nil {
+		return err
+	}
+	if err := validateOptionalText(e.License, MaxLicenseBytes, "license"); err != nil {
+		return err
+	}
+	if err := validateOptionalText(e.Runtime, MaxRuntimeBytes, "runtime"); err != nil {
+		return err
+	}
+	if err := validateOptionalSlug(e.Architecture, MaxNameBytes, "architecture"); err != nil {
+		return err
+	}
+	if err := validateOptionalSlug(e.Tokenizer, MaxNameBytes, "tokenizer"); err != nil {
+		return err
+	}
+	if err := validateOptionalSlug(e.DType, MaxNameBytes, "dtype"); err != nil {
+		return err
+	}
+	if err := validateOptionalSlug(e.ArtifactFormat, MaxNameBytes, "artifact_format"); err != nil {
+		return err
+	}
+	if e.Manifest != "" {
+		if err := validateRelativePath(e.Manifest, MaxPathBytes, "manifest"); err != nil {
 			return err
 		}
 	}
@@ -134,6 +215,26 @@ func (r *Registry) Add(entry Entry) error {
 	defer r.mu.Unlock()
 	if _, exists := r.entries[entry.Name]; exists {
 		return fmt.Errorf("%w: duplicate model %q", errs.ErrInvalidArgument, entry.Name)
+	}
+	for name, existing := range r.entries {
+		if entry.Revision != "" && existing.Revision != "" && entry.Revision == existing.Revision {
+			return fmt.Errorf("%w: duplicate revision %q", errs.ErrInvalidArgument, entry.Revision)
+		}
+		for _, alias := range entry.Aliases {
+			if alias == name {
+				return fmt.Errorf("%w: alias %q conflicts with model %q", errs.ErrInvalidArgument, alias, name)
+			}
+			for _, ea := range existing.Aliases {
+				if alias == ea {
+					return fmt.Errorf("%w: duplicate alias %q", errs.ErrInvalidArgument, alias)
+				}
+			}
+		}
+		for _, ea := range existing.Aliases {
+			if ea == entry.Name {
+				return fmt.Errorf("%w: model name %q conflicts with alias", errs.ErrInvalidArgument, entry.Name)
+			}
+		}
 	}
 	if len(r.entries) >= MaxEntries {
 		return fmt.Errorf("%w: model registry limit %d exceeded", errs.ErrInvalidArgument, MaxEntries)
@@ -197,9 +298,9 @@ func Parse(data []byte, limits Limits) (*Registry, error) {
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: model registry has trailing JSON", errs.ErrInvalidSerialization)
 	}
-	if file.SchemaVersion != SchemaVersion {
-		return nil, fmt.Errorf("%w: model registry schema version %d, want %d",
-			errs.ErrUnsupportedSerializationVersion, file.SchemaVersion, SchemaVersion)
+	if file.SchemaVersion != SchemaVersion && file.SchemaVersion != SchemaVersionV1 {
+		return nil, fmt.Errorf("%w: model registry schema version %d, want %d or %d",
+			errs.ErrUnsupportedSerializationVersion, file.SchemaVersion, SchemaVersionV1, SchemaVersion)
 	}
 	if len(file.Entries) > MaxEntries {
 		return nil, fmt.Errorf("%w: model registry limit %d exceeded", errs.ErrInvalidArgument, MaxEntries)

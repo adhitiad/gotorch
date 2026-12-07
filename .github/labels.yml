@@ -1,0 +1,50 @@
+# Contributor-friendly label taxonomy (repo-managed reference).
+# Apply via GitHub UI/CLI or label sync tooling; this file is the source of truth.
+- name: bug
+  color: d73a4a5
+  description: Bug report or incorrect behavior
+- name: enhancement
+  color: a2eeef
+  description: Feature request or improvement
+- name: documentation
+  color: 0075ca
+  description: Documentation changes
+- name: good first issue
+  color: 7057ff
+  description: Good for newcomers
+- name: help wanted
+  color: 008672
+  description: Extra attention is needed
+- name: area/cli
+  color: 1d76db
+  description: CLI and command UX
+- name: area/interop
+  color: 1d76db
+  description: Model import/export/interop
+- name: area/runtime
+  color: 1d76db
+  description: Inference/runtime/serving
+- name: area/training
+  color: 1d76db
+  description: Training/optimizer/autograd
+- name: area/data
+  color: 1d76db
+  description: Data pipeline/tokenization
+- name: area/distributed
+  color: 1d76db
+  description: Distributed/collectives
+- name: area/docs
+  color: 1d76db
+  description: Public docs/guides/examples
+- name: area/security
+  color: b60205
+  description: Security/supply chain
+- name: area/extensions
+  color: 1d76db
+  description: Extension/registry/hub
+- name: status/needs-evidence
+  color: fbca04
+  description: Needs reproduction or verification evidence
+- name: status/blocked
+  color: 000000
+  description: Blocked by dependency or decision

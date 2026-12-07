@@ -1,0 +1,305 @@
+package generation
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strconv"
+	"sync"
+
+	"github.com/adhitiad/gotorch/src/errs"
+)
+
+// PrefixCacheConfig membatasi cache prefix/KV.
+type PrefixCacheConfig struct {
+	// MaxEntries adalah jumlah prefix yang disimpan. Nol berarti 1.
+	MaxEntries int
+	// MaxTokens adalah total token (jumlah sequence layer 0 dari semua entri)
+	// yang boleh disimpan. Nol berarti tanpa batas token selain MaxEntries.
+	MaxTokens int64
+}
+
+func (c PrefixCacheConfig) normalized() PrefixCacheConfig {
+	if c.MaxEntries <= 0 {
+		c.MaxEntries = 1
+	}
+	if c.MaxTokens < 0 {
+		c.MaxTokens = 0
+	}
+	return c
+}
+
+// PrefixCache menyimpan snapshot KV cache untuk prefix token yang sama.
+// Cache ini bounded, thread-safe, dan menjaga isolasi dengan me-retain tensor
+// saat Put/Get sehingga setiap pemilik dapat menutup handle-nya sendiri.
+// Entri dengan PositionOffset != 0 ditolak karena offset eviction tidak
+// portable ke request baru.
+type PrefixCache struct {
+	mu          sync.Mutex
+	cfg         PrefixCacheConfig
+	entries     map[string]*prefixEntry
+	order       []string
+	totalTokens int64
+}
+
+type prefixEntry struct {
+	key     string
+	tokens  []int64
+	cache   *KVCache
+	tokensN int64
+}
+
+// NewPrefixCache membuat prefix cache bounded.
+func NewPrefixCache(cfg PrefixCacheConfig) *PrefixCache {
+	cfg = cfg.normalized()
+	return &PrefixCache{cfg: cfg, entries: make(map[string]*prefixEntry, cfg.MaxEntries)}
+}
+
+// Close melepaskan seluruh tensor yang dipegang cache.
+func (c *PrefixCache) Close() error {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	entries := c.entries
+	order := c.order
+	c.entries = make(map[string]*prefixEntry)
+	c.order = nil
+	c.totalTokens = 0
+	c.mu.Unlock()
+	var firstErr error
+	for _, k := range order {
+		e := entries[k]
+		if e == nil || e.cache == nil {
+			continue
+		}
+		if err := closeKVCache(e.cache); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// Get mengembalikan salinan KV cache untuk prefix yang sama persis.
+// Bool false berarti miss. Cache yang dikembalikan adalah handle baru dan
+// harus ditutup oleh pemanggil.
+func (c *PrefixCache) Get(prefix []int64) (*KVCache, bool) {
+	if c == nil || len(prefix) == 0 {
+		return nil, false
+	}
+	key := prefixCacheKey(prefix)
+	c.mu.Lock()
+	e, ok := c.entries[key]
+	if !ok || !tokensEqual(e.tokens, prefix) {
+		c.mu.Unlock()
+		return nil, false
+	}
+	clone, err := cloneKVCache(e.cache)
+	c.mu.Unlock()
+	if err != nil {
+		return nil, false
+	}
+	return clone, true
+}
+
+// Put menyimpan salinan KV cache untuk prefix. Prefix harus cocok dengan
+// panjang sequence cache (layer 0). Cache dengan offset eviction ditolak.
+func (c *PrefixCache) Put(prefix []int64, cache *KVCache) error {
+	if c == nil {
+		return fmt.Errorf("%w: nil prefix cache", errs.ErrInvalidArgument)
+	}
+	if len(prefix) == 0 {
+		return fmt.Errorf("%w: prefix tokens must not be empty", errs.ErrInvalidArgument)
+	}
+	if cache == nil {
+		return fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if cache.PositionOffset() != 0 {
+		return fmt.Errorf("%w: cannot cache KV state with eviction offset", errs.ErrInvalidArgument)
+	}
+	seqLen, err := cache.LenAt(0)
+	if err != nil {
+		return err
+	}
+	if seqLen != int64(len(prefix)) {
+		return fmt.Errorf("%w: prefix length %d does not match cache length %d", errs.ErrInvalidArgument, len(prefix), seqLen)
+	}
+	if c.cfg.MaxTokens > 0 && seqLen > c.cfg.MaxTokens {
+		return fmt.Errorf("%w: prefix length %d exceeds MaxTokens %d", errs.ErrResourceExhausted, seqLen, c.cfg.MaxTokens)
+	}
+	clone, err := cloneKVCache(cache)
+	if err != nil {
+		return err
+	}
+	key := prefixCacheKey(prefix)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if old, exists := c.entries[key]; exists {
+		if tokensEqual(old.tokens, prefix) {
+			// Replace existing entry.
+			c.removeEntryLocked(key)
+			closeKVCache(old.cache)
+		} else {
+			// Hash collision: keep existing, reject new to avoid ambiguity.
+			_ = closeKVCache(clone)
+			return fmt.Errorf("%w: prefix cache key collision", errs.ErrInvalidState)
+		}
+	}
+	for len(c.entries) >= c.cfg.MaxEntries || (c.cfg.MaxTokens > 0 && c.totalTokens+seqLen > c.cfg.MaxTokens && len(c.order) > 0) {
+		c.evictOldestLocked()
+	}
+	if c.cfg.MaxTokens > 0 && c.totalTokens+seqLen > c.cfg.MaxTokens {
+		_ = closeKVCache(clone)
+		return fmt.Errorf("%w: prefix cache cannot fit %d tokens", errs.ErrResourceExhausted, seqLen)
+	}
+	e := &prefixEntry{key: key, tokens: append([]int64(nil), prefix...), cache: clone, tokensN: seqLen}
+	c.entries[key] = e
+	c.order = append(c.order, key)
+	c.totalTokens += seqLen
+	return nil
+}
+
+// Stats mengembalikan jumlah entri dan total token.
+func (c *PrefixCache) Stats() (entries int, totalTokens int64) {
+	if c == nil {
+		return 0, 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries), c.totalTokens
+}
+
+func (c *PrefixCache) removeEntryLocked(key string) {
+	for i, k := range c.order {
+		if k == key {
+			c.order = append(c.order[:i], c.order[i+1:]...)
+			break
+		}
+	}
+	if e, ok := c.entries[key]; ok {
+		c.totalTokens -= e.tokensN
+		delete(c.entries, key)
+	}
+}
+
+func (c *PrefixCache) evictOldestLocked() {
+	if len(c.order) == 0 {
+		return
+	}
+	key := c.order[0]
+	c.order = c.order[1:]
+	e := c.entries[key]
+	delete(c.entries, key)
+	if e != nil {
+		c.totalTokens -= e.tokensN
+		_ = closeKVCache(e.cache)
+	}
+}
+
+func prefixCacheKey(prefix []int64) string {
+	h := sha256.New()
+	var buf [20]byte
+	for _, id := range prefix {
+		b := strconv.AppendInt(buf[:0], id, 10)
+		_, _ = h.Write(b)
+		_, _ = h.Write([]byte{','})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func tokensEqual(a, b []int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneKVCache(src *KVCache) (*KVCache, error) {
+	if src == nil {
+		return nil, fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	dst := &KVCache{layers: make([]*KVCacheEntry, len(src.layers)), maxSeqLen: src.maxSeqLen, policy: src.policy, offset: src.offset}
+	for i, entry := range src.layers {
+		if entry == nil {
+			continue
+		}
+		cloned, err := cloneKVEntry(entry)
+		if err != nil {
+			_ = closeKVCache(dst)
+			return nil, err
+		}
+		dst.layers[i] = cloned
+	}
+	return dst, nil
+}
+
+func cloneKVEntry(entry *KVCacheEntry) (*KVCacheEntry, error) {
+	if entry == nil {
+		return nil, nil
+	}
+	out := &KVCacheEntry{}
+	var err error
+	if entry.Key != nil {
+		out.Key, err = entry.Key.Retain()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if entry.Value != nil {
+		out.Value, err = entry.Value.Retain()
+		if err != nil {
+			if out.Key != nil {
+				_ = out.Key.Close()
+			}
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func closeKVCache(cache *KVCache) error {
+	if cache == nil {
+		return nil
+	}
+	var firstErr error
+	for i := range cache.layers {
+		e := cache.layers[i]
+		if e == nil {
+			continue
+		}
+		if e.Key != nil {
+			if err := e.Key.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+			e.Key = nil
+		}
+		if e.Value != nil {
+			if err := e.Value.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+			e.Value = nil
+		}
+		cache.layers[i] = nil
+	}
+	cache.offset = 0
+	return firstErr
+}
+
+func (c *PrefixCache) GetLongest(prefix []int64) (*KVCache, int, bool) {
+	if c == nil || len(prefix) < 2 {
+		return nil, 0, false
+	}
+	// Cari prefix terpanjang yang lebih pendek dari prompt agar masih ada
+	// token sisa untuk menghasilkan logits.
+	for n := len(prefix) - 1; n > 0; n-- {
+		if cache, ok := c.Get(prefix[:n]); ok {
+			return cache, n, true
+		}
+	}
+	return nil, 0, false
+}

@@ -1,6 +1,6 @@
 # GoTorch usage guide - English
 
-This guide covers 41 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 42 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -25,7 +25,8 @@ This guide covers 41 documented packages in `src/`, the root facade and 6 execut
 | [`errs`](errs.md) | Implemented | `github.com/adhitiad/gotorch/src/errs` |
 | [`extension`](extension.md) | Implemented | `github.com/adhitiad/gotorch/src/extension` |
 | [`generation`](generation.md) | Implemented | `github.com/adhitiad/gotorch/src/generation` |
-| [`gpu`](gpu.md) | Experimental | `github.com/adhitiad/gotorch/src/gpu` |
+| [gpu](gpu.md) | Experimental | `github.com/adhitiad/gotorch/src/gpu` |
+| [`hub`](hub.md) | Experimental | `github.com/adhitiad/gotorch/src/hub` |
 | [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
 | [`inspect`](inspect.md) | Implemented | `github.com/adhitiad/gotorch/src/inspect` |
 | [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |

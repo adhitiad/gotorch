@@ -126,6 +126,35 @@ func BenchmarkDecoderOnlyQuantizedRegimes(b *testing.B) {
 	}
 }
 
+// BenchmarkDecoderOnlyQuantizedFormats membandingkan waktu forward model dense
+// dengan setiap format kuantisasi pada bentuk input yang sama. Angka ini
+// adalah pengukuran mentah, bukan klaim speedup.
+func BenchmarkDecoderOnlyQuantizedFormats(b *testing.B) {
+	tokens := benchTokens(b, 1, 64)
+	defer tokens.Close()
+	for _, format := range []string{
+		"dense",
+		QuantizedFormatInt8,
+		QuantizedFormatInt4,
+		QuantizedFormatNF4,
+		QuantizedFormatFP4,
+	} {
+		b.Run(format, func(b *testing.B) {
+			model := benchModel(b)
+			defer model.Close()
+			if format != "dense" {
+				if _, err := QuantizeDecoderOnlyModel(model, QuantizedLinearConfig{Format: format}); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				benchForward(b, model, tokens)
+			}
+		})
+	}
+}
+
 func tensorSeqName(seq int64) string {
 	return "Seq" + itoa(seq)
 }

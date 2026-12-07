@@ -45,6 +45,13 @@ For API changes, classify the change under the [compatibility policy](docs/publi
 - Report platform coverage honestly. Do not claim performance improvements without reproducible benchmark evidence.
 - Do not commit secrets, local environment files, generated binaries or private data.
 
+## Extension and model submission requirements
+
+- Extensions must follow `docs/public/guides/EXTENSION_POLICY.md`: stable descriptor, declared capabilities, API-version compatibility, no credential-like metadata, and no bypass of core validation.
+- In-process extension registration is not a sandbox. Untrusted third-party code requires process isolation/sandboxing before it can be treated as safe.
+- Model/artifact submissions must include verifiable metadata (checksums/manifests as applicable), source/license/provenance notes, and supported runtime/architecture/dtype claims backed by tests or evidence. Do not treat checksums as identity authentication or signatures.
+- New remote hub/provider integrations must be optional, provider-neutral at core boundaries, revision-pinned, and covered by security/compatibility tests.
+
 ## Pull request process
 
 Use the pull request template, link related issues, describe compatibility/security impact and list verification results. Do not merge with failing required checks or unresolved blocking feedback.

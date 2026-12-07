@@ -6,7 +6,7 @@
 
 ## Registry
 
-`src/registry` defines a versioned, bounded registry document. Entries carry a name, version, directory, description and artifact digests. Parsing rejects unknown fields, unsupported schema versions, path traversal, duplicate names, invalid digests and limit breaches.
+`src/registry` defines a versioned, bounded registry document (schema v1 readable, v2 written). Entries carry a name, version, directory, description and artifact digests; optional v2 metadata fields include `revision`, `tags`, `aliases`, `metadata`, `license`, `runtime`, `architecture`, `tokenizer`, `dtype`, `artifact_format`, and `manifest`. Parsing rejects unknown fields, unsupported schema versions, path traversal, duplicate names/tags/aliases/revisions, invalid digests, credential-like metadata keys, and limit breaches. Artifact checksums are integrity verification only; a checksum is not identity authentication or a signature. The package also provides deterministic `ContentID()` (integrity identity derived from validated metadata/artifact digests), merge/dedup helpers, and a bounded in-memory `EntryCache` with FIFO eviction.
 
 ```bash
 go run ./cmd/gotorch registry list --file=<registry.json>

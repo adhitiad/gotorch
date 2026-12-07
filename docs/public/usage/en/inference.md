@@ -78,8 +78,22 @@ func main {
 - Result channels are not buffered without bound; capacity follows `maxQueue`.
 - No request prioritization, per-request timeouts, or built-in latency metrics yet.
 
+## Runtime and serving planning (experimental)
+
+`inference` also provides runtime primitives for bounded model serving:
+
+- `ModelRuntime` manages the `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed` lifecycle, in-flight/queue limits, workspace accounting, cancellation, and identity/capability snapshots.
+- `TextGenerator` runs offline token generation over an injected `ForwardFn`.
+- `LoadTextModelBundle` loads a declared decoder-only GoTorch/Hugging Face bundle end-to-end (manifest/config/generation metadata, strict safetensors weights, tokenizer assets) and returns a ready `TextGenerator`. Optional `TextBundleOptions.Quantize` applies post-load weight-only quantization to decoder-only Linear projectors (using quantized kernels). The current bundle path runs full forward over the token history (no internal transformer KV-cache reuse) and rejects `CacheEvictionOldest`; cache/context limits are still enforced.
+- `RequestScheduler` provides bounded FIFO request admission with maximum wait and cancellation.
+- `ResolveServingPlan` selects a `compute.Backend` from an explicit `BackendPolicy`, validates unsupported operations, records fallback reasons, and classifies diagnostics (`cpu_reference`, `cpu_simd`, `cpu_blas`, `gpu_reference`, `real_device`). `gpu_reference` is a host-memory reference path and is never reported as hardware accelerated.
+- `ArtifactFingerprint` and `ArtifactCache` provide deterministic model/shape/backend fingerprints and a bounded metadata cache.
+
+These APIs are experimental: bundle loading is limited to the declared decoder-only interop subset, compiled execution artifacts are not cached, and backend/quantization speedups are not claimed.
+
 ## See also
 
 - [`generation` package](generation.md)
+- [Serving API contract](../../guides/SERVING_API.md)
 - [`training` package](training.md)
 - [`cmd/inference` example](cmd-inference.md)

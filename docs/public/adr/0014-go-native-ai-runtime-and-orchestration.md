@@ -29,7 +29,7 @@ The repository has several relevant foundations: tensor/storage contracts, compi
 
 ## Consequences
 
-- The detailed engineering workstreams are documented in TASK_14–TASK_18, with implementation checklists maintained in the repository's internal task register.
+- The detailed engineering workstreams are documented in internal planning records.
 - GGUF support begins with a bounded version and tensor-type subset; new quantization identifiers require fixtures and kernels.
 - ONNX quantized support begins with an explicit QDQ/QOperator subset. Existing ONNX parsing does not become execution support automatically.
 - The current storage.MmapReadOnly implementation must be brought into conformance with the independent-handle Storage contract before it becomes a foundation for long-lived model residency.
@@ -52,4 +52,4 @@ No sandbox claim is made for arbitrary Go extensions. No runtime path may enable
 
 ## Validation evidence
 
-This ADR records the accepted target architecture. It does not claim that the capabilities described by TASK_14–TASK_18 are implemented. The current state and support boundaries remain authoritative in docs/public/guides/KNOWN_LIMITATIONS.md and the repository's task register.
+This ADR records the accepted target architecture. It does not claim that those planned capabilities are implemented. The current state and support boundaries remain authoritative in docs/public/guides/KNOWN_LIMITATIONS.md and the repository's task register.

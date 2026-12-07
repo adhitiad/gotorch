@@ -53,6 +53,15 @@ Do not upgrade by moving a tag, replacing an artifact or applying an unversioned
 - Scheduler policies, worker counts and BLAS thread budgets are operational settings, not persisted state. Reapply them after upgrading and consult [CPU compute](CPU_COMPUTE.md) for thread coordination.
 - Numerical output may differ after a backend change. Validate with operation tolerances rather than bitwise comparison.
 
+## Main branch (unreleased)
+
+These notes describe additive/behavioral changes on `main` that are not yet part of an immutable release tag:
+
+- `src/generation`: `Generator.CachePolicy` and `PrefixCache` are optional. Existing code is unaffected when zero/nil. `PrefixCache` is safe only for forward functions that read/update KV cache state; do not enable it for full-recompute forward paths.
+- `src/inference`: `TextGenerator.CachePolicy`/`PrefixCache` are optional pass-throughs; `LoadTextModelBundle` loads a declared decoder-only bundle end-to-end for the supported interop subset (full-recompute forward path, no transformer-internal KV reuse). `TextBundleOptions.Quantize` applies post-load weight-only quantization to decoder-only Linear projectors.
+- `src/gpu/opencl`: `DiscoverProbed` and `Diagnose` report OpenCL runtime/device probing results. `detected_probed` is not `executable_hardware_backend`; `Available()` remains false for execution.
+- `src/inspect`: `EnvironmentInfo.Backends` is an additive snapshot field.
+
 ## Rollback
 
 Immutable tags remain available. To roll back, pin the previous supported tag, rebuild with its checksums and file an advisory for the defective version. Never silently replace a published artifact. See [release process](../../../community/RELEASE_PROCESS.md).

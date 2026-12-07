@@ -27,6 +27,7 @@ This page records limits that apply to the current module and its verification m
 - Native container digests detect corruption; they are not authentication or signatures. All external model files remain untrusted and are bounded before allocation.
 - Compatibility manifests and parity fixtures record format mapping. They do not promote an `experimental` mapping to `supported`.
 - Checkpoint files use a versioned schema. Unknown versions are rejected with `errs.ErrUnsupportedSerializationVersion`; migration rules are in [upgrade and migration notes](MIGRATION.md).
+- `app/serving` is a transport and lifecycle boundary only. It does not load models, tokenize prompts, execute generation or implement OpenAI-compatible chat completions. Model metadata and readiness are process-global, and the bundled rate limiter is global rather than per client; see [serving API contract](SERVING_API.md).
 
 ## Distributed execution
 

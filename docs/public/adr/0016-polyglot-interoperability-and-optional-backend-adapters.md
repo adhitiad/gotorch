@@ -46,7 +46,7 @@ The project already commits to Go-native model/runtime behavior, Pure Go referen
 - Process isolation improves portability and fault containment but may add serialization and transfer overhead; the total cost must be measured.
 - Rust implementations add maintenance and platform burden, so only narrowly scoped, benchmark-supported adapters should be accepted.
 - Some operations or formats will remain unsupported until there is a verified Go implementation or a qualified optional adapter.
-- The roadmap must not imply that Python/Rust integration has shipped until TASK_24 acceptance evidence exists.
+- The roadmap must not imply that Python/Rust integration has shipped until acceptance evidence exists in the repository planning records.
 
 ## Security impact
 
@@ -62,4 +62,4 @@ Artifact files, conversion outputs, worker metadata and tensor payloads are untr
 
 ## Validation evidence
 
-This ADR records an architectural decision only. It does not claim that Python workflow tooling, Rust workers, cross-language artifact adapters or interoperability benchmarks are implemented. A capability may be advertised only after the TASK_24 acceptance criteria, conformance evidence and corresponding public compatibility matrices are complete.
+This ADR records an architectural decision only. It does not claim that Python workflow tooling, Rust workers, cross-language artifact adapters or interoperability benchmarks are implemented. A capability may be advertised only after the corresponding acceptance criteria, conformance evidence, and public compatibility matrices are complete.

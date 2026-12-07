@@ -162,3 +162,41 @@ func TestAllAdvertisedExamplesRun(t *testing.T) {
 		})
 	}
 }
+
+func TestArchExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"arch"}, &out); err != nil {
+		t.Fatalf("run(arch): %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"arch=llama status=experimental",
+		"arch=gpt2 status=planned",
+		"arch=bert status=planned",
+		"lookup=llama found=true status=experimental",
+		"lookup=unknown-arch found=false",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestBundleWorkflowExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"bundle"}, &out); err != nil {
+		t.Fatalf("run(bundle): %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"stage=verify ok=true arch=llama dtype=float32",
+		"stage=generate prompt_tokens=4 generated_tokens=2",
+		"stage=fine_tune status=skipped reason=not_supported_in_this_bundle_workflow",
+		"stage=serve status=200 has_output=true",
+		"stage=export exported_bundle=true",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output missing %q:\n%s", want, got)
+		}
+	}
+}

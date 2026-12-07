@@ -20,6 +20,8 @@ import (
 //
 // Sebuah Session aman dipakai konkuren untuk Compile/Run; setiap Run
 // membuat executor dan engine sendiri di atas registry sesi.
+// Nilai nol tidak valid; gunakan NewSession. Session tidak boleh disalin
+// setelah penggunaan pertama.
 type Session struct {
 	cfg SessionConfig
 

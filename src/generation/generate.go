@@ -17,6 +17,8 @@ import (
 // Generator dengan seed sama menghasilkan urutan token yang sama untuk
 // ForwardFn dan prompt yang sama. RNG tidak aman untuk pemakaian
 // Generator yang sama dari banyak goroutine secara bersamaan.
+// Nilai nol tidak valid; gunakan NewGenerator. Generator tidak boleh
+// disalin setelah penggunaan pertama.
 type Generator struct {
 	// ForwardFn adalah fungsi forward model yang menerima input tokens dan KV cache,
 	// kemudian mengembalikan logits dan cache yang diperbarui. Logits harus
@@ -36,6 +38,13 @@ type Generator struct {
 	// tanpa batas internal (hanya stop condition yang menghentikan).
 	// Nilai negatif ditolak.
 	MaxNewTokens int
+	// CachePolicy membatasi KV cache satu stream generation. Zero value
+	// berarti cache tak terbatas dengan kebijakan reject.
+	CachePolicy CachePolicy
+	// PrefixCache adalah cache prefix/KV opsional. Hanya aman bila ForwardFn
+	// benar-benar memakai dan memperbarui state KV cache; jangan aktifkan
+	// untuk ForwardFn full-recompute yang mengabaikan cache.
+	PrefixCache *PrefixCache
 	// TokenToString mengubah token ID menjadi string (opsional).
 	TokenToString func(id int64) string
 }
@@ -81,6 +90,10 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 	if err := g.Config.Validate(); err != nil {
 		return nil, err
 	}
+	if err := g.CachePolicy.Validate(); err != nil {
+		return nil, err
+	}
+	policy := g.CachePolicy.normalized()
 	if g.RNG == nil {
 		g.RNG = rand.New(rand.NewSource(42))
 	}
@@ -88,24 +101,44 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 		return nil, err
 	}
 
-	cache := NewKVCache(0)
-	defer cache.Close()
+	cache, err := NewKVCacheWithPolicy(0, policy)
+	if err != nil {
+		return nil, err
+	}
+	// Tutup cache yang aktif saat GenerateStream kembali; ForwardFn boleh
+	// mengganti cache, dan cache pengganti tetap menjadi milik generator.
+	defer func() { _ = cache.Close() }()
 	var results []GenerationResult
 	generated := make([]int64, 0)
 	inputIDs := make([]int64, len(promptIDs))
 	copy(inputIDs, promptIDs)
+	if g.PrefixCache != nil {
+		if seeded, n, ok := g.PrefixCache.GetLongest(promptIDs); ok {
+			_ = cache.Close()
+			cache = seeded
+			cache.maxSeqLen = policy.Capacity
+			cache.policy = policy
+			inputIDs = append([]int64(nil), promptIDs[n:]...)
+		}
+	}
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if err := prepareCache(cache, policy, len(inputIDs)); err != nil {
+			return nil, err
+		}
 		logits, newCache, err := g.ForwardFn(ctx, inputIDs, cache)
 		if err != nil {
-			return nil, fmt.Errorf("%w: forward gagal: %v", errs.ErrInvalidState, err)
+			return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err)
 		}
 		if newCache != nil && newCache != cache {
 			cache.Close()
 			cache = newCache
+		}
+		if g.PrefixCache != nil && len(generated) == 0 {
+			_ = g.PrefixCache.Put(promptIDs, cache)
 		}
 		lastLogits, err := sliceLastLogits(logits)
 		if logits != nil {

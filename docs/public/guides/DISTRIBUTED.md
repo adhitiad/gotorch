@@ -227,7 +227,7 @@ Each row names its process/topology model and the evidence that backs it. "Loopb
 | DDP training (weighted/world-average) | Loopback processes | `TestMultiProcessDDPWeightedConvergence`, worker-disconnect test | Strong-scaling measurement (loopback sync fraction) | Supported single-host; fail-fast, no collective retry |
 | DDP over mutual TLS | Loopback processes | `TestMultiProcessDDPWeightedTLS` | No separate TLS throughput number; steady-state collectives reuse the TCP path | Supported where certificates are configured |
 | Networked sharded state | In-process loop + loopback 2-process | `TestNetworkedShardedState*`, `TestMultiProcessShardedStateRoundTrip` | Checkpoint save/load benchmarks | Substrate only — not an FSDP trainer; float32 state vectors |
-| Tensor/pipeline/expert parallelism | — | Design only (`TASK_7_PARALLELISM_DESIGN.md`, internal planning) | None | Designed, not implemented |
+| Tensor/pipeline/expert parallelism | — | Design only (internal planning record) | None | Designed, not implemented |
 | Multi-host deployment | Opt-in harness (`TestMultiMachineAllReduce`) | None in CI | None | Unsupported claim until a multi-machine run passes |
 | Checkpoint recovery / fault tolerance | Loopback + in-process | Fault-tolerance tests, `LoadAllShards` cross-rank recovery | Checkpoint load/recover benchmarks | Bounded fail-fast + checkpoint restart; no elastic resize |
 | Single-process recipes and checkpoint/resume | Single process | Recipe determinism and resume-equivalence tests | `src/training` benchmarks (samples/s, tokens/s, checkpoint save/load); run on the target host | Supported; numbers are environment-specific |

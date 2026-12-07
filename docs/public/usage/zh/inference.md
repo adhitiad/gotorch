@@ -78,8 +78,22 @@ func main {
 - 结果 channel 并非无界缓冲；其容量跟随 `maxQueue`。
 - 尚无请求优先级、单请求超时或内置延迟指标。
 
+## 运行时与服务规划（实验性）
+
+`inference` 还提供用于受限模型服务的运行时原语：
+
+- `ModelRuntime` 管理 `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed` 生命周期、并发/队列上限、工作区计量、取消以及标识/能力快照。
+- `TextGenerator` 在注入的 `ForwardFn` 上执行离线 token 生成。
+- `LoadTextModelBundle` 端到端加载已声明的 decoder-only GoTorch/Hugging Face bundle（manifest/config/generation metadata、严格的 safetensors 权重、tokenizer 资源）并返回可用的 `TextGenerator`。当前 bundle 路径对 token 历史执行完整前向（不复用 transformer 内部 KV cache），并拒绝 `CacheEvictionOldest`；cache/context 限制仍会生效。
+- `RequestScheduler` 提供有界 FIFO 请求准入、最大等待时间和取消。
+- `ResolveServingPlan` 根据显式的 `BackendPolicy` 选择 `compute.Backend`，校验不支持的操作，记录回退原因，并对诊断分类（`cpu_reference`、`cpu_simd`、`cpu_blas`、`gpu_reference`、`real_device`）。`gpu_reference` 是主机内存参考路径，绝不会报告为硬件加速。
+- `ArtifactFingerprint` 与 `ArtifactCache` 提供确定性的模型/形状/后端指纹和有界元数据缓存。
+
+这些 API 是实验性的：尚未端到端加载模型包，尚未编译执行工件，也不声称后端或量化加速。
+
 ## 参见
 
 - [`generation` 包](generation.md)
+- [服务 API 契约](../../guides/SERVING_API.md)
 - [`training` 包](training.md)
 - [`cmd/inference` 示例](cmd-inference.md)

@@ -64,6 +64,9 @@ type ModelLoadManifest struct {
 	TiedWeights      bool     `json:"tied_weights"`
 	InferenceModes   []string `json:"inference_modes"`
 	LoadedKeys       int      `json:"loaded_keys"`
+	// Checksums memetakan nama berkas bundle ke digest "sha256:<hex>".
+	// Bila ada, loader memverifikasi isi berkas sebelum memuat bobot.
+	Checksums map[string]string `json:"checksums,omitempty"`
 	// Adapter mencatat adapter LoRA yang disertakan dalam bundle, bila ada.
 	Adapter *AdapterManifestInfo `json:"adapter,omitempty"`
 }
@@ -111,6 +114,14 @@ func (m ModelLoadManifest) Validate() error {
 	if m.VocabularyDigest != "" {
 		if err := ValidateVocabularyDigest(m.VocabularyDigest); err != nil {
 			return err
+		}
+	}
+	for name, sum := range m.Checksums {
+		if err := validateShardFileName(name); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(sum, "sha256:") || len(sum) != len("sha256:")+64 {
+			return fmt.Errorf("%w: manifest checksum for %q has invalid format", errs.ErrInvalidArgument, name)
 		}
 	}
 	if m.Adapter != nil {
