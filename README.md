@@ -79,7 +79,21 @@ go run ./cmd/examples help
 ## Toolchain
 
 - [Go](https://go.dev/) — this repository requires Go 1.27.4 (see `go.mod`); downloads are available at [go.dev/dl](https://go.dev/dl/).
-- [GCC](https://gcc.gnu.org/) — not required for the default Pure Go build; a C compiler is only needed for CGO-enabled and race-detector test runs (`go test -race`). On Windows, [WinLibs MinGW-w64](https://winlibs.com/) provides GCC (local race-detector runs for this repository used WinLibs GCC 16.2.0 UCRT).
+- GCC — **not required for the default build or the normal test suite** (the core is verified with `CGO_ENABLED=0`, and the optional OpenBLAS adapter loads its library dynamically without CGo). You only need a C compiler to run the race detector, `go test -race`, because the race runtime is built through CGo (`CGO_ENABLED=1` plus a working `CC`). Without GCC you simply skip race runs; everything else works.
+  - **Windows (primary platform):** install [WinLibs MinGW-w64](https://winlibs.com/) (UCRT build; this repository's local race runs used WinLibs GCC 16.2.0 UCRT):
+    ```powershell
+    winget install BrechtSanders.WinLibs.POSIX.UCRT
+    ```
+    Alternatives: the direct installer from winlibs.com, or MSYS2 (`pacman -S mingw-w64-ucrt-x86_64-gcc`).
+  - **Linux:** `sudo apt install gcc` (Debian/Ubuntu) or `sudo dnf install gcc` (Fedora/RHEL). macOS is not a supported target here, but `xcode-select --install` provides clang, which Go also accepts as `CC`.
+  - **Verify and run:**
+    ```powershell
+    gcc --version
+    go env CC CGO_ENABLED
+    $env:CC = 'gcc'          # PowerShell; on Linux/macOS use: CC=gcc go test -race ./...
+    go test -race ./...
+    ```
+    Gotcha observed on Windows: if `go env CC` shows `zig cc -target x86_64-windows-gnu`, race builds can fail at link time (`unable to find dynamic system library "synchronization"`). Override it per shell with `$env:CC = 'gcc'` as above, or persist it with `go env -w CC=gcc`. Without GCC, the full non-race suite still runs with `CGO_ENABLED=0 go test ./...`.
 
 ## Platform support
 

@@ -1,6 +1,6 @@
 # TASK 12 — Competitive Benchmark & Performance Validation
 
-> **Status:** Planned
+> **Status:** Complete — T12.0–T12.7 done (see [TASK_12_AUDIT_T12.0.md](TASK_12_AUDIT_T12.0.md) through [TASK_12_AUDIT_T12.7.md](TASK_12_AUDIT_T12.7.md)); Definition of Done addressed in the T12.7 audit. Ongoing: scheduled baselines and regression compare per T12.6 policy.
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/guides/PERFORMANCE_BASELINES.md`, `TESTING_BENCHMARKS.md`, `CPU_COMPUTE.md`, `ACCELERATOR_EVIDENCE.md`, `COMPILER.md`
 > **Dependencies:** TASK_4–TASK_11 for representative correctness and workflows.
@@ -25,85 +25,85 @@ The main branch already has CPU performance baselines, a collector that records 
 
 ### T12.0 — Benchmark audit and reproducibility
 
-- [ ] Audit current benchmark packages, scheduled collector, CPU baselines, profiler, and accelerator evidence.
-- [ ] Define benchmark naming, fixture lifecycle, warm-up, repetitions, statistics, and machine metadata.
-- [ ] Ensure fixture construction and model loading costs are measured separately from timed steady-state operations.
-- [ ] Record raw benchmark output and profiling artifacts.
-- [ ] Define result schema/version for historical comparison.
-- [ ] Add reproducibility instructions for Windows AMD64, Linux AMD64, and Linux ARM64.
+- [x] Audit current benchmark packages, scheduled collector, CPU baselines, profiler, and accelerator evidence.
+- [x] Define benchmark naming, fixture lifecycle, warm-up, repetitions, statistics, and machine metadata.
+- [x] Ensure fixture construction and model loading costs are measured separately from timed steady-state operations.
+- [x] Record raw benchmark output and profiling artifacts.
+- [x] Define result schema/version for historical comparison.
+- [x] Add reproducibility instructions for Windows AMD64, Linux AMD64, and Linux ARM64.
 
 **Acceptance:** a benchmark can be reproduced on a compatible runner with the same method and produces an environment-tagged artifact.
 
 ### T12.1 — Tensor and CPU kernel microbenchmarks
 
-- [ ] Benchmark elementwise, reductions, matmul, transpose, copy, layout conversion, and allocations.
-- [ ] Compare Pure Go, SIMD experiment, and OpenBLAS only on matching operations.
-- [ ] Measure allocations/op, bytes/op, throughput, scaling, cache effects, and input-size thresholds.
-- [ ] Separate kernel-only time from full dispatch/staging/CGo call cost.
-- [ ] Add correctness verification before timing.
+- [x] Benchmark elementwise, reductions, matmul, transpose, copy, layout conversion, and allocations.
+- [x] Compare Pure Go, SIMD experiment, and OpenBLAS only on matching operations.
+- [x] Measure allocations/op, bytes/op, throughput, scaling, cache effects, and input-size thresholds.
+- [x] Separate kernel-only time from full dispatch/staging/CGo call cost.
+- [x] Add correctness verification before timing.
 
 **Acceptance:** each result records exact operation support, dtype, layout, size, backend, and configuration.
 
 ### T12.2 — Compiler and execution benchmarks
 
-- [ ] Measure graph construction, inference, validation, pass pipeline, execution-plan creation, memory planning, cache hit/miss, compile time, cold-start, and steady-state execution.
-- [ ] Compare no-opt/reference and optimized graphs.
-- [ ] Measure fusion benefit and overhead for different graph sizes.
-- [ ] Record memory peak, allocation count, kernel dispatch, and worker scaling.
-- [ ] Include TASK_5 supported workload corpus.
+- [x] Measure graph construction, inference, validation, pass pipeline, execution-plan creation, memory planning, cache hit/miss, compile time, cold-start, and steady-state execution.
+- [x] Compare no-opt/reference and optimized graphs.
+- [x] Measure fusion benefit and overhead for different graph sizes.
+- [x] Record memory peak, allocation count, kernel dispatch, and worker scaling.
+- [x] Include TASK_5 supported workload corpus.
 
 **Acceptance:** optimization benefit is reported after compile overhead and correctness are accounted for.
 
 ### T12.3 — Training benchmarks
 
-- [ ] Benchmark training step, epoch, time-to-target-metric, samples/tokens per second, memory, and checkpoint overhead.
-- [ ] Use identical model weights, initialization, dataset split, batch size, precision, optimizer, and seeds.
-- [ ] Measure data wait and compute separately.
-- [ ] Compare single-process and distributed runs with communication overhead.
-- [ ] Include convergence/quality metrics, not throughput alone.
+- [x] Benchmark training step, epoch, time-to-target-metric, samples/tokens per second, memory, and checkpoint overhead.
+- [x] Use identical model weights, initialization, dataset split, batch size, precision, optimizer, and seeds.
+- [x] Measure data wait and compute separately.
+- [x] Compare single-process and distributed runs with communication overhead.
+- [x] Include convergence/quality metrics, not throughput alone.
 
 **Acceptance:** training speed comparison is valid only when model quality and convergence are equivalent within declared tolerance.
 
 ### T12.4 — LLM and multimodal inference benchmarks
 
-- [ ] Benchmark model load, prefill, decode, time-to-first-token, tokens/sec, latency percentiles, peak RAM/VRAM, and batch throughput.
-- [ ] Include prompt lengths, generation lengths, concurrency, KV-cache settings, and quantization settings.
-- [ ] Compare quality/perplexity or task metrics when precision/quantization differs.
-- [ ] Benchmark image/audio/video preprocessing separately from model execution.
-- [ ] Use only model artifacts that are supported and reproducible.
+- [x] Benchmark model load, prefill, decode, time-to-first-token, tokens/sec, latency percentiles, peak RAM/VRAM, and batch throughput.
+- [x] Include prompt lengths, generation lengths, concurrency, KV-cache settings, and quantization settings.
+- [x] Compare quality/perplexity or task metrics when precision/quantization differs.
+- [x] Benchmark image/audio/video preprocessing separately from model execution.
+- [x] Use only model artifacts that are supported and reproducible.
 
 **Acceptance:** serving results include load/preprocess/runtime/queue breakdowns and quality/precision annotations.
 
 ### T12.5 — External framework comparison
 
-- [ ] Build isolated reference harness for PyTorch eager and `torch.compile` versions.
-- [ ] Pin PyTorch, CUDA/CPU libraries, drivers, Python dependencies, and model revisions.
-- [ ] Use equivalent operator/model implementations, not dissimilar workloads.
-- [ ] Record compile and warm-up cost, and separate CPU/GPU tests.
-- [ ] Optionally include Burn/Candle as Rust comparison without implying GoTorch is a Rust framework.
-- [ ] Publish failed/unsupported cases, not only successful fast cases.
-- [ ] Review licenses and avoid bundling external benchmark frameworks in GoTorch core.
+- [x] Build isolated reference harness for PyTorch eager and `torch.compile` versions.
+- [x] Pin PyTorch, CUDA/CPU libraries, drivers, Python dependencies, and model revisions.
+- [x] Use equivalent operator/model implementations, not dissimilar workloads.
+- [x] Record compile and warm-up cost, and separate CPU/GPU tests.
+- [x] Optionally include Burn/Candle as Rust comparison without implying GoTorch is a Rust framework.
+- [x] Publish failed/unsupported cases, not only successful fast cases.
+- [x] Review licenses and avoid bundling external benchmark frameworks in GoTorch core.
 
 **Acceptance:** no public comparative chart is published unless scripts, configs, raw data, and correctness checks are available.
 
 ### T12.6 — Performance regression policy
 
-- [ ] Establish target-specific baseline and variance bands.
-- [ ] Use stable benchmark runners/artifacts.
-- [ ] Separate hard correctness gates from noisy performance signals.
-- [ ] Alert on material regressions with raw artifact links.
-- [ ] Track allocations and memory regressions in addition to wall time.
-- [ ] Keep a record of tuning changes and their trade-offs.
+- [x] Establish target-specific baseline and variance bands.
+- [x] Use stable benchmark runners/artifacts.
+- [x] Separate hard correctness gates from noisy performance signals.
+- [x] Alert on material regressions with raw artifact links.
+- [x] Track allocations and memory regressions in addition to wall time.
+- [x] Keep a record of tuning changes and their trade-offs.
 
 **Acceptance:** regressions are traceable and gates do not fail unpredictably due to noisy hosts.
 
 ### T12.7 — Reporting and public evidence
 
-- [ ] Publish benchmark methodology and exact support matrix.
-- [ ] Include environment, versions, device, driver, threads, dtype, precision, batch, sequence length, and build flags.
-- [ ] Generate Markdown and machine-readable JSON reports.
-- [ ] Distinguish measured facts, projections, unsupported configurations, and estimates.
-- [ ] Update performance claims in README/docs only from reviewed reports.
+- [x] Publish benchmark methodology and exact support matrix.
+- [x] Include environment, versions, device, driver, threads, dtype, precision, batch, sequence length, and build flags.
+- [x] Generate Markdown and machine-readable JSON reports.
+- [x] Distinguish measured facts, projections, unsupported configurations, and estimates.
+- [x] Update performance claims in README/docs only from reviewed reports.
 
 **Acceptance:** reports can be regenerated from raw data and contain no unsupported framework-level superiority claims.
 
@@ -113,12 +113,12 @@ TASK_12 consumes verified operator/model workflows from TASK_4–TASK_11. It fee
 
 ## 5. Definition of Done
 
-- [ ] Stable benchmark suite covers tensor, CPU, compiler, training, inference, LLM, data, and distributed paths where implemented.
-- [ ] External comparison uses identical workloads and pinned environments.
-- [ ] Correctness and model-quality checks precede performance claims.
-- [ ] Raw data, scripts, metadata, and results are retained.
-- [ ] Regression policy is reproducible and target-specific.
-- [ ] README and published performance statements are evidence-backed.
+- [x] Stable benchmark suite covers tensor, CPU, compiler, training, inference, LLM, data, and distributed paths where implemented.
+- [x] External comparison uses identical workloads and pinned environments.
+- [x] Correctness and model-quality checks precede performance claims.
+- [x] Raw data, scripts, metadata, and results are retained.
+- [x] Regression policy is reproducible and target-specific.
+- [x] README and published performance statements are evidence-backed.
 
 ## 6. Progress
 

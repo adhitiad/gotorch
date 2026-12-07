@@ -1,6 +1,6 @@
 # Performance baselines
 
-This page records the benchmark method and a baseline measured on one supported host. The same collector runs on every supported target through the scheduled workflow, which publishes `baseline-<os>-<arch>` artifacts containing raw output, host metadata and a Markdown summary.
+This page records the benchmark method and a baseline measured on one supported host. The same collector runs on every supported target through the scheduled workflow, which publishes `baseline-<os>-<arch>` artifacts containing raw output, host metadata, a machine snapshot, machine-readable results and a Markdown summary.
 
 ## Method
 
@@ -13,7 +13,7 @@ pwsh -NoProfile -File .github/scripts/collect-benchmarks.ps1 \
   -Count 5
 ```
 
-The `Makefile` wrapper is `make bench-baseline`. The default benchmark selection covers CPU kernels, memory pools, scheduling, tensor copy, compilation, data batching and quantization. The summary keeps a smaller stable subset; raw output retains every executed case. The collector records `build_tags`, `GOFLAGS` and `GOTORCH_OPENBLAS_LIBRARY`; pass `-BuildTags gotorch_blas` for the OpenBLAS path and set `GOEXPERIMENT=simd` in the environment for the SIMD path.
+The `Makefile` wrapper is `make bench-baseline`. The default benchmark selection covers CPU kernels, memory pools, scheduling, tensor copy, compilation, data batching and quantization. The summary keeps a smaller stable subset; raw output retains every executed case. The collector records `build_tags`, `GOFLAGS`, `GOTORCH_OPENBLAS_LIBRARY`, the package list, the measured git head and whether the tree was dirty; pass `-BuildTags gotorch_blas` for the OpenBLAS path and set `GOEXPERIMENT=simd` in the environment for the SIMD path. Every run also writes `machine.json` (the `gotorch env` snapshot: detected CPU features, effective `GOMAXPROCS`, registered backends) and `results.json`, the machine-readable record with schema `gotorch-benchmark/1` containing every raw sample (iterations, ns/op, B/op, allocs/op and all custom metrics) plus per-benchmark medians and CV%. A publishable baseline must come from a clean tree (`git_dirty=false`) on a native runner for the target; a cross-compiled build is never a baseline.
 
 Each recorded value is the median of repeated samples (default `-count>=5` for baseline collection). Timers are reset after fixture construction, so setup cost is not included. The recorded reference baseline uses optimization-off settings (`GOAMD64=v1`, no `GOEXPERIMENT`, `CGO_ENABLED=0`); SIMD/OpenBLAS runs must record their own build settings and are not comparable to the reference baseline unless captured in the same environment. Latency is reported as `ns/op`; allocations as `B/op` and `allocs/op`; variance as `ns/op CV%` in collector summaries. Throughput should be reported with `SetBytes` and/or `ReportMetric` (`MB/s`, `elem/s`, `FLOP/s`) when meaningful. Peak runtime heap in-use is reported uniformly as `peak-heap-bytes` via `runtime.ReadMemStats` sampling in benchmarks; this is process-global heap in-use with sampling noise and overhead, comparable only within the same run and environment, and not a substitute for per-operation heap profiling. Collector summaries include `peak-heap-bytes (median)` when present. Heap profile (`go tool pprof -top -sample_index=inuse_space mem.prof`) and CPU profile (`go tool pprof -top cpu.prof`) remain available for deeper analysis; other packages write `cpu-<package>.prof` and `mem-<package>.prof`. Cold-start first execution is measured by `BenchmarkExecutionEngineColdStart`; steady-state execution by `BenchmarkExecutionEngineRun`; compile-only cost by `BenchmarkNewExecutionPlan` and `BenchmarkFullCompilePipeline`. Use `.github/scripts/compare-benchmarks.ps1` for regression/optional CV gate. These are implementation baselines, not claims about other frameworks or release speedups.
 
@@ -41,7 +41,7 @@ Run the workflow manually with the dispatch inputs to refresh a target. Compare 
 
 | Field | Value |
 |---|---|
-| Collected UTC | 2026-11-30T07:38:56Z |
+| Collected UTC | 2026-12-07T05:31:32Z |
 | Go | go1.27.4 windows/amd64 |
 | OS | Microsoft Windows 10.0.28000 |
 | CPU | AMD Ryzen 5 5600G with Radeon Graphics |
@@ -56,23 +56,23 @@ Run the workflow manually with the dispatch inputs to refresh a target. Compare 
 
 | Benchmark | ns/op | B/op | allocs/op | Samples |
 |---|---:|---:|---:|---:|
-| `BenchmarkArenaAllocateRelease` | 70.61 | 112 | 2 | 5 |
-| `BenchmarkBatchConstruction` | 183.6 | 560 | 3 | 5 |
-| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 28093938 | 7864424 | 983049 | 5 |
-| `BenchmarkCPUElementwisePeakMemory` | 33264714 | 7864445 | 983049 | 5 |
-| `BenchmarkCPUMatMulReference/float32/contiguous/n=8` | 148197 | 57872 | 4433 | 5 |
-| `BenchmarkCPUMatMulReference/float32/contiguous/n=64` | 70764333 | 27541989 | 2117650 | 5 |
-| `BenchmarkExecutionEngineColdStart` | 1442 | 2912 | 21 | 5 |
-| `BenchmarkFullCompilePipeline` | 5276 | 2328 | 58 | 5 |
-| `BenchmarkNewExecutionPlan` | 1309 | 1272 | 24 | 5 |
-| `BenchmarkParallelFor/chunk=256` | 12634 | 7680 | 145 | 5 |
-| `BenchmarkPoolAllocateRelease/size=4096` | 155.6 | 56 | 2 | 5 |
-| `BenchmarkQuantizeInt8PerTensor` | 148573 | 164337 | 29 | 5 |
-| `BenchmarkQuantizedMatMul` | 429730 | 92968 | 43 | 5 |
-| `BenchmarkSubmitWait/workers=4` | 1893 | 440 | 8 | 5 |
-| `BenchmarkTensorCopy` | 21656 | 131672 | 24 | 5 |
+| `BenchmarkArenaAllocateRelease` | 12907 | 112 | 2 | 5 |
+| `BenchmarkBatchConstruction` | 12358 | 560 | 3 | 5 |
+| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 2026126 | 2359846 | 30 | 5 |
+| `BenchmarkCPUElementwisePeakMemory` | 1630509 | 2359846 | 30 | 5 |
+| `BenchmarkCPUMatMulReference/float32/contiguous/n=8` | 15016 | 4752 | 25 | 5 |
+| `BenchmarkCPUMatMulReference/float32/contiguous/n=64` | 371183 | 164240 | 25 | 5 |
+| `BenchmarkExecutionEngineColdStart` | 16926 | 6528 | 45 | 5 |
+| `BenchmarkFullCompilePipeline` | 78482 | 28366 | 453 | 5 |
+| `BenchmarkNewExecutionPlan` | 28238 | 7632 | 94 | 5 |
+| `BenchmarkParallelFor/chunk=256` | 52526 | 7680 | 145 | 5 |
+| `BenchmarkPoolAllocateRelease/size=4096` | 12327 | 56 | 2 | 5 |
+| `BenchmarkQuantizeInt8PerTensor` | 182883 | 164344 | 29 | 5 |
+| `BenchmarkQuantizedMatMul` | 530353 | 92968 | 43 | 5 |
+| `BenchmarkSubmitWait/workers=4` | 13424 | 440 | 8 | 5 |
+| `BenchmarkTensorCopy` | 56168 | 131674 | 24 | 5 |
 
-The large allocation counts in the pure Go CPU kernels are a known characteristic of the current reference path. They are recorded rather than hidden so optimization work has an honest starting point.
+This recording is an interim snapshot: it was measured at git head `7bff2dc90160a1db5d8f1ddb88a0cb423eaaab39` with a dirty tree (unrelated maintainer work in progress, recorded as `git_dirty=true` in the artifact), so regenerate it from a clean tree before quoting it as a publishable baseline. The drift against the previous recording (2026-11-30) is large in both directions — for example the elementwise reference case dropped from 983049 to 30 allocs/op after the storage-access changes, while the compiler cases rose — which is exactly why each recording must carry its code identity and date.
 
 ## Comparative methodology and interpretation limits
 
@@ -85,6 +85,35 @@ Comparative benchmarks (Pure Go vs SIMD vs OpenBLAS, micro-kernel vs model-level
 - **No unsupported claims**: do not claim “lebih cepat” without equivalent data from the same workload and environment. Cite the benchmark name, command, host metadata and compared backends; a faster result for one size does not generalize. SIMD/OpenBLAS are opt-in and supported only for declared combinations; fallback/reference correctness takes precedence.
 
 See [CPU compute](CPU_COMPUTE.md), [Testing and benchmarks](TESTING_BENCHMARKS.md), and [Stress and resource leak testing](STRESS_TESTING.md).
+
+## External comparison (PyTorch, CPU)
+
+An isolated PyTorch harness (PyTorch 2.12.0+cpu, Python 3.14.5, CPU only, one thread) was measured on the same host against the Go collector series. The full paired table, support matrix, and per-workload compile status are regenerated by `.github/scripts/generate-performance-report.ps1` into `tools/pytorch-benchmark/performance-report.json` and `performance-report.md` from the retained raw artifacts (`results.json` files under `tools/pytorch-benchmark/inputs/` and the harness output). Key medians (ns/op):
+
+| Workload | Go Pure Go | Go SIMD | PyTorch eager | PyTorch compile |
+|---|---:|---:|---:|---:|
+| elementwise-add f32 n=65536 | 2,026,126 | 483,626 | 11,304 | failed on this host* |
+| matmul f32 64x64 | 371,183 | n/a in collector subset | 9,198 | 35,522 |
+| matmul f32 256x256 | n/a in collector subset | n/a in collector subset | 337,718 | 394,540 |
+| mlp forward batch=1 (64->64->10) | 70,050 | n/a in collector subset | 28,388 | failed on this host* |
+
+\* `torch.compile` (Inductor CPU code generation) failed on the reference Windows host for generated-kernel workloads because its compiler probe requires an MSVC toolchain that is not installed; only the matmul workloads compiled (extern BLAS path), and there compile mode was slower than eager at these sizes before counting compile time (0.11–0.22 s). Failed cases are recorded per workload in the harness JSON and must be shown wherever compile numbers are quoted. Elementwise-relu, reduction-sum, and decoder-forward rows have no Go values in the collector subset (marked n/a in the generated report); the decoder workload is shape-equivalent-approximate, not an identical architecture. PyTorch CPU matmul uses vendor BLAS, so its like-for-like Go pairing is the OpenBLAS path rather than the scalar Pure Go reference. These are single-host CPU observations at one thread count, not framework-level speed guarantees. The Go series above were collected on 2026-12-07 from a dirty maintainer tree (recorded in each artifact) and are interim snapshots; regenerate from a clean tree before quoting them as publishable baselines. No GPU comparison exists in this report (no CUDA device on the reference host).
+
+## Regression gate
+
+The scheduled workflow compares each new collector artifact against the previous artifact for the same target and writes `compare-report.json` (schema `gotorch-benchmark-compare/1`) into the uploaded artifact. The gate uses the machine-readable `results.json` inputs:
+
+- Wall time: a median regression of 10% or more is a hard failure only when both measurements are trustworthy (CV% at or below 20%). With CV% in the 20–35% band it is a warning; above 35% the measurement is treated as noisy and inconclusive. Noisy results never fail the job and do not advance the baseline.
+- Allocations: `allocs/op` and `B/op` increases above 10% are hard failures regardless of CV, because allocation counts are driven by code changes rather than host noise.
+- Exit codes: 0 = pass (baseline advances), 3 = noisy/inconclusive (warning only, baseline retained), 2 = hard regression (job fails, baseline retained, compare report attached to the artifact for inspection).
+
+Correctness is gated separately by the test suite and by the differential checks that run before any benchmark timing; this gate only ever compares already-measured performance artifacts. To run the comparison locally:
+
+```powershell
+pwsh -NoProfile -File .github/scripts/compare-benchmarks.ps1 `
+  -BaselineJson <previous-results.json> -CurrentJson <current-results.json> `
+  -ReportJson compare-report.json
+```
 
 ## Optional accelerator paths
 
