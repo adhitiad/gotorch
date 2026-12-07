@@ -7,11 +7,14 @@
 - [ ] CI / tooling change
 
 ## Roadmap / issue
-<!-- Link issue and P0–P17 phase. -->
+<!-- Link issue and P0–P28 phase or mapped TASK_**.md item. -->
 
 ## Validation
 - [ ] Markdown/YAML reviewed
 - [ ] Relevant tests / checks run (commands and results below)
+- [ ] Numerical or behavior changes: differential/regression evidence attached
+- [ ] Security-relevant changes: boundary, limits, and regression evidence stated
+- [ ] Compatibility changes: class and version impact stated under API_STABILITY.md
 - [ ] No unrelated changes
 - [ ] No secrets, generated binaries, or vendor artifacts
 

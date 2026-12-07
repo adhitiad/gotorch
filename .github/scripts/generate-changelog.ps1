@@ -37,7 +37,7 @@ $lines = @(Get-Content -LiteralPath $changelog)
 $escaped = [regex]::Escape($version)
 $start = -1
 for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match ("^##\s+v?" + $escaped + "\b")) {
+    if ($lines[$i] -match ("^##\s+\[?v?" + $escaped + "\b")) {
         $start = $i
         break
     }

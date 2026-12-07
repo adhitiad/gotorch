@@ -1,8 +1,10 @@
 GO ?= go
 STRESS_ITERATIONS ?= 20000
 VERSION ?= 1.0.0
+BASE_REF ?= v1.0.0
+ARTIFACTS_DIR ?= release-artifacts
 
-.PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-notes
+.PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-artifacts-verify release-notes api-compat
 fmt:
 	gofmt -w .
 
@@ -34,6 +36,9 @@ examples:
 docs-check:
 	pwsh -NoProfile -File .github/scripts/validate-docs.ps1
 
+api-compat:
+	pwsh -NoProfile -File .github/scripts/check-api-compat.ps1 -BaseRef $(BASE_REF)
+
 supply-chain-check:
 	pwsh -NoProfile -File .github/scripts/verify-supply-chain.ps1 -AllowDirty
 
@@ -42,6 +47,9 @@ release-verify:
 
 release-artifacts:
 	pwsh -NoProfile -File .github/scripts/build-release-artifacts.ps1 -OutputDir release-artifacts -Version $(VERSION) -AllowDirty
+
+release-artifacts-verify:
+	pwsh -NoProfile -File .github/scripts/verify-release-artifacts.ps1 -ArtifactsDir $(ARTIFACTS_DIR)
 
 release-notes:
 	pwsh -NoProfile -File .github/scripts/generate-changelog.ps1 -Version $(VERSION) -OutputPath RELEASE_NOTES.md

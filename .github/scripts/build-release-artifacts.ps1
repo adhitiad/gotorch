@@ -144,12 +144,20 @@ if ($sourceLines.Count -eq 0) {
 $sourceSumsPath = Join-Path $output 'SOURCE_SHA256SUMS'
 Write-LinesUtf8 $sourceSumsPath $sourceLines
 
+$sbomPath = Join-Path $output 'sbom.spdx.json'
+& (Join-Path $PSScriptRoot 'generate-sbom.ps1') -OutputPath $sbomPath -Version $version -Commit $Commit
+if (-not (Test-Path -LiteralPath $sbomPath -PathType Leaf)) {
+    throw 'SBOM tidak dibuat.'
+}
+$sbomHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $sbomPath).Hash.ToLowerInvariant()
+
 $checksumLines = @()
 foreach ($artifact in ($artifacts | Sort-Object path)) {
     $checksumLines += $artifact.sha256 + '  ' + $artifact.path
 }
 $sourceHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $sourceSumsPath).Hash.ToLowerInvariant()
 $checksumLines += $sourceHash + '  SOURCE_SHA256SUMS'
+$checksumLines += $sbomHash + '  sbom.spdx.json'
 $checksumLines = @($checksumLines | Sort-Object { ($_ -split '  ', 2)[1] })
 Write-LinesUtf8 (Join-Path $output 'SHA256SUMS') $checksumLines
 
@@ -162,6 +170,8 @@ $manifest = [ordered]@{
     targets           = @($targets | ForEach-Object { $_.OS + '/' + $_.Arch })
     source_checksums  = 'SOURCE_SHA256SUMS'
     checksums         = 'SHA256SUMS'
+    sbom              = 'sbom.spdx.json'
+    sbom_sha256       = $sbomHash
     artifacts         = @($artifacts | Sort-Object path)
 }
 $manifestPath = Join-Path $output 'manifest.json'
@@ -173,8 +183,9 @@ $manifestPath = Join-Path $output 'manifest.json'
 $readme = @'
 # Release artifacts
 
-`SHA256SUMS` covers every built command binary and `SOURCE_SHA256SUMS`.
+`SHA256SUMS` covers every built command binary, `SOURCE_SHA256SUMS` and `sbom.spdx.json`.
 `manifest.json` records the tag, commit, Go version, targets and artifact metadata.
+`sbom.spdx.json` is an SPDX inventory of the module graph for this tag; it is metadata, not a signature. Verify integrity with `SHA256SUMS` as below.
 
 Verify the checksums on Linux or macOS with:
 

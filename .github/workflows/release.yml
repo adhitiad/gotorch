@@ -26,8 +26,8 @@ jobs:
             goarch: arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -39,7 +39,7 @@ jobs:
     name: Validasi dokumentasi
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validasi dokumentasi, tautan, dan cakupan API
         shell: bash
         run: pwsh -NoProfile -File .github/scripts/validate-docs.ps1
@@ -60,8 +60,8 @@ jobs:
     env:
       GOEXPERIMENT: simd
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -84,8 +84,8 @@ jobs:
             goarch: arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -108,9 +108,13 @@ jobs:
     name: Bangun artifact rilis
     needs: release-gate
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -120,8 +124,17 @@ jobs:
       - name: Buat catatan rilis
         shell: pwsh
         run: .github/scripts/generate-changelog.ps1 -Version "${{ github.ref_name }}" -OutputPath release-artifacts/RELEASE_NOTES.md
+      - name: Verifikasi artifact terhadap manifest dan checksum
+        shell: pwsh
+        run: .github/scripts/verify-release-artifacts.ps1 -ArtifactsDir release-artifacts -VerifySourceSums -RequireReleaseNotes
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-artifacts/bin/**
+            release-artifacts/sbom.spdx.json
       - name: Unggah artifact rilis
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-artifacts
           path: release-artifacts
@@ -136,7 +149,7 @@ jobs:
       contents: write
     steps:
       - name: Unduh artifact rilis
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-artifacts
           path: release-artifacts
@@ -151,7 +164,7 @@ jobs:
           while IFS= read -r -d '' file; do
             assets+=("$file")
           done < <(find release-artifacts/bin -type f -print0)
-          assets+=(release-artifacts/SHA256SUMS release-artifacts/SOURCE_SHA256SUMS release-artifacts/manifest.json)
+          assets+=(release-artifacts/SHA256SUMS release-artifacts/SOURCE_SHA256SUMS release-artifacts/manifest.json release-artifacts/sbom.spdx.json)
           gh release create "$TAG" \
             --title "$TAG" \
             --notes-file release-artifacts/RELEASE_NOTES.md \

@@ -1,0 +1,37 @@
+name: Supply-chain review (scheduled)
+
+# Cadence for TASK_13/T13.1 dependency review: re-verify the recorded module
+# graph, licenses, and known vulnerabilities on a clean checkout every week,
+# independent of dependency-change PRs (which are gated by license-check.yml
+# and the supply-chain step in ci.yml).
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Supply-chain and vulnerability review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify supply chain (allowlist, hashes, import boundary)
+        shell: pwsh
+        run: .github/scripts/verify-supply-chain.ps1
+      - name: Verify license metadata
+        shell: pwsh
+        run: .github/scripts/verify-license.ps1
+      - name: Verify module downloads
+        run: go mod verify
+      - name: Scan for known vulnerabilities (pinned govulncheck)
+        # Pinned exact version; bump deliberately in the same change that
+        # reviews docs/public/guides/DEPENDENCIES.md. No floating @latest.
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

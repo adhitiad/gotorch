@@ -1,27 +1,68 @@
 # Repository-wide ownership. Replace @adhitiad with a team when one exists.
+# Interim state: one maintainer covers every area below. The groupings name
+# responsibility areas (see community/MAINTAINERS.md), not separate people yet.
+# When a maintainer is appointed for an area, update this file and that table
+# in the same change.
 * @adhitiad
 
-# Core packages
-/src/tensor/ @adhitiad
+# Foundation contracts (dtype, shape, storage, errors, platform)
 /src/dtype/ @adhitiad
+/src/errs/ @adhitiad
+/src/machine/ @adhitiad
+/src/platform/ @adhitiad
+/src/shape/ @adhitiad
+/src/storage/ @adhitiad
 /src/device/ @adhitiad
+
+# Tensor, autograd, and numerical compute
+/src/tensor/ @adhitiad
 /src/autograd/ @adhitiad
+/src/compute/ @adhitiad
+/src/linalg/ @adhitiad
+/src/ragged/ @adhitiad
+/src/sparse/ @adhitiad
+/src/rng/ @adhitiad
+
+# Memory, scheduling, and runtime lifecycle
+/src/memory/ @adhitiad
+/src/scheduler/ @adhitiad
+/src/runtime/ @adhitiad
+
+# Compiler and graph execution
+/src/compiler/ @adhitiad
+
+# Neural networks, transformers, PEFT, training, and inference
 /src/nn/ @adhitiad
+/src/transformer/ @adhitiad
+/src/peft/ @adhitiad
 /src/optim/ @adhitiad
 /src/training/ @adhitiad
-/src/data/ @adhitiad
-/src/compute/ @adhitiad
-/src/runtime/ @adhitiad
-/src/compiler/ @adhitiad
 /src/inference/ @adhitiad
 /src/generation/ @adhitiad
+/src/quantization/ @adhitiad
+/src/audio/ @adhitiad
+/src/vision/ @adhitiad
+/src/multimodal/ @adhitiad
+
+# Data, interoperability, hub, registry, and extensions
+/src/data/ @adhitiad
 /src/interop/ @adhitiad
-/src/distributed/ @adhitiad
-/src/serving/ @adhitiad
-/src/cli/ @adhitiad
-/src/registry/ @adhitiad
 /src/hub/ @adhitiad
+/src/registry/ @adhitiad
 /src/extension/ @adhitiad
+
+# Distributed execution and serving composition
+/src/distributed/ @adhitiad
+/app/serving/ @adhitiad
+
+# Accelerator contracts and adapters (experimental, opt-in)
+/src/accelerator/ @adhitiad
+/src/gpu/ @adhitiad
+/src/tpu/ @adhitiad
+/src/npu/ @adhitiad
+
+# CLI and diagnostics tooling
+/src/cli/ @adhitiad
 /src/inspect/ @adhitiad
 /src/profiler/ @adhitiad
 
@@ -30,8 +71,8 @@
 /cmd/ @adhitiad
 
 # Governance, release, and security changes require maintainer attention.
+# Security policy lives in community/SECURITY.md and docs/public/guides/SECURITY*.md.
 /community/ @adhitiad
 /.github/ @adhitiad
 /.agent/ @adhitiad
 /docs/ @adhitiad
-/security/ @adhitiad

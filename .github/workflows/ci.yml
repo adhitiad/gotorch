@@ -2,7 +2,7 @@ name: Go CI
 
 on:
   push:
-    branches: [main, adhitiad_gpt, 'gpu_gtorch/**', tpu_gtorch, npu_gtorch]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -25,10 +25,10 @@ jobs:
             native_test: true
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
       - name: Verify supply chain
         shell: pwsh
@@ -84,6 +84,29 @@ jobs:
       - name: Data benchmark smoke (Linux AMD64)
         if: runner.os == 'Linux' && matrix.goarch == 'amd64'
         run: go test -run=TestNoTests -bench='Benchmark(JSONLRecordsPerSec|DataLoaderWaitTime|DataLoaderWorkerScaling)$' -benchtime=1x -count=1 -benchmem ./src/data
+  api-compat:
+    name: API compatibility gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      API_BREAKING_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking-approved') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check exported API compatibility against the PR base
+        shell: pwsh
+        run: |
+          if ($env:API_BREAKING_APPROVED -eq 'true') {
+            .github/scripts/check-api-compat.ps1 -BaseRef "origin/${{ github.base_ref }}" -AllowBreaking
+          } else {
+            .github/scripts/check-api-compat.ps1 -BaseRef "origin/${{ github.base_ref }}"
+          }
+
   simd:
     name: SIMD experiment (${{ matrix.os }}, ${{ matrix.goarch }})
     strategy:
@@ -100,10 +123,10 @@ jobs:
     env:
       GOEXPERIMENT: simd
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
       - name: Verify architecture
         shell: bash
@@ -130,10 +153,10 @@ jobs:
             goarch: arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
       - name: Test TPU adapter contract (no hardware required)
         run: go test -tags gotorch_tpu ./src/tpu -count=1
@@ -146,10 +169,10 @@ jobs:
     name: OpenBLAS performance benchmark (Linux AMD64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27.x'
+          go-version-file: go.mod
           cache: true
       - name: Install OpenBLAS
         run: |
