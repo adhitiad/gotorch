@@ -81,6 +81,9 @@ jobs:
       - name: Training benchmark smoke (Linux AMD64)
         if: runner.os == 'Linux' && matrix.goarch == 'amd64'
         run: go test -run=TestNoTests -bench='BenchmarkMLPRecipeTrain|BenchmarkTransformerRecipe|BenchmarkCollectSFTSamplesDataOnly|BenchmarkTrainingCheckpoint' -benchtime=100ms -count=1 -benchmem ./src/training
+      - name: Data benchmark smoke (Linux AMD64)
+        if: runner.os == 'Linux' && matrix.goarch == 'amd64'
+        run: go test -run=TestNoTests -bench='Benchmark(JSONLRecordsPerSec|DataLoaderWaitTime|DataLoaderWorkerScaling)$' -benchtime=1x -count=1 -benchmem ./src/data
   simd:
     name: SIMD experiment (${{ matrix.os }}, ${{ matrix.goarch }})
     strategy:

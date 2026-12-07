@@ -3,7 +3,9 @@ package data
 import (
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -22,6 +24,13 @@ type CacheOptions struct {
 	// Now adalah sumber waktu; nil berarti time.Now. Dipakai untuk TTL dan
 	// injeksi jam pada test.
 	Now func() time.Time
+	// CloseEvictedValues bila true menutup nilai yang mengimplementasikan
+	// io.Closer saat entry dievksi, diganti (Put pada kunci sama), atau
+	// cache ditutup. Hanya aktifkan bila cache adalah pemilik eksklusif
+	// nilai-nilai tersebut; nilai yang masih dipinjam pemanggil tidak
+	// boleh ditutup oleh cache. Default false: eviksi hanya membuang
+	// referensi dan GC yang membersihkan.
+	CloseEvictedValues bool
 }
 
 // Validate memeriksa opsi cache.
@@ -99,11 +108,25 @@ func (c *BoundedMemoryCache[V]) expiryFrom(now time.Time) time.Time {
 	return now.Add(c.opts.TTL)
 }
 
-func (c *BoundedMemoryCache[V]) removeElementLocked(element *list.Element) {
+// closeEvictedValue menutup nilai bila opsi CloseEvictedValues aktif dan
+// nilai mengimplementasikan io.Closer.
+func (c *BoundedMemoryCache[V]) closeEvictedValue(value V) error {
+	if !c.opts.CloseEvictedValues {
+		return nil
+	}
+	closer, ok := any(value).(io.Closer)
+	if !ok || isNil(closer) {
+		return nil
+	}
+	return closer.Close()
+}
+
+func (c *BoundedMemoryCache[V]) removeElementLocked(element *list.Element) error {
 	entry := element.Value.(*boundedCacheEntry[V])
 	c.order.Remove(element)
 	delete(c.items, entry.key)
 	c.totalByte -= entry.size
+	return c.closeEvictedValue(entry.value)
 }
 
 // purgeExpiredLocked menghapus semua entry kedaluwarsa dan mengembalikan
@@ -122,14 +145,18 @@ func (c *BoundedMemoryCache[V]) purgeExpiredLocked(now time.Time) int64 {
 	return freed
 }
 
-func (c *BoundedMemoryCache[V]) evictLocked() {
+func (c *BoundedMemoryCache[V]) evictLocked() error {
+	var firstErr error
 	for c.order.Len() > c.opts.MaxEntries || (c.opts.MaxBytes > 0 && c.totalByte > c.opts.MaxBytes) {
 		oldest := c.order.Back()
 		if oldest == nil {
-			return
+			break
 		}
-		c.removeElementLocked(oldest)
+		if err := c.removeElementLocked(oldest); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
+	return firstErr
 }
 
 // Get mengembalikan nilai untuk kunci, atau miss bila tidak ada atau sudah
@@ -199,8 +226,11 @@ func (c *BoundedMemoryCache[V]) Put(ctx context.Context, key string, value V) er
 	}
 	c.purgeExpiredLocked(now)
 	expiresAt := c.expiryFrom(now)
+	var replaced *V
 	if element, ok := c.items[key]; ok {
 		entry := element.Value.(*boundedCacheEntry[V])
+		oldValue := entry.value
+		replaced = &oldValue
 		c.totalByte -= entry.size
 		entry.value = value
 		entry.size = size
@@ -212,8 +242,15 @@ func (c *BoundedMemoryCache[V]) Put(ctx context.Context, key string, value V) er
 		c.items[key] = element
 		c.totalByte += size
 	}
-	c.evictLocked()
-	return nil
+	evictErr := c.evictLocked()
+	var closeErr error
+	if replaced != nil {
+		// Nilai lama yang digantikan ditutup bila opsi aktif. Memasang
+		// kembali instance closer yang sama tidak didukung dengan opsi
+		// ini aktif (instance tersebut akan ditutup sebagai nilai lama).
+		closeErr = c.closeEvictedValue(*replaced)
+	}
+	return errors.Join(evictErr, closeErr)
 }
 
 // Delete menghapus kunci. Menghapus kunci yang tidak ada bukan error.
@@ -233,7 +270,7 @@ func (c *BoundedMemoryCache[V]) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("%w: cache closed", errs.ErrInvalidState)
 	}
 	if element, ok := c.items[key]; ok {
-		c.removeElementLocked(element)
+		return c.removeElementLocked(element)
 	}
 	return nil
 }
@@ -266,8 +303,10 @@ func (c *BoundedMemoryCache[V]) TotalBytes() int64 {
 	return c.totalByte
 }
 
-// Close mengosongkan cache dan bersifat idempoten. Operasi setelah Close
-// mengembalikan error yang membungkus errs.ErrInvalidState.
+// Close mengosongkan cache dan bersifat idempoten. Bila
+// CloseEvictedValues aktif, setiap nilai tersisa ditutup dan error pertama
+// (gabungan) dikembalikan. Operasi setelah Close mengembalikan error yang
+// membungkus errs.ErrInvalidState.
 func (c *BoundedMemoryCache[V]) Close() error {
 	if c == nil {
 		return fmt.Errorf("%w: nil cache", errs.ErrInvalidState)
@@ -278,8 +317,15 @@ func (c *BoundedMemoryCache[V]) Close() error {
 		return nil
 	}
 	c.closed = true
+	var combined error
+	for element := c.order.Front(); element != nil; element = element.Next() {
+		entry := element.Value.(*boundedCacheEntry[V])
+		if err := c.closeEvictedValue(entry.value); err != nil {
+			combined = errors.Join(combined, err)
+		}
+	}
 	c.items = make(map[string]*list.Element)
 	c.order.Init()
 	c.totalByte = 0
-	return nil
+	return combined
 }

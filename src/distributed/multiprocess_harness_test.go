@@ -62,6 +62,7 @@ type mpResult struct {
 	Sink       uint64
 	Weight     float64
 	Bias       float64
+	Indices    []int
 }
 
 func readMPConfig() (mpConfig, error) {
@@ -283,9 +284,17 @@ func reserveLoopbackAddrs(t *testing.T, count int) []string {
 
 func writeMPResult(t *testing.T, path string, result mpResult) {
 	t.Helper()
-	line := fmt.Sprintf("rank=%d ok=%t elapsed_ns=%d sync_ns=%d compute_ns=%d iterations=%d sink=%d weight=%.9g bias=%.9g\n",
+	line := fmt.Sprintf("rank=%d ok=%t elapsed_ns=%d sync_ns=%d compute_ns=%d iterations=%d sink=%d weight=%.9g bias=%.9g",
 		result.Rank, result.OK, result.Elapsed.Nanoseconds(), result.Sync.Nanoseconds(),
 		result.Compute.Nanoseconds(), result.Iterations, result.Sink, result.Weight, result.Bias)
+	if len(result.Indices) > 0 {
+		parts := make([]string, len(result.Indices))
+		for i, index := range result.Indices {
+			parts[i] = strconv.Itoa(index)
+		}
+		line += " indices=" + strings.Join(parts, ",")
+	}
+	line += "\n"
 	if err := os.WriteFile(path, []byte(line), 0o600); err != nil {
 		t.Fatalf("tulis hasil worker: %v", err)
 	}
@@ -322,6 +331,15 @@ func readMPResult(t *testing.T, path string) mpResult {
 			result.Weight, _ = strconv.ParseFloat(raw, 64)
 		case "bias":
 			result.Bias, _ = strconv.ParseFloat(raw, 64)
+		case "indices":
+			if raw != "" {
+				for _, part := range strings.Split(raw, ",") {
+					index, err := strconv.Atoi(part)
+					if err == nil {
+						result.Indices = append(result.Indices, index)
+					}
+				}
+			}
 		}
 	}
 	return result

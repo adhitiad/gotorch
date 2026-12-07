@@ -15,6 +15,7 @@ import (
 type RandomSampler struct {
 	length int64
 	seed   int64
+	epoch  int64
 	order  []int
 }
 
@@ -50,6 +51,29 @@ func (s *RandomSampler) Seed() int64 {
 		return 0
 	}
 	return s.seed
+}
+
+// Epoch mengembalikan epok yang permutasinya sedang dipakai. Sampler nil
+// mengembalikan nol.
+func (s *RandomSampler) Epoch() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.epoch
+}
+
+// SetEpoch mengganti permutasi dengan permutasi(seed+epoch) secara
+// deterministik: epok berbeda menghasilkan urutan berbeda, dan memanggil
+// SetEpoch dengan nilai yang sama mereproduksi urutan yang sama (termasuk
+// setelah restart dari state checkpoint). SetEpoch tidak aman dipanggil
+// bersamaan dengan Index; panggil di antara epok seperti UnmarshalState.
+func (s *RandomSampler) SetEpoch(epoch int64) error {
+	if s == nil {
+		return fmt.Errorf("%w: nil random sampler", errs.ErrInvalidState)
+	}
+	s.order = rand.New(rand.NewSource(s.seed + epoch)).Perm(int(s.length))
+	s.epoch = epoch
+	return nil
 }
 
 // Index mengembalikan indeks dataset pada posisi permutasi tertentu.

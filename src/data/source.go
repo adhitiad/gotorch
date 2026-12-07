@@ -29,6 +29,48 @@ type SeekableSource interface {
 	ByteOffset() int64
 }
 
+// StreamPosition adalah snapshot posisi baca streaming untuk resume.
+// Offset adalah posisi byte rekaman berikutnya untuk sumber seekable.
+// RecordsEmitted adalah jumlah sampel yang sudah dikembalikan Next sejak
+// awal sumber, atau -1 bila tidak diketahui (mis. setelah Seek).
+//
+// Semantik pengantaran: resume dari StreamPosition yang diambil setelah
+// suatu sampel diproses menghasilkan at-least-once — rekaman yang diproses
+// setelah snapshot terakhir dapat muncul lagi. Exactly-once hanya dapat
+// dijanjikan bila pemanggil membuat kemajuan offset atomik dengan hasil
+// pemrosesan (mis. offset dicatat dalam checkpoint yang sama dengan
+// output); pustaka menyediakan snapshot di batas rekaman tetapi tidak
+// dapat menegakkan atomisitas sink eksternal.
+type StreamPosition struct {
+	Offset         int64
+	RecordsEmitted int64
+}
+
+// SkipSamples membuang count sampel berikutnya dari source (untuk resume
+// at-least-once pada sumber non-seekable: buka ulang dari awal lalu lewati
+// sebanyak posisi yang sudah di-commit). Mengembalikan io.EOF bila sumber
+// berakhir sebelum count habis.
+func SkipSamples(ctx context.Context, source Source, count int64) error {
+	if err := checkContext(ctx); err != nil {
+		return err
+	}
+	if isNil(source) {
+		return fmt.Errorf("%w: nil source", errs.ErrInvalidArgument)
+	}
+	if count < 0 {
+		return fmt.Errorf("%w: negative skip count %d", errs.ErrInvalidArgument, count)
+	}
+	for skipped := int64(0); skipped < count; skipped++ {
+		if err := checkContext(ctx); err != nil {
+			return err
+		}
+		if _, err := source.Next(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SliceSource membaca sampel dari slice yang disalin saat konstruksi. SliceSource
 // menyimpan posisi sehingga Next hanya boleh dipanggil oleh satu konsumen.
 type SliceSource struct {
@@ -42,6 +84,15 @@ var _ Source = (*SliceSource)(nil)
 // NewSliceSource membentuk source di atas salinan slice sampel.
 func NewSliceSource(samples []Sample) *SliceSource {
 	return &SliceSource{samples: append([]Sample(nil), samples...)}
+}
+
+// KnownLength melaporkan sisa sampel yang belum dibaca; SliceSource selalu
+// mengetahuinya. Source nil melaporkan (0, false).
+func (s *SliceSource) KnownLength() (int64, bool) {
+	if s == nil {
+		return 0, false
+	}
+	return s.Len(), true
 }
 
 // Len mengembalikan jumlah sampel yang belum dibaca. Source nil memiliki panjang nol.

@@ -102,6 +102,10 @@ func TestMPWorkerProcess(t *testing.T) {
 		runMPDDPWeightedWorker(t, cfg)
 	case "sharded":
 		runMPShardedWorker(t, cfg)
+	case "shard-fixture":
+		runMPShardFixtureWorker(t, cfg, ShardContiguous)
+	case "shard-fixture-interleaved":
+		runMPShardFixtureWorker(t, cfg, ShardInterleaved)
 	default:
 		t.Fatalf("mode worker tidak dikenal: %q", cfg.Mode)
 	}

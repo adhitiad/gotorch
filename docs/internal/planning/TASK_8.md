@@ -1,6 +1,6 @@
 # TASK 8 — Data Engine & Dataset Infrastructure
 
-> **Status:** In progress — T8.0 data engine audit, T8.2 DataLoader/prefetch robustness, T8.3 streaming formats & storage adapters, and T8.6 transform pipeline & caching complete (2026-12-06)
+> **Status:** Complete (2026-12-07, evaluasi akhir) — T8.0–T8.9 selesai dengan bukti kode/test/docs; Definition of Done dievaluasi di bawah.
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/api/DATA_ENGINE.md`, `docs/public/guides/DISTRIBUTED.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** TASK_4 tensor/ragged semantics; TASK_6 tokenizer and modality schemas; TASK_7 training consumption patterns.
@@ -33,12 +33,12 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 
 ### T8.1 — Dataset abstraction and composition
 
-- [ ] Define finite random-access, streaming/iterable, map-style, and shard-aware dataset contracts as distinct interfaces.
-- [ ] Add dataset composition: concat, subset, filter, map, interleave, and bounded repeat.
-- [ ] Define length-known versus unknown-length sources.
-- [ ] Define deterministic dataset identity/version metadata.
-- [ ] Make close, cancellation, and concurrent access behavior explicit.
-- [ ] Avoid implicit materialization of an entire remote/streaming dataset.
+- [x] Define finite random-access, streaming/iterable, map-style, and shard-aware dataset contracts as distinct interfaces. Evidence: `RandomAccessDataset` (finite `Len`+`At`), `MapDataset` (documented alias — map-style is the same method set), `StreamingDataset` (forward-only `Source`), and `ShardAwareDataset` (`NumShards`/`OpenShard`) in `src/data/dataset_identity.go`, with `ConcatDataset` implementing the shard-aware contract. Tests: `TestConcatDataset` shard assertions in `composition_test.go`.
+- [x] Add dataset composition: concat, subset, filter, map, interleave, and bounded repeat. Evidence: `composition.go` implements all six as lazy views with overflow-checked total lengths; constructors read no samples except `FilteredDataset` (one documented scan retaining only indexes). Tests: `TestConcatDataset`, `TestSubsetAndFilterDatasets`, `TestMappedAndInterleaveRepeatDatasets` including overflow rejection for repeat and lazy-construction read counts.
+- [x] Define length-known versus unknown-length sources. Evidence: finite datasets always know `Len`; streaming sources optionally implement `KnownLength() (remaining, known)` (`SliceSource` does, JSONL/CSV report unknown) surfaced via `SourceLength`. Test: `TestSourceLengthSemantics`.
+- [x] Define deterministic dataset identity/version metadata. Evidence: `DatasetIdentity{Name, Version}` + `IdentifiedDataset` + `DatasetIdentityOf` with per-composition deterministic derivation (child identities, subset/filter index lists, repeat count, transform descriptor when present) and a documented weak type-based fallback for unidentified datasets. Test: `TestDatasetIdentityDerivation` (stability, order sensitivity, described-vs-undescribed transform distinction).
+- [x] Make close, cancellation, and concurrent access behavior explicit. Evidence: every composition type documents and implements the same contract — context checked first, then closed flag (`ErrInvalidState` after close), then bounds; `Close` is idempotent at the composition level, closes children exactly once with joined errors; concurrent `At` is safe iff children are, and composition state is immutable after construction. Tests: close/idempotence and post-close `At` assertions across composition tests.
+- [x] Avoid implicit materialization of an entire remote/streaming dataset. Evidence: composition constructors perform zero sample reads (asserted via counting datasets; filter's one-time scan retains indexes only, interleave retains index/offset tables only); the only materialization paths remain explicit and bounded — `NewSourceDataset(maxSamples)` for streams and loader/cache budgets from T8.2/T8.6.
 
 **Acceptance:** dataset composition preserves order/identity where promised and supports bounded lazy execution.
 
@@ -67,23 +67,23 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 
 ### T8.4 — Collation, padding, and variable-length batches
 
-- [ ] Define tensor-aware collate contracts for numeric, text, image, audio, and multimodal samples.
-- [ ] Add padding/truncation and masks with explicit left/right policy.
-- [ ] Integrate TASK_4 ragged/nested representations where avoiding padding is beneficial.
-- [ ] Add sequence packing/bucketing and length-aware batching.
-- [ ] Preserve sample IDs and original positions through transforms and distributed sharding.
-- [ ] Test mixed lengths, empty sequences, zero-sized inputs, and invalid schema.
+- [x] Define tensor-aware collate contracts for numeric, text, image, audio, and multimodal samples. Evidence: `NumericFieldSpec` + `CollateNumericTensors` produce owned `[batch, maxLen]` tensors with masks/lengths per declared field (Float32/Float64/Int64, strict Go-type acceptance, partial-build cleanup); text remains covered by `InstructionCollate`/`DPOCollate`/`PadEncoding`; image/audio/multimodal samples participate as flattened numeric fields under the same specs until the T8.7 decoders land (boundary stated in `DATA_ENGINE.md`). TensorBatch shapes/dtypes are asserted in `TestCollateNumericTensors*`.
+- [x] Add padding/truncation and masks with explicit left/right policy. Evidence: per-field `PaddingSide` (`PaddingRight` default/`PaddingLeft`) and `MaxLength`+`TruncationPolicy` (end/start/none) in `NumericFieldSpec`, int64 masks reflecting the final layout, and the pre-existing explicit `rightPad` in `PadEncoding`. Tests: right-pad, left-pad with `TruncateStart`, and `TruncateNone` rejection in `TestCollateNumericTensorsLeftPadTruncate`.
+- [x] Integrate TASK_4 ragged/nested representations where avoiding padding is beneficial. Evidence: `CollateRaggedNumeric` builds validated `ragged.Ragged` values (cumulative offsets, concatenated float values, per-field lengths) for Float32/Float64 specs; Int64 is rejected with a pointer to the padded collate because ragged storage is `[]float64` (documented). Test: `TestCollateRaggedNumeric` including empty middle sequences.
+- [x] Add sequence packing/bucketing and length-aware batching. Evidence: `PackNumericTensors` (single-row concatenation with cumulative offsets and per-sample-reset position_ids, hard `maxTotalLength` cap) and `LengthGroupedSampler` (stable length sort over base-sampler positions, complete permutation, `StatefulSampler` encoding of base state + lengths with validate-before-mutate restore). Tests: `TestPackNumericTensors`, `TestLengthGroupedSamplerOrdering`, `TestLengthGroupedSamplerStateRoundTrip`.
+- [x] Preserve sample IDs and original positions through transforms and distributed sharding. Evidence: `SampleIDField`/`WithSampleID`/`SampleID` identity convention (transform chains preserve it by clone semantics, asserted in `TestSampleIdentityPreservation`); every new collate returns the caller's `Indices` unchanged and grouped sampling returns base dataset indexes (permutation asserted in sampler tests); distributed partition identity is already proven by the TASK_7 `DistributedSampler` multi-process tests (disjoint/complete shards) and is not duplicated here.
+- [x] Test mixed lengths, empty sequences, zero-sized inputs, and invalid schema. Evidence: `tensor_collate_test.go` covers mixed lengths and mixed Go slice types per spec, empty sequences inside a batch, an all-empty batch producing `[batch, 0]` tensors, left/right padding with truncation, and an error table (empty samples, index mismatch, duplicate/bad specs, missing field, wrong type, non-integral Int64 pad); sampler tests cover negative/mismatched lengths and out-of-bounds positions.
 
 **Acceptance:** collated batches preserve sample identity and produce tensors that satisfy TASK_4/TASK_6 shape contracts.
 
 ### T8.5 — Sampling and distributed sharding
 
-- [ ] Extend deterministic sampler seed/epoch state and checkpoint restore.
-- [ ] Implement weighted sampling, replacement/no-replacement, bucket sampling, and distributed partitioning as needed.
-- [ ] Define exactly-once/at-least-once semantics for streaming sources.
-- [ ] Make rank/world-size and shard epoch explicit.
-- [ ] Handle uneven shards, final partial batches, and changed world size.
-- [ ] Add cross-process deterministic shard fixtures.
+- [x] Extend deterministic sampler seed/epoch state and checkpoint restore. Evidence: `RandomSampler` gained `Epoch()`/`SetEpoch(epoch)` (permutation of seed+epoch, idempotent, documented non-concurrent with Index) with sampler state format v2 (37 bytes incl. epoch) and backward-compatible v1 decode (epoch 0); `WeightedSampler` carries the same epoch semantics and its own versioned state; `LengthGroupedSampler` inherits both through its opaque base-state embedding. Tests: `TestRandomSamplerEpochSemantics`, `TestRandomSamplerStateV2AndV1Compat`, `TestWeightedSamplerStateAndEpoch`, pre-existing sampler-state suites.
+- [x] Implement weighted sampling, replacement/no-replacement, bucket sampling, and distributed partitioning as needed. Evidence: `WeightedSampler` with `NewWeightedReplacementSampler` (independent draws proportional to weights; zero-weight items never drawn) and `NewWeightedPermutationSampler` (Efraimidis–Spirakis `u^(1/w)` keys, zero-weight items last), both fully validated (finite, non-negative, at least one positive) and state-restorable; bucket/length-aware sampling is `LengthGroupedSampler` (T8.4); distributed partitioning is `DistributedSampler` (contiguous/interleaved, shuffle, DropLast) in `src/distributed` from TASK_7, now fixture-covered below. Tests: `TestWeightedReplacementSamplerDeterministic`, `TestWeightedPermutationSampler`, `TestWeightedSamplerValidation`.
+- [x] Define exactly-once/at-least-once semantics for streaming sources. Evidence: `StreamPosition{Offset, RecordsEmitted}` snapshots (`JSONLSource.StreamPosition`, with `RecordsEmitted=-1` after seek), `SkipSamples` for non-seekable resume, seek-based resume for file-backed JSONL (T8.3), and the contract stated in `source.go`/`DATA_ENGINE.md`: at-least-once by default with duplication bounded by work since the last committed snapshot; exactly-once holds only when the consumer commits output and offset atomically, which the library enables but does not enforce for external sinks. Test: `TestJSONLStreamPositionAndSkip`.
+- [x] Make rank/world-size and shard epoch explicit. Evidence: `DistributedSampler` carries explicit `WorldSize`/`Rank`/`NumData`/`Strategy` fields plus idempotent `SetEpoch` (`effectiveSeed = baseSeed+epoch`, `Epoch()` accessor) and `Verify()`; its v2 state (55 bytes: identity + epoch + baseSeed, v1 39-byte decode compatible) round-trips through checkpoint metadata, and the DDP/checkpoint layer cross-checks engine/sampler/manifest identity (TASK_7 evidence).
+- [x] Handle uneven shards, final partial batches, and changed world size. Evidence: uneven division assigns the remainder to the earliest ranks (sizes differ by at most one) or drops it under `DropLast` — pinned by golden fixtures (7 items over worlds 2/3, both strategies, DropLast case) in `TestDistributedSamplerGoldenFixtures`; per-rank final partial batches follow `Batcher` KeepLast/DropLast and DDP empty-window alignment (TASK_7); changed world size is explicitly not resumable (sampler state carries world/rank identity and checkpoint-manifest validation rejects mismatched resume — restart with the new world), documented in `DATA_ENGINE.md`.
+- [x] Add cross-process deterministic shard fixtures. Evidence: `TestMultiProcessShardFixtureDeterministic` launches 3 real OS worker processes per strategy (contiguous/interleaved, seed 42, shuffle on, epoch 1, 11 items), compares each worker's reported indices to the single-process construction, and asserts disjointness and completeness across processes; golden single-process fixtures lock the exact uneven distributions. All pass locally and under `-race`.
 
 **Acceptance:** a resumed epoch reproduces the same sample order and distributed shards are disjoint/complete according to the declared strategy.
 
@@ -91,7 +91,7 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 
 - [x] Define transform schema, deterministic/random behavior, and versioning. Evidence: `TransformDescriptor{Name, Version, Deterministic}` + `DescribedTransform` interface, `WithDescriptor`/`DescriptorOf` helpers, `TransformChain` descriptor aggregation (composite name, max version, deterministic = AND of members, undescribed member ⇒ undescribed chain), and a built-in descriptor for `RequireFields` (`require-fields` v1). Tests: `TestWithDescriptorValidation`, `TestTransformDescriptors`.
 - [x] Add bounded transform concurrency and cancellation. Evidence: `TransformBatch` with workers in [1,64], order-preserving result slots, input cloning, derived-context first-error cancellation, and panic isolation (panic → `ErrInvalidState` with value preserved, mirroring loader workers). Tests: `TestTransformBatch`, `TestTransformBatchPanicAndCancel`.
-- [x] Add memory/disk cache abstraction with size limits, TTL/invalidation, and integrity metadata. Evidence: `BoundedMemoryCache` (entry + byte budgets via sizer, TTL with injectable clock, LRU eviction, oversize-entry rejection, `Delete` invalidation) and `DiskCache` (one file per entry named by SHA-256(key); header magic+expiry+length+SHA-256(payload); atomic temp+sync+rename writes; integrity verified on `Get` with corrupt entries evicted as misses; TTL persisted in header across restarts; access-order eviction by entries/bytes). Tests: bounded-cache LRU/byte/TTL/close/concurrency suites and disk round-trip/reopen/TTL/corruption/eviction suites.
+- [x] Add memory/disk cache abstraction with size limits, TTL/invalidation, and integrity metadata. Evidence: `BoundedMemoryCache` (entry + byte budgets via sizer, TTL with injectable clock, LRU eviction, oversize-entry rejection, `Delete` invalidation) and `DiskCache` (one file per entry named by SHA-256(key); header magic+expiry+length+SHA-256(payload); atomic temp+sync+rename writes; integrity verified on `Get` with corrupt entries evicted as misses; TTL persisted in header across restarts; access-order eviction by entries/bytes). Tests: bounded-cache LRU/byte/TTL/close/concurrency suites and disk round-trip/reopen/TTL/corruption/eviction suites. Ownership follow-up (2026-12-06): `CloseSampleValues` closes owned `io.Closer` field values exactly once per pointer, and `BoundedMemoryCache` gained opt-in deterministic close-on-evict/replace/Close for `io.Closer` values (`CloseEvictedValues`, default off) — tests in `cache_ownership_test.go`.
 - [x] Cache only data whose identity and transform versions are stable. Evidence: `CachedTransform` refuses undescribed transforms and any transform declaring `Deterministic=false` at construction; its key is SHA-256(descriptor name+version + sample fingerprint), so a version bump or content change cannot hit a stale entry (asserted by call-count tests). Tests: `TestCachedTransform` including the version-bump no-stale case.
 - [x] Add content fingerprints without leaking sensitive dataset values. Evidence: `FingerprintSample` emits only the hex SHA-256 of a canonical typed encoding (sorted field names, length-prefixed keys/values, type tags; supported types enumerated in code and docs); unsupported types error naming the type only. Tests: `TestFingerprintSample` (stability across construction order, sensitivity to value changes, no secret substring in output, unsupported-type rejection).
 - [x] Support preprocessed feature caches for expensive multimodal transforms. Evidence: `CachedTransform` composes with `DiskCache[Sample]` (codec supplied by caller) so expensive deterministic preprocessing is computed once per (descriptor version, content fingerprint) and reused across process restarts within entry/byte/TTL bounds; `TestCachedTransformOnDiskSurvivesReopen` proves the transform runs exactly once across a cache reopen. Boundary: the multimodal decoders themselves are T8.7 scope; this item delivers the cache substrate they will plug into.
@@ -100,33 +100,33 @@ The current main branch already documents Dataset, Sample, Sampler, Batch, Batch
 
 ### T8.7 — Tokenizer and modality integration
 
-- [ ] Integrate tokenizer outputs with stable text, token IDs, attention masks, and sequence lengths.
-- [ ] Add image decode/resize/crop/normalize adapters.
-- [ ] Add audio decode/resample/segment/feature adapters.
-- [ ] Add video frame sampling and timestamp metadata with decode limits.
-- [ ] Support multimodal pairing and alignment metadata.
-- [ ] Keep tokenizer/model support tied to TASK_6 compatibility manifest.
-- [ ] Add fixture datasets small enough for regular CI.
+- [x] Integrate tokenizer outputs with stable text, token IDs, attention masks, and sequence lengths. Evidence: `TokenizedText` + `TokenizeText` (validated equal-length slices, all-true attention mask pre-padding, offsets and special mask carried through) and `ToSample()` field contract (`text`/`token_ids`/`attention_mask`/`special_mask`/`token_offsets`/`sequence_length`). Tests: `TestTokenizeTextStableOutput`.
+- [x] Add image decode/resize/crop/normalize adapters. Evidence: `DecodeImage` (PNG/JPEG/GIF via stdlib, byte cap enforced while reading, pixel/dimension caps after header) and deterministic `PreprocessImage` (center crop, nearest-neighbor resize, grayscale, unit-range scaling) emitting tensor-collate-ready `[]float32` pixels with dimension metadata. Tests: `TestPreprocessImage`, `TestPreprocessImageVariants`, `TestDecodeImageLimits`.
+- [x] Add audio decode/resample/segment/feature adapters. Evidence: hand-parsed WAV PCM decoder (8/16/24/32-bit int + float32, chunk-walking with truncation checks, byte/frame limits, distinct unsupported-format errors), linear-interpolation `ResampleAudio`, hop-based `SegmentAudio` with optional final padding, and deterministic features (`rms`, `peak`, mono `zero_crossing_rate`, absolute start/duration times). Tests: `TestDecodeWAVAndResample`, `TestSegmentAudioAndFeatures`.
+- [x] Add video frame sampling and timestamp metadata with decode limits. Evidence: `LoadFrameSequence` (sorted image files, per-frame decode limits, frame-count cap as error not silent truncation, FPS-derived millisecond timestamps), `SampleFrames` stride sampling preserving timestamps, and `FramesToSamples` with `frame_index`/`timestamp_ms` metadata. Boundary declared: compressed video codecs are not supported (no decoder exists within the allowed dependencies); frame sequences are the supported input. Tests: `TestLoadFrameSequenceAndSampling`.
+- [x] Support multimodal pairing and alignment metadata. Evidence: `PairSample(base, media, modality)` with modality prefixing, `modality` recording, `media_*` alignment passthrough (`timestamp_ms`, `start_time_seconds`, `duration_seconds`, `sample_rate`), and `sample_id` mismatch rejection. Tests: `TestPairSampleMultimodal` plus the end-to-end fixture test.
+- [x] Keep tokenizer/model support tied to TASK_6 compatibility manifest. Evidence: `ValidateTokenizer` checks a tokenizer against explicit `TokenizerRequirements` (vocab equality + required special tokens with in-range IDs), designed to be fed `VocabularySize` from the TASK_6 model configuration/registry without importing `src/transformer` (avoids a layering cycle); the mapping is documented in `DATA_ENGINE.md`. Test: `TestValidateTokenizerAgainstRequirements`.
+- [x] Add fixture datasets small enough for regular CI. Evidence: deterministic generated fixtures under `src/data/testdata/multimodal/` (4×4 PNG 122 B, three 2×2 frame PNGs 84 B each, 0.25 s WAV tone 4,044 B, two-row manifest) exercised end-to-end by `TestMultimodalFixtureDatasetEndToEnd` (manifest → object store → tokenize → image preprocess → pair → numeric tensor collate `[2,48]`, plus WAV decode/segment/feature assertions) within the regular package test time budget.
 
 **Acceptance:** each modality has bounded, deterministic preprocessing fixtures and end-to-end batch examples.
 
 ### T8.8 — Dataset registry, manifests, and security
 
-- [ ] Define versioned dataset manifests with source, split, schema, encoding, shard layout, checksums, and licensing metadata.
-- [ ] Add local dataset catalog and optional Hub/object-store adapters.
-- [ ] Define artifact provenance and trust policy separately from checksums.
-- [ ] Validate paths to prevent traversal and unsafe extraction.
-- [ ] Enforce limits for compressed/uncompressed bytes, dimensions, number of records, and nested payloads.
-- [ ] Record data privacy and retention considerations for logs/cache.
+- [x] Define versioned dataset manifests with source, split, schema, encoding, shard layout, checksums, and licensing metadata. Evidence: `DatasetManifest` (`FormatVersion=1`) in `src/data/manifest.go` dengan `ManifestSource`, `ManifestSplit`, referensi skema (`SchemaName`/`SchemaVersion`), encoding/kompresi, `ManifestShardLayout`, `ManifestChecksum` (SHA-256), dan `ManifestLicense`; `Validate()`/`ReadManifest`/`LoadManifest`/`SaveManifest` memvalidasi struktur, batas ukuran manifest, nama aman, shard/split duplikat, dan referensi shard. Tests: `TestDatasetManifestValidate`, `TestManifestLoadSaveAndReadLimit`.
+- [x] Add local dataset catalog and optional Hub/object-store adapters. Evidence: `LocalDatasetCatalog` (`src/data/manifest_catalog.go`) menyimpan manifest tervalidasi di `<root>/<name>/<version>.manifest.json` dengan `Put`/`ResolveManifest`/`ListManifests` dan path tervalidasi; kontrak adaptor `ManifestResolver`/`DatasetCatalog`; `ObjectStoreManifestResolver` + `ReadManifestFromObjectStore` + `OpenManifestShard` membaca manifest/shard lewat `ObjectStore` yang sudah ada (tanpa SDK cloud/HF Hub network di core). Tests: `TestManifestCatalogAndResolver`, `TestOpenManifestShardAndReadManifestFromObjectStore`.
+- [x] Define artifact provenance and trust policy separately from checksums. Evidence: `ManifestProvenance` (source system/publisher/revision/collectedAt/notes) terpisah dari `ManifestChecksum`; `TrustPolicy.Validate` menegakkan kebijakan eksplisit (require provenance/checksums, allow-list source kind/publisher) dan `AllowUnverified` adalah override eksplisit; `VerifySHA256` memverifikasi integritas byte terpisah dari trust. Tests: `TestTrustPolicy`, `TestVerifySHA256`.
+- [x] Validate paths to prevent traversal and unsafe extraction. Evidence: `ValidateRelativePath`/`SafeJoin` (`src/data/path_safety.go`) menolak path kosong/absolut/volume/backslash/NUL/traversal; `LocalObjectStore` tetap memvalidasi key; manifest shard keys divalidasi; `SafeExtractTarGzip` dan `SafeExtractZip` menolak traversal, symlink/hardlink/tipe entri tak didukung, dan menulis hanya setelah join+limit aman. Tests: `TestValidateRelativePathAndSafeJoin`, `TestSafeExtractTarGzip`, `TestSafeExtractZip`, traversal cases in manifest/object-store tests.
+- [x] Enforce limits for compressed/uncompressed bytes, dimensions, number of records, and nested payloads. Evidence: `DatasetLimits` (compressed/uncompressed/record/record-bytes/field-bytes/nested-depth/image-pixels/image-dimension) divalidasi non-negatif; `LimitedSource`/`CountSourceRecords`/`DatasetLimits.EnforceRecordLimit`/`ValidateRecordLimits` menegakkan batas jumlah record; `ApplyToImageDecode` memetakan batas ke `ImageDecodeOptions`; parser/adaptor existing menegakkan batas runtime (`JSONLSource`/`CSVSource` line/field/depth/node/UTF-8, `NewCompressedReader` max decompressed bytes, `DecodeImage` byte/pixel/dimension, audio/video decode limits). Tests: `TestDatasetLimitsApply`, `TestLimitedSourceAndCount`, plus existing hardening tests (`TestJSONLSourceHardening`, `TestCSVSourceHardening`, image/audio/video limit tests).
+- [x] Record data privacy and retention considerations for logs/cache. Evidence: `PrivacyRetentionPolicy` di manifest mencatat data pribadi/sensitif, retensi, `CacheAllowed`, dan kelas field log (`LogFields`); `FingerprintSample` menyimpan hanya digest SHA-256 (bukan nilai mentah) untuk kunci cache; cache memory/disk memiliki batas entry/byte/TTL/invalidation dan disk cache memverifikasi checksum payload; panduan privasi/retensi dicatat di `docs/public/api/DATA_ENGINE.md`.
 
 **Acceptance:** datasets can be identified, validated, and reused reproducibly; unsafe or unbounded inputs are rejected.
 
 ### T8.9 — Performance and documentation
 
-- [ ] Benchmark records/sec, samples/sec, tokens/sec, wait time, transforms/sec, allocations, cache hit rate, and peak memory.
-- [ ] Profile worker scaling and queue depth.
-- [ ] Add stress tests for large records, slow storage, cancellation, and concurrent consumers.
-- [ ] Update DATA_ENGINE API docs and examples with only tested adapters.
+- [x] Benchmark records/sec, samples/sec, tokens/sec, wait time, transforms/sec, allocations, cache hit rate, and peak memory. Evidence: `src/data/benchmark_t89_test.go` — `BenchmarkJSONLRecordsPerSec` (`records/sec`), `BenchmarkTokenizerTokensPerSec` (`tokens/sec`), `BenchmarkTransformThroughput` (`transforms/sec`), `BenchmarkDataLoaderWorkerScaling` (`samples/sec`), `BenchmarkDataLoaderWaitTime` (`wait-ns/batch`), `BenchmarkBoundedMemoryCacheHitRate` (`cache-hit-rate`); semua juga melaporkan `allocs/op` dan `peak-heap-bytes` (heap proses global yang disampling, bukan profil per-operasi). Benchmark dijalankan lokal (`-benchtime=1x`) dan lulus.
+- [x] Profile worker scaling and queue depth. Evidence: `BenchmarkDataLoaderWorkerScaling` sub-benchmark workers=1/2/4 dengan metrik `queue-depth` dan `samples/sec` pada dataset/batcher yang sama, memberi sinyal pemisahan bottleneck worker/queue dari compute model.
+- [x] Add stress tests for large records, slow storage, cancellation, and concurrent consumers. Evidence: `src/data/stress_t89_test.go` (`TestStressLargeJSONLRecords`, `TestStressSlowStorageCancellation`, `TestStressConcurrentConsumersSeparateLoaders`, `TestStressLargeRecordCSV`) plus stress existing (`TestDataLoaderSlowSourceCancellation`, `TestDataLoaderConcurrentIterators`, pipeline cancel/early-close/resource-bounds/resource-limit tests).
+- [x] Update DATA_ENGINE API docs and examples with only tested adapters. Evidence: `docs/public/api/DATA_ENGINE.md` diperbarui dengan bagian benchmark/stress T8.9 dan kontrak manifest/catalog/security T8.8; bagian “Planned, not yet implemented” tetap menyatakan cloud/HF Hub network backend, Parquet/Arrow, mmap tidak diadopsi/diimplementasikan. Contoh yang ada (`src/data/example_test.go`) tetap hijau dalam `go test ./src/data`.
 
 **Acceptance:** data pipeline bottlenecks can be separated from model compute and all limits are documented.
 
@@ -136,23 +136,23 @@ TASK_8 depends on TASK_4 tensor/ragged contracts and TASK_6 tokenizer/modality s
 
 ## 5. Definition of Done
 
-- [ ] Map-style and streaming dataset paths have stable contracts.
-- [ ] Loaders provide bounded concurrency, memory, and backpressure.
-- [ ] Distributed sampling/sharding is deterministic and resumable.
-- [ ] Every external format has bounded parser tests.
-- [ ] Multimodal collation works for declared modalities.
-- [ ] Benchmarks and examples execute in CI.
+- [x] Map-style and streaming dataset paths have stable contracts. Evidence: `RandomAccessDataset`/`MapDataset`/`StreamingDataset`/`ShardAwareDataset`/`KnownLength`/`SeekableSource`/`StreamPosition` + komposisi lazy (T8.1/T8.3) dengan kontrak close/cancel/bounds/identitas terdokumentasi; tests composition/source/seek/skip/resume lulus.
+- [x] Loaders provide bounded concurrency, memory, and backpressure. Evidence: worker/prefetch clamp, bounded channels + dispatcher in-flight window, `MaxBatchBytes`+`EstimateSampleBytes`, shutdown/cancel/panic isolation, unordered mode (T8.2); loader robustness/pipeline tests lulus termasuk `-race`.
+- [x] Distributed sampling/sharding is deterministic and resumable. Evidence: `RandomSampler`/`WeightedSampler`/`LengthGroupedSampler` epoch+state; `DistributedSampler` (TASK_7) epoch/state v2 + golden uneven-shard fixtures + 3-proses OS fixture; streaming resume at-least-once dengan offset/skip (exactly-once hanya komposisi atomik konsumen, didokumentasikan).
+- [x] Every external format has bounded parser tests. Evidence: JSONL/CSV bounds+UTF-8+malformed+fuzz, gzip expansion/corrupt, WAV PCM bounds/truncation, image decode bytes/pixels/dimensions, manifest JSON size/validation, tar.gz/zip safe extraction limits/traversal/link rejection; test hardening/adapter/path-safety lulus.
+- [x] Multimodal collation works for declared modalities. Evidence: tokenizer integration stabil + numeric/ragged/packed collates (T8.4/T8.7), image/audio/video adapters menghasilkan field/sample yang bisa dipadukan, `PairSample` metadata alignment, dan `TestMultimodalFixtureDatasetEndToEnd` (manifest→object store→tokenize→image preprocess→pair→numeric tensor collate) lulus.
+- [x] Benchmarks and examples execute in CI. Evidence: data benchmarks `src/data/benchmark_t89_test.go` berjalan lokal (`-benchtime=1x`) dan ditambah smoke step `Data benchmark smoke (Linux AMD64)` di `.github/workflows/ci.yml`; example tests paket data berjalan dalam `go test ./...`; CI juga menjalankan cmd examples dan benchmark smoke compute/training existing.
 
 ## 6. Progress
 
-| Area                | Main baseline                | Required gap closure                       |
-| ------------------- | ---------------------------- | ------------------------------------------ |
-| Dataset/Sample      | Implemented contract slice   | Composition, identity, streaming semantics |
-| Samplers/Batcher    | Implemented                  | Epoch state and broader sampling           |
-| DataLoader/prefetch | Implemented bounded contract | Backpressure/early close/stress proof      |
-| JSONL/CSV           | Streaming adapters           | Hardening and schema/format expansion      |
-| Distributed data    | Partial                      | Deterministic sharding/resume              |
-| Multimodal data     | Limited                      | Tokenizer/image/audio/video pipelines      |
-| Cache/registry      | Partial or absent by feature | Bounded reproducible artifacts             |
+| Area                | Status (2026-12-07)          | Evidence / batasan |
+| ------------------- | ---------------------------- | ------------------ |
+| Dataset/Sample      | Implemented                  | Kontrak map/stream/shard-aware, komposisi lazy, identitas deterministik (T8.1). |
+| Samplers/Batcher    | Implemented                  | Sequential/random/weighted/length-grouped/distributed sampler state+epoch; batcher/packing/collate (T8.4/T8.5). |
+| DataLoader/prefetch | Implemented                  | Bounded worker/queue/backpressure, byte budget, panic isolation, cancel/close semantics, stress/race (T8.2/T8.9). |
+| JSONL/CSV           | Implemented (hardened)       | Bounds+UTF-8+schema registry+gzip+object-store+seek/resume JSONL; CSV tidak seekable (T8.3). |
+| Distributed data    | Implemented (declared scope) | Sharding deterministik+resume state; fixture golden + 3-proses OS; multi-host bukan klaim TASK_8. |
+| Multimodal data     | Implemented (declared scope) | Tokenizer+image+audio WAV PCM+video frame-sequence+pairing; codec video terkompresi tidak didukung. |
+| Cache/registry      | Implemented                  | Bounded memory/disk cache, fingerprint, manifest+catalog+trust/path safety/limits/privacy (T8.6/T8.8). |
 
-**Guardrail:** a parser or a DataLoader interface is not evidence of a scalable, multimodal training-data platform.
+**Guardrail:** parser/DataLoader/manifest bukan bukti platform data terdistribusi penuh; klaim tetap dibatasi oleh bukti (mis. no cloud/HF Hub network, no compressed-video codec, no mmap/Parquet/Arrow, resume streaming at-least-once by default).

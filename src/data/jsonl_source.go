@@ -40,6 +40,7 @@ type JSONLSource struct {
 	closed   bool
 	lineNo   int
 	offset   int64
+	emitted  int64
 }
 
 var _ SeekableSource = (*JSONLSource)(nil)
@@ -193,7 +194,11 @@ func (s *JSONLSource) Next(ctx context.Context) (Sample, error) {
 				return Sample{}, fmt.Errorf("%w: jsonl line %d field %q: %w", errs.ErrInvalidArgument, s.lineNo, key, err)
 			}
 		}
-		return NewSample(raw)
+		sample, err := NewSample(raw)
+		if err == nil {
+			s.emitted++
+		}
+		return sample, err
 	}
 }
 
@@ -204,6 +209,17 @@ func (s *JSONLSource) ByteOffset() int64 {
 		return 0
 	}
 	return s.offset
+}
+
+// StreamPosition mengembalikan snapshot posisi baca saat ini untuk resume
+// at-least-once: Offset untuk SeekableSource.Seek, RecordsEmitted untuk
+// SkipSamples pada sumber non-seekable. Setelah Seek, RecordsEmitted
+// bernilai -1 (tidak diketahui dari posisi seek saja).
+func (s *JSONLSource) StreamPosition() StreamPosition {
+	if s == nil {
+		return StreamPosition{}
+	}
+	return StreamPosition{Offset: s.offset, RecordsEmitted: s.emitted}
 }
 
 // Seek memindahkan pembacaan ke offset byte tertentu. Hanya sumber berbasis
@@ -232,6 +248,7 @@ func (s *JSONLSource) Seek(ctx context.Context, offset int64) error {
 	s.reader.Reset(s.seekFile)
 	s.offset = offset
 	s.lineNo = 0
+	s.emitted = -1
 	return nil
 }
 
