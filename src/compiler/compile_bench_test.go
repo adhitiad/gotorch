@@ -33,9 +33,12 @@ func benchPeakHeapBytes(b *testing.B) (sample func(), report func()) {
 	return sample, report
 }
 
-// benchGraph builds a small linear graph: a + b -> c, c * d -> e, e -> relu(f).
-// It returns the graph plus the placeholder values for execution input.
-func benchGraph() (*Graph, *Value, *Value, *Value, *Value) {
+// benchGraphRaw builds a small linear graph without committing inferred
+// outputs: a + b -> c, c * d -> e, e -> relu(f). It returns the graph plus
+// the placeholder values for execution input. Pass benchmarks that mutate
+// the graph clone this template per iteration (timer stopped) so every
+// timed iteration runs the pass on the same starting state.
+func benchGraphRaw() (*Graph, *Value, *Value, *Value, *Value) {
 	g := NewGraph("bench-graph")
 	in1, _ := g.AddValue(dtype.Float32, []int64{4, 4})
 	in2, _ := g.AddValue(dtype.Float32, []int64{4, 4})
@@ -45,10 +48,28 @@ func benchGraph() (*Graph, *Value, *Value, *Value, *Value) {
 	nRelu, _ := g.AddNode(OpRelu, nMul.Outputs[0])
 	nOut, _ := g.AddNode(OpOutput, nRelu.Outputs[0])
 	_ = nOut
+	return g, in1, in2, in3, nRelu.Outputs[0]
+}
+
+// benchGraph builds benchGraphRaw and commits inferred outputs.
+func benchGraph() (*Graph, *Value, *Value, *Value, *Value) {
+	g, in1, in2, in3, out := benchGraphRaw()
 	if err := AssignInferredOutputs(g); err != nil {
 		panic(err)
 	}
-	return g, in1, in2, in3, nRelu.Outputs[0]
+	return g, in1, in2, in3, out
+}
+
+// benchCloneGraph clones a benchmark fixture graph; callers keep the clone
+// outside the timed region (StopTimer/StartTimer) when the measured pass
+// mutates its input graph.
+func benchCloneGraph(b *testing.B, g *Graph) *Graph {
+	b.Helper()
+	clone, err := g.Clone()
+	if err != nil {
+		b.Fatalf("Clone: %v", err)
+	}
+	return clone
 }
 
 // BenchmarkNewExecutionPlan measures the cost of building an ExecutionPlan
@@ -85,14 +106,19 @@ func BenchmarkInferGraph(b *testing.B) {
 }
 
 // BenchmarkAssignInferredOutputs measures the cost of assigning inferred
-// dtype/shape back onto graph values.
+// dtype/shape back onto graph values. Each iteration assigns a fresh raw
+// clone (timer stopped during cloning) so the commit always starts from
+// the uninferred state a real caller would have.
 func BenchmarkAssignInferredOutputs(b *testing.B) {
-	g, _, _, _, _ := benchGraph()
+	g, _, _, _, _ := benchGraphRaw()
 	b.ReportAllocs()
 	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := AssignInferredOutputs(g); err != nil {
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		if err := AssignInferredOutputs(g2); err != nil {
 			b.Fatalf("AssignInferredOutputs: %v", err)
 		}
 		samplePeak()
@@ -100,14 +126,18 @@ func BenchmarkAssignInferredOutputs(b *testing.B) {
 	reportPeak()
 }
 
-// BenchmarkConstantFold measures the cost of constant folding only.
+// BenchmarkConstantFold measures the cost of constant folding only. The
+// pass mutates its graph, so each timed iteration folds a fresh clone.
 func BenchmarkConstantFold(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
 	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := ConstantFold(g); err != nil {
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		if err := ConstantFold(g2); err != nil {
 			b.Fatalf("ConstantFold: %v", err)
 		}
 		samplePeak()
@@ -116,13 +146,17 @@ func BenchmarkConstantFold(b *testing.B) {
 }
 
 // BenchmarkEliminateDeadCode measures the cost of dead-code elimination only.
+// The pass mutates its graph, so each timed iteration runs on a fresh clone.
 func BenchmarkEliminateDeadCode(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
 	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := EliminateDeadCode(g); err != nil {
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		if err := EliminateDeadCode(g2); err != nil {
 			b.Fatalf("EliminateDeadCode: %v", err)
 		}
 		samplePeak()
@@ -130,14 +164,18 @@ func BenchmarkEliminateDeadCode(b *testing.B) {
 	reportPeak()
 }
 
-// BenchmarkFuseGraph measures the cost of operation fusion only.
+// BenchmarkFuseGraph measures the cost of operation fusion only. The pass
+// mutates its graph, so each timed iteration fuses a fresh clone.
 func BenchmarkFuseGraph(b *testing.B) {
 	g, _, _, _, _ := benchGraph()
 	b.ReportAllocs()
 	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := FuseGraph(g)
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		_, err := FuseGraph(g2)
 		if err != nil {
 			b.Fatalf("FuseGraph: %v", err)
 		}
@@ -148,28 +186,34 @@ func BenchmarkFuseGraph(b *testing.B) {
 
 // BenchmarkFullCompilePipeline measures the cost of running the complete
 // compile pipeline (infer, assign, fold, DCE, fuse, plan) as one unit.
+// Each timed iteration starts from a fresh raw clone (timer stopped during
+// cloning) because the passes mutate the graph: measuring repeated passes
+// on one graph would mostly measure already-transformed no-ops.
 func BenchmarkFullCompilePipeline(b *testing.B) {
-	g, _, _, _, _ := benchGraph()
+	g, _, _, _, _ := benchGraphRaw()
 	b.ReportAllocs()
 	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := InferGraph(g); err != nil {
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		if _, err := InferGraph(g2); err != nil {
 			b.Fatalf("InferGraph: %v", err)
 		}
-		if err := AssignInferredOutputs(g); err != nil {
+		if err := AssignInferredOutputs(g2); err != nil {
 			b.Fatalf("AssignInferredOutputs: %v", err)
 		}
-		if err := ConstantFold(g); err != nil {
+		if err := ConstantFold(g2); err != nil {
 			b.Fatalf("ConstantFold: %v", err)
 		}
-		if err := EliminateDeadCode(g); err != nil {
+		if err := EliminateDeadCode(g2); err != nil {
 			b.Fatalf("EliminateDeadCode: %v", err)
 		}
-		if _, err := FuseGraph(g); err != nil {
+		if _, err := FuseGraph(g2); err != nil {
 			b.Fatalf("FuseGraph: %v", err)
 		}
-		if _, err := NewExecutionPlan(g, nil, 4); err != nil {
+		if _, err := NewExecutionPlan(g2, nil, 4); err != nil {
 			b.Fatalf("NewExecutionPlan: %v", err)
 		}
 		samplePeak()
@@ -371,8 +415,10 @@ func runEager(ctx context.Context, g *Graph, inputs map[ValueID]any) error {
 // 3.F: Eager vs compiled vs optimized execution benchmarks
 // ---------------------------------------------------------------------------
 
-// BenchmarkEagerExecution measures eager (reference) execution: node-by-node
-// without building an ExecutionPlan.
+// BenchmarkEagerExecution measures eager (reference) dispatch overhead:
+// node-by-node traversal with the fake benchExecutor and nil inputs. It
+// isolates engine/traversal cost only; real compute execution is measured
+// by the Fused/Unfused and Session corpus benchmarks.
 func BenchmarkEagerExecution(b *testing.B) {
 	g := benchElementwiseGraph(b, 64)
 	inputs := make(map[ValueID]any)
@@ -393,8 +439,9 @@ func BenchmarkEagerExecution(b *testing.B) {
 	reportPeak()
 }
 
-// BenchmarkCompiledExecution measures compiled execution: build plan once,
-// execute many times (compile cost amortized).
+// BenchmarkCompiledExecution measures compiled dispatch overhead: build
+// plan once, execute many times (compile cost amortized) with the fake
+// benchExecutor. Real compute is covered by the Fused/Unfused benchmarks.
 func BenchmarkCompiledExecution(b *testing.B) {
 	g := benchElementwiseGraph(b, 64)
 	plan, err := NewExecutionPlan(g, nil, 4)
@@ -420,8 +467,10 @@ func BenchmarkCompiledExecution(b *testing.B) {
 	reportPeak()
 }
 
-// BenchmarkOptimizedExecution measures optimized execution: fusion + CSE
-// applied before planning, then execute many times.
+// BenchmarkOptimizedExecution measures optimized dispatch overhead:
+// fusion + CSE applied before planning, then execute many times with the
+// fake benchExecutor. Real fused-vs-unfused compute is measured by the
+// Fused/Unfused execution benchmarks below.
 func BenchmarkOptimizedExecution(b *testing.B) {
 	g := benchElementwiseGraph(b, 64)
 	if _, err := FuseGraph(g); err != nil {
@@ -513,21 +562,36 @@ func BenchmarkFirstRunVsSteadyState(b *testing.B) {
 // Fusion benefit and overhead: small vs large graphs
 // ---------------------------------------------------------------------------
 
-// BenchmarkFusionBenefitSmall measures node count reduction from fusion on a
-// small graph (4 nodes).
+// BenchmarkFusionBenefitSmall measures fusion cost and node-count
+// reduction on a small graph (4 nodes). Each timed iteration fuses a fresh
+// clone; nodes-fused is measured once on a probe clone before timing.
 func BenchmarkFusionBenefitSmall(b *testing.B) {
 	g := benchElementwiseGraph(b, 16)
-	before := g.Len()
-	if _, err := FuseGraph(g); err != nil {
+	probe := benchCloneGraph(b, g)
+	before := probe.Len()
+	if _, err := FuseGraph(probe); err != nil {
 		b.Fatalf("FuseGraph: %v", err)
 	}
-	after := g.Len()
-	b.ReportMetric(float64(before-after), "nodes-fused")
-	_ = after
+	nodesFused := float64(before - probe.Len())
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		if _, err := FuseGraph(g2); err != nil {
+			b.Fatalf("FuseGraph: %v", err)
+		}
+		samplePeak()
+	}
+	b.ReportMetric(nodesFused, "nodes-fused")
+	reportPeak()
 }
 
-// BenchmarkFusionBenefitLarge measures node count reduction from fusion on a
-// large graph (many chained elementwise ops).
+// BenchmarkFusionBenefitLarge measures fusion cost and node-count
+// reduction on a large graph (50 chained adds). Each timed iteration
+// fuses a fresh clone; nodes-fused is measured once on a probe clone.
 func BenchmarkFusionBenefitLarge(b *testing.B) {
 	size := 16
 	g := NewGraph("bench-fuse-large")
@@ -545,27 +609,40 @@ func BenchmarkFusionBenefitLarge(b *testing.B) {
 	if err := AssignInferredOutputs(g); err != nil {
 		b.Fatalf("AssignInferredOutputs: %v", err)
 	}
-	before := g.Len()
-	if _, err := FuseGraph(g); err != nil {
+	probe := benchCloneGraph(b, g)
+	before := probe.Len()
+	if _, err := FuseGraph(probe); err != nil {
 		b.Fatalf("FuseGraph: %v", err)
 	}
-	after := g.Len()
-	b.ReportMetric(float64(before-after), "nodes-fused")
-	_ = after
+	nodesFused := float64(before - probe.Len())
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
+		if _, err := FuseGraph(g2); err != nil {
+			b.Fatalf("FuseGraph: %v", err)
+		}
+		samplePeak()
+	}
+	b.ReportMetric(nodesFused, "nodes-fused")
+	reportPeak()
 }
 
 // BenchmarkFusionOverhead measures the cost of running fusion itself (not
-// execution benefit).
+// execution benefit). The clone is fixture setup and stays outside the
+// timed region, so the number is fusion-only, not clone+fusion.
 func BenchmarkFusionOverhead(b *testing.B) {
 	g := benchElementwiseGraph(b, 64)
 	b.ReportAllocs()
 	samplePeak, reportPeak := benchPeakHeapBytes(b)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		g2, err := g.Clone()
-		if err != nil {
-			b.Fatalf("Clone: %v", err)
-		}
+		b.StopTimer()
+		g2 := benchCloneGraph(b, g)
+		b.StartTimer()
 		if _, err := FuseGraph(g2); err != nil {
 			b.Fatalf("FuseGraph: %v", err)
 		}
@@ -578,28 +655,32 @@ func BenchmarkFusionOverhead(b *testing.B) {
 // Peak memory and allocations for graphs with branch and reuse
 // ---------------------------------------------------------------------------
 
-// BenchmarkMemoryBranchAndReuse measures memory plan peak bytes for a graph
-// with branching and tensor reuse.
+// BenchmarkMemoryBranchAndReuse measures memory-plan creation cost and
+// the resulting peak/total bytes for a graph with branching and tensor
+// reuse. (An earlier version of this benchmark timed only the
+// PeakBytes/AllocatorID getters; it now times NewMemoryPlan itself and
+// reports the plan statistics after the loop, since ResetTimer clears
+// metrics registered before it.)
 func BenchmarkMemoryBranchAndReuse(b *testing.B) {
 	g := benchBranchGraph(b, 128)
 	plan, err := NewExecutionPlan(g, nil, 4)
 	if err != nil {
 		b.Fatalf("NewExecutionPlan: %v", err)
 	}
-	mp, err := NewMemoryPlan(g, plan)
-	if err != nil {
-		b.Fatalf("NewMemoryPlan: %v", err)
+	b.ReportAllocs()
+	samplePeak, reportPeak := benchPeakHeapBytes(b)
+	b.ResetTimer()
+	var mp *MemoryPlan
+	for i := 0; i < b.N; i++ {
+		mp, err = NewMemoryPlan(g, plan)
+		if err != nil {
+			b.Fatalf("NewMemoryPlan: %v", err)
+		}
+		samplePeak()
 	}
 	b.ReportMetric(float64(mp.PeakBytes()), "peak-bytes")
 	b.ReportMetric(float64(mp.MaxAllocators()), "max-allocators")
 	b.ReportMetric(float64(mp.TotalBytes()), "total-bytes")
-	samplePeak, reportPeak := benchPeakHeapBytes(b)
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = mp.AllocatorID
-		_ = mp.PeakBytes()
-		samplePeak()
-	}
 	reportPeak()
 }
 

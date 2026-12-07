@@ -106,6 +106,7 @@ func BenchmarkRaggedPaddedVsDense(b *testing.B) {
 	}
 	b.Run("ragged_padded", func(b *testing.B) {
 		b.ReportAllocs()
+		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			_, _, _, err := r.Padded(0)
 			if err != nil {
@@ -115,6 +116,7 @@ func BenchmarkRaggedPaddedVsDense(b *testing.B) {
 	})
 	b.Run("lengths_mask", func(b *testing.B) {
 		b.ReportAllocs()
+		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			_, _, _, err := r.Mask()
 			if err != nil {

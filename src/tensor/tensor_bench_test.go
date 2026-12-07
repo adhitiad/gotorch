@@ -1,6 +1,7 @@
 package tensor
 
 import (
+	"fmt"
 	"runtime"
 	"testing"
 
@@ -82,6 +83,90 @@ func BenchmarkTensorIndexing(b *testing.B) {
 		samplePeak()
 	}
 	reportPeak()
+}
+
+// BenchmarkTensorContiguousConversion mengukur konversi layout
+// sumber contiguous dan view transposed menjadi tensor row-major baru
+// lewat Contiguous (selalu menyalin; kepemilikan eksplisit). Nilai sumber
+// adalah pola flat float32(i) sehingga nilai logis setiap elemen hasil
+// dapat diverifikasi dari rumus sebelum timer berjalan: semua elemen
+// untuk 128x128, sampel berjarak tetap untuk 512x512.
+func BenchmarkTensorContiguousConversion(b *testing.B) {
+	for _, tc := range []struct {
+		layout string
+		n      int64
+	}{
+		{"contiguous", 128},
+		{"transposed", 128},
+		{"contiguous", 512},
+		{"transposed", 512},
+	} {
+		b.Run(fmt.Sprintf("%s/float32/shape=%dx%d", tc.layout, tc.n, tc.n), func(b *testing.B) {
+			values := make([]float32, tc.n*tc.n)
+			for i := range values {
+				values[i] = float32(i)
+			}
+			source, err := From(values, tc.n, tc.n)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer source.Close()
+			input := source
+			if tc.layout == "transposed" {
+				input, err = source.Transpose()
+				if err != nil {
+					b.Fatal(err)
+				}
+				defer input.Close()
+			}
+			expected := func(r, c int64) float32 {
+				if tc.layout == "transposed" {
+					return float32(c*tc.n + r)
+				}
+				return float32(r*tc.n + c)
+			}
+			verify := func(converted *Tensor) {
+				step := int64(1)
+				if tc.n > 128 {
+					step = 13
+				}
+				for r := int64(0); r < tc.n; r += step {
+					for c := int64(0); c < tc.n; c += step {
+						got, err := At[float32](converted, r, c)
+						if err != nil {
+							b.Fatal(err)
+						}
+						if got != expected(r, c) {
+							b.Fatalf("converted[%d,%d] = %g, want %g", r, c, got, expected(r, c))
+						}
+					}
+				}
+			}
+			converted, err := input.Contiguous()
+			if err != nil {
+				b.Fatal(err)
+			}
+			verify(converted)
+			if err := converted.Close(); err != nil {
+				b.Fatal(err)
+			}
+			b.SetBytes(tc.n * tc.n * 4)
+			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				out, err := input.Contiguous()
+				if err != nil {
+					b.Fatal(err)
+				}
+				if err := out.Close(); err != nil {
+					b.Fatal(err)
+				}
+				samplePeak()
+			}
+			reportPeak()
+		})
+	}
 }
 
 func BenchmarkTensorCopy(b *testing.B) {

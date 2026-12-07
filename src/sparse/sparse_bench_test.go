@@ -33,6 +33,7 @@ func BenchmarkCSRMatMulDenseVsDense(b *testing.B) {
 
 	b.Run("sparse_csr", func(b *testing.B) {
 		b.ReportAllocs()
+		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			res, _, err := csr.MatMulDense(B, cols, n)
 			if err != nil {
@@ -43,6 +44,7 @@ func BenchmarkCSRMatMulDenseVsDense(b *testing.B) {
 	})
 	b.Run("dense", func(b *testing.B) {
 		b.ReportAllocs()
+		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			out := make([]float64, rows*n)
 			for r := int64(0); r < rows; r++ {

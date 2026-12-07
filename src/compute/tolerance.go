@@ -23,7 +23,7 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			eps = 1.0 / 128
 		}
 		switch operation {
-		case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter:
+		case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter, OpTranspose, OpReshape:
 			return Tolerance{Abs: 0, Rel: 0}, true
 		case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU, OpAbs, OpMax, OpMin, OpGt, OpLt, OpEq:
 			return Tolerance{Abs: 4 * eps, Rel: 8 * eps}, true
@@ -61,7 +61,7 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			return Tolerance{Abs: 5e-5, Rel: 5e-5}, true
 		}
 		return Tolerance{Abs: 1e-10, Rel: 1e-9}, true
-	case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter:
+	case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter, OpTranspose, OpReshape:
 		return Tolerance{Abs: 0, Rel: 0}, true
 	default:
 		return Tolerance{}, false
