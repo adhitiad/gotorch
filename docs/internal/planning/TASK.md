@@ -79,18 +79,18 @@ The folders shown for future phases are **planned locations**, not a requirement
 
 ### Placement rules
 
-| Code or asset | Location | Rule |
-| --- | --- | --- |
-| Reusable Go libraries and framework packages | `src/<package>/` | All framework implementation packages go here |
-| Go package tests | Beside the package in `src/<package>/*_test.go` | Keep unit tests close to implementation |
-| Executable CLI/server/worker | `cmd/<name>/main.go` | `package main` is allowed here |
-| Application composition root, app-specific adapters and wiring | `app/<name>/` | Keep app-specific code out of reusable framework packages |
-| Root public package facade | `gotorch.go` | The current root facade stays to preserve `github.com/adhitiad/gotorch` imports; do not place framework internals here |
-| Root facade tests | `gotorch_test.go` | Test only the root public facade |
-| Go fixtures used only by tests | `src/<package>/testdata/` | Use Go's standard testdata convention |
-| Go code generation templates/tools | `src/` for reusable generator libraries; `cmd/` for executable generators | Generated output must have a clear owner and regeneration command |
-| Docs, YAML, TOML, JSON, Makefile, workflows | Their existing root/docs/config directories | These are not Go source and do not belong in `src/` |
-| Web/UI assets and frontend apps, if ever added | `app/` or a dedicated frontend workspace | Do not mix frontend code into core Go packages |
+| Code or asset                                                  | Location                                                                  | Rule                                                                                                                   |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Reusable Go libraries and framework packages                   | `src/<package>/`                                                          | All framework implementation packages go here                                                                          |
+| Go package tests                                               | Beside the package in `src/<package>/*_test.go`                           | Keep unit tests close to implementation                                                                                |
+| Executable CLI/server/worker                                   | `cmd/<name>/main.go`                                                      | `package main` is allowed here                                                                                         |
+| Application composition root, app-specific adapters and wiring | `app/<name>/`                                                             | Keep app-specific code out of reusable framework packages                                                              |
+| Root public package facade                                     | `gotorch.go`                                                              | The current root facade stays to preserve `github.com/adhitiad/gotorch` imports; do not place framework internals here |
+| Root facade tests                                              | `gotorch_test.go`                                                         | Test only the root public facade                                                                                       |
+| Go fixtures used only by tests                                 | `src/<package>/testdata/`                                                 | Use Go's standard testdata convention                                                                                  |
+| Go code generation templates/tools                             | `src/` for reusable generator libraries; `cmd/` for executable generators | Generated output must have a clear owner and regeneration command                                                      |
+| Docs, YAML, TOML, JSON, Makefile, workflows                    | Their existing root/docs/config directories                               | These are not Go source and do not belong in `src/`                                                                    |
+| Web/UI assets and frontend apps, if ever added                 | `app/` or a dedicated frontend workspace                                  | Do not mix frontend code into core Go packages                                                                         |
 
 **Import rule:** packages in `src/` import each other using paths such as `github.com/adhitiad/gotorch/src/dtype`, `github.com/adhitiad/gotorch/src/tensor`, and `github.com/adhitiad/gotorch/src/storage`.
 
@@ -107,37 +107,37 @@ The folders shown for future phases are **planned locations**, not a requirement
 
 ## 3. Phase map and dependency order
 
-| Phase | Name | Main result | Depends on |
-| --- | --- | --- | --- |
-| P0 | Foundation | Stable module conventions, contracts, error model, CI and repository rules | — |
-| P1 | Tensor Engine | Owned tensor values, storage, views, shape and indexing operations | P0 |
-| P2 | Automatic Differentiation | Forward/reverse AD and gradient lifecycle | P1 |
-| P3 | CPU Compute | Pure Go reference kernels, safe dispatch, SIMD and optional BLAS | P1 |
-| P4 | Scheduler & Memory | Bounded parallel execution and explicit memory reuse/lifetime | P1, P3 |
-| P5 | Neural Networks, Transformers & PEFT | Modules, transformer architectures, optimizers and native adapters | P2, P3, P4 |
-| P6 | Data & Tokenizer Engine | Dataset, tokenizers, samplers, batching, DataLoader and transforms | P0, P4 |
-| P7 | Compiler & Graph Optimization | Typed graph IR, validation, optimization and execution plans | P1, P3, P4 |
-| P8 | Training & Inference Runtime | Generation, SFT, DPO/RL trainers, evaluation, checkpoint and resume | P5, P6, P7 |
-| P9 | Quantization & QLoRA | Mixed precision, INT8/INT4, NF4/FP4 and quantized execution | P3, P5, P8 |
-| P10 | Distributed & Accelerated Runtime | Launcher, data parallelism, sharding, collectives and recovery | P8; identity contracts start in P0 |
-| P11 | Model Interoperability | Hugging Face configs/weights, ONNX, Safetensors and native model format | P1, P5, P8 |
-| P12 | Ecosystem & Tooling | CLI, profiler, registry, extension APIs, examples and tutorials | P8–P11 |
-| P13 | Production Readiness | Security, stability, performance, release engineering and supportability | P0–P12 |
-| P14 | Accelerator Backend Contract | Optional device/capability contract, placement, fallback and parity policy | P0–P13 |
-| P15 | Optional GPU Backend | Opt-in GPU discovery, transfer, kernels and runtime dispatch | P14, P3, P4, P7, P8 |
-| P16 | Optional TPU/NPU Adapters | Vendor-neutral adapter extensions for TPU and NPU runtimes | P14, P3, P7 |
-| P17 | 1.0.0 Accelerator Integration | Public matrix, hardware-free CI, parity evidence and release notes | P13–P16 |
-| P18 | Go-Native Model Runtime & Quantized Loading | Bounded GGUF/ONNX readers, model assembly and executable quantized CPU subset | P5, P6, P8, P9, P11, P13 |
-| P19 | Off-Heap Memory & Model Residency | Correct mapped storage lifecycle, bounded mapped regions, model residency and memory budgets | P1, P4, P8, P18 |
-| P20 | Agent Workflow & RAG Engine | Typed workflows, scoped tools, durable state, ingestion, embeddings and retrieval | P6, P8, P18, P19 |
-| P21 | Distributed Inference Gateway | Local-first serving API, worker directory, routing, streaming and multi-node controls | P10, P18, P19, P20 |
-| P22 | AI Runtime Integration & Qualification | End-to-end model, memory, RAG and gateway verification with production evidence | P18–P21, P12, P13 |
-| P23 | Model Registry & Artifact Supply Chain | Immutable model revisions, manifests, integrity, provenance, compatibility resolution and retention | P18, P22, P12, P13 |
-| P24 | Advanced Inference Scheduling & Optimization | Fair admission, continuous batching, chunked prefill, KV-cache blocks and bounded adaptive scheduling | P18, P19, P21, P22 |
-| P25 | Runtime Observability & Operational Reliability | Bounded metrics, traces, redacted logs, diagnostics, profiling and SLO evidence | P12, P13, P18–P22 |
-| P26 | Multi-Tenant Governance & Resource Accounting | Trusted identity, policy enforcement, quotas, usage metering, isolation and audit | P13, P20, P21, P23, P25 |
-| P27 | Worker Fleet Lifecycle & Deployment Orchestration | Secure enrollment, desired-state reconciliation, rollout, drain, rollback and recovery | P10, P13, P21, P23, P25, P26 |
-| P28 | Polyglot Interoperability & Optional Backend Adapters | Versioned language-neutral artifacts and protocols; optional Python tooling and Rust compute adapters; Pure Go fallback | P11, P18, P19, P21, P23, P24, P27 |
+| Phase | Name                                                  | Main result                                                                                                             | Depends on                         |
+| ----- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| P0    | Foundation                                            | Stable module conventions, contracts, error model, CI and repository rules                                              | —                                  |
+| P1    | Tensor Engine                                         | Owned tensor values, storage, views, shape and indexing operations                                                      | P0                                 |
+| P2    | Automatic Differentiation                             | Forward/reverse AD and gradient lifecycle                                                                               | P1                                 |
+| P3    | CPU Compute                                           | Pure Go reference kernels, safe dispatch, SIMD and optional BLAS                                                        | P1                                 |
+| P4    | Scheduler & Memory                                    | Bounded parallel execution and explicit memory reuse/lifetime                                                           | P1, P3                             |
+| P5    | Neural Networks, Transformers & PEFT                  | Modules, transformer architectures, optimizers and native adapters                                                      | P2, P3, P4                         |
+| P6    | Data & Tokenizer Engine                               | Dataset, tokenizers, samplers, batching, DataLoader and transforms                                                      | P0, P4                             |
+| P7    | Compiler & Graph Optimization                         | Typed graph IR, validation, optimization and execution plans                                                            | P1, P3, P4                         |
+| P8    | Training & Inference Runtime                          | Generation, SFT, DPO/RL trainers, evaluation, checkpoint and resume                                                     | P5, P6, P7                         |
+| P9    | Quantization & QLoRA                                  | Mixed precision, INT8/INT4, NF4/FP4 and quantized execution                                                             | P3, P5, P8                         |
+| P10   | Distributed & Accelerated Runtime                     | Launcher, data parallelism, sharding, collectives and recovery                                                          | P8; identity contracts start in P0 |
+| P11   | Model Interoperability                                | Hugging Face configs/weights, ONNX, Safetensors and native model format                                                 | P1, P5, P8                         |
+| P12   | Ecosystem & Tooling                                   | CLI, profiler, registry, extension APIs, examples and tutorials                                                         | P8–P11                             |
+| P13   | Production Readiness                                  | Security, stability, performance, release engineering and supportability                                                | P0–P12                             |
+| P14   | Accelerator Backend Contract                          | Optional device/capability contract, placement, fallback and parity policy                                              | P0–P13                             |
+| P15   | Optional GPU Backend                                  | Opt-in GPU discovery, transfer, kernels and runtime dispatch                                                            | P14, P3, P4, P7, P8                |
+| P16   | Optional TPU/NPU Adapters                             | Vendor-neutral adapter extensions for TPU and NPU runtimes                                                              | P14, P3, P7                        |
+| P17   | 1.0.0 Accelerator Integration                         | Public matrix, hardware-free CI, parity evidence and release notes                                                      | P13–P16                            |
+| P18   | Go-Native Model Runtime & Quantized Loading           | Bounded GGUF/ONNX readers, model assembly and executable quantized CPU subset                                           | P5, P6, P8, P9, P11, P13           |
+| P19   | Off-Heap Memory & Model Residency                     | Correct mapped storage lifecycle, bounded mapped regions, model residency and memory budgets                            | P1, P4, P8, P18                    |
+| P20   | Agent Workflow & RAG Engine                           | Typed workflows, scoped tools, durable state, ingestion, embeddings and retrieval                                       | P6, P8, P18, P19                   |
+| P21   | Distributed Inference Gateway                         | Local-first serving API, worker directory, routing, streaming and multi-node controls                                   | P10, P18, P19, P20                 |
+| P22   | AI Runtime Integration & Qualification                | End-to-end model, memory, RAG and gateway verification with production evidence                                         | P18–P21, P12, P13                  |
+| P23   | Model Registry & Artifact Supply Chain                | Immutable model revisions, manifests, integrity, provenance, compatibility resolution and retention                     | P18, P22, P12, P13                 |
+| P24   | Advanced Inference Scheduling & Optimization          | Fair admission, continuous batching, chunked prefill, KV-cache blocks and bounded adaptive scheduling                   | P18, P19, P21, P22                 |
+| P25   | Runtime Observability & Operational Reliability       | Bounded metrics, traces, redacted logs, diagnostics, profiling and SLO evidence                                         | P12, P13, P18–P22                  |
+| P26   | Multi-Tenant Governance & Resource Accounting         | Trusted identity, policy enforcement, quotas, usage metering, isolation and audit                                       | P13, P20, P21, P23, P25            |
+| P27   | Worker Fleet Lifecycle & Deployment Orchestration     | Secure enrollment, desired-state reconciliation, rollout, drain, rollback and recovery                                  | P10, P13, P21, P23, P25, P26       |
+| P28   | Polyglot Interoperability & Optional Backend Adapters | Versioned language-neutral artifacts and protocols; optional Python tooling and Rust compute adapters; Pure Go fallback | P11, P18, P19, P21, P23, P24, P27  |
 
 **Dependency rule:** Do not implement a phase by bypassing an unfinished dependency. A narrow prototype may be proposed as an experiment, but it must be labelled experimental and must not silently become a public contract.
 
@@ -147,13 +147,13 @@ GoTorch targets first-party Go implementations of workflows commonly associated 
 
 **Hard language constraint:** GoTorch-owned model architecture, tokenizers, file parsers, kernels, optimizers, trainers and runtime orchestration must be implemented in Go. The supported CPU path must not require Python, Python subprocesses, CGo, Rust, C or C++ components. Pure Go scalar kernels are the reference path; optional SIMD implementations must have a tested scalar fallback. Do not add Python bindings or shell-outs as a hidden implementation shortcut. P28 allows only external Python authoring/training/export workflows and optional isolated Rust compute adapters; neither changes the Go-only core requirement or the Pure Go reference path.
 
-| Capability | Native Go deliverables | Phase ownership |
-| --- | --- | --- |
-| Transformers | Config/model registry; embeddings; positional encoding and RoPE; LayerNorm/RMSNorm; MHA/GQA/MQA; attention masks; FFN/SwiGLU; encoder/decoder blocks; tokenizer support; KV cache; generation/sampling; supported Hugging Face config and weight loading | P5, P6, P8, P11 |
-| PEFT | Freeze/select parameters; adapter injection; LoRA first; adapter checkpointing and merge/unmerge; later IA3 and prompt/prefix tuning; QLoRA integration | P5, P8, P9, P11 |
-| bitsandbytes-equivalent | Blockwise INT8; NF4/FP4 4-bit weight quantization; quantization scales and double quantization; quantized matmul; 8-bit optimizer states; numerical error/accuracy controls | P3, P5, P9 |
-| TRL-style training | Instruction/preference datasets; SFT; reward-model training; DPO; PPO/RLHF as an advanced follow-on; evaluation and deterministic recipes | P6, P8 |
-| Accelerate-style runtime | Runtime/device abstraction; gradient accumulation/checkpointing; mixed precision; worker launcher/topology; CPU-first data parallelism; sharded state and distributed checkpoint/recovery | P4, P8, P9, P10 |
+| Capability               | Native Go deliverables                                                                                                                                                                                                                                   | Phase ownership |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Transformers             | Config/model registry; embeddings; positional encoding and RoPE; LayerNorm/RMSNorm; MHA/GQA/MQA; attention masks; FFN/SwiGLU; encoder/decoder blocks; tokenizer support; KV cache; generation/sampling; supported Hugging Face config and weight loading | P5, P6, P8, P11 |
+| PEFT                     | Freeze/select parameters; adapter injection; LoRA first; adapter checkpointing and merge/unmerge; later IA3 and prompt/prefix tuning; QLoRA integration                                                                                                  | P5, P8, P9, P11 |
+| bitsandbytes-equivalent  | Blockwise INT8; NF4/FP4 4-bit weight quantization; quantization scales and double quantization; quantized matmul; 8-bit optimizer states; numerical error/accuracy controls                                                                              | P3, P5, P9      |
+| TRL-style training       | Instruction/preference datasets; SFT; reward-model training; DPO; PPO/RLHF as an advanced follow-on; evaluation and deterministic recipes                                                                                                                | P6, P8          |
+| Accelerate-style runtime | Runtime/device abstraction; gradient accumulation/checkpointing; mixed precision; worker launcher/topology; CPU-first data parallelism; sharded state and distributed checkpoint/recovery                                                                | P4, P8, P9, P10 |
 
 **Supported scope must be explicit.** Each model claim lists architecture/config, tokenizer, weight format, dtype, inference path and tested platform. Each training claim lists objective, optimizer, data schema, checkpoint state and numerical acceptance criteria. No blanket “full compatibility” claim is allowed from one passing example.
 
@@ -561,8 +561,8 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 - [ ] P18-001 Define model artifact, descriptor, manifest, loaded-model and session lifecycle contracts.
 - [ ] P18-002 Define explicit format, architecture, tokenizer, tensor-type, quantizer, operator and platform compatibility registries.
-- [ ] P18-003 Implement bounded GGUF metadata/tensor parsing with version, alignment, offset, count and integrity validation.
-- [ ] P18-004 Implement a separate GGML block-quantization registry and Pure Go reference decoders/kernels for a declared initial subset.
+- [x] P18-003 Implement bounded GGUF metadata/tensor parsing with version, alignment, offset, count and integrity validation.
+- [x] P18-004 Implement a separate GGML block-quantization registry and Pure Go reference decoders/kernels for a declared initial subset.
 - [ ] P18-005 Assemble at least one declared architecture and bind its tokenizer, named weights and generation metadata.
 - [ ] P18-006 Extend ONNX from graph parsing into a closed executable quantized operator subset, starting with tested QDQ semantics.
 - [ ] P18-007 Integrate loaded models with inference sessions, prefill/decode, KV cache, cancellation and streaming.
@@ -570,6 +570,8 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [ ] P18-009 Publish per-model and per-quantization compatibility manifests and update known limitations only after verification.
 
 **Exit gates:** at least one GGUF model and one quantized ONNX model execute end-to-end for the declared subset; unsupported architectures, operators and tensor types fail explicitly. No external model runtime is a required dependency.
+
+**Evidence (P18-003/P18-004):** Pure Go bounded GGUF reader (versions 2..3, typed metadata, duplicate/overlap/alignment/count validation, split and unregistered-type rejection, on-demand `io.ReaderAt` tensor access) in `src/interop/gguf.go`, plus the separate GGML registry and reference decoders/dot path for `F32`, `F16`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q8_0`, `Q8_1` in `src/interop/ggml.go`, with byte-level golden, corruption, fuzz-seed, and benchmark coverage in `src/interop/gguf_test.go`. Architecture assembly and model execution for GGUF remain open (P18-005/P18-007); GPTQ/AWQ/EXL2 Pure Go dequantization is planned in TASK_14 T14.8 and is not claimed.
 
 ### P19 — Off-Heap Memory & Model Residency
 
@@ -816,29 +818,29 @@ A task is done only when all applicable conditions are true:
 
 The P0–P28 phase IDs above remain the canonical implementation checklist. TASK_4–TASK_24 are detailed engineering workstreams; they do not replace or renumber P-phase task IDs. Each workstream must map implementation changes back to the relevant P-phase items and keep the status/evidence consistent.
 
-| Workstream | Scope | Detailed document | Status |
-|---|---|---|---|
-| TASK_4 | Advanced Tensor & Numerical Computing | [TASK_4.md](TASK_4.md) | Planning complete; implementation gaps remain |
-| TASK_5 | Advanced Compiler & Kernel Engineering | [TASK_5.md](TASK_5.md) | Planning complete; implementation gaps remain |
-| TASK_6 | Transformer, LLM & Multimodal Engine | [TASK_6.md](TASK_6.md) | Planning complete; implementation gaps remain |
-| TASK_7 | Advanced Training & Distributed Learning | [TASK_7.md](TASK_7.md) | Planning complete; production distributed gaps remain |
-| TASK_8 | Data Engine & Dataset Infrastructure | [TASK_8.md](TASK_8.md) | Planning complete; implementation gaps remain |
-| TASK_9 | Production Inference & Deployment | [TASK_9.md](TASK_9.md) | Planning complete; deployment gaps remain |
-| TASK_10 | Developer Ecosystem & Model Hub | [TASK_10.md](TASK_10.md) | Planning complete; ecosystem gaps remain |
-| TASK_11 | PyTorch Compatibility & Migration | [TASK_11.md](TASK_11.md) | Planning complete; compatibility gaps remain |
-| TASK_12 | Competitive Benchmark & Performance Validation | [TASK_12.md](TASK_12.md) | Planning complete; comparative evidence remains |
-| TASK_13 | Production Hardening, Governance & Release | [TASK_13.md](TASK_13.md) | Planning complete; ongoing hardening remains |
-| TASK_14 | Go-Native Model Runtime & Quantized Artifact Loading | [TASK_14.md](TASK_14.md) | Planning added; implementation not started |
-| TASK_15 | Off-Heap Memory, Mapped Storage & Model Residency | [TASK_15.md](TASK_15.md) | Planning added; implementation not started |
-| TASK_16 | Agent Workflow & Retrieval-Augmented Generation | [TASK_16.md](TASK_16.md) | Planning added; implementation not started |
-| TASK_17 | Distributed Inference Gateway & Serving Control Plane | [TASK_17.md](TASK_17.md) | Planning added; implementation not started |
-| TASK_18 | AI Runtime Integration, Evaluation & Production Qualification | [TASK_18.md](TASK_18.md) | Planning added; implementation not started |
-| TASK_19 | Model Registry & Artifact Supply Chain | [TASK_19.md](TASK_19.md) | Planning added; implementation not started |
-| TASK_20 | Advanced Inference Scheduling & Optimization | [TASK_20.md](TASK_20.md) | Planning added; implementation not started |
-| TASK_21 | Runtime Observability & Operational Reliability | [TASK_21.md](TASK_21.md) | Planning added; implementation not started |
-| TASK_22 | Multi-Tenant Governance & Resource Accounting | [TASK_22.md](TASK_22.md) | Planning added; implementation not started |
-| TASK_23 | Worker Fleet Lifecycle & Deployment Orchestration | [TASK_23.md](TASK_23.md) | Planning added; implementation not started |
-| TASK_24 | Polyglot Interoperability & Optional Backend Adapter Contracts | [TASK_24.md](TASK_24.md) | Planning added; implementation not started |
+| Workstream | Scope                                                          | Detailed document        | Status                                                                                                                                                     |
+| ---------- | -------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK_4     | Advanced Tensor & Numerical Computing                          | [TASK_4.md](TASK_4.md)   | Planning complete; implementation gaps remain                                                                                                              |
+| TASK_5     | Advanced Compiler & Kernel Engineering                         | [TASK_5.md](TASK_5.md)   | Planning complete; implementation gaps remain                                                                                                              |
+| TASK_6     | Transformer, LLM & Multimodal Engine                           | [TASK_6.md](TASK_6.md)   | Planning complete; implementation gaps remain                                                                                                              |
+| TASK_7     | Advanced Training & Distributed Learning                       | [TASK_7.md](TASK_7.md)   | Planning complete; production distributed gaps remain                                                                                                      |
+| TASK_8     | Data Engine & Dataset Infrastructure                           | [TASK_8.md](TASK_8.md)   | Planning complete; implementation gaps remain                                                                                                              |
+| TASK_9     | Production Inference & Deployment                              | [TASK_9.md](TASK_9.md)   | Planning complete; deployment gaps remain                                                                                                                  |
+| TASK_10    | Developer Ecosystem & Model Hub                                | [TASK_10.md](TASK_10.md) | Planning complete; ecosystem gaps remain                                                                                                                   |
+| TASK_11    | PyTorch Compatibility & Migration                              | [TASK_11.md](TASK_11.md) | Implementation complete for T11.0–T11.7 scope; expansion beyond declared subsets requires new pinned fixtures                                              |
+| TASK_12    | Competitive Benchmark & Performance Validation                 | [TASK_12.md](TASK_12.md) | Complete: T12.0–T12.7 done (audit/protocol, microbenchmarks, compiler/execution, training, inference, external comparison, regression policy, reporting); scheduled baselines continue per T12.6 policy |
+| TASK_13    | Production Hardening, Governance & Release                     | [TASK_13.md](TASK_13.md) | Planning complete; ongoing hardening remains                                                                                                               |
+| TASK_14    | Go-Native Model Runtime & Quantized Artifact Loading           | [TASK_14.md](TASK_14.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_15    | Off-Heap Memory, Mapped Storage & Model Residency              | [TASK_15.md](TASK_15.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_16    | Agent Workflow & Retrieval-Augmented Generation                | [TASK_16.md](TASK_16.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_17    | Distributed Inference Gateway & Serving Control Plane          | [TASK_17.md](TASK_17.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_18    | AI Runtime Integration, Evaluation & Production Qualification  | [TASK_18.md](TASK_18.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_19    | Model Registry & Artifact Supply Chain                         | [TASK_19.md](TASK_19.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_20    | Advanced Inference Scheduling & Optimization                   | [TASK_20.md](TASK_20.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_21    | Runtime Observability & Operational Reliability                | [TASK_21.md](TASK_21.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_22    | Multi-Tenant Governance & Resource Accounting                  | [TASK_22.md](TASK_22.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_23    | Worker Fleet Lifecycle & Deployment Orchestration              | [TASK_23.md](TASK_23.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_24    | Polyglot Interoperability & Optional Backend Adapter Contracts | [TASK_24.md](TASK_24.md) | Planning added; implementation not started                                                                                                                 |
 
 ### Workstream dependency order
 
@@ -870,15 +872,15 @@ These workstreams may proceed in parallel only when their dependency contracts a
 
 ## 8. Sources of truth
 
-| Concern | Canonical location |
-|---|---|
-| Repository-wide instructions and branch authorization | `AGENTS.md` |
-| P0–P28 phase IDs, dependencies, checklists and exit gates | `docs/internal/planning/TASK.md` (this file) |
-| Cross-subsystem implementation readiness and release gaps | `docs/internal/planning/TASK_2.md` |
-| Advanced subsystem workstreams | `docs/internal/planning/TASK_4.md` through `TASK_24.md` |
-| Public architecture and contracts | `docs/public/guides/ARCHITECTURE.md`, `CORE_CONTRACTS.md`, API references |
-| Public support limitations and compatibility | `docs/public/guides/KNOWN_LIMITATIONS.md`, `API_STABILITY.md`, subsystem matrices |
-| Release verification and support policy | `docs/public/guides/RELEASE_ENGINEERING.md`, `SUPPORT_POLICY.md` |
-| CI and native platform verification | `.github/workflows/` |
+| Concern                                                   | Canonical location                                                                |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Repository-wide instructions and branch authorization     | `AGENTS.md`                                                                       |
+| P0–P28 phase IDs, dependencies, checklists and exit gates | `docs/internal/planning/TASK.md` (this file)                                      |
+| Cross-subsystem implementation readiness and release gaps | `docs/internal/planning/TASK_2.md`                                                |
+| Advanced subsystem workstreams                            | `docs/internal/planning/TASK_4.md` through `TASK_24.md`                           |
+| Public architecture and contracts                         | `docs/public/guides/ARCHITECTURE.md`, `CORE_CONTRACTS.md`, API references         |
+| Public support limitations and compatibility              | `docs/public/guides/KNOWN_LIMITATIONS.md`, `API_STABILITY.md`, subsystem matrices |
+| Release verification and support policy                   | `docs/public/guides/RELEASE_ENGINEERING.md`, `SUPPORT_POLICY.md`                  |
+| CI and native platform verification                       | `.github/workflows/`                                                              |
 
 If another document conflicts with this checklist, update that document or record an ADR. Do not maintain competing task status tables.
