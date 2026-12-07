@@ -1,0 +1,174 @@
+﻿{
+    "schema":  "gotorch-performance-report/1",
+    "generated_utc":  "2026-12-07T06:35:14.7060623Z",
+    "sources":  {
+                    "go_reference":  {
+                                         "source":  "tools\\pytorch-benchmark\\inputs\\go-reference-results.json",
+                                         "collected_utc":  "2026-12-07T05:31:32.9688060Z",
+                                         "git_head":  "7bff2dc90160a1db5d8f1ddb88a0cb423eaaab39",
+                                         "git_dirty":  true
+                                     },
+                    "go_simd":  {
+                                    "source":  "tools\\pytorch-benchmark\\inputs\\go-simd-results.json",
+                                    "collected_utc":  "2026-12-07T06:29:59.0725058Z",
+                                    "git_head":  "7bff2dc90160a1db5d8f1ddb88a0cb423eaaab39",
+                                    "git_dirty":  true
+                                },
+                    "pytorch":  {
+                                    "source":  "tools\\pytorch-benchmark\\results.json",
+                                    "collected_utc":  "2026-12-07T06:28:28.984029+00:00",
+                                    "environment":  {
+                                                        "python":  "3.14.5",
+                                                        "torch":  "2.12.0+cpu",
+                                                        "os":  "Windows-11-10.0.28000-SP0",
+                                                        "machine":  "AMD64",
+                                                        "logical_cpus":  12,
+                                                        "threads":  1,
+                                                        "interop_threads":  6,
+                                                        "cuda_available":  false
+                                                    }
+                                }
+                },
+    "claim_labels":  {
+                         "measured":  "Median ns/op of recorded samples on the recorded host and configuration; ratios are quotients of those medians, not guarantees.",
+                         "unsupported":  "Configurations marked unsupported or failed in the support matrix and per-workload status fields have no measured value and must not be interpolated.",
+                         "projections":  "None. This report contains no projections or estimates."
+                     },
+    "support_matrix":  [
+                           {
+                               "area":  "elementwise binary/unary (contiguous)",
+                               "purego":  "measured",
+                               "simd":  "measured (staged)",
+                               "openblas":  "unsupported",
+                               "pytorch":  "measured eager; compile failed (host compiler probe)"
+                           },
+                           {
+                               "area":  "reductions",
+                               "purego":  "measured",
+                               "simd":  "backend exists, no benchmark series",
+                               "openblas":  "unsupported",
+                               "pytorch":  "measured eager; compile failed (host compiler probe)"
+                           },
+                           {
+                               "area":  "matmul",
+                               "purego":  "measured",
+                               "simd":  "measured (staged)",
+                               "openblas":  "measured in CI job only (not paired here)",
+                               "pytorch":  "measured eager + compile"
+                           },
+                           {
+                               "area":  "mlp forward",
+                               "purego":  "measured",
+                               "simd":  "unsupported in benchmark series",
+                               "openblas":  "unsupported",
+                               "pytorch":  "measured eager; compile failed (host compiler probe)"
+                           },
+                           {
+                               "area":  "decoder forward",
+                               "purego":  "measured (audit series, not collector)",
+                               "simd":  "unsupported",
+                               "openblas":  "unsupported",
+                               "pytorch":  "measured eager (shape-equivalent-approximate); compile failed"
+                           },
+                           {
+                               "area":  "gpu execution",
+                               "purego":  "n/a",
+                               "simd":  "n/a",
+                               "openblas":  "n/a",
+                               "pytorch":  "not measured (no CUDA device on reference host)"
+                           }
+                       ],
+    "comparative_rows":  [
+                             {
+                                 "workload":  "elementwise-add-n65536",
+                                 "equivalence":  "exact",
+                                 "go_purego_ns_per_op":  2026126,
+                                 "go_simd_ns_per_op":  483626,
+                                 "pytorch_eager_ns_per_op":  11304.068680204347,
+                                 "pytorch_compile_ns_per_op":  null,
+                                 "pytorch_compile_time_s":  null,
+                                 "pytorch_compile_status":  "failed",
+                                 "ratio_go_purego_over_pytorch_eager":  179.2,
+                                 "ratio_go_simd_over_pytorch_eager":  42.8,
+                                 "note":  ""
+                             },
+                             {
+                                 "workload":  "elementwise-relu-n65536",
+                                 "equivalence":  "exact",
+                                 "go_purego_ns_per_op":  null,
+                                 "go_simd_ns_per_op":  null,
+                                 "pytorch_eager_ns_per_op":  8229.060841324439,
+                                 "pytorch_compile_ns_per_op":  null,
+                                 "pytorch_compile_time_s":  null,
+                                 "pytorch_compile_status":  "failed",
+                                 "ratio_go_purego_over_pytorch_eager":  null,
+                                 "ratio_go_simd_over_pytorch_eager":  null,
+                                 "note":  ""
+                             },
+                             {
+                                 "workload":  "reduction-sum-n1048576",
+                                 "equivalence":  "exact",
+                                 "go_purego_ns_per_op":  null,
+                                 "go_simd_ns_per_op":  null,
+                                 "pytorch_eager_ns_per_op":  104841.0910904956,
+                                 "pytorch_compile_ns_per_op":  null,
+                                 "pytorch_compile_time_s":  null,
+                                 "pytorch_compile_status":  "failed",
+                                 "ratio_go_purego_over_pytorch_eager":  null,
+                                 "ratio_go_simd_over_pytorch_eager":  null,
+                                 "note":  "Go reduction benchmark is reference-only; no SIMD series exists."
+                             },
+                             {
+                                 "workload":  "matmul-n64",
+                                 "equivalence":  "exact",
+                                 "go_purego_ns_per_op":  371183,
+                                 "go_simd_ns_per_op":  null,
+                                 "pytorch_eager_ns_per_op":  9197.5016320672512,
+                                 "pytorch_compile_ns_per_op":  35522.216441227443,
+                                 "pytorch_compile_time_s":  0.2175771000001987,
+                                 "pytorch_compile_status":  "ok",
+                                 "ratio_go_purego_over_pytorch_eager":  40.4,
+                                 "ratio_go_simd_over_pytorch_eager":  null,
+                                 "note":  "Comparative SIMD series starts at n=32; no SIMD n=64 series exists."
+                             },
+                             {
+                                 "workload":  "matmul-n256",
+                                 "equivalence":  "exact",
+                                 "go_purego_ns_per_op":  null,
+                                 "go_simd_ns_per_op":  null,
+                                 "pytorch_eager_ns_per_op":  337718.04123794852,
+                                 "pytorch_compile_ns_per_op":  394539.65516722365,
+                                 "pytorch_compile_time_s":  0.1091110999986995,
+                                 "pytorch_compile_status":  "ok",
+                                 "ratio_go_purego_over_pytorch_eager":  null,
+                                 "ratio_go_simd_over_pytorch_eager":  null,
+                                 "note":  "Like-for-like optimized Go pairing is the OpenBLAS path (not in collector artifacts)."
+                             },
+                             {
+                                 "workload":  "mlp-forward-batch1",
+                                 "equivalence":  "exact",
+                                 "go_purego_ns_per_op":  70050,
+                                 "go_simd_ns_per_op":  null,
+                                 "pytorch_eager_ns_per_op":  28388.242820840162,
+                                 "pytorch_compile_ns_per_op":  null,
+                                 "pytorch_compile_time_s":  null,
+                                 "pytorch_compile_status":  "failed",
+                                 "ratio_go_purego_over_pytorch_eager":  2.5,
+                                 "ratio_go_simd_over_pytorch_eager":  null,
+                                 "note":  "Go model-level benchmark drives the reference backend explicitly."
+                             },
+                             {
+                                 "workload":  "decoder-forward-seq64",
+                                 "equivalence":  "shape-equivalent-approximate",
+                                 "go_purego_ns_per_op":  null,
+                                 "go_simd_ns_per_op":  null,
+                                 "pytorch_eager_ns_per_op":  7116168.9654751355,
+                                 "pytorch_compile_ns_per_op":  null,
+                                 "pytorch_compile_time_s":  null,
+                                 "pytorch_compile_status":  "failed",
+                                 "ratio_go_purego_over_pytorch_eager":  null,
+                                 "ratio_go_simd_over_pytorch_eager":  null,
+                                 "note":  "Transformer package is not in the collector series; see the inference audit for Go-side numbers."
+                             }
+                         ]
+}

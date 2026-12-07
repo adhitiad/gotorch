@@ -1,0 +1,270 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-07T06:28:28.984029+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.12.0+cpu",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 12,
+    "threads": 1,
+    "interop_threads": 6,
+    "cuda_available": false
+  },
+  "config": {
+    "modes": [
+      "eager",
+      "compile"
+    ],
+    "workloads": [
+      "elementwise-add-n65536",
+      "elementwise-relu-n65536",
+      "reduction-sum-n1048576",
+      "matmul-n64",
+      "matmul-n256",
+      "mlp-forward-batch1",
+      "decoder-forward-seq64"
+    ],
+    "threads": 1,
+    "samples": 5,
+    "target_seconds_per_sample": 0.2
+  },
+  "results": [
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 17647,
+      "samples_ns_per_op": [
+        11304.068680204347,
+        11337.592792003323,
+        11953.884512862165,
+        11282.382274580414,
+        11276.012919962403
+      ],
+      "median_ns_per_op": 11304.068680204347,
+      "cv_percent": 2.2958343627483946,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: CalledProcessError: Command '['g++', '/help']' returned non-zero exit status 1.\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 22797,
+      "samples_ns_per_op": [
+        8442.080098291852,
+        8194.736149508333,
+        8228.692371855732,
+        8229.060841324439,
+        8253.199982408973
+      ],
+      "median_ns_per_op": 8229.060841324439,
+      "cv_percent": 1.0671604129207304,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: CalledProcessError: Command '['g++', '/help']' returned non-zero exit status 1.\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1998,
+      "samples_ns_per_op": [
+        155417.46746806952,
+        104841.09109049561,
+        103126.27627526481,
+        105498.94894855886,
+        99308.2582596714
+      ],
+      "median_ns_per_op": 104841.09109049561,
+      "cv_percent": 18.479631831174665,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: CalledProcessError: Command '['g++', '/help']' returned non-zero exit status 1.\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 22975,
+      "samples_ns_per_op": [
+        8699.934711663096,
+        9346.389553993049,
+        9790.789988981327,
+        9197.501632067251,
+        8692.195865067717
+      ],
+      "median_ns_per_op": 9197.501632067251,
+      "cv_percent": 4.544001248513148,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "compile",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.2175771000001987,
+      "reps_per_sample": 5766,
+      "samples_ns_per_op": [
+        43937.3916060204,
+        39629.39646188275,
+        34650.017342947234,
+        34301.66493282402,
+        35522.21644122744
+      ],
+      "median_ns_per_op": 35522.21644122744,
+      "cv_percent": 9.818819487215602,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 582,
+      "samples_ns_per_op": [
+        338234.3642617743,
+        337718.0412379485,
+        337366.83848992875,
+        337782.47422444884,
+        337400.34364340897
+      ],
+      "median_ns_per_op": 337718.0412379485,
+      "cv_percent": 0.09302729775016669,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "compile",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.1091110999986995,
+      "reps_per_sample": 522,
+      "samples_ns_per_op": [
+        394539.65516722365,
+        393803.6398474623,
+        397804.02298727015,
+        413815.13410077477,
+        384470.4980838984
+      ],
+      "median_ns_per_op": 394539.65516722365,
+      "cv_percent": 2.4077502858684245,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 7034,
+      "samples_ns_per_op": [
+        28255.67244796293,
+        28388.242820840158,
+        28718.62382688995,
+        28324.06880848157,
+        29038.740404000924
+      ],
+      "median_ns_per_op": 28388.242820840158,
+      "cv_percent": 1.0285654047775188,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: CalledProcessError: Command '['g++', '/help']' returned non-zero exit status 1.\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    },
+    {
+      "workload": "decoder-forward-seq64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 29,
+      "samples_ns_per_op": [
+        7061031.034466176,
+        7116168.9654751355,
+        7494275.86197271,
+        7650775.862140139,
+        6967413.793157401
+      ],
+      "median_ns_per_op": 7116168.9654751355,
+      "cv_percent": 3.663257450197884,
+      "equivalence": "shape-equivalent-approximate",
+      "go_equivalent": "BenchmarkDecoderOnlyPrefill/Seq64 (benchModel dims)"
+    },
+    {
+      "workload": "decoder-forward-seq64",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: CalledProcessError: Command '['g++', '/help']' returned non-zero exit status 1.\n\nSet TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "shape-equivalent-approximate",
+      "go_equivalent": "BenchmarkDecoderOnlyPrefill/Seq64 (benchModel dims)"
+    }
+  ]
+}
