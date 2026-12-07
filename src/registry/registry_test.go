@@ -150,6 +150,54 @@ func TestReadWriteFileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestWriteFileOverwriteAtomicAndFailurePreservesExisting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, registry.DefaultFileName)
+	reg := registry.NewRegistry()
+	if err := reg.Add(validEntry()); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.WriteFile(path, reg, registry.DefaultLimits()); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Overwrite existing file succeeds via temp+rename and leaves no temp files.
+	if err := registry.WriteFile(path, reg, registry.DefaultLimits()); err != nil {
+		t.Fatalf("overwrite: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != registry.DefaultFileName {
+		t.Fatalf("directory after overwrite = %v, want only %s", entries, registry.DefaultFileName)
+	}
+	// A failing write (encoded size over a tiny limit) leaves the existing
+	// registry byte-for-byte intact and creates no temp file.
+	tiny := registry.DefaultLimits()
+	tiny.FileMaxBytes = 1
+	if err := registry.WriteFile(path, reg, tiny); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("oversized WriteFile error = %v; want ErrInvalidArgument", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Fatalf("existing registry changed after failed write:\n got %s\nwant %s", after, before)
+	}
+	entries, err = os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("directory after failed write = %v, want exactly 1 entry", entries)
+	}
+}
+
 func TestNilRegistry(t *testing.T) {
 	var reg *registry.Registry
 	if err := reg.Add(validEntry()); !errors.Is(err, errs.ErrInvalidArgument) {

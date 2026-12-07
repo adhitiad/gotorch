@@ -78,6 +78,8 @@ func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
 		return nil, err
 	}
 	if cfg.Auth == nil {
+		// Hanya tercapai pada jalur lokal opt-in (AllowInsecure): jalur aman
+		// sudah ditolak validateTransportSecurity bila Auth kosong/noop.
 		cfg.Auth = NoopAuthenticator{}
 	}
 	if err := cfg.Limits.Validate(); err != nil {
@@ -290,13 +292,29 @@ func validateTransportSecurity(cfg TCPTransportConfig) error {
 	if cfg.TLS.ClientAuth != tls.RequireAndVerifyClientCert {
 		return fmt.Errorf("%w: secure transport requires tls.RequireAndVerifyClientCert", errs.ErrInvalidArgument)
 	}
+	if cfg.TLS.MinVersion != 0 && cfg.TLS.MinVersion < tls.VersionTLS12 {
+		return fmt.Errorf("%w: secure transport requires TLS 1.2 or newer", errs.ErrInvalidArgument)
+	}
 	if cfg.TLS.CertFile == "" || cfg.TLS.KeyFile == "" {
 		return fmt.Errorf("%w: secure transport requires a certificate and key", errs.ErrInvalidArgument)
 	}
 	if cfg.TLS.CAFile == "" {
 		return fmt.Errorf("%w: secure transport requires a CA file for peer verification", errs.ErrInvalidArgument)
 	}
+	if isNoopAuthenticator(cfg.Auth) {
+		return fmt.Errorf("%w: secure transport requires an explicit Authenticator; NoopAuthenticator accepts all peers and is for local testing only", errs.ErrInvalidArgument)
+	}
 	return nil
+}
+
+// isNoopAuthenticator melaporkan apakah authenticator kosong atau accept-all.
+func isNoopAuthenticator(auth Authenticator) bool {
+	switch auth.(type) {
+	case nil, NoopAuthenticator, *NoopAuthenticator:
+		return true
+	default:
+		return false
+	}
 }
 
 func normalizeTransportRetry(policy RetryPolicy) (RetryPolicy, error) {

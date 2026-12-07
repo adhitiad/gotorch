@@ -288,10 +288,16 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	}
 	metadataCount := int(binary.LittleEndian.Uint32(body[offset:]))
 	offset += 4
-	if int64(metadataCount) > int64(len(body)-offset) {
+	// Setiap entri metadata minimal dua string ter-length-prefix (8 byte),
+	// jadi count yang melebihi sisa byte/8 tidak mungkin valid.
+	if int64(metadataCount) > int64(len(body)-offset)/8 {
 		return errs.ErrInvalidSerialization
 	}
-	metadata := make(map[string]string, metadataCount)
+	metadataHint := metadataCount
+	if metadataHint > 1024 {
+		metadataHint = 1024
+	}
+	metadata := make(map[string]string, metadataHint)
 	for index := 0; index < metadataCount; index++ {
 		name, next, err := decodeString(body, offset)
 		if err != nil {

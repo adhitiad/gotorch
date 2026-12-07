@@ -127,7 +127,7 @@ func runBundleWorkflow(out io.Writer) error {
 		return err
 	}
 	defer resp.Body.Close()
-	payload, _ := io.ReadAll(resp.Body)
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var decoded map[string]any
 	_ = json.Unmarshal(payload, &decoded)
 	_, hasOutput := decoded["output"]

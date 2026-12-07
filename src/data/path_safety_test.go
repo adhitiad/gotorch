@@ -17,7 +17,7 @@ func TestValidateRelativePathAndSafeJoin(t *testing.T) {
 			t.Fatalf("valid %q: %v", v, err)
 		}
 	}
-	invalid := []string{"", "../x", "a/../../x", "/abs", "\\x", "a\\b", "C:/x", ".", ".."}
+	invalid := []string{"", "../x", "a/../../x", "/abs", "\\x", "a\\b", "C:/x", "C:x", "c:/x", "C:", "//server/share", "a/b:c.txt", ".", ".."}
 	for _, v := range invalid {
 		if err := ValidateRelativePath(v); err == nil {
 			t.Fatalf("expected invalid for %q", v)

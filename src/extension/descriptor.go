@@ -138,9 +138,14 @@ func validateMetadata(metadata map[string]string) error {
 		if len(value) > MaxMetadataValueBytes {
 			return fmtInvalidArgument("metadata value for %q exceeds %d bytes", key, MaxMetadataValueBytes)
 		}
-		switch strings.ToLower(key) {
-		case "token", "secret", "password", "credential", "api_key", "private_key":
-			return fmtInvalidArgument("metadata key %q must not carry credentials", key)
+		// Denylist substring (bukan exact-match) agar kunci seperti
+		// "auth_token" atau "db_password" ikut tertolak, konsisten dengan
+		// validasi metadata src/registry.
+		lk := strings.ToLower(key)
+		for _, bad := range []string{"token", "secret", "password", "credential", "api_key", "private_key"} {
+			if strings.Contains(lk, bad) {
+				return fmtInvalidArgument("metadata key %q must not carry credentials", key)
+			}
 		}
 	}
 	return nil

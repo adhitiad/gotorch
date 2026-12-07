@@ -225,6 +225,9 @@ func (r *Ragged) UnmarshalBinary(data []byte) error {
 	if err := binary.Read(rd, binary.LittleEndian, &nInner); err != nil {
 		return err
 	}
+	if uint64(nInner) > uint64(rd.Len())/8 {
+		return fmt.Errorf("%w: ragged inner dims %d exceeds payload", errs.ErrInvalidSerialization, nInner)
+	}
 	inner := make([]int64, nInner)
 	for i := range inner {
 		if err := binary.Read(rd, binary.LittleEndian, &inner[i]); err != nil {
@@ -233,6 +236,9 @@ func (r *Ragged) UnmarshalBinary(data []byte) error {
 	}
 	if err := binary.Read(rd, binary.LittleEndian, &nOff); err != nil {
 		return err
+	}
+	if uint64(nOff) > uint64(rd.Len())/8 {
+		return fmt.Errorf("%w: ragged offsets %d exceeds payload", errs.ErrInvalidSerialization, nOff)
 	}
 	offs := make([]int64, nOff)
 	for i := range offs {
@@ -244,6 +250,9 @@ func (r *Ragged) UnmarshalBinary(data []byte) error {
 	if err := binary.Read(rd, binary.LittleEndian, &nVal); err != nil {
 		return err
 	}
+	if nVal > uint64(rd.Len())/8 {
+		return fmt.Errorf("%w: ragged values %d exceeds payload", errs.ErrInvalidSerialization, nVal)
+	}
 	vals := make([]float64, nVal)
 	for i := range vals {
 		var bits uint64
@@ -251,6 +260,9 @@ func (r *Ragged) UnmarshalBinary(data []byte) error {
 			return err
 		}
 		vals[i] = math.Float64frombits(bits)
+	}
+	if rd.Len() != 0 {
+		return fmt.Errorf("%w: ragged payload has %d trailing bytes", errs.ErrInvalidSerialization, rd.Len())
 	}
 	out := Ragged{DType: dtype.DType(dt), InnerDims: inner, Offsets: offs, Values: vals}
 	if err := out.Validate(); err != nil {

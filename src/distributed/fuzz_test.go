@@ -100,3 +100,58 @@ func TestMessageValidateRejectsUnsupportedVersion(t *testing.T) {
 		t.Fatalf("expected ErrInvalidDistributedID, got %v", err)
 	}
 }
+
+func FuzzDistributedSamplerState(f *testing.F) {
+	sampler, err := NewDistributedSampler(2, 0, 10, ShardInterleaved, 42, true, false)
+	if err != nil {
+		f.Fatalf("NewDistributedSampler: %v", err)
+	}
+	seed, err := sampler.MarshalState()
+	if err != nil {
+		f.Fatalf("MarshalState: %v", err)
+	}
+	f.Add(seed)
+	f.Add([]byte(nil))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 4096 {
+			return
+		}
+		receiver, err := NewDistributedSampler(2, 0, 10, ShardInterleaved, 1, true, false)
+		if err != nil {
+			t.Fatalf("NewDistributedSampler: %v", err)
+		}
+		if err := receiver.UnmarshalState(data); err != nil {
+			return
+		}
+		if _, err := receiver.MarshalState(); err != nil {
+			t.Fatalf("re-marshal distributed sampler state: %v", err)
+		}
+	})
+}
+
+func FuzzCollectiveAssembler(f *testing.F) {
+	engine := &NetworkCollectiveEngine{
+		cfg: NetworkCollectiveConfig{
+			Limits: ResourceLimits{MaxTensorBytes: 1 << 20, MaxTensorElements: 1 << 20, MaxMessageSize: 1 << 20, MaxWorldSize: 64},
+		},
+	}
+	header := collectiveWireHeader{Op: CollectiveTypeBroadcast, Kind: collectiveMessageData, DType: collectiveDTypeFloat32, TotalBytes: 8, ChunkSize: 8, ChunkCount: 1, ChunkIndex: 0}
+	f.Add(encodeCollectivePayload(header, []byte{1, 2, 3, 4, 5, 6, 7, 8}))
+	f.Add([]byte(nil))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 8192 {
+			return
+		}
+		decodedHeader, payload, err := decodeCollectivePayload(data)
+		if err != nil {
+			return
+		}
+		assembler, err := engine.newAssembler(decodedHeader)
+		if err != nil {
+			return
+		}
+		_ = assembler.add(decodedHeader, payload)
+	})
+}

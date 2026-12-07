@@ -264,6 +264,20 @@ func TestTCPTransportRequiresSecureConfig(t *testing.T) {
 			Self: "w0", Listen: "127.0.0.1:0",
 			TLS: TLSConfig{Policy: TLSPolicyRequired, MinVersion: tls.VersionTLS12},
 		}},
+		{"secure without authenticator", TCPTransportConfig{
+			Self: "w0", Listen: "127.0.0.1:0",
+			TLS: TLSConfig{Policy: TLSPolicyRequired, MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, CertFile: "cert.pem", KeyFile: "key.pem", CAFile: "ca.pem"},
+		}},
+		{"secure with noop authenticator", TCPTransportConfig{
+			Self: "w0", Listen: "127.0.0.1:0",
+			Auth: NoopAuthenticator{},
+			TLS:  TLSConfig{Policy: TLSPolicyRequired, MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, CertFile: "cert.pem", KeyFile: "key.pem", CAFile: "ca.pem"},
+		}},
+		{"secure with old TLS version", TCPTransportConfig{
+			Self: "w0", Listen: "127.0.0.1:0",
+			Auth: explicitTestAuthenticator{},
+			TLS:  TLSConfig{Policy: TLSPolicyRequired, MinVersion: tls.VersionTLS10, ClientAuth: tls.RequireAndVerifyClientCert, CertFile: "cert.pem", KeyFile: "key.pem", CAFile: "ca.pem"},
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -421,6 +421,9 @@ func (c *COO) UnmarshalBinary(data []byte) error {
 	if err := binary.Read(r, binary.LittleEndian, &rank); err != nil {
 		return err
 	}
+	if uint64(rank) > uint64(r.Len())/8 {
+		return fmt.Errorf("%w: COO rank %d exceeds payload", errs.ErrInvalidSerialization, rank)
+	}
 	shape := make([]int64, rank)
 	for i := range shape {
 		if err := binary.Read(r, binary.LittleEndian, &shape[i]); err != nil {
@@ -430,6 +433,10 @@ func (c *COO) UnmarshalBinary(data []byte) error {
 	var nnz uint64
 	if err := binary.Read(r, binary.LittleEndian, &nnz); err != nil {
 		return err
+	}
+	// Setiap entri nnz memakai 8 byte per dimensi indices plus 8 byte value.
+	if nnz > uint64(r.Len())/(8*(uint64(rank)+1)) {
+		return fmt.Errorf("%w: COO nnz %d exceeds payload", errs.ErrInvalidSerialization, nnz)
 	}
 	indices := make([]int64, int(nnz)*int(rank))
 	for i := range indices {
@@ -444,6 +451,9 @@ func (c *COO) UnmarshalBinary(data []byte) error {
 			return err
 		}
 		values[i] = math.Float64frombits(bits)
+	}
+	if r.Len() != 0 {
+		return fmt.Errorf("%w: COO payload has %d trailing bytes", errs.ErrInvalidSerialization, r.Len())
 	}
 	out := COO{Shape: shape, Indices: indices, Values: values, DType: dtype.DType(dt)}
 	if err := out.Validate(); err != nil {
@@ -510,6 +520,9 @@ func (c *CSR) UnmarshalBinary(data []byte) error {
 	if err := binary.Read(r, binary.LittleEndian, &rpLen); err != nil {
 		return err
 	}
+	if rpLen > uint64(r.Len())/8 {
+		return fmt.Errorf("%w: CSR row pointer length %d exceeds payload", errs.ErrInvalidSerialization, rpLen)
+	}
 	rowPtr := make([]int64, rpLen)
 	for i := range rowPtr {
 		if err := binary.Read(r, binary.LittleEndian, &rowPtr[i]); err != nil {
@@ -518,6 +531,9 @@ func (c *CSR) UnmarshalBinary(data []byte) error {
 	}
 	if err := binary.Read(r, binary.LittleEndian, &nnz); err != nil {
 		return err
+	}
+	if nnz > uint64(r.Len())/16 {
+		return fmt.Errorf("%w: CSR nnz %d exceeds payload", errs.ErrInvalidSerialization, nnz)
 	}
 	colsIdx := make([]int64, nnz)
 	for i := range colsIdx {
@@ -532,6 +548,9 @@ func (c *CSR) UnmarshalBinary(data []byte) error {
 			return err
 		}
 		vals[i] = math.Float64frombits(bits)
+	}
+	if r.Len() != 0 {
+		return fmt.Errorf("%w: CSR payload has %d trailing bytes", errs.ErrInvalidSerialization, r.Len())
 	}
 	out := CSR{Shape: [2]int64{rows, cols}, RowPtr: rowPtr, ColIndices: colsIdx, Values: vals, DType: dtype.DType(dt)}
 	if err := out.Validate(); err != nil {

@@ -44,8 +44,11 @@ func (l ExtractLimits) withDefaults() ExtractLimits {
 	return l
 }
 
-// ValidateRelativePath menolak path kosong, absolut, bervolume, backslash,
-// NUL, atau yang mengandung traversal keluar dari root.
+// ValidateRelativePath menolak path kosong, absolut, bervolume, titik dua
+// (drive/ADS Windows), backslash, NUL, atau yang mengandung traversal keluar
+// dari root. Pemeriksaan titik dua dan backslash dilakukan manual agar
+// berperilaku sama di semua OS: filepath.VolumeName hanya mengenali volume
+// Windows pada host Windows, sehingga "C:/x" akan lolos di Linux tanpa ini.
 func ValidateRelativePath(value string) error {
 	if strings.TrimSpace(value) == "" {
 		return fmt.Errorf("%w: empty path", errs.ErrInvalidArgument)
@@ -55,6 +58,9 @@ func ValidateRelativePath(value string) error {
 	}
 	if strings.Contains(value, "\\") {
 		return fmt.Errorf("%w: path %q must use forward slashes", errs.ErrInvalidArgument, value)
+	}
+	if strings.Contains(value, ":") {
+		return fmt.Errorf("%w: path %q must not contain ':' (drive/ADS)", errs.ErrInvalidArgument, value)
 	}
 	if strings.HasPrefix(value, "/") || path.IsAbs(value) || filepath.IsAbs(value) || filepath.VolumeName(value) != "" {
 		return fmt.Errorf("%w: path %q must be relative", errs.ErrInvalidArgument, value)

@@ -59,6 +59,8 @@ func TestDescriptorValidate(t *testing.T) {
 		{"description", func(d *extension.Descriptor) { d.Description = "" }, errs.ErrInvalidArgument},
 		{"metadata key", func(d *extension.Descriptor) { d.Metadata["Bad Key"] = "x" }, errs.ErrInvalidArgument},
 		{"credential", func(d *extension.Descriptor) { d.Metadata["api_key"] = "x" }, errs.ErrInvalidArgument},
+		{"credential substring auth_token", func(d *extension.Descriptor) { d.Metadata["auth_token"] = "x" }, errs.ErrInvalidArgument},
+		{"credential substring db_password", func(d *extension.Descriptor) { d.Metadata["db_password"] = "x" }, errs.ErrInvalidArgument},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

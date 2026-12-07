@@ -71,6 +71,10 @@ type ModelLoadManifest struct {
 	Adapter *AdapterManifestInfo `json:"adapter,omitempty"`
 }
 
+// maxBundleManifestEntries membatasi jumlah entri daftar/map manifest bundle
+// agar direktori bundle buatan tidak memaksa pekerjaan tak terbatas di loader.
+const maxBundleManifestEntries = 4096
+
 // Validate memeriksa kelengkapan dan keunikan mansifest muatan.
 func (m ModelLoadManifest) Validate() error {
 	if strings.TrimSpace(m.Architecture) == "" || strings.TrimSpace(m.DescriptorID) == "" || m.DescriptorVersion < 1 {
@@ -90,6 +94,9 @@ func (m ModelLoadManifest) Validate() error {
 		{"weight shards", m.WeightShards},
 		{"inference modes", m.InferenceModes},
 	} {
+		if len(field.values) > maxBundleManifestEntries {
+			return fmt.Errorf("%w: manifest %s count %d exceeds limit %d", errs.ErrInvalidArgument, field.name, len(field.values), maxBundleManifestEntries)
+		}
 		seen := make(map[string]struct{}, len(field.values))
 		for _, v := range field.values {
 			if strings.TrimSpace(v) == "" {
@@ -115,6 +122,9 @@ func (m ModelLoadManifest) Validate() error {
 		if err := ValidateVocabularyDigest(m.VocabularyDigest); err != nil {
 			return err
 		}
+	}
+	if len(m.Checksums) > maxBundleManifestEntries {
+		return fmt.Errorf("%w: manifest checksums count %d exceeds limit %d", errs.ErrInvalidArgument, len(m.Checksums), maxBundleManifestEntries)
 	}
 	for name, sum := range m.Checksums {
 		if err := validateShardFileName(name); err != nil {

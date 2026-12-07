@@ -38,6 +38,30 @@ func FuzzDoubleQuantParamsUnmarshalBinary(f *testing.F) {
 	})
 }
 
+func FuzzQuantParamsUnmarshalBinary(f *testing.F) {
+	valid := QuantParams{Scheme: SchemePerChannel, Axis: 1, Scales: []float64{0.5, 1.0}, ZeroPoints: []int64{0, 1}}
+	seed, err := valid.MarshalBinary()
+	if err != nil {
+		f.Fatalf("MarshalBinary: %v", err)
+	}
+	f.Add(seed)
+	f.Add([]byte{0, 0, 0, 0})
+	f.Add([]byte(nil))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 4096 {
+			return
+		}
+		var p QuantParams
+		if err := p.UnmarshalBinary(data); err != nil {
+			return
+		}
+		if _, err := p.MarshalBinary(); err != nil {
+			t.Fatalf("MarshalBinary setelah Unmarshal: %v", err)
+		}
+	})
+}
+
 func FuzzNF4BlockedRoundTrip(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7}, int64(4))
 	f.Add([]byte{255, 128, 64, 0}, int64(2))

@@ -134,6 +134,21 @@ func TestRetryExecutorSucceeds(t *testing.T) {
 	}
 }
 
+func TestRetryExecutorZeroPolicyStillExecutes(t *testing.T) {
+	executor := NewRetryExecutor(RetryPolicy{}, nil, nil)
+	attempts := 0
+	err := executor.Execute(context.Background(), IdempotencyKey("op-zero"), func() error {
+		attempts++
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Execute with zero policy: %v", err)
+	}
+	if attempts != 1 {
+		t.Fatalf("attempts = %d, want 1 (zero policy must not skip execution)", attempts)
+	}
+}
+
 func TestRetryExecutorExhaustsBudget(t *testing.T) {
 	budget := NewRetryBudget(2, time.Minute)
 	store := NewIdempotencyStore(time.Minute)

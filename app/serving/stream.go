@@ -56,7 +56,7 @@ func (s *Server) handleInferStream(w http.ResponseWriter, r *http.Request) {
 		return writeStreamEvent(w, controller, reqID, streamEvent{Output: v}, &written, s.cfg.MaxResponseBytes)
 	}
 	if err := s.stream.InferStream(ctx, req.Input, emit); err != nil {
-		_ = writeStreamEvent(w, controller, reqID, streamEvent{Error: err.Error()}, &written, s.cfg.MaxResponseBytes)
+		_ = writeStreamEvent(w, controller, reqID, streamEvent{Error: "inference failed"}, &written, s.cfg.MaxResponseBytes)
 		return
 	}
 	_ = writeStreamEvent(w, controller, reqID, streamEvent{Done: true}, &written, s.cfg.MaxResponseBytes)

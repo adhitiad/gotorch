@@ -179,13 +179,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, reqID string) {
 	if strings.HasPrefix(r.URL.Path, "/v1/") {
 		if s.cfg.Auth != nil {
 			if err := s.cfg.Auth(r); err != nil {
-				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": err.Error(), "request_id": reqID})
+				// Error auth milik integrator tidak dipantulkan mentah ke klien:
+				// pesannya dapat memuat URL upstream, path, atau detail kredensial.
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "request_id": reqID})
 				return
 			}
 		}
 		if s.cfg.RateLimit != nil {
 			if err := s.cfg.RateLimit(r); err != nil {
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": err.Error(), "request_id": reqID})
+				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many requests", "request_id": reqID})
 				return
 			}
 		}
@@ -335,10 +337,14 @@ func (s *Server) handleInfer(w http.ResponseWriter, r *http.Request) {
 	out, err := s.infer.Infer(ctx, req.Input)
 	if err != nil {
 		status := http.StatusBadGateway
+		message := "inference failed"
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			status = http.StatusRequestTimeout
+			message = "request timeout"
 		}
-		writeJSON(w, status, map[string]any{"error": err.Error(), "request_id": reqID})
+		// Detail error inferencer (path internal, URL upstream) tidak
+		// dipantulkan mentah ke klien jaringan.
+		writeJSON(w, status, map[string]any{"error": message, "request_id": reqID})
 		return
 	}
 	writeJSONLimited(w, http.StatusOK, inferResponse{RequestID: reqID, Output: out}, s.cfg.MaxResponseBytes)

@@ -165,6 +165,7 @@ func newMPTransport(t *testing.T, cfg mpConfig) (*TCPTransport, []WorkerID) {
 		}
 		transportConfig.TLS = tlsConfig
 		transportConfig.AllowInsecure = false
+		transportConfig.Auth = explicitTestAuthenticator{}
 	}
 	transport, err := NewTCPTransport(transportConfig)
 	if err != nil {

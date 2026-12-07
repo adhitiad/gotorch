@@ -129,45 +129,66 @@ func (d *StateDict) UnmarshalBinary(data []byte) error {
 	}
 	count := binary.LittleEndian.Uint32(data[len(stateMagic):])
 	offset := len(stateMagic) + 4
-	decoded := make(map[string]*tensor.Tensor, int(count))
+	// Setiap entri minimal memakai 12 byte framing (panjang nama + panjang
+	// nilai), jadi count yang lebih besar dari sisa byte tidak mungkin valid.
+	// Hint map juga dibatasi agar count deklaratif tidak mengalokasikan memori
+	// besar sebelum entri pertama terbaca.
+	if uint64(count) > uint64(len(data)-offset)/12 {
+		return errs.ErrInvalidArgument
+	}
+	hint := int(count)
+	if hint > 1024 {
+		hint = 1024
+	}
+	decoded := make(map[string]*tensor.Tensor, hint)
+	closeDecoded := func() {
+		for _, value := range decoded {
+			_ = value.Close()
+		}
+	}
 	for entry := uint32(0); entry < count; entry++ {
 		if offset+4 > len(data) {
+			closeDecoded()
 			return errs.ErrInvalidArgument
 		}
 		nameLength := int(binary.LittleEndian.Uint32(data[offset:]))
 		offset += 4
 		if nameLength < 1 || nameLength > len(data)-offset {
+			closeDecoded()
 			return errs.ErrInvalidArgument
 		}
 		name := string(data[offset : offset+nameLength])
 		offset += nameLength
 		if err := validateName(name); err != nil {
+			closeDecoded()
 			return err
 		}
 		if offset+8 > len(data) {
+			closeDecoded()
 			return errs.ErrInvalidArgument
 		}
 		valueLength := binary.LittleEndian.Uint64(data[offset:])
 		offset += 8
 		if valueLength == 0 || valueLength > uint64(maxStateEntryBytes) || valueLength > uint64(len(data)-offset) {
+			closeDecoded()
 			return errs.ErrInvalidArgument
 		}
 		value := new(tensor.Tensor)
 		if err := value.UnmarshalBinary(data[offset : offset+int(valueLength)]); err != nil {
 			_ = value.Close()
+			closeDecoded()
 			return err
 		}
 		offset += int(valueLength)
 		if _, exists := decoded[name]; exists {
 			_ = value.Close()
+			closeDecoded()
 			return fmt.Errorf("%w: duplicate state entry %q", errs.ErrInvalidArgument, name)
 		}
 		decoded[name] = value
 	}
 	if offset != len(data) {
-		for _, value := range decoded {
-			_ = value.Close()
-		}
+		closeDecoded()
 		return errs.ErrInvalidArgument
 	}
 	_ = d.Close()

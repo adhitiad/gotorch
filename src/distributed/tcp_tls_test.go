@@ -18,6 +18,22 @@ import (
 	"time"
 )
 
+// explicitTestAuthenticator adalah authenticator eksplisit untuk test mTLS:
+// autentikasi kriptografik peer disediakan lapisan TLS, tetapi jalur aman
+// tetap mewajibkan pemanggil mengisi Authenticator secara sadar.
+type explicitTestAuthenticator struct{}
+
+func (explicitTestAuthenticator) AuthenticatePeer(ctx context.Context, peerAddr string) (WorkerID, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return WorkerID(peerAddr), nil
+}
+
+func (explicitTestAuthenticator) AuthenticateMessage(_ context.Context, msg *Message) error {
+	return msg.Validate()
+}
+
 type testPKI struct {
 	caFile   string
 	certFile string
@@ -108,12 +124,12 @@ func TestTCPTransportMutualTLSIntegration(t *testing.T) {
 	pki := writeMutualTLSCerts(t)
 	tlsCfg := mutualTLSConfig(pki)
 
-	first, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0", TLS: tlsCfg})
+	first, err := NewTCPTransport(TCPTransportConfig{Self: "w0", Listen: "127.0.0.1:0", TLS: tlsCfg, Auth: explicitTestAuthenticator{}})
 	if err != nil {
 		t.Fatalf("NewTCPTransport w0: %v", err)
 	}
 	defer first.Close()
-	second, err := NewTCPTransport(TCPTransportConfig{Self: "w1", Listen: "127.0.0.1:0", TLS: tlsCfg})
+	second, err := NewTCPTransport(TCPTransportConfig{Self: "w1", Listen: "127.0.0.1:0", TLS: tlsCfg, Auth: explicitTestAuthenticator{}})
 	if err != nil {
 		t.Fatalf("NewTCPTransport w1: %v", err)
 	}
@@ -146,6 +162,7 @@ func TestTCPTransportMutualTLSRejectsAnonymousClient(t *testing.T) {
 		Self:   "w0",
 		Listen: "127.0.0.1:0",
 		TLS:    mutualTLSConfig(pki),
+		Auth:   explicitTestAuthenticator{},
 	})
 	if err != nil {
 		t.Fatalf("NewTCPTransport: %v", err)

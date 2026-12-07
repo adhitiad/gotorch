@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -342,8 +343,9 @@ func ReadFile(path string, limits Limits) (*Registry, error) {
 	return Parse(data, limits)
 }
 
-// WriteFile menulis registry setelah seluruh isi divalidasi, sehingga entri
-// tidak valid tidak menghasilkan berkas sebagian.
+// WriteFile menulis registry setelah seluruh isi divalidasi secara atomic:
+// tulis ke file sementara di direktori yang sama, sync, lalu rename. Jika
+// gagal di tengah jalan, berkas tujuan yang sudah ada tetap utuh.
 func WriteFile(path string, reg *Registry, limits Limits) error {
 	if err := validateFilePath(path); err != nil {
 		return err
@@ -366,8 +368,30 @@ func WriteFile(path string, reg *Registry, limits Limits) error {
 	if int64(len(data)) > limits.FileMaxBytes {
 		return fmt.Errorf("%w: encoded registry exceeds %d bytes", errs.ErrInvalidArgument, limits.FileMaxBytes)
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("write model registry: %w", err)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".registry-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create model registry temp: %w", err)
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return fmt.Errorf("write model registry temp: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return fmt.Errorf("sync model registry temp: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return fmt.Errorf("close model registry temp: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("rename model registry: %w", err)
 	}
 	return nil
 }

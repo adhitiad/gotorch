@@ -244,35 +244,52 @@ func (p *DoubleQuantParams) UnmarshalBinary(data []byte) error {
 	if len(data) < 4+8+8+4 {
 		return fmt.Errorf("%w: double quant binary too short: %d bytes", errs.ErrInvalidSerialization, len(data))
 	}
+	// Decode ke variabel lokal dan commit ke receiver hanya setelah seluruh
+	// validasi lolos, sehingga kegagalan tidak memutasi receiver secara parsial.
 	offset := 0
-	p.Version = binary.LittleEndian.Uint32(data[offset:])
+	version := binary.LittleEndian.Uint32(data[offset:])
 	offset += 4
-	if p.Version != DoubleQuantVersion {
-		return fmt.Errorf("%w: unsupported double quant version %d, want %d", errs.ErrUnsupportedSerializationVersion, p.Version, DoubleQuantVersion)
+	if version != DoubleQuantVersion {
+		return fmt.Errorf("%w: unsupported double quant version %d, want %d", errs.ErrUnsupportedSerializationVersion, version, DoubleQuantVersion)
 	}
-	p.BlockSize = int64(binary.LittleEndian.Uint64(data[offset:]))
+	blockSize := int64(binary.LittleEndian.Uint64(data[offset:]))
 	offset += 8
-	p.NumBlocks = int64(binary.LittleEndian.Uint64(data[offset:]))
+	numBlocks := int64(binary.LittleEndian.Uint64(data[offset:]))
 	offset += 8
-	p.ScaleAbsmax = math.Float32frombits(binary.LittleEndian.Uint32(data[offset:]))
+	scaleAbsmax := math.Float32frombits(binary.LittleEndian.Uint32(data[offset:]))
 	offset += 4
 
-	if p.BlockSize <= 0 || p.NumBlocks < 0 {
+	if blockSize <= 0 || blockSize > 1<<62 || numBlocks <= 0 {
 		return fmt.Errorf("%w: invalid double quant header", errs.ErrInvalidSerialization)
 	}
 	remaining := int64(len(data) - offset)
-	if p.NumBlocks > remaining {
+	if numBlocks > remaining {
 		return fmt.Errorf("%w: truncated scale quantized data", errs.ErrInvalidSerialization)
 	}
-	expectedScaleLen := int(p.NumBlocks)
-	p.ScaleQuantized = make([]uint8, expectedScaleLen)
-	copy(p.ScaleQuantized, data[offset:offset+expectedScaleLen])
+	expectedScaleLen := int(numBlocks)
+	scaleQuantized := make([]uint8, expectedScaleLen)
+	copy(scaleQuantized, data[offset:offset+expectedScaleLen])
 	offset += expectedScaleLen
 
-	// WeightInt8 panjang tidak diketahui dari header saja; sisa data adalah weight.
-	p.WeightInt8 = make([]int8, len(data)-offset)
-	for i, b := range data[offset:] {
-		p.WeightInt8[i] = int8(b)
+	weightBytes := data[offset:]
+	weightInt8 := make([]int8, len(weightBytes))
+	for i, b := range weightBytes {
+		weightInt8[i] = int8(b)
 	}
+	decoded := DoubleQuantParams{
+		Version:        version,
+		BlockSize:      blockSize,
+		NumBlocks:      numBlocks,
+		ScaleAbsmax:    scaleAbsmax,
+		ScaleQuantized: scaleQuantized,
+		WeightInt8:     weightInt8,
+	}
+	// numel adalah panjang bobot itu sendiri; Validate memeriksa konsistensi
+	// blok terhadap BlockSize (termasuk overflow (numel+BlockSize-1) hanya
+	// aman karena numel sejati dibatasi panjang data).
+	if err := decoded.Validate(int64(len(weightInt8))); err != nil {
+		return fmt.Errorf("%w: inconsistent double quant params: %w", errs.ErrInvalidSerialization, err)
+	}
+	*p = decoded
 	return nil
 }

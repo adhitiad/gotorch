@@ -255,8 +255,13 @@ type RetryExecutor struct {
 	store  *IdempotencyStore
 }
 
-// NewRetryExecutor membuat RetryExecutor baru.
+// NewRetryExecutor membuat RetryExecutor baru. Policy nol memakai
+// DefaultRetryPolicy (konsisten dengan TCPTransportConfig.Retry); policy
+// parsial dengan MaxAttempts positif dipakai apa adanya.
 func NewRetryExecutor(policy RetryPolicy, budget *RetryBudget, store *IdempotencyStore) *RetryExecutor {
+	if policy == (RetryPolicy{}) {
+		policy = DefaultRetryPolicy()
+	}
 	return &RetryExecutor{
 		policy: policy,
 		budget: budget,
@@ -278,7 +283,11 @@ func (re *RetryExecutor) Execute(ctx context.Context, key IdempotencyKey, fn fun
 	}
 
 	var lastErr error
-	for attempt := 1; attempt <= re.policy.MaxAttempts; attempt++ {
+	attempts := re.policy.MaxAttempts
+	if attempts < 1 {
+		attempts = 1 // policy nol selalu mengeksekusi fn minimal satu kali
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
 		// Cek budget retry.
 		if re.budget != nil && !re.budget.CanRetry(key) {
 			if lastErr != nil {

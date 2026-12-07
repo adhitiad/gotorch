@@ -184,6 +184,46 @@ func TestCheckpointVersionRejected(t *testing.T) {
 	}
 }
 
+// TestCheckpointLegacyVersionsReadable memastikan format checkpoint versi
+// lama (1 dan 2) tetap terbaca sebagai fixture kompatibilitas: marshaler
+// menulis versi lama secara eksplisit, decoder saat ini harus membacanya.
+func TestCheckpointLegacyVersionsReadable(t *testing.T) {
+	for _, version := range []uint32{1, 2, 3} {
+		module := newTestCheckpointModule(t)
+		model, err := modelState(module)
+		if err != nil {
+			t.Fatalf("v%d StateDictOf: %v", version, err)
+		}
+		cp := &Checkpoint{
+			Version:      version,
+			Epoch:        7,
+			Step:         42,
+			LearningRate: 0.01,
+			RNGSeed:      99,
+			RNGDrawCount: 5,
+			Model:        model,
+			Metadata:     map[string]string{"k": "v"},
+		}
+		data, err := cp.MarshalBinary()
+		if err != nil {
+			t.Fatalf("v%d MarshalBinary: %v", version, err)
+		}
+		loaded := &Checkpoint{}
+		if err := loaded.UnmarshalBinary(data); err != nil {
+			t.Fatalf("v%d UnmarshalBinary: %v", version, err)
+		}
+		if loaded.Version != version || loaded.Epoch != 7 || loaded.Step != 42 ||
+			loaded.LearningRate != 0.01 || loaded.RNGSeed != 99 || loaded.Metadata["k"] != "v" {
+			t.Fatalf("v%d loaded = %+v", version, loaded)
+		}
+		if names := loaded.Model.Names(); len(names) == 0 {
+			t.Fatalf("v%d loaded model has no entries", version)
+		}
+		_ = loaded.Model.Close()
+		_ = model.Close()
+	}
+}
+
 // TestCheckpointInvalidMagic menguji magic byte yang salah.
 func TestCheckpointInvalidMagic(t *testing.T) {
 	data := make([]byte, 64)

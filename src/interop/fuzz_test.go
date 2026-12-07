@@ -1,6 +1,8 @@
 package interop
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -220,5 +222,42 @@ func FuzzValidateHuggingFaceArchitecture(f *testing.F) {
 		if err := entry.Validate(); err != nil {
 			t.Fatalf("Validate architecture entry: %v", err)
 		}
+	})
+}
+
+func FuzzDequantizeGGMLTensor(f *testing.F) {
+	f.Add([]byte{0})
+	f.Add([]byte(nil))
+	types := GGMLTypes()
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) == 0 || len(data) > 8192 {
+			return
+		}
+		typ := types[int(data[0])%len(types)]
+		elements := int64(len(data) - 1)
+		out, err := DequantizeGGMLTensor(typ, data[1:], elements)
+		if err != nil {
+			return
+		}
+		if int64(len(out)) != elements {
+			t.Fatalf("dequantized length = %d, want %d", len(out), elements)
+		}
+	})
+}
+
+func FuzzReadModelBundlePlan(f *testing.F) {
+	f.Add([]byte("{}"))
+	f.Add([]byte(nil))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 4096 {
+			return
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ModelBundleManifestFile), data, 0o600); err != nil {
+			t.Fatalf("write manifest seed: %v", err)
+		}
+		_, _, _ = ReadModelBundlePlan(dir)
 	})
 }

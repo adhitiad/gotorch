@@ -208,10 +208,11 @@ type SecureTransportConfig struct {
 }
 
 // DefaultSecureTransportConfig mengembalikan konfigurasi transport aman default.
+// Auth sengaja dikosongkan: pemanggil wajib mengisi Authenticator eksplisit
+// karena transport aman menolak Auth nil/NoopAuthenticator.
 func DefaultSecureTransportConfig() SecureTransportConfig {
 	return SecureTransportConfig{
 		TLS:         DefaultTLSConfig(),
-		Auth:        NoopAuthenticator{},
 		MaxConns:    100,
 		IdleTimeout: 5 * time.Minute,
 	}

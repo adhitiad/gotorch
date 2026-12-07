@@ -71,6 +71,9 @@ func (a *collectiveAssembler) add(header collectiveWireHeader, chunk []byte) err
 	}
 	offset := uint64(header.ChunkIndex) * uint64(header.ChunkSize)
 	end := offset + uint64(len(chunk))
+	if uint64(len(chunk)) > uint64(header.ChunkSize) || end > uint64(len(a.data)) {
+		return fmt.Errorf("%w: collective chunk slice outside declared tensor", errs.ErrInvalidSerialization)
+	}
 	copy(a.data[offset:end], chunk)
 	a.seen[header.ChunkIndex] = true
 	a.chunks++

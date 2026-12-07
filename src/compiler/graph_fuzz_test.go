@@ -6,6 +6,40 @@ import (
 	"github.com/adhitiad/gotorch/src/dtype"
 )
 
+func FuzzUnmarshalIR(f *testing.F) {
+	g := NewGraph("fuzz-ir-seed")
+	value, err := g.AddValue(dtype.Float32, []int64{2})
+	if err != nil {
+		f.Fatalf("AddValue: %v", err)
+	}
+	if _, err := g.AddNode(OpOutput, value); err != nil {
+		f.Fatalf("AddNode: %v", err)
+	}
+	if err := AssignInferredOutputs(g); err != nil {
+		f.Fatalf("AssignInferredOutputs: %v", err)
+	}
+	seed, err := g.MarshalIR()
+	if err != nil {
+		f.Fatalf("MarshalIR: %v", err)
+	}
+	f.Add(seed)
+	f.Add([]byte("{}"))
+	f.Add([]byte(nil))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 1<<20 {
+			return
+		}
+		decoded, err := UnmarshalIR(data)
+		if err != nil {
+			return
+		}
+		if err := decoded.Validate(); err != nil {
+			t.Fatalf("decoded graph tidak valid: %v", err)
+		}
+	})
+}
+
 func FuzzGraphValidate(f *testing.F) {
 	f.Add([]byte{0, 0, 0, 0})
 	f.Add([]byte{1, 2, 1, 1, 0})
