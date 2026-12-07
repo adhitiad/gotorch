@@ -28,13 +28,14 @@ Work landed after `v1.0.0` on `main`. On the next tag this section becomes that 
 
 The following accelerator combinations are declared for v1.0.0. All are opt-in, experimental, and hardware-free; the Pure Go CPU path remains the mandatory reference and never requires an accelerator.
 
-| Accelerator | Build tag | Package | Platforms | Capability declarations | Kernel execution | Status |
-|---|---|---|---|---|---|---|
-| GPU reference backend | `gotorch_gpu` | `src/gpu` | Windows AMD64, Linux AMD64, Linux ARM64 (cross) | FP32, FP64 elementwise, reduce, matmul | Reference kernels on host byte buffers | Experimental |
-| TPU adapter | `gotorch_tpu` | `src/tpu` | Windows AMD64, Linux AMD64, Linux ARM64 (cross) | FP16, BF16, Int8, MatrixMultiply, SparseMatMul, EmbeddingLookup, DynamicShapes | None (discovery, coverage, placement only) | Experimental |
-| NPU adapter | `gotorch_npu` | `src/npu` | Windows AMD64, Linux AMD64, Linux ARM64 (cross) | FP16, Int8, Int4, TensorCore, MatrixMultiply, Convolution, QuantizedInt8, QuantizedInt4, NeuralNetwork, VisionAcceleration, AudioAcceleration | None (discovery, coverage, placement only) | Experimental |
+| Accelerator           | Build tag     | Package   | Platforms                                       | Capability declarations                                                                                                                       | Kernel execution                           | Status       |
+| --------------------- | ------------- | --------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------ |
+| GPU reference backend | `gotorch_gpu` | `src/gpu` | Windows AMD64, Linux AMD64, Linux ARM64 (cross) | FP32, FP64 elementwise, reduce, matmul                                                                                                        | Reference kernels on host byte buffers     | Experimental |
+| TPU adapter           | `gotorch_tpu` | `src/tpu` | Windows AMD64, Linux AMD64, Linux ARM64 (cross) | FP16, BF16, Int8, MatrixMultiply, SparseMatMul, EmbeddingLookup, DynamicShapes                                                                | None (discovery, coverage, placement only) | Experimental |
+| NPU adapter           | `gotorch_npu` | `src/npu` | Windows AMD64, Linux AMD64, Linux ARM64 (cross) | FP16, Int8, Int4, TensorCore, MatrixMultiply, Convolution, QuantizedInt8, QuantizedInt4, NeuralNetwork, VisionAcceleration, AudioAcceleration | None (discovery, coverage, placement only) | Experimental |
 
 **Supported combinations (hardware-free, opt-in, experimental):**
+
 - Core CPU only (no build tags) — Pure Go reference, all platforms
 - Core + GPU reference (`gotorch_gpu`) — Windows AMD64, Linux AMD64, Linux ARM64
 - Core + TPU adapter (`gotorch_tpu`) — Windows AMD64, Linux AMD64, Linux ARM64
@@ -42,6 +43,7 @@ The following accelerator combinations are declared for v1.0.0. All are opt-in, 
 - Core + GPU + TPU + NPU (all tags together) — Windows AMD64, Linux AMD64, Linux ARM64
 
 **Unsupported / not declared combinations:**
+
 - Any physical GPU kernel execution (CUDA, DirectML, Metal, ROCm, Vulkan) — no vendor runtime is loaded or probed
 - Any physical TPU/NPU kernel execution — adapters return static descriptors only
 - Implicit device selection or environment-variable-based discovery — all devices must be explicitly configured

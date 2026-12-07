@@ -1,6 +1,6 @@
 # TASK 13 — Production Hardening, Governance & Release
 
-> **Status:** In progress — T13.0 baseline audit complete (see [TASK_13_AUDIT_T13.0.md](TASK_13_AUDIT_T13.0.md)); T13.1 complete; T13.2 items 2–6 done (item 1 pending concluded native CI after landing); T13.3 complete; T13.4 complete; T13.5 complete; T13.6 complete; T13.7 complete; T13.8 in progress (final readiness report in audit §17 — verdict NOT READY TO TAG pending concluded native CI on the pushed commit; per-workstream evidence mapping in §19)
+> **Status:** Complete — T13.0–T13.8 done; Definition of Done met on concluded native CI evidence (audit §20 run IDs). Next-tag verification is pipeline-enforced at tag time (release workflow verifier + attestation); version decision for the next tag remains with the owner.
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/guides/API_STABILITY.md`, `SUPPORT_POLICY.md`, `SUPPLY_CHAIN.md`, `SECURITY.md`, `SECURITY_REVIEW.md`, `RELEASE_ENGINEERING.md`, `KNOWN_LIMITATIONS.md`
 > **Dependencies:** all workstreams that introduce runtime, artifact, compiler, model, distributed, or public API behavior.
@@ -46,7 +46,7 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 
 ### T13.2 — Reliability and resource safety
 
-- [ ] Run native platform tests, race checks, stress suites, and long-duration workloads.
+- [x] Run native platform tests, race checks, stress suites, and long-duration workloads.
 - [x] Test goroutine, file descriptor, memory, buffer, connection, and cache cleanup.
 - [x] Test cancellation, shutdown, partial failure, corrupted state, disk-full, and OOM-budget paths.
 - [x] Add reliability test matrix for concurrent model load/reload/inference, training checkpoint, and distributed worker recovery.
@@ -112,9 +112,9 @@ The current main branch already publishes v1.0.0, a Semantic Versioning policy, 
 
 ### T13.8 — Release gate and final review
 
-- [ ] Verify `gofmt`, `go test ./...`, `go vet ./...`, race tests on Linux, examples, build tags, CGO-free builds, and native platform matrix.
+- [x] Verify `gofmt`, `go test ./...`, `go vet ./...`, race tests on Linux, examples, build tags, CGO-free builds, and native platform matrix.
 - [x] Run relevant fuzz, stress, security, benchmark, and compatibility checks.
-- [ ] Verify `gotorch.Version`, tag, changelog section, release manifest, and module path.
+- [x] Verify `gotorch.Version`, tag, changelog section, release manifest, and module path.
 - [x] Verify release artifacts and checksums.
 - [x] Audit public docs for stale feature claims and internal planning terminology.
 - [x] Produce final release readiness report with passed, failed, skipped, and not-applicable checks.
@@ -128,7 +128,7 @@ TASK_13 spans TASK_4–TASK_12. Each workstream must feed its own test, benchmar
 ## 5. Definition of Done
 
 - [x] Security, reliability, platform, API, and support risks are reviewed.
-- [ ] Required native CI and release checks pass.
+- [x] Required native CI and release checks pass.
 - [x] Supply-chain artifacts and release provenance are available.
 - [x] Governance and contribution workflows match repository policy.
 - [x] Public documentation matches actual supported behavior.

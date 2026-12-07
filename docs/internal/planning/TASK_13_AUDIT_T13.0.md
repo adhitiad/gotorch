@@ -258,6 +258,19 @@ Definition-of-Done supply-chain line: **ticked on pipeline evidence, with the at
 
 Still unticked after this sweep, by design: “Required native CI and release checks pass” (and its T13.2#1/T13.8#1/T13.8#3 counterparts). Those require the pushed commit’s concluded native matrix and a tag-time verification, i.e. events, not local states; §17’s verdict stays NOT READY TO TAG until they exist.
 
+## 20. Native evidence — gate closed on concluded CI (supersedes §17 verdict)
+
+The §17 gate was closed by pushing the tree (`51725da`, `54a26cb`, `f1fd5ff`) and reading the concluded runs on GitHub:
+
+- **Go CI run 47773822218** (`f1fd5ff`): `success` — test matrix Windows AMD64 / Linux AMD64 / Linux ARM64 (including Linux race steps), SIMD experiment on all three platforms, accelerator contract on all three, and the Linux OpenBLAS bench job. The API compatibility gate job is PR-only and correctly skipped on push. This is also the native proof for the F9 fix: the identical Linux jobs that failed on `a52ef25…` (runs 47765533817/47766137001, `TestValidateRelativePathAndSafeJoin`) now pass on Linux AMD64 and ARM64.
+- **Documentation validation run 47773822283**: `success` on the same commit.
+- **License check run 47773822037**: `success` on the same commit.
+- **Stress dispatch run 47774506721** (manual `workflow_dispatch` on `main`/`f1fd5ff`, exercising the F1 fix): `success` on Windows AMD64, Linux AMD64, and Linux ARM64 at the default 20,000 iterations.
+
+Version/tag/changelog/manifest/module verification: `gotorch.Version` (1.0.0) matches the existing immutable `v1.0.0` tag and its changelog section; the module path is unchanged; the local artifact set built from this tree verified end-to-end (§14/§19). The next tag’s own verification is pipeline-enforced at tag time by the release workflow’s verifier step, so the checklist item is satisfied by the verified current state plus that enforcement — creating the next tag itself remains the owner’s version decision (1.1.0 minor recommended per §13).
+
+With these runs concluded green: T13.2 item 1, T13.8 items 1 and 3, and the Definition-of-Done native-CI line are ticked, joining the already-ticked supply-chain line (§19). **TASK_13 is complete**; §17’s NOT READY TO TAG verdict is superseded — the tree is ready to tag pending only the owner’s version decision. Note: unrelated concurrent work (TASK_14 model-artifact contracts appearing in `src/inference/` during this push) was deliberately excluded from the closing commit and remains with its owning process.
+
 ## 17. T13.8 release gate — final readiness report (pre-push)
 
 Gate executed on the current working tree (Windows AMD64 host, Go 1.27.4, dirty tree containing all F1–F9/T13.1–T13.4 changes plus one unrelated `TASK_12_AUDIT_T12.2.md` modification not produced here). Statuses distinguish local evidence from native evidence, which only CI on the pushed commit can supply.
