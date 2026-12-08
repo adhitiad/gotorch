@@ -146,7 +146,7 @@ func (t *Tape) BackwardWithGradient(ctx context.Context, target *Variable, seed 
 	defer closeTensorMap(staged)
 	for id, contribution := range gradients {
 		if nodes[id].grad == nil {
-			staged[id], err = contribution.Copy()
+			staged[id], err = contribution.CopyWithAllocator(t.Allocator())
 		} else {
 			staged[id], err = addGradientTensors(nodes[id].grad, contribution)
 		}

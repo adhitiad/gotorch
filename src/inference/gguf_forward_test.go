@@ -129,7 +129,7 @@ func (b *ggufBuilder) build() []byte {
 // buildMinimalGGUF creates an in-memory GGUF file with one decoder-only layer,
 // all F32 tensors, for testing Forward end-to-end.
 // Model: vocab=8, hidden=4, layers=1, heads=2, ctx=8.
-func buildMinimalGGUF(t *testing.T) []byte {
+func buildMinimalGGUF(t testing.TB) []byte {
 	t.Helper()
 	b := newGGUFBuilder()
 

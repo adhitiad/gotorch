@@ -75,6 +75,8 @@ func main {
 - `StateDictOf` mengambil salinan parameter dan buffer persisten; `LoadStateDict` mengembalikannya dengan validasi nama/bentuk.
 - Inisialisasi deterministik bila `*rand.Rand` disuntikkan lewat config.
 
+- `PackedLinear` menjalankan matriks bobot GGML packed tanpa mematerialisasi bobot float (khusus inference; gradien tidak mengalir melalui bobot packed).
+
 ## Batasan
 
 - Conv2D/Pool2D hanya untuk layout NCHW. Attention memakai mask aditif dan softmax yang sudah distabilkan.

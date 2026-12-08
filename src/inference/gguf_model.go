@@ -19,13 +19,16 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/interop"
+	"github.com/adhitiad/gotorch/src/memory"
 	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
 )
@@ -116,6 +119,37 @@ type GGUFModelLoader struct {
 	options  LoadOptions
 }
 
+// LoadGGUFModelReadOnly membuka file GGUF melalui storage read-only (mmap bila
+// diminta/tersedia, fallback ReaderAt file) lalu memuat model. Kepemilikan
+// storage/residency dilekatkan ke LoadedModel dan dilepas saat Close.
+func LoadGGUFModelReadOnly(ctx context.Context, artifact *ModelArtifact, path string, limits interop.GGUFLimits, opts LoadOptions, preferMmap bool) (LoadedModel, error) {
+	file, residency, err := interop.ParseGGUFFileReadOnly(ctx, path, limits, preferMmap)
+	if err != nil {
+		return nil, err
+	}
+	loader, err := NewGGUFModelLoader(artifact, file, opts)
+	if err != nil {
+		_ = file.Close()
+		_ = residency.Close()
+		return nil, err
+	}
+	loaded, err := loader.Load(ctx)
+	if err != nil {
+		_ = file.Close()
+		_ = residency.Close()
+		return nil, err
+	}
+	m, ok := loaded.(*ggufLoadedModel)
+	if !ok {
+		_ = loaded.Close(ctx)
+		_ = file.Close()
+		_ = residency.Close()
+		return nil, fmt.Errorf("%w: unexpected GGUF loaded model type", errs.ErrInvalidState)
+	}
+	m.residency = residency
+	return m, nil
+}
+
 // NewGGUFModelLoader membuat loader untuk artefak GGUF. Artefak harus sudah
 // divalidasi dan berformat GGUF.
 func NewGGUFModelLoader(artifact *ModelArtifact, file *interop.GGUFFile, opts LoadOptions) (*GGUFModelLoader, error) {
@@ -138,6 +172,24 @@ func NewGGUFModelLoader(artifact *ModelArtifact, file *interop.GGUFFile, opts Lo
 func (l *GGUFModelLoader) Load(ctx context.Context) (LoadedModel, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	mat := l.options.Materialization
+	if mat == "" {
+		mat = MaterializeEager
+	}
+	switch mat {
+	case MaterializeEager, MaterializeLazy:
+	default:
+		return nil, fmt.Errorf("%w: unsupported materialization policy %q", errs.ErrInvalidArgument, mat)
+	}
+	prefetch := l.options.Prefetch
+	if prefetch == "" {
+		prefetch = PrefetchNone
+	}
+	switch prefetch {
+	case PrefetchNone, PrefetchSequential:
+	default:
+		return nil, fmt.Errorf("%w: unsupported prefetch policy %q", errs.ErrInvalidArgument, prefetch)
 	}
 	desc, err := l.buildDescriptor()
 	if err != nil {
@@ -167,6 +219,24 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (LoadedModel, error) {
 		return nil, fmt.Errorf("%w: model dtype %q is not supported (float32/float64 only)", errs.ErrUnsupportedDType, desc.DType)
 	}
 
+	// Admission control budget per-model: reservasi sebelum model dibuat
+	// dan sebelum bobot apa pun dimaterialisasi. Reservasi dilepas bila
+	// load gagal di titik mana pun, atau diteruskan ke LoadedModel.
+	var budgetRes []*memory.Reservation
+	budgetCommitted := false
+	defer func() {
+		if !budgetCommitted {
+			releaseReservations(budgetRes)
+		}
+	}()
+	if l.options.Budget != nil {
+		res, err := reserveModelBudget(ctx, l.options.Budget, l.file, l.artifact.TensorInfos, targetDType)
+		if err != nil {
+			return nil, err
+		}
+		budgetRes = res
+	}
+
 	tied := false
 	cfg := transformer.ModelConfig{
 		VocabularySize:  desc.VocabularySize,
@@ -190,29 +260,85 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (LoadedModel, error) {
 		return nil, err
 	}
 
-	// Muat bobot dari artefak GGUF ke StateDict.
-	state, loadedKeys, err := l.loadWeights(model, targetDType)
-	if err != nil {
-		_ = model.Close()
-		return nil, err
-	}
-	defer state.Close()
-
-	if err := nn.LoadStateDict(model, state); err != nil {
-		_ = model.Close()
-		return nil, fmt.Errorf("load state dict: %w", err)
-	}
-
-	// Kelengkapan: setiap parameter model wajib terisi.
-	loaded := make(map[string]struct{}, loadedKeys)
-	for _, name := range state.Names() {
-		loaded[name] = struct{}{}
-	}
-	for _, named := range model.Parameters() {
-		if _, ok := loaded[named.Name]; !ok {
+	var (
+		sources    map[string]TensorSource
+		matCache   *TensorMaterializationCache
+		prefetched map[string]bool
+		bound      bool
+	)
+	if mat == MaterializeLazy {
+		// Lazy: bangun sumber per parameter saja. Untuk target F32,
+		// lazy storage dipasang langsung ke tensor parameter sehingga
+		// materialisasi terjadi per tensor pada akses kernel pertama
+		// (bukan sekaligus). Untuk target F64, bind tertunda ke
+		// Forward pertama lewat ensureBound (materialisasi cache).
+		s, c, err := l.buildLazySources(model)
+		if err != nil {
 			_ = model.Close()
-			return nil, fmt.Errorf("%w: model parameter %q was not loaded from GGUF artifact", errs.ErrInvalidArgument, named.Name)
+			return nil, err
 		}
+		sources, matCache = s, c
+		// Kelengkapan metadata: setiap parameter wajib punya sumber.
+		for _, named := range model.Parameters() {
+			if _, ok := sources[named.Name]; !ok {
+				_ = model.Close()
+				return nil, fmt.Errorf("%w: model parameter %q was not loaded from GGUF artifact", errs.ErrInvalidArgument, named.Name)
+			}
+		}
+		if targetDType == dtype.Float32 {
+			if err := attachLazyWeights(model, sources); err != nil {
+				_ = model.Close()
+				return nil, err
+			}
+			bound = true
+			if prefetch == PrefetchSequential {
+				// Sentuh setiap parameter sekali sekarang (urutan
+				// parameter model) agar materialisasi terjadi di
+				// Load, bukan pada Forward pertama.
+				for _, named := range model.Parameters() {
+					if _, err := tensor.Read[float32](named.Parameter.Value()); err != nil {
+						_ = model.Close()
+						return nil, fmt.Errorf("prefetch parameter %q: %w", named.Name, err)
+					}
+				}
+			}
+		} else if prefetch == PrefetchSequential {
+			if err := prefetchSourcesSequential(ctx, matCache, sources); err != nil {
+				_ = model.Close()
+				return nil, err
+			}
+			prefetched = make(map[string]bool, len(sources))
+			for _, src := range sources {
+				prefetched[src.Name()] = true
+			}
+		}
+	} else {
+		// Eager: materialisasi dan bind semua bobot sekarang.
+		state, s, c, loadedKeys, err := l.loadWeights(ctx, model, targetDType)
+		if err != nil {
+			_ = model.Close()
+			return nil, err
+		}
+		defer state.Close()
+		sources, matCache = s, c
+
+		if err := nn.LoadStateDict(model, state); err != nil {
+			_ = model.Close()
+			return nil, fmt.Errorf("load state dict: %w", err)
+		}
+
+		// Kelengkapan: setiap parameter model wajib terisi.
+		loaded := make(map[string]struct{}, loadedKeys)
+		for _, name := range state.Names() {
+			loaded[name] = struct{}{}
+		}
+		for _, named := range model.Parameters() {
+			if _, ok := loaded[named.Name]; !ok {
+				_ = model.Close()
+				return nil, fmt.Errorf("%w: model parameter %q was not loaded from GGUF artifact", errs.ErrInvalidArgument, named.Name)
+			}
+		}
+		bound = true
 	}
 
 	// Bangun tokenizer dari metadata GGUF bila tersedia.
@@ -223,14 +349,21 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (LoadedModel, error) {
 	}
 
 	ggufModel := &ggufLoadedModel{
-		desc:      desc,
-		manifest:  l.buildManifest(desc),
-		file:      l.file,
-		tensors:   l.artifact.TensorInfos,
-		model:     model,
-		modelDT:   targetDType,
-		tokenizer: tokenizer,
+		desc:       desc,
+		manifest:   l.buildManifest(desc),
+		file:       l.file,
+		sources:    sources,
+		matCache:   matCache,
+		prefetched: prefetched,
+		bound:      bound,
+		budgetRes:  budgetRes,
+		budget:     l.options.Budget,
+		tensors:    l.artifact.TensorInfos,
+		model:      model,
+		modelDT:    targetDType,
+		tokenizer:  tokenizer,
 	}
+	budgetCommitted = true
 	return ggufModel, nil
 }
 
@@ -434,61 +567,244 @@ func (l *GGUFModelLoader) metadataFloat64(key string) float64 {
 	}
 }
 
-// loadWeights membaca semua tensor GGUF, mendekuantisasikan ke float32,
-// mengonversi ke dtype target, dan memasukkannya ke StateDict dengan nama
-// parameter aktual model. Mengembalikan StateDict dan jumlah kunci yang
-// dimuat.
-func (l *GGUFModelLoader) loadWeights(model *transformer.DecoderOnlyModel, targetDType dtype.DType) (*nn.StateDict, int, error) {
-	nameMap := model.ParameterNameMap() // logical -> actual
+// materializeForBind mematerialisasi satu sumber lewat cache, mengonversi
+// ke dtype target bila perlu, dan mengembalikan tensor yang dimiliki caller
+// (siap dimasukkan ke StateDict). Ref cache dilepas sebelum kembali.
+func materializeForBind(ctx context.Context, cache *TensorMaterializationCache, src TensorSource, dims []int64, targetDType dtype.DType) (*tensor.Tensor, error) {
+	value, err := cache.Acquire(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cache.Release(src.Name()) }()
+	if targetDType == dtype.Float64 {
+		f32, err := tensor.Read[float32](value)
+		if err != nil {
+			return nil, err
+		}
+		f64Vals := make([]float64, len(f32))
+		for i, v := range f32 {
+			f64Vals[i] = float64(v)
+		}
+		return tensor.From(f64Vals, dims...)
+	}
+	return value.Retain()
+}
 
-	state := nn.NewStateDict()
-	loaded := 0
+// estimateMaterializedBytes memperkirakan byte heap hasil materialisasi
+// semua tensor artefak pada dtype target (numel * ukuran elemen), dengan
+// pemeriksaan overflow. Ini estimasi admission, bukan byte aktual.
+func estimateMaterializedBytes(infos []TensorInfo, targetDType dtype.DType) (int64, error) {
+	elemSize := int64(4)
+	if targetDType == dtype.Float64 {
+		elemSize = 8
+	}
+	maxInt64 := int64(^uint64(0) >> 1)
+	var total int64
+	for _, ti := range infos {
+		numel := int64(1)
+		for _, dim := range ti.Dimensions {
+			if dim < 0 {
+				return 0, fmt.Errorf("%w: tensor %q dimension must be non-negative", errs.ErrInvalidArgument, ti.Name)
+			}
+			if dim > 0 && numel > maxInt64/dim {
+				return 0, fmt.Errorf("%w: tensor %q element count overflow", errs.ErrShapeOverflow, ti.Name)
+			}
+			numel *= dim
+		}
+		if numel > maxInt64/elemSize {
+			return 0, fmt.Errorf("%w: tensor %q byte size overflow", errs.ErrShapeOverflow, ti.Name)
+		}
+		bytes := numel * elemSize
+		if bytes > maxInt64-total {
+			return 0, fmt.Errorf("%w: materialized byte estimate overflow", errs.ErrShapeOverflow)
+		}
+		total += bytes
+	}
+	return total, nil
+}
+
+func releaseReservations(reservations []*memory.Reservation) {
+	for i := len(reservations) - 1; i >= 0; i-- {
+		_ = reservations[i].Release()
+	}
+}
+
+// reserveModelBudget mereservasi mapped virtual bytes (ukuran file) dan
+// estimasi heap materialisasi pada budget. Bila reservasi kedua gagal,
+// reservasi pertama dilepas kembali.
+func reserveModelBudget(ctx context.Context, budget *memory.Budget, file *interop.GGUFFile, infos []TensorInfo, targetDType dtype.DType) ([]*memory.Reservation, error) {
+	var reservations []*memory.Reservation
+	if mapped := file.Size(); mapped > 0 {
+		r, err := budget.Reserve(ctx, memory.MemoryMappedVirtual, mapped)
+		if err != nil {
+			return nil, err
+		}
+		if !r.Satisfied() {
+			// Policy bounded memberikan grant sebagian; load satu-tembak
+			// membutuhkan reservasi penuh agar tidak under-accounting.
+			granted, requested := r.Bytes(), r.Requested()
+			_ = r.Release()
+			return nil, fmt.Errorf("%w: mapped budget grant %d of %d bytes", memory.ErrMemoryLimit, granted, requested)
+		}
+		reservations = append(reservations, r)
+	}
+	heapBytes, err := estimateMaterializedBytes(infos, targetDType)
+	if err != nil {
+		releaseReservations(reservations)
+		return nil, err
+	}
+	if heapBytes > 0 {
+		r, err := budget.Reserve(ctx, memory.MemoryHeap, heapBytes)
+		if err != nil {
+			releaseReservations(reservations)
+			return nil, err
+		}
+		if !r.Satisfied() {
+			granted, requested := r.Bytes(), r.Requested()
+			_ = r.Release()
+			releaseReservations(reservations)
+			return nil, fmt.Errorf("%w: heap budget grant %d of %d bytes", memory.ErrMemoryLimit, granted, requested)
+		}
+		reservations = append(reservations, r)
+	}
+	return reservations, nil
+}
+
+// newMaterializationCache membuat cache materialisasi loader. Bila budget
+// dikonfigurasi pemanggil, cache menahan entry idle hingga estimasi byte
+// materialisasi (direservasi pada kategori cache saat entry menjadi idle);
+// tanpa budget, cache memakai perilaku immediate-release default.
+func (l *GGUFModelLoader) newMaterializationCache() *TensorMaterializationCache {
+	if l.options.Budget == nil {
+		return NewTensorMaterializationCache()
+	}
+	estimate, err := estimateMaterializedBytes(l.artifact.TensorInfos, dtype.Float32)
+	if err != nil || estimate <= 0 {
+		return NewTensorMaterializationCache()
+	}
+	cache, err := NewTensorMaterializationCacheWithConfig(TensorMaterializationCacheConfig{
+		MaxIdleBytes:   estimate,
+		Budget:         l.options.Budget,
+		BudgetCategory: memory.MemoryCache,
+	})
+	if err != nil {
+		return NewTensorMaterializationCache()
+	}
+	return cache
+}
+
+// buildLazySources membangun sumber tensor per parameter tanpa mematerialisasi
+// nilai apa pun. Validasi hanya pada pemetaan nama parameter.
+func (l *GGUFModelLoader) buildLazySources(model *transformer.DecoderOnlyModel) (map[string]TensorSource, *TensorMaterializationCache, error) {
+	nameMap := model.ParameterNameMap() // logical -> actual
+	sources := make(map[string]TensorSource)
 	for _, ti := range l.artifact.TensorInfos {
 		logicalName, ok := ggufNameToLogical(ti.Name)
 		if !ok {
-			// Tensor yang tidak dikenal diabaikan (tidak diharapkan oleh model).
 			continue
 		}
 		actualName, ok := nameMap[logicalName]
 		if !ok {
-			return nil, 0, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
+			return nil, nil, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
 		}
-
-		values, err := l.file.TensorFloat32(ti.Name)
+		src, err := NewGGUFTensorSource(l.file, ti)
 		if err != nil {
-			return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+			return nil, nil, fmt.Errorf("tensor %q: %w", ti.Name, err)
 		}
+		sources[actualName] = src
+	}
+	return sources, l.newMaterializationCache(), nil
+}
 
-		// Bangun tensor dari nilai float32 dengan dimensi tensor info.
-		value, err := tensor.From(values, ti.Dimensions...)
+// attachLazyWeights memasang lazy storage dari setiap sumber GGUF ke
+// tensor parameter model (target F32). Setelah ini, parameter terikat
+// secara logis tanpa materialisasi nilai apa pun; dekuantisasi terjadi
+// per parameter pada akses baca pertama dari kernel (tensor.Read ->
+// storage.ReadAt). Kepemilikan: tensor parameter me-retain handle lazy
+// storage (storage bersifat read-only); handle eksternal di sini dilepas
+// setelah ReplaceStorage. Bila satu parameter gagal dipasang, error
+// dikembalikan dan pemanggil harus menutup model.
+func attachLazyWeights(model *transformer.DecoderOnlyModel, sources map[string]TensorSource) error {
+	for _, named := range model.Parameters() {
+		src, ok := sources[named.Name]
+		if !ok {
+			return fmt.Errorf("%w: no tensor source for parameter %q", errs.ErrInvalidState, named.Name)
+		}
+		gsrc, ok := src.(*GGUFTensorSource)
+		if !ok {
+			return fmt.Errorf("%w: lazy attach requires GGUF tensor source for %q", errs.ErrUnsupportedOperation, named.Name)
+		}
+		target := named.Parameter.Value()
+		if target == nil {
+			return fmt.Errorf("%w: parameter %q has no tensor", errs.ErrInvalidState, named.Name)
+		}
+		meta, err := target.Metadata()
 		if err != nil {
-			return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+			return err
 		}
-
-		// Konversi ke dtype target bila diperlukan.
-		if targetDType == dtype.Float64 {
-			f64, err := tensor.Read[float32](value)
-			_ = value.Close()
-			if err != nil {
-				return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
-			}
-			f64Vals := make([]float64, len(f64))
-			for i, v := range f64 {
-				f64Vals[i] = float64(v)
-			}
-			value, err = tensor.From(f64Vals, ti.Dimensions...)
-			if err != nil {
-				return nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+		if meta.DType() != dtype.Float32 {
+			return fmt.Errorf("%w: lazy attach parameter %q dtype %s, want F32", errs.ErrUnsupportedDType, named.Name, meta.DType())
+		}
+		dims := meta.Shape().Dims()
+		shape := gsrc.Shape()
+		if len(dims) != len(shape) {
+			return fmt.Errorf("%w: parameter %q shape mismatch", errs.ErrInvalidState, named.Name)
+		}
+		for i := range dims {
+			if dims[i] != shape[i] {
+				return fmt.Errorf("%w: parameter %q shape mismatch", errs.ErrInvalidState, named.Name)
 			}
 		}
+		lazyStorage, err := gsrc.LazyStorage()
+		if err != nil {
+			return err
+		}
+		if err := target.ReplaceStorage(lazyStorage); err != nil {
+			_ = lazyStorage.Release()
+			return err
+		}
+		_ = lazyStorage.Release()
+	}
+	return nil
+}
 
+// loadWeights membangun sumber tensor lazy per parameter, mematerialisasi
+// on-demand saat bind, lalu melepas ref cache setelah parameter dimuat.
+func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.DecoderOnlyModel, targetDType dtype.DType) (*nn.StateDict, map[string]TensorSource, *TensorMaterializationCache, int, error) {
+	nameMap := model.ParameterNameMap() // logical -> actual
+	state := nn.NewStateDict()
+	cache := l.newMaterializationCache()
+	sources := make(map[string]TensorSource)
+	loaded := 0
+	for _, ti := range l.artifact.TensorInfos {
+		logicalName, ok := ggufNameToLogical(ti.Name)
+		if !ok {
+			continue
+		}
+		actualName, ok := nameMap[logicalName]
+		if !ok {
+			_ = state.Close()
+			return nil, nil, nil, 0, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
+		}
+		src, err := NewGGUFTensorSource(l.file, ti)
+		if err != nil {
+			_ = state.Close()
+			return nil, nil, nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+		}
+		sources[actualName] = src
+		value, err := materializeForBind(ctx, cache, src, ti.Dimensions, targetDType)
+		if err != nil {
+			_ = state.Close()
+			return nil, nil, nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
+		}
 		if err := state.Put(actualName, value); err != nil {
 			_ = value.Close()
-			return nil, 0, fmt.Errorf("tensor %q -> %q: %w", ti.Name, actualName, err)
+			_ = state.Close()
+			return nil, nil, nil, 0, fmt.Errorf("tensor %q -> %q: %w", ti.Name, actualName, err)
 		}
 		loaded++
 	}
-	return state, loaded, nil
+	return state, sources, cache, loaded, nil
 }
 
 // ggufNameToLogical memetakan nama tensor GGUF ke nama parameter logis
@@ -554,15 +870,85 @@ type ggufLoadedModel struct {
 	desc      *ModelDescriptor
 	manifest  *ModelManifest
 	file      *interop.GGUFFile
-	tensors   []TensorInfo
-	model     *transformer.DecoderOnlyModel
-	modelDT   dtype.DType
-	tokenizer data.Tokenizer
+	residency *storage.Residency
+	sources   map[string]TensorSource
+	matCache  *TensorMaterializationCache
+	// prefetched menandai sumber (nama tensor GGUF) yang ref pin-nya ditahan
+	// cache oleh prefetch sekuensial; dilepas setelah bind selesai.
+	prefetched map[string]bool
+	budgetRes  []*memory.Reservation
+	budget     *memory.Budget
+	tensors    []TensorInfo
+	model      *transformer.DecoderOnlyModel
+	modelDT    dtype.DType
+	tokenizer  data.Tokenizer
+
+	bindMu sync.Mutex
+	bound  bool
 }
 
 func (m *ggufLoadedModel) Descriptor() *ModelDescriptor { return m.desc }
 func (m *ggufLoadedModel) Manifest() *ModelManifest     { return m.manifest }
 func (m *ggufLoadedModel) Tokenizer() data.Tokenizer    { return m.tokenizer }
+
+// Observability mengembalikan snapshot terpadu statistik storage global
+// dan counter budget per-model (bila dikonfigurasi saat load).
+func (m *ggufLoadedModel) Observability() MemoryObservability {
+	if m == nil {
+		return memoryObservability(nil)
+	}
+	return memoryObservability(m.budget)
+}
+
+// ensureBound mematerialisasi dan mengikat semua bobot pada penggunaan
+// pertama bila model dimuat secara lazy. Panggilan berikutnya adalah no-op.
+// Aman dipanggil bersamaan dari banyak Forward.
+func (m *ggufLoadedModel) ensureBound(ctx context.Context) error {
+	m.bindMu.Lock()
+	defer m.bindMu.Unlock()
+	if m.bound {
+		return nil
+	}
+	if m.model == nil {
+		return fmt.Errorf("%w: model is not initialized", errs.ErrInvalidState)
+	}
+	if m.file == nil {
+		return fmt.Errorf("%w: GGUF file is closed", errs.ErrStorageReleased)
+	}
+	if m.matCache == nil {
+		return fmt.Errorf("%w: materialization cache is not initialized", errs.ErrInvalidState)
+	}
+	state := nn.NewStateDict()
+	names := make([]string, 0, len(m.sources))
+	for name := range m.sources {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, actualName := range names {
+		src := m.sources[actualName]
+		value, err := materializeForBind(ctx, m.matCache, src, src.Shape(), m.modelDT)
+		if err != nil {
+			_ = state.Close()
+			return fmt.Errorf("tensor %q: %w", src.Name(), err)
+		}
+		if err := state.Put(actualName, value); err != nil {
+			_ = value.Close()
+			_ = state.Close()
+			return fmt.Errorf("tensor %q -> %q: %w", src.Name(), actualName, err)
+		}
+		if m.prefetched[src.Name()] {
+			_ = m.matCache.Release(src.Name())
+			delete(m.prefetched, src.Name())
+		}
+	}
+	if err := nn.LoadStateDict(m.model, state); err != nil {
+		_ = state.Close()
+		return fmt.Errorf("load state dict: %w", err)
+	}
+	_ = state.Close()
+	m.bound = true
+	return nil
+}
 
 // Forward menjalankan forward model GGUF melalui transformer.DecoderOnlyModel
 // dan autograd.nn Backend. Input adalah token ID [batch, time]; output adalah
@@ -583,6 +969,11 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 	_ = cache // KV cache untuk generasi akan ditangani di T14.6
 
 	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	// Lazy: bobot baru dimaterialisasi+diikat pada penggunaan pertama.
+	if err := m.ensureBound(ctx); err != nil {
 		return nil, nil, err
 	}
 
@@ -621,10 +1012,22 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 	return retained, nil, nil
 }
 
-// Close melepaskan model transformer dan file GGUF. Idempotent.
+// Close melepaskan model transformer, file GGUF, dan residency storage.
+// Idempotent.
 func (m *ggufLoadedModel) Close(ctx context.Context) error {
 	if m == nil {
 		return nil
+	}
+	m.bindMu.Lock()
+	defer m.bindMu.Unlock()
+	if m.matCache != nil {
+		for name := range m.prefetched {
+			_ = m.matCache.Release(name)
+		}
+		m.prefetched = nil
+		// Tutup entry idle yang masih ditahan cache; entry aktif tidak
+		// disentuh Trim.
+		m.matCache.Trim()
 	}
 	var firstErr error
 	if m.model != nil {
@@ -639,6 +1042,18 @@ func (m *ggufLoadedModel) Close(ctx context.Context) error {
 		}
 		m.file = nil
 	}
+	if m.residency != nil {
+		if err := m.residency.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		m.residency = nil
+	}
+	for i := len(m.budgetRes) - 1; i >= 0; i-- {
+		if err := m.budgetRes[i].Release(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	m.budgetRes = nil
 	return firstErr
 }
 

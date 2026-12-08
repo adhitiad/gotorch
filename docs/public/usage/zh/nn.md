@@ -75,6 +75,8 @@ func main {
 - `StateDictOf` 获取参数和持久 buffer 的副本；`LoadStateDict` 在校验名称/形状后恢复它们。
 - 当通过 config 注入 `*rand.Rand` 时，初始化是确定性的。
 
+- `PackedLinear` 无需物化 float 权重即可运行 packed GGML 权重矩阵（仅推理；梯度不流经 packed 权重）。
+
 ## 限制
 
 - Conv2D/Pool2D 仅支持 NCHW 布局。attention 使用加性 mask 和已稳定化的 softmax。

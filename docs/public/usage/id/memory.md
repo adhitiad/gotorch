@@ -70,9 +70,14 @@ func main {
 - `Workspace.Close` yang gagal meninggalkan workspace tetap terbuka sehingga bisa dicoba ulang.
 - Statistik mencakup byte aktif, teralokasi, cache, dan puncak. Batas `PoolConfig` dapat berarti tanpa batas bila nol.
 - Error: `ErrArenaClosed`, `ErrArenaFull`, `ErrArenaLive`, `ErrMemoryLimit`, `ErrPoolClosed`, `ErrWorkspaceClosed`, `ErrWorkspaceDuplicate`, `ErrWorkspaceMissing`.
+- Dengan `PoolConfig.Budget` (atau `Budget` arena/workspace), alokasi diadmission terhadap `memory.Budget` bersama: alokasi aktif pool mereservasi sebelum mengambil lock pool, kapasitas arena direservasi penuh saat dibuat dan dilepas saat `Close`, dan grant bounded parsial ditolak daripada under-accounting. `PoolStats`/`ArenaStats` mengekspos snapshot budget bila dikonfigurasi.
+
+- Anggaran aktivasi: `BudgetAllocator` mencadangkan tiap alokasi dari `Budget` (kategori `activations` secara default) dan melepasnya saat handle storage terakhir ditutup. `nn.Context` dari `NewContextWithBudget` mengarahkan output op, snapshot tape, dan alokasi langsung `Context.NewTensor` melaluinya; teruskan `Context.BackwardContext` ke `Tape.Backward` untuk menganggarkan tensor gradien dengan cara yang sama. Temporer aritmetika autograd primitif tetap heap (lihat MEMORY_MODEL).
 
 ## Batasan
 
+- Policy budget arena/workspace tidak boleh `queue` saat konstruksi (tidak ada context pemanggil di sana); antrean budget pool terjadi sebelum lock pool diambil sehingga release tidak dapat deadlock.
+- Waiter antrean budget tidak berbatas kecuali `BudgetConfig.MaxWaiters` diatur; atur untuk budget yang terekspos ke pemanggil tak tepercaya.
 - Arena tidak tumbuh otomatis; kapasitas harus dipilih saat konstruksi.
 - Pool tidak melakukan defragmentasi atau penggabungan blok.
 

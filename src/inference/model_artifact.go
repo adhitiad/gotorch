@@ -17,6 +17,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/memory"
 )
 
 // ModelFormat mengidentifikasi format kontainer artefak model.
@@ -356,37 +357,65 @@ type LoadedModel interface {
 // menanggani pembatasan batch, antrean, pembatalan konteks, dan penutupan
 // deterministik.
 type ModelSession struct {
-	mu       sync.RWMutex
-	status   SessionStatus
-	model    LoadedModel
-	maxBatch int
-	infer    func(ctx context.Context, input any) (any, error)
-	reqCh    chan func()
-	wg       sync.WaitGroup
-	ctx      context.Context
-	cancel   context.CancelFunc
-	stopping chan struct{}
-	done     chan struct{}
-	nextID   int64
-	stats    SessionStats
+	mu           sync.RWMutex
+	status       SessionStatus
+	model        LoadedModel
+	maxBatch     int
+	infer        func(ctx context.Context, input any) (any, error)
+	reqCh        chan func()
+	wg           sync.WaitGroup
+	ctx          context.Context
+	cancel       context.CancelFunc
+	stopping     chan struct{}
+	done         chan struct{}
+	nextID       int64
+	stats        SessionStats
+	budget       *memory.Budget
+	requestBytes int64
+}
+
+// SessionOptions mengontrol pembuatan sesi model.
+type SessionOptions struct {
+	MaxBatch int
+	// Budget, bila diisi bersama RequestBytes, dipakai untuk admission
+	// control per-request di Infer: setiap panggilan Infer mereservasi
+	// RequestBytes pada kategori request staging sebelum inferensi jalan
+	// dan melepasnya setelah selesai.
+	Budget       *memory.Budget
+	RequestBytes int64
 }
 
 // NewModelSession membuat sesi inferensi baru untuk model yang dimuat.
 // maxBatch harus positif; model harus non-nil.
 func NewModelSession(model LoadedModel, maxBatch int) (*ModelSession, error) {
+	return NewModelSessionWithOptions(model, SessionOptions{MaxBatch: maxBatch})
+}
+
+// NewModelSessionWithOptions membuat sesi dengan admission control
+// per-request opsional (lihat SessionOptions.Budget). Pembuatan sesi
+// sendiri tidak mereservasi budget; reservasi terjadi di setiap Infer.
+func NewModelSessionWithOptions(model LoadedModel, opts SessionOptions) (*ModelSession, error) {
 	if model == nil {
 		return nil, fmt.Errorf("%w: loaded model is required", errs.ErrInvalidArgument)
 	}
-	if maxBatch < 1 {
-		return nil, fmt.Errorf("%w: maxBatch must be positive, got %d", errs.ErrInvalidArgument, maxBatch)
+	if opts.MaxBatch < 1 {
+		return nil, fmt.Errorf("%w: maxBatch must be positive, got %d", errs.ErrInvalidArgument, opts.MaxBatch)
+	}
+	if opts.RequestBytes < 0 {
+		return nil, fmt.Errorf("%w: session request bytes must be non-negative", errs.ErrInvalidArgument)
+	}
+	if opts.RequestBytes > 0 && opts.Budget == nil {
+		return nil, fmt.Errorf("%w: session request bytes requires a memory budget", errs.ErrInvalidArgument)
 	}
 	return &ModelSession{
-		status:   SessionStatusNew,
-		model:    model,
-		maxBatch: maxBatch,
-		reqCh:    make(chan func(), maxBatch),
-		stopping: make(chan struct{}),
-		done:     make(chan struct{}),
+		status:       SessionStatusNew,
+		model:        model,
+		maxBatch:     opts.MaxBatch,
+		reqCh:        make(chan func(), opts.MaxBatch),
+		stopping:     make(chan struct{}),
+		done:         make(chan struct{}),
+		budget:       opts.Budget,
+		requestBytes: opts.RequestBytes,
 	}, nil
 }
 
@@ -503,7 +532,28 @@ func (s *ModelSession) Infer(ctx context.Context, input any) (any, error) {
 		return nil, fmt.Errorf("%w: session is not ready for inference, current state %s", errs.ErrInvalidState, status)
 	}
 	infer := s.infer
+	budget := s.budget
+	requestBytes := s.requestBytes
 	s.mu.RUnlock()
+
+	if budget != nil && requestBytes > 0 {
+		// Admission control per-request: reservasi sebelum inferensi
+		// jalan, dilepas setelah selesai (termasuk saat infer gagal).
+		res, err := budget.Reserve(ctx, memory.MemoryRequestStage, requestBytes)
+		if err != nil {
+			return nil, err
+		}
+		if !res.Satisfied() {
+			// Grant sebagian (policy bounded) tidak cukup untuk satu
+			// request penuh; lepas kembali dan tolak secara eksplisit.
+			granted, requested := res.Bytes(), res.Requested()
+			_ = res.Release()
+			return nil, fmt.Errorf("%w: request staging grant %d of %d bytes", memory.ErrMemoryLimit, granted, requested)
+		}
+		out, inferErr := infer(ctx, input)
+		_ = res.Release()
+		return out, inferErr
+	}
 	return infer(ctx, input)
 }
 
@@ -542,6 +592,26 @@ func (s *ModelSession) Stats() SessionStats {
 	return s.stats
 }
 
+// MaterializationPolicy mengontrol kapan bobot dimaterialisasi.
+type MaterializationPolicy string
+
+const (
+	// MaterializeEager mematerialisasi bobot saat load (default).
+	MaterializeEager MaterializationPolicy = "eager"
+	// MaterializeLazy mematerialisasi bobot per tensor saat dibutuhkan loader.
+	MaterializeLazy MaterializationPolicy = "lazy"
+)
+
+// PrefetchPolicy mengontrol prefetch opsional untuk materialisasi lazy.
+type PrefetchPolicy string
+
+const (
+	// PrefetchNone tidak melakukan prefetch.
+	PrefetchNone PrefetchPolicy = "none"
+	// PrefetchSequential memberi hint prefetch berurutan.
+	PrefetchSequential PrefetchPolicy = "sequential"
+)
+
 // LoadOptions mengontrol pemuatan artefak model.
 type LoadOptions struct {
 	// DescriptorID memilih deskriptor arsitektur; kosong berarti deduksi
@@ -557,4 +627,13 @@ type LoadOptions struct {
 	// StrictWeights bila true menolak bobot yang tidak cocok atau hilang
 	// alih-alih memperingatkan.
 	StrictWeights bool `json:"strict_weights,omitempty"`
+	// Materialization mengontrol eager/lazy materialization bobot.
+	Materialization MaterializationPolicy `json:"materialization,omitempty"`
+	// Prefetch mengontrol hint prefetch untuk lazy materialization.
+	Prefetch PrefetchPolicy `json:"prefetch,omitempty"`
+	// Budget, bila diisi, dipakai untuk admission control saat load:
+	// mapped virtual bytes sebesar ukuran file dan estimasi byte heap
+	// materialisasi direservasi sebelum bobot dimuat, dan dilepas saat
+	// LoadedModel ditutup. Kegagalan reservasi menggagalkan load.
+	Budget *memory.Budget `json:"-"`
 }

@@ -11,15 +11,24 @@ import (
 
 // WorkspaceConfig membatasi ukuran workspace secara eksplisit.
 // Nilai nol berarti tanpa batas untuk dimensi tersebut.
+//
+// Budget, bila diisi, diteruskan ke setiap arena yang dibuat workspace:
+// kapasitas penuh arena direservasi saat Add dan dilepas saat arena
+// ditutup. BudgetCategory kosong berarti MemoryWorkspace.
 type WorkspaceConfig struct {
 	MaxArenas        int
 	MaxTotalCapacity int64
+	Budget           *Budget
+	BudgetCategory   MemoryCategory
 }
 
 // Validate menolak konfigurasi negatif.
 func (c WorkspaceConfig) Validate() error {
 	if c.MaxArenas < 0 || c.MaxTotalCapacity < 0 {
 		return fmt.Errorf("%w: workspace limits must be non-negative", errs.ErrInvalidArgument)
+	}
+	if !validMemoryCategory(c.BudgetCategory) {
+		return fmt.Errorf("%w: workspace budget category %q invalid", errs.ErrInvalidArgument, c.BudgetCategory)
 	}
 	return nil
 }
@@ -53,10 +62,6 @@ func (w *Workspace) Add(name string, capacity int64) (*Arena, error) {
 	if w == nil || strings.TrimSpace(name) == "" {
 		return nil, errs.ErrInvalidArgument
 	}
-	arena, err := NewArena(capacity)
-	if err != nil {
-		return nil, err
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -77,9 +82,22 @@ func (w *Workspace) Add(name string, capacity int64) (*Arena, error) {
 			return nil, fmt.Errorf("%w: workspace capacity budget exceeded", ErrMemoryLimit)
 		}
 	}
+	// Arena dibuat setelah semua penolakan di atas lolos, sehingga
+	// reservasi budget milik arena tidak pernah bocor pada Add yang gagal.
+	arena, err := NewArenaWithOptions(capacity, ArenaOptions{Budget: w.cfg.Budget, BudgetCategory: w.cfg.budgetCategory()})
+	if err != nil {
+		return nil, err
+	}
 	w.arenas[name] = arena
 	w.order = append(w.order, name)
 	return arena, nil
+}
+
+func (c WorkspaceConfig) budgetCategory() MemoryCategory {
+	if c.BudgetCategory == "" {
+		return MemoryWorkspace
+	}
+	return c.BudgetCategory
 }
 
 // Arena mengambil arena berdasarkan nama.

@@ -26,7 +26,7 @@ func embeddingData(weight tensorData, indices []int64) (tensorData, error) {
 	return weight.withValues(output).withDims([]int64{int64(len(indices)), int64(columns)}), nil
 }
 
-func embeddingBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func embeddingBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -57,7 +57,7 @@ func embeddingBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 			gradWeight[base+column] += grad.values[row*columns+column]
 		}
 	}
-	return tensorResults(weight.withValues(gradWeight), tensorData{})
+	return tensorResultsCtx(ctx, weight.withValues(gradWeight), tensorData{})
 }
 
 // ropeData applies the Hugging Face rotate_half convention: coordinate i in
@@ -101,7 +101,7 @@ func ropeData(input, cosine, sine tensorData) (tensorData, error) {
 	return input.withValues(output), nil
 }
 
-func ropeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func ropeBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 3 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -146,7 +146,7 @@ func ropeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 			result[second] = secondGradient*cosineValue - firstGradient*sineValue
 		}
 	}
-	return tensorResults(input.withValues(result), tensorData{}, tensorData{})
+	return tensorResultsCtx(ctx, input.withValues(result), tensorData{}, tensorData{})
 }
 
 type attentionShape struct {
@@ -283,7 +283,7 @@ func attentionData(query, key, value, mask tensorData) (tensorData, error) {
 	return query.withValues(output), nil
 }
 
-func attentionBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func attentionBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 3 && len(inputs) != 4 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -367,7 +367,7 @@ func attentionBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 	if len(inputs) == 4 {
 		gradients = append(gradients, tensorData{})
 	}
-	return tensorResults(gradients...)
+	return tensorResultsCtx(ctx, gradients...)
 }
 
 func dotOf(grad, value tensorData, shape attentionShape, batch, head, queryIndex, keyHead, keyIndex int) float64 {

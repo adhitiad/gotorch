@@ -61,6 +61,8 @@ func main {
 - OpenBLAS 为 opt-in：需要 build tag `gotorch_blas` 以及 `GOTORCH_OPENBLAS_LIBRARY` 指向正确的库路径。
 - `ExecutionPolicy` 用 `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` 限制 BLAS 线程数，不会修改进程的 `GOMAXPROCS`。
 
+- Packed GGML 内核（`PackedDot`/`PackedMatVec`）逐行直接消费 packed 权重字节，不解码整个矩阵；不支持的类型会显式失败。
+
 ## 限制
 
 - 支持的操作：add、sub、mul、div、neg、exp、log、relu、abs、sqrt、sigmoid、tanh、gt、lt、eq、max、min、sum、mean、sum_axes、mean_axes、matmul、concat、stack、split、where、gather、scatter。compute 中的 matmul 为 rank-2；`linalg.MatMul` 还支持批量广播。

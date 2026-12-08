@@ -15,9 +15,17 @@ const maxInt64 = int64(^uint64(0) >> 1)
 
 // PoolConfig membatasi cache dan total byte yang dikelola pool.
 // Nilai nol pada MaxCachedBytes atau MaxTotalBytes berarti tanpa batas untuk dimensi itu.
+//
+// Budget, bila diisi, dipakai untuk admission control alokasi aktif:
+// setiap Allocate mereservasi size byte pada BudgetCategory sebelum
+// buffer diambil/dibuat, dan reservasi dilepas saat handle terakhir
+// mengembalikan buffer ke pool. BudgetCategory kosong berarti
+// MemoryCache. Retensi cache pool sendiri tetap dibatasi MaxCachedBytes.
 type PoolConfig struct {
 	MaxCachedBytes int64
 	MaxTotalBytes  int64
+	Budget         *Budget
+	BudgetCategory MemoryCategory
 }
 
 // DefaultPoolConfig memakai cache 64 MiB dan tanpa batas total alokasi.
@@ -30,7 +38,17 @@ func (c PoolConfig) Validate() error {
 	if c.MaxCachedBytes < 0 || c.MaxTotalBytes < 0 {
 		return fmt.Errorf("%w: pool byte limits must be non-negative", errs.ErrInvalidArgument)
 	}
+	if !validMemoryCategory(c.BudgetCategory) {
+		return fmt.Errorf("%w: pool budget category %q invalid", errs.ErrInvalidArgument, c.BudgetCategory)
+	}
 	return nil
+}
+
+func (p *Pool) budgetCategory() MemoryCategory {
+	if p.config.BudgetCategory == "" {
+		return MemoryCache
+	}
+	return p.config.BudgetCategory
 }
 
 // Pool menggunakan kembali buffer berdasar ukuran persis dan menghitung byte
@@ -54,12 +72,13 @@ type Pool struct {
 }
 
 type poolAllocation struct {
-	mu       sync.RWMutex
-	data     []byte
-	size     int64
-	refs     int64
-	released bool
-	pool     *Pool
+	mu          sync.RWMutex
+	data        []byte
+	size        int64
+	refs        int64
+	released    bool
+	pool        *Pool
+	reservation *Reservation
 }
 
 type poolStorage struct {
@@ -92,27 +111,59 @@ func (p *Pool) Allocate(ctx context.Context, size int64) (storage.Storage, error
 		return nil, errs.ErrShapeOverflow
 	}
 
+	// Reservasi budget dilakukan sebelum p.mu diambil: policy queue dapat
+	// memblokir menunggu reservasi lain, dan menahan p.mu selama itu akan
+	// membuat release dari goroutine lain ikut macet.
+	var reservation *Reservation
+	if p.config.Budget != nil && size > 0 {
+		res, err := p.config.Budget.Reserve(ctx, p.budgetCategory(), size)
+		if err != nil {
+			p.mu.Lock()
+			p.rejected++
+			p.mu.Unlock()
+			return nil, err
+		}
+		if !res.Satisfied() {
+			// Grant sebagian (policy bounded) tidak cukup untuk alokasi
+			// penuh; pool tidak pernah under-accounting.
+			granted, requested := res.Bytes(), res.Requested()
+			_ = res.Release()
+			p.mu.Lock()
+			p.rejected++
+			p.mu.Unlock()
+			return nil, fmt.Errorf("%w: pool budget grant %d of %d bytes", ErrMemoryLimit, granted, requested)
+		}
+		reservation = res
+	}
+	reject := func(err error) (storage.Storage, error) {
+		if reservation != nil {
+			_ = reservation.Release()
+		}
+		return nil, err
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
-		return nil, ErrPoolClosed
+		return reject(ErrPoolClosed)
 	}
 	if size > maxInt64-p.allocatedBytes {
 		p.rejected++
-		return nil, ErrMemoryLimit
+		return reject(ErrMemoryLimit)
 	}
 	if p.config.MaxTotalBytes > 0 && size > p.config.MaxTotalBytes-p.allocatedBytes {
 		p.rejected++
-		return nil, ErrMemoryLimit
+		return reject(ErrMemoryLimit)
 	}
 
 	allocation, reused := p.takeLocked(size)
 	if !reused {
 		allocation = &poolAllocation{
-			data: make([]byte, int(size)),
-			size: size,
-			refs: 1,
-			pool: p,
+			data:        make([]byte, int(size)),
+			size:        size,
+			refs:        1,
+			pool:        p,
+			reservation: reservation,
 		}
 		p.allocations++
 		p.allocatedBytes += size
@@ -123,6 +174,7 @@ func (p *Pool) Allocate(ctx context.Context, size int64) (storage.Storage, error
 		allocation.mu.Lock()
 		allocation.refs = 1
 		allocation.released = false
+		allocation.reservation = reservation
 		allocation.mu.Unlock()
 		p.reuses++
 		p.cachedBytes -= size
@@ -176,9 +228,15 @@ func (p *Pool) Stats() PoolStats {
 	if p == nil {
 		return PoolStats{}
 	}
+	var budgetStats *BudgetStats
+	if p.config.Budget != nil {
+		stats := p.config.Budget.Stats()
+		budgetStats = &stats
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return PoolStats{
+		Budget:         budgetStats,
 		ActiveBytes:    p.activeBytes,
 		AllocatedBytes: p.allocatedBytes,
 		CachedBytes:    p.cachedBytes,
@@ -206,6 +264,9 @@ type PoolStats struct {
 	Releases       uint64
 	Rejected       uint64
 	Closed         bool
+	// Budget adalah snapshot budget eksternal bila Pool dikonfigurasi
+	// dengannya; nil bila pool tidak memakai budget.
+	Budget *BudgetStats
 }
 
 // Size mengembalikan ukuran aktif atau nol bila handle sudah dilepaskan.
@@ -269,9 +330,14 @@ func (s *poolStorage) Release() error {
 		a.mu.Unlock()
 		return nil
 	}
+	reservation := a.reservation
+	a.reservation = nil
 	clear(a.data)
 	a.released = true
 	a.mu.Unlock()
+	if reservation != nil {
+		_ = reservation.Release()
+	}
 	a.pool.release(a)
 	return nil
 }

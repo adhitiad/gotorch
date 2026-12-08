@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -34,6 +35,31 @@ type Tape struct {
 	operations map[string]Operation
 	busy       bool
 	closed     bool
+	// allocator, bila terpasang, dipakai untuk snapshot output op dan
+	// staging gradien akhir agar aktivasi yang dipertahankan tape ikut
+	// terbudget. Salinan internal sementara backward lainnya tetap heap.
+	allocator storage.Allocator
+}
+
+// SetAllocator memasang allocator storage untuk snapshot output dan
+// staging gradien tape. Nil melepas pemasangan (heap default).
+func (t *Tape) SetAllocator(allocator storage.Allocator) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.allocator = allocator
+	t.mu.Unlock()
+}
+
+// Allocator mengembalikan allocator tape saat ini, atau nil.
+func (t *Tape) Allocator() storage.Allocator {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.allocator
 }
 
 // Variable is an immutable handle to one value in a Tape. It must not be copied
@@ -175,7 +201,7 @@ func (t *Tape) applyResolvedLocked(operation Operation, inputs []*Variable, outp
 		return nil, fmt.Errorf("%w: output dtype %s is not differentiable", errs.ErrUnsupportedDType, outputMetadata.DType())
 	}
 
-	snapshot, err := output.Copy()
+	snapshot, err := output.CopyWithAllocator(t.allocator)
 	if err != nil {
 		return nil, err
 	}

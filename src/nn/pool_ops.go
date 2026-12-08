@@ -120,7 +120,7 @@ func avgPoolData(input tensorData, config []int64) (tensorData, error) {
 	return input.withValues(output).withDims([]int64{int64(shape.batch), int64(shape.channels), int64(shape.outHeight), int64(shape.outWidth)}), nil
 }
 
-func maxPool2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func maxPool2DBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, input, _, shape, err := readPoolBackward(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -144,10 +144,10 @@ func maxPool2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 		gradInput[position] += grad.values[index]
 	}
 	_ = shape
-	return tensorResults(input.withValues(gradInput), tensorData{})
+	return tensorResultsCtx(ctx, input.withValues(gradInput), tensorData{})
 }
 
-func avgPool2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func avgPool2DBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, input, _, shape, err := readPoolBackward(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -182,7 +182,7 @@ func avgPool2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 			}
 		}
 	}
-	return tensorResults(input.withValues(gradInput), tensorData{})
+	return tensorResultsCtx(ctx, input.withValues(gradInput), tensorData{})
 }
 
 func maxPoolIndices(input tensorData, config []int64) ([]int, error) {

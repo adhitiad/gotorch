@@ -57,6 +57,7 @@ func main {
 ## Contracts
 
 - `Close` releases one handle; `Retain` creates an independent handle. `Copy` and `Contiguous` produce new tensors with their own storage.
+- `ReplaceStorage` swaps the backing storage in place (same tensor pointer, validated size, old storage released after the new one is retained); it is a mutation and must not race with concurrent reads.
 - `Slice`, `Narrow`, `Select`, `Reshape`, `Transpose`, and `BroadcastTo` are views that keep holding the underlying storage. Close views when finished.
 - Overlapping views must not be bulk-written; `Write` returns `errs.ErrOverlappingWrite`.
 - `Reshape` requires contiguous input and does not support negative strides.

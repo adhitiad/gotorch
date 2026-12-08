@@ -52,7 +52,7 @@ func layerNormData(input, gamma, beta tensorData, epsilon float64) (tensorData, 
 	return input.withValues(output), input.withValues(normalized), nil
 }
 
-func layerNormBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func layerNormBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 4 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -117,7 +117,7 @@ func layerNormBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 					normalized.values[index]*sumWeightedNormalized/float64(columns))
 		}
 	}
-	return tensorResults(grad.withValues(gradInput), gamma.withValues(gradGamma), beta.withValues(gradBeta), tensorData{})
+	return tensorResultsCtx(ctx, grad.withValues(gradInput), gamma.withValues(gradGamma), beta.withValues(gradBeta), tensorData{})
 }
 
 func rmsNormData(input, gamma tensorData, epsilon float64) (tensorData, tensorData, error) {
@@ -145,7 +145,7 @@ func rmsNormData(input, gamma tensorData, epsilon float64) (tensorData, tensorDa
 	return input.withValues(output), input.withValues(inverse), nil
 }
 
-func rmsNormBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func rmsNormBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 3 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -188,5 +188,5 @@ func rmsNormBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 			gradInput[index] = grad.values[index]*gamma.values[column]*inverse.values[row] - input.values[index]*scale
 		}
 	}
-	return tensorResults(grad.withValues(gradInput), gamma.withValues(gradGamma), tensorData{})
+	return tensorResultsCtx(ctx, grad.withValues(gradInput), gamma.withValues(gradGamma), tensorData{})
 }

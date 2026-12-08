@@ -1,6 +1,6 @@
-# GoTorch usage guide - Chinese
+﻿# GoTorch usage guide - Chinese
 
-This guide covers 42 documented packages in `src/`, the root facade and 6 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 45 documented packages in `src/`, the root facade and 9 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -25,6 +25,7 @@ This guide covers 42 documented packages in `src/`, the root facade and 6 execut
 | [`errs`](errs.md) | Implemented | `github.com/adhitiad/gotorch/src/errs` |
 | [`extension`](extension.md) | Implemented | `github.com/adhitiad/gotorch/src/extension` |
 | [`generation`](generation.md) | Implemented | `github.com/adhitiad/gotorch/src/generation` |
+| [`gateway`](gateway.md) | Implemented | `github.com/adhitiad/gotorch/src/gateway` |
 | [gpu](gpu.md) | Experimental | `github.com/adhitiad/gotorch/src/gpu` |
 | [`hub`](hub.md) | Experimental | `github.com/adhitiad/gotorch/src/hub` |
 | [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
@@ -54,6 +55,8 @@ This guide covers 42 documented packages in `src/`, the root facade and 6 execut
 | [`npu`](npu.md) | Experimental | `github.com/adhitiad/gotorch/src/npu` |
 | [`transformer`](transformer.md) | Implemented | github.com/adhitiad/gotorch/src/transformer |
 | [ision](vision.md) | Implemented | `github.com/adhitiad/gotorch/src/vision` |
+| [`workflow`](workflow.md) | Implemented | `github.com/adhitiad/gotorch/src/workflow` |
+| [`rag`](rag.md) | Implemented | `github.com/adhitiad/gotorch/src/rag` |
 
 ## Executables
 
@@ -61,10 +64,13 @@ This guide covers 42 documented packages in `src/`, the root facade and 6 execut
 | --- | --- | --- |
 | [`dpo`](cmd-dpo.md) | Implemented | `go run ./cmd/dpo` |
 | [`examples`](cmd-examples.md) | Implemented | `go run ./cmd/examples` |
+| [`gguf`](cmd-gguf.md) | Implemented | `go run ./cmd/gguf` |
+| [`gateway`](cmd-gateway.md) | Implemented | `go run ./cmd/gateway` |
 | [`gotorch`](cmd-gotorch.md) | Implemented | `go run ./cmd/gotorch` |
 | [`inference`](cmd-inference.md) | Implemented | `go run ./cmd/inference` |
 | [`lora`](cmd-lora.md) | Implemented | `go run ./cmd/lora` |
 | [`sft`](cmd-sft.md) | Implemented | `go run ./cmd/sft` |
+| [`gotorch-mcp`](cmd-gotorch-mcp.md) | Implemented | `go run ./cmd/gotorch-mcp` |
 
 ## Other languages
 
@@ -76,3 +82,8 @@ This guide covers 42 documented packages in `src/`, the root facade and 6 execut
 ## Notes
 
 Before 1.0, APIs may change. Examples that are not available are not presented as current contracts. See the [public documentation index](../../README.md).
+
+
+
+
+

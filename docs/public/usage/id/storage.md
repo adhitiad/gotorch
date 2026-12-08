@@ -63,9 +63,21 @@ func main {
 - `ValidateRange(size, offset, length)` memeriksa rentang byte dengan aman terhadap overflow.
 - Bacaan bersamaan aman. Penulisan harus dikoordinasikan pemanggil agar rentang byte tidak saling overlap.
 
+## Storage read-only ter-map/file-backed
+
+- `MmapReadOnly(path)` / `MmapReadOnlyRegion(path, offset, length)` memetakan file read-only menjadi storage. `Retain` mengembalikan handle independen; final unmap/close terjadi saat handle terakhir dilepas.
+- `OpenFileReadOnly(path)` membuka handle storage `ReadAt` read-only yang terbatas. `OpenReadOnly`/`OpenReadOnlyStorage` mencoba mmap lebih dulu lalu fallback ke `ReadAt` file.
+- `BoundedReaderAt` mengekspos window `[Offset, Length)` yang sudah diperiksa di atas `io.ReaderAt`.
+- `Residency` memegang handle storage immutable dan `Acquire()` mengembalikan handle storage independen untuk sesi/pengguna.
+- `Stats()` melaporkan `open_mappings`, `mapped_bytes` (byte virtual ter-map), dan `outstanding_handles` global per proses. `ResidentBytes()` bersifat best-effort/spesifik platform.
+- Storage lazy (`NewLazyStorage`/`LazyAllocator`) mematerialisasi seluruh isinya pada `ReadAt` pertama (tepat sekali, error ter-cache) dan bersifat read-only; `LazyMaterialized` melaporkan apakah materialisasi sudah terjadi tanpa memicunya. Handle lazy tidak dihitung di `Stats()`.
+
 ## Batasan
 
-- `HeapAllocator` mengalokasikan memori proses; tidak ada alokator NUMA, file-backed, atau jaringan di paket ini.
+- `HeapAllocator` mengalokasikan memori proses; tidak ada alokator NUMA atau jaringan di paket ini.
+- Storage ter-map bersifat read-only dan opsional. Byte ter-map adalah byte virtual/address-space, bukan bukti RAM resident.
+- `MmapReadOnly` memetakan satu file penuh; untuk window besar gunakan `MmapReadOnlyRegion` atau `BoundedReaderAt`.
+- `ResidentBytes()` dapat mengembalikan `ErrUnsupportedBackend` pada platform yang belum mengimplementasikan pelaporan RSS.
 - `Allocator` hanya menerima `context.Context` dan ukuran byte; tidak ada opsi alignment publik.
 
 ## Lihat juga

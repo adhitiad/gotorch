@@ -256,3 +256,40 @@ func TestModelRuntimeCloseWaitsInFlight(t *testing.T) {
 	}
 	<-doneRun
 }
+
+func TestModelRuntimeUnloadWaitsForActiveRequestThenSucceeds(t *testing.T) {
+	block := make(chan struct{})
+	be := &fakeBackend{inferFn: func(ctx context.Context, in any) (any, error) { <-block; return in, nil }}
+	rt, err := NewModelRuntime(testIdentity(), testCaps(), testLimits(), be)
+	if err != nil {
+		t.Fatalf("NewModelRuntime: %v", err)
+	}
+	if err := rt.Load(context.Background()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	doneRun := make(chan struct{})
+	go func() { _, _ = rt.Run(context.Background(), 1); close(doneRun) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && rt.Stats().InFlight == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if rt.Stats().InFlight == 0 {
+		t.Fatal("request did not become active")
+	}
+	doneUnload := make(chan error, 1)
+	go func() { doneUnload <- rt.Unload(context.Background()) }()
+	select {
+	case err := <-doneUnload:
+		t.Fatalf("unload returned early while active: %v", err)
+	case <-time.After(50 * time.Millisecond):
+		// expected: unload waits until in-flight refs reach zero
+	}
+	close(block)
+	if err := <-doneUnload; err != nil {
+		t.Fatalf("unload err: %v", err)
+	}
+	<-doneRun
+	if rt.State() != RuntimeStateClosed {
+		t.Fatalf("state=%s want closed", rt.State())
+	}
+}

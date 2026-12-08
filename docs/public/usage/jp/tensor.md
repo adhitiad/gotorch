@@ -57,6 +57,7 @@ func main {
 ## 契約
 
 - `Close` はハンドルを 1 つ解放し、`Retain` は独立したハンドルを作成します。`Copy` と `Contiguous` は独自のストレージを持つ新しいテンソルを生成します。
+- `ReplaceStorage` はバッキングストレージをインプレースで交換します（同じテンソルポインタ、検証済みサイズ、新しいストレージを retain した後に古いものを解放）。これは変異操作であり、並行読み取りと競合させてはいけません。
 - `Slice`、`Narrow`、`Select`、`Reshape`、`Transpose`、`BroadcastTo` は元のストレージを保持し続けるビューです。使い終わったらビューを閉じてください。
 - 重なり合うビューに対して一括書き込みを行ってはなりません。`Write` は `errs.ErrOverlappingWrite` を返します。
 - `Reshape` は連続した入力を必要とし、負の stride をサポートしません。

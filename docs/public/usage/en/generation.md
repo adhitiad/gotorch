@@ -64,6 +64,7 @@ func main {
 
 - `Generate` calls `forwardFn` once per token; `forwardFn` returns logits and the updated cache.
 - `KVCache` stores one `KVCacheEntry` per layer and borrows tensors owned by the caller; close the cache with `Close` when done.
+- With `NewKVCacheWithBudget`, each stored layer entry reserves its key+value bytes on the shared `memory.Budget` (`MemoryKVCache`); replacements, eviction shrink, `Reset`, and `Close` release or shrink reservations. Queue-policy budgets are rejected at construction because KV cache methods have no caller context to wait on.
 - `Reset` empties the cache contents without closing it; the cache can be reused for a new prompt.
 - `Temperature <= 0` means greedy decoding. `TopK <= 0` and `TopP <= 0` mean disabled.
 - `StopCondition` is evaluated after every token; `CompositeStopCondition` stops when any condition is true.

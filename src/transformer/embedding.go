@@ -92,7 +92,7 @@ func (e *TokenEmbedding) Forward(ctx *nn.Context, tokens *autograd.Variable) (*a
 	if err != nil {
 		return nil, err
 	}
-	flatTensor, err := tensor.NewTensor(dtype.Int64, batch*length)
+	flatTensor, err := ctx.NewTensor(dtype.Int64, batch*length)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ func (e *LearnedPositionEmbedding) Forward(ctx *nn.Context, input *autograd.Vari
 			indices[b*length+t] = t
 		}
 	}
-	indexTensor, err := tensor.NewTensor(dtype.Int64, batch*length)
+	indexTensor, err := ctx.NewTensor(dtype.Int64, batch*length)
 	if err != nil {
 		return nil, err
 	}

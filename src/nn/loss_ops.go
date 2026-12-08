@@ -64,7 +64,7 @@ func mseGradient(prediction, target tensorData, scale float64) (tensorData, erro
 	return prediction.withValues(values), nil
 }
 
-func mseBackwardWith(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, reduction Reduction) ([]*tensor.Tensor, error) {
+func mseBackwardWith(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, reduction Reduction) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -92,7 +92,7 @@ func mseBackwardWith(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 		for index := range values {
 			values[index] = 2 * grad.values[index] * (prediction.values[index] - target.values[index])
 		}
-		return tensorResults(prediction.withValues(values), prediction.withValues(negateValues(values)))
+		return tensorResultsCtx(ctx, prediction.withValues(values), prediction.withValues(negateValues(values)))
 	}
 	if len(grad.values) != 1 {
 		return nil, errs.ErrGradientShapeMismatch
@@ -109,7 +109,7 @@ func mseBackwardWith(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(gradPrediction, gradTarget)
+	return tensorResultsCtx(ctx, gradPrediction, gradTarget)
 }
 
 func negateValues(values []float64) []float64 {
@@ -177,7 +177,7 @@ func average(values []float64) float64 {
 	return total / float64(len(values))
 }
 
-func crossEntropyBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func crossEntropyBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -216,5 +216,5 @@ func crossEntropyBackward(_ context.Context, gradOutput *tensor.Tensor, inputs [
 			values[row*classes+column] *= grad.values[0] / float64(batch)
 		}
 	}
-	return tensorResults(logits.withValues(values), tensorData{})
+	return tensorResultsCtx(ctx, logits.withValues(values), tensorData{})
 }

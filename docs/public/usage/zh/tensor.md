@@ -57,6 +57,7 @@ func main {
 ## 契约
 
 - `Close` 释放一个句柄；`Retain` 创建独立句柄。`Copy` 和 `Contiguous` 生成拥有独立 storage 的新张量。
+- `ReplaceStorage` 原地交换后备存储（同一张量指针、经校验的大小、新存储被 retain 后释放旧存储）；这是变异操作，不得与并发读取竞态。
 - `Slice`、`Narrow`、`Select`、`Reshape`、`Transpose` 和 `BroadcastTo` 是 view，仍持有底层存储。用完请关闭 view。
 - 相互重叠的 view 不得批量写入；`Write` 返回 `errs.ErrOverlappingWrite`。
 - `Reshape` 要求输入是 contiguous，且不支持负 stride。

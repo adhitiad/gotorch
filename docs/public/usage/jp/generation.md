@@ -62,6 +62,7 @@ func main {
 
 - `Generate` はトークンごとに `forwardFn` を 1 回呼び出します。`forwardFn` は logits と更新済みのキャッシュを返します。
 - `KVCache` はレイヤごとに 1 つの `KVCacheEntry` を保持し、呼び出し側が所有するテンソルを借用します。不要になったら `Close` でキャッシュを閉じてください。
+- `NewKVCacheWithBudget` を使用すると、保存される各レイヤエントリが key+value のバイト数を共有 `memory.Budget`（`MemoryKVCache`）に予約します。置換、eviction による縮小、`Reset`、`Close` により予約が解放または縮小されます。KV キャッシュメソッドには待機用の呼び出し側コンテキストがないため、queue ポリシーの予算は構築時に拒否されます。
 - `Reset` はキャッシュを閉じずに内容を空にします。新しいプロンプト用にキャッシュを再利用できます。
 - `Temperature <= 0` は greedy decoding を意味します。`TopK <= 0` と `TopP <= 0` は無効を意味します。
 - `StopCondition` は各トークンの後に評価されます。`CompositeStopCondition` はいずれかの条件が true になった時点で停止します。

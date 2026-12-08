@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/memory"
 )
 
 // CacheEvictionPolicy menentukan perilaku cache saat sequence baru tidak
@@ -24,9 +25,14 @@ const (
 //
 // Capacity 0 berarti tanpa batas. Eviction kosong diperlakukan sebagai
 // CacheEvictionReject. CacheEvictionOldest memerlukan Capacity positif.
+// Budget, bila diisi, mencadangkan pertumbuhan cache per layer dari
+// budget memori eksternal (kategori MemoryKVCache) melalui jalur yang
+// sama dengan NewKVCacheWithBudget; reservasi lepas saat cache ditutup
+// atau layer direset/dievict.
 type CachePolicy struct {
 	Capacity int64
 	Eviction CacheEvictionPolicy
+	Budget   *memory.Budget
 }
 
 // Validate memeriksa kapasitas dan kebijakan eviction.

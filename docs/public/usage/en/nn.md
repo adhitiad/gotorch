@@ -75,6 +75,8 @@ func main {
 - `StateDictOf` takes a copy of parameters and persistent buffers; `LoadStateDict` restores them with name/shape validation.
 - Initialization is deterministic when a `*rand.Rand` is injected through the config.
 
+- `PackedLinear` runs a packed GGML weight matrix without materializing float weights (inference-only; no gradients flow through packed weights).
+
 ## Limitations
 
 - Conv2D/Pool2D support only NCHW layout. Attention uses additive masks and a stabilized softmax.

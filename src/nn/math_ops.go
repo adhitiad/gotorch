@@ -119,7 +119,7 @@ func sumRows(value tensorData) (tensorData, error) {
 	return value.withValues(result).withDims([]int64{int64(columns)}), nil
 }
 
-func linearBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func linearBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 3 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -131,10 +131,10 @@ func linearBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tens
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(gradInput, gradWeight, gradBias)
+	return tensorResultsCtx(ctx, gradInput, gradWeight, gradBias)
 }
 
-func linearNoBiasBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func linearNoBiasBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -150,10 +150,10 @@ func linearNoBiasBackward(_ context.Context, gradOutput *tensor.Tensor, inputs [
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(gradInput, gradWeight)
+	return tensorResultsCtx(ctx, gradInput, gradWeight)
 }
 
-func matMulBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func matMulBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -181,10 +181,10 @@ func matMulBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tens
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(gradLeft, gradRight)
+	return tensorResultsCtx(ctx, gradLeft, gradRight)
 }
 
-func biasAddBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func biasAddBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -196,10 +196,10 @@ func biasAddBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(grad, gradBias)
+	return tensorResultsCtx(ctx, grad, gradBias)
 }
 
-func scaleBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func scaleBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -218,10 +218,10 @@ func scaleBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tenso
 	for index, value := range grad.values {
 		values[index] = value * scale.values[0]
 	}
-	return tensorResults(grad.withValues(values), tensorData{})
+	return tensorResultsCtx(ctx, grad.withValues(values), tensorData{})
 }
 
-func scaleLastBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func scaleLastBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -250,10 +250,10 @@ func scaleLastBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 			gradScale[column] += grad.values[index] * input.values[index]
 		}
 	}
-	return tensorResults(grad.withValues(values), scale.withValues(gradScale))
+	return tensorResultsCtx(ctx, grad.withValues(values), scale.withValues(gradScale))
 }
 
-func concatTimeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func concatTimeBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -287,7 +287,7 @@ func concatTimeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*
 		}
 	}
 	promptData := prompt.withValues(promptValues)
-	return tensorResults(grad.withValues(prefixValues).withDims(prefix.dims), promptData)
+	return tensorResultsCtx(ctx, grad.withValues(prefixValues).withDims(prefix.dims), promptData)
 }
 
 func concatTimePrefixData(sequence, prompt tensorData) (tensorData, error) {
@@ -306,7 +306,7 @@ func concatTimePrefixData(sequence, prompt tensorData) (tensorData, error) {
 	return sequence.withValues(values).withDims([]int64{int64(batch), int64(total), int64(columns)}), nil
 }
 
-func concatTimePrefixBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func concatTimePrefixBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -340,7 +340,7 @@ func concatTimePrefixBackward(_ context.Context, gradOutput *tensor.Tensor, inpu
 			promptValues[index] += grad.values[base+index]
 		}
 	}
-	return tensorResults(
+	return tensorResultsCtx(ctx,
 		sequence.withValues(sequenceValues),
 		prompt.withValues(promptValues),
 	)

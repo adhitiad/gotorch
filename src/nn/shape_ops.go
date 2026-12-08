@@ -82,7 +82,7 @@ func inverseAxes(axes []int64) ([]int64, error) {
 	return result, nil
 }
 
-func reshapeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func reshapeBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -98,10 +98,10 @@ func reshapeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(restored, tensorData{})
+	return tensorResultsCtx(ctx, restored, tensorData{})
 }
 
-func transposeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func transposeBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 2 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -121,5 +121,5 @@ func transposeBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*t
 	if err != nil {
 		return nil, err
 	}
-	return tensorResults(restored, tensorData{})
+	return tensorResultsCtx(ctx, restored, tensorData{})
 }

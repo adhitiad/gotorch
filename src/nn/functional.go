@@ -27,7 +27,7 @@ func applyOperation(ctx *Context, name string, inputs []*autograd.Variable, comp
 	if err != nil {
 		return nil, err
 	}
-	value, err := output.tensor()
+	value, err := output.tensorWithAllocator(ctx.Allocator())
 	if err != nil {
 		return nil, err
 	}

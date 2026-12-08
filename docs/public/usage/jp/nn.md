@@ -75,6 +75,8 @@ func main {
 - `StateDictOf` はパラメータと永続バッファのコピーを取得します。`LoadStateDict` は名前と形状を検証してそれらを復元します。
 - config を通じて `*rand.Rand` が注入された場合、初期化は決定論的になります。
 
+- `PackedLinear` は float 重みをマテリアライズせずに packed GGML 重み行列を実行します（推論専用。packed 重みを介した勾配はありません）。
+
 ## 制限
 
 - Conv2D/Pool2D は NCHW レイアウトのみです。Attention は加算マスクと安定化済み softmax を使用します。

@@ -7,7 +7,6 @@ import (
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // DropoutConfig mengonfigurasi dropout.
@@ -55,7 +54,7 @@ func (d *Dropout) Forward(ctx *Context, input *autograd.Variable) (*autograd.Var
 	if data.dtype != dtype.Float32 && data.dtype != dtype.Float64 {
 		return nil, errs.ErrUnsupportedDType
 	}
-	mask, err := tensor.NewTensor(data.dtype, data.dims...)
+	mask, err := ctx.NewTensor(data.dtype, data.dims...)
 	if err != nil {
 		return nil, err
 	}

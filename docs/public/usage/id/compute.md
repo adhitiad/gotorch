@@ -61,6 +61,8 @@ func main {
 - OpenBLAS bersifat opt-in: tag build `gotorch_blas` dan `GOTORCH_OPENBLAS_LIBRARY` berisi path pustaka yang tepat.
 - `ExecutionPolicy` membatasi thread BLAS dengan `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` dan tidak mengubah `GOMAXPROCS` proses.
 
+- Kernel packed GGML (`PackedDot`/`PackedMatVec`) mengonsumsi byte bobot packed langsung per baris tanpa mendekuantisasi matriks penuh; tipe yang tidak didukung gagal eksplisit.
+
 ## Batasan
 
 - Operasi: add, sub, mul, div, neg, exp, log, relu, abs, sqrt, sigmoid, tanh, gt, lt, eq, max, min, sum, mean, sum_axes, mean_axes, matmul, concat, stack, split, where, gather, scatter. Matmul di compute adalah rank-2; `linalg.MatMul` juga mendukung batch broadcast.

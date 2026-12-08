@@ -1,6 +1,7 @@
 package nn
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -8,6 +9,7 @@ import (
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -108,13 +110,20 @@ type tensorData struct {
 }
 
 func tensorResults(values ...tensorData) ([]*tensor.Tensor, error) {
+	return tensorResultsCtx(nil, values...)
+}
+
+// tensorResultsCtx sama seperti tensorResults tetapi alokasi tensor
+// hasil memakai allocator dari ctx bila ada (budget aktivasi backward).
+func tensorResultsCtx(ctx context.Context, values ...tensorData) ([]*tensor.Tensor, error) {
+	allocator := tensor.AllocatorFromContext(ctx)
 	result := make([]*tensor.Tensor, len(values))
 	for index, value := range values {
 		if value.dtype == dtype.Invalid {
 			result[index] = nil
 			continue
 		}
-		converted, err := value.tensor()
+		converted, err := value.tensorWithAllocator(allocator)
 		if err != nil {
 			for _, item := range result {
 				if item != nil {
@@ -183,7 +192,17 @@ func readTensorData(value *tensor.Tensor) (tensorData, error) {
 }
 
 func (d tensorData) tensor() (*tensor.Tensor, error) {
-	value, err := tensor.NewTensor(d.dtype, d.dims...)
+	return d.tensorWithAllocator(nil)
+}
+
+func (d tensorData) tensorWithAllocator(allocator storage.Allocator) (*tensor.Tensor, error) {
+	var value *tensor.Tensor
+	var err error
+	if allocator != nil {
+		value, err = tensor.NewTensorWithAllocator(allocator, d.dtype, d.dims...)
+	} else {
+		value, err = tensor.NewTensor(d.dtype, d.dims...)
+	}
 	if err != nil {
 		return nil, err
 	}

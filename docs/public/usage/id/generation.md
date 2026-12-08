@@ -62,6 +62,7 @@ func main {
 
 - `Generate` memanggil `forwardFn` sekali per token; `forwardFn` mengembalikan logits dan cache yang sudah diperbarui.
 - `KVCache` menyimpan satu `KVCacheEntry` per layer dan meminjam tensor milik pemanggil; tutup cache dengan `Close` jika tidak dipakai.
+- Dengan `NewKVCacheWithBudget`, setiap entry layer yang disimpan mereservasi byte key+value pada `memory.Budget` bersama (`MemoryKVCache`); penggantian, penyusutan eviction, `Reset`, dan `Close` melepas atau mengecilkan reservasi. Budget policy queue ditolak saat konstruksi karena method KV cache tidak memiliki context pemanggil untuk menunggu.
 - `Reset` mengosongkan isi cache tanpa menutupnya; cache dapat dipakai ulang untuk prompt baru.
 - `Temperature <= 0` berarti greedy decoding. `TopK <= 0` dan `TopP <= 0` berarti nonaktif.
 - `StopCondition` dievaluasi setelah setiap token; `CompositeStopCondition` berhenti bila salah satu condition bernilai true.

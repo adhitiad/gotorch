@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
 
@@ -22,6 +23,16 @@ type Arena struct {
 	allocations     uint64
 	resets          uint64
 	closed          bool
+	reservation     *Reservation
+}
+
+// ArenaOptions mengonfigurasi arena opsional berbasis budget.
+type ArenaOptions struct {
+	// Budget, bila diisi, direservasi sebesar kapasitas penuh arena saat
+	// arena dibuat dan dilepas saat Close. Policy queue ditolak di sini
+	// karena pembuatan arena tidak memiliki context pemanggil.
+	Budget         *Budget
+	BudgetCategory MemoryCategory // kosong berarti MemoryHeap
 }
 
 type arenaAllocation struct {
@@ -41,13 +52,42 @@ type arenaStorage struct {
 
 // NewArena membuat arena dengan kapasitas byte tertentu.
 func NewArena(capacity int64) (*Arena, error) {
+	return NewArenaWithOptions(capacity, ArenaOptions{})
+}
+
+// NewArenaWithOptions membuat arena dengan reservasi budget opsional
+// sebesar kapasitas penuh sebelum backing slice dialokasikan.
+func NewArenaWithOptions(capacity int64, opts ArenaOptions) (*Arena, error) {
 	if capacity < 0 {
 		return nil, errs.ErrInvalidArgument
 	}
 	if uint64(capacity) > uint64(^uint(0)>>1) {
 		return nil, errs.ErrShapeOverflow
 	}
-	return &Arena{data: make([]byte, int(capacity)), capacity: capacity}, nil
+	if !validMemoryCategory(opts.BudgetCategory) {
+		return nil, fmt.Errorf("%w: arena budget category %q invalid", errs.ErrInvalidArgument, opts.BudgetCategory)
+	}
+	var reservation *Reservation
+	if opts.Budget != nil && capacity > 0 {
+		if opts.Budget.Stats().Policy == PressureQueue {
+			return nil, fmt.Errorf("%w: arena budget requires reject or bounded policy", errs.ErrInvalidArgument)
+		}
+		category := opts.BudgetCategory
+		if category == "" {
+			category = MemoryHeap
+		}
+		res, err := opts.Budget.Reserve(context.Background(), category, capacity)
+		if err != nil {
+			return nil, err
+		}
+		if !res.Satisfied() {
+			granted, requested := res.Bytes(), res.Requested()
+			_ = res.Release()
+			return nil, fmt.Errorf("%w: arena budget grant %d of %d bytes", ErrMemoryLimit, granted, requested)
+		}
+		reservation = res
+	}
+	return &Arena{data: make([]byte, int(capacity)), capacity: capacity, reservation: reservation}, nil
 }
 
 // Allocate menyisihkan rentang selaras 8 byte dari arena.
@@ -120,6 +160,10 @@ func (a *Arena) Close() error {
 	}
 	a.closed = true
 	a.data = nil
+	if a.reservation != nil {
+		_ = a.reservation.Release()
+		a.reservation = nil
+	}
 	return nil
 }
 
@@ -130,6 +174,11 @@ func (a *Arena) Stats() ArenaStats {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	var budgetStats *BudgetStats
+	if a.reservation != nil && a.reservation.budget != nil {
+		stats := a.reservation.budget.Stats()
+		budgetStats = &stats
+	}
 	return ArenaStats{
 		Capacity:        a.capacity,
 		Used:            a.offset,
@@ -139,6 +188,7 @@ func (a *Arena) Stats() ArenaStats {
 		Allocations:     a.allocations,
 		Resets:          a.resets,
 		Closed:          a.closed,
+		Budget:          budgetStats,
 	}
 }
 
@@ -152,6 +202,9 @@ type ArenaStats struct {
 	Allocations     uint64
 	Resets          uint64
 	Closed          bool
+	// Budget adalah snapshot budget eksternal bila arena dibuat dengan
+	// reservasi; nil bila arena tidak memakai budget.
+	Budget *BudgetStats
 }
 
 // Size mengembalikan ukuran aktif atau nol bila handle sudah dilepaskan.

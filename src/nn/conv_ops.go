@@ -127,7 +127,7 @@ func conv2DDataTask(shape *convShape, input, weight, bias tensorData, output []f
 	}
 }
 
-func conv2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func conv2DBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 4 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -187,5 +187,5 @@ func conv2DBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tens
 			}
 		}
 	}
-	return tensorResults(input.withValues(gradInput), weight.withValues(gradWeight), bias.withValues(gradBias), tensorData{})
+	return tensorResultsCtx(ctx, input.withValues(gradInput), weight.withValues(gradWeight), bias.withValues(gradBias), tensorData{})
 }

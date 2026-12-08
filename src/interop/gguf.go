@@ -408,6 +408,18 @@ func (f *GGUFFile) TensorNames() []string {
 	return names
 }
 
+// Size mengembalikan ukuran byte sumber GGUF, atau 0 bila tidak tersedia.
+func (f *GGUFFile) Size() int64 {
+	if f == nil || f.source == nil {
+		return 0
+	}
+	size := f.source.Size()
+	if size < 0 {
+		return 0
+	}
+	return size
+}
+
 // Tensor mengembalikan deskriptor tensor dan status keberadaannya.
 func (f *GGUFFile) Tensor(name string) (GGUFTensorInfo, bool) {
 	if f == nil {
@@ -435,6 +447,46 @@ func (f *GGUFFile) TensorBytes(name string) ([]byte, error) {
 		return nil, fmt.Errorf("read GGUF tensor %q: %w", name, err)
 	}
 	return data, nil
+}
+
+// ReadTensorRow membaca satu baris tensor rank-2 (baris sepanjang
+// Dimensions[0] elemen, dalam format packed apa adanya) ke dst tanpa
+// menyalin seluruh tensor. dst harus berukuran minimal byte satu baris.
+func (f *GGUFFile) ReadTensorRow(name string, row int64, dst []byte) error {
+	if f == nil || f.source == nil {
+		return fmt.Errorf("%w: nil GGUF file", errs.ErrInvalidArgument)
+	}
+	info, ok := f.tensors[name]
+	if !ok {
+		return fmt.Errorf("%w: GGUF tensor %q", errs.ErrInvalidArgument, name)
+	}
+	if len(info.Dimensions) != 2 {
+		return fmt.Errorf("%w: GGUF tensor %q rank %d is not rank-2", errs.ErrInvalidArgument, name, len(info.Dimensions))
+	}
+	inSize := int64(info.Dimensions[0])
+	outSize := int64(info.Dimensions[1])
+	if row < 0 || row >= outSize {
+		return fmt.Errorf("%w: GGUF tensor %q row %d out of range [0,%d)", errs.ErrOutOfBounds, name, row, outSize)
+	}
+	rowBytes, err := GGMLTensorBytes(info.Type, inSize)
+	if err != nil {
+		return err
+	}
+	if int64(len(dst)) < rowBytes {
+		return fmt.Errorf("%w: GGUF tensor %q row buffer %d bytes, want at least %d", errs.ErrInvalidArgument, name, len(dst), rowBytes)
+	}
+	if rowBytes > 0 && row > (int64(^uint64(0)>>1))/rowBytes {
+		return fmt.Errorf("%w: GGUF tensor %q row offset overflow", errs.ErrShapeOverflow, name)
+	}
+	offset := info.AbsoluteOffset + row*rowBytes
+	n, err := f.source.ReadAt(dst[:rowBytes], offset)
+	if err != nil {
+		return fmt.Errorf("read GGUF tensor %q row %d: %w", name, row, err)
+	}
+	if int64(n) != rowBytes {
+		return fmt.Errorf("%w: GGUF tensor %q row %d short read %d/%d", io.ErrUnexpectedEOF, name, row, n, rowBytes)
+	}
+	return nil
 }
 
 // TensorFloat32 mendekode satu tensor subset awal menjadi nilai float32.

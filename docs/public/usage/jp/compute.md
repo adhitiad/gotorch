@@ -61,6 +61,8 @@ func main {
 - OpenBLAS はオプトインです。ビルドタグ `gotorch_blas` と、正しいライブラリパスを含む `GOTORCH_OPENBLAS_LIBRARY` が必要です。
 - `ExecutionPolicy` は BLAS スレッド数を `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` に制限し、プロセスの `GOMAXPROCS` を変更しません。
 
+- Packed GGML カーネル（`PackedDot`/`PackedMatVec`）は、行列全体をデコードせずに packed 重みバイトを直接行ごとに消費します。未対応タイプは明示的に失敗します。
+
 ## 制限
 
 - 操作: add、sub、mul、div、neg、exp、log、relu、abs、sqrt、sigmoid、tanh、gt、lt、eq、max、min、sum、mean、sum_axes、mean_axes、matmul、concat、stack、split、where、gather、scatter。compute の matmul は rank-2 で、`linalg.MatMul` はバッチ broadcast にも対応します。

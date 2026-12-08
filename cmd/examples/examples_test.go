@@ -150,7 +150,7 @@ func TestBackendExampleOutput(t *testing.T) {
 
 func TestAllAdvertisedExamplesRun(t *testing.T) {
 	// Compatibility smoke: setiap contoh yang diiklankan di help harus dapat dijalankan.
-	for _, name := range []string{"inference", "training", "distributed", "compiled", "interop", "backend"} {
+	for _, name := range []string{"inference", "training", "distributed", "compiled", "interop", "backend", "workflow", "rag"} {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			if err := run([]string{name}, &out); err != nil {
@@ -179,6 +179,50 @@ func TestArchExampleOutput(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("output missing %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestWorkflowExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"workflow"}, &out); err != nil {
+		t.Fatalf("run(workflow): %v", err)
+	}
+	want := "stage=1 workflow=tool-workflow nodes=2 order=shout,resp\n" +
+		"event seq=1 node=shout kind=tool phase=start category=node reason=\n" +
+		"event seq=2 node=shout kind=tool phase=finish category=node reason=\n" +
+		"event seq=3 node=resp kind=response phase=start category=node reason=\n" +
+		"event seq=4 node=resp kind=response phase=finish category=node reason=\n" +
+		"event seq=5 node= kind= phase=terminal category=terminal reason=completed\n" +
+		"stage=2 status=completed result=HELLO WORKFLOW steps=2\n" +
+		"stage=3 events=5 terminal=completed category_terminal=1\n"
+	if got := out.String(); got != want {
+		t.Fatalf("unexpected output\nwant:\n%s\n got:\n%s", want, got)
+	}
+}
+
+func TestRAGExampleOutput(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"rag"}, &out); err != nil {
+		t.Fatalf("run(rag): %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{
+		"stage=1 document=demo-doc revision=demo-doc@",
+		"chunks=1 indexed=1\n",
+		"stage=2 answer=\"Cats are small domesticated mammals.\" abstained=false hits=1\n",
+		"stage=3 citation chunk=demo-doc@",
+		"document=demo-doc revision=demo-doc@",
+		"span=0:68\n",
+		"stage=4 grounding=supported claims=1\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output missing %q:\n%s", want, got)
+		}
+	}
+	// Contoh tidak boleh membocorkan prompt lengkap ke stdout contoh
+	// (jawaban ter-grounding dan sitasi saja yang dicetak).
+	if strings.Contains(got, "They sleep for most of the day") {
+		t.Fatalf("output contoh membocorkan teks dokumen penuh:\n%s", got)
 	}
 }
 

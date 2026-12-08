@@ -3,10 +3,12 @@
 package generation
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/memory"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -34,6 +36,11 @@ type KVCache struct {
 	layers    []*KVCacheEntry
 	maxSeqLen int64 // 0 = tidak terbatas
 	policy    CachePolicy
+	// budget, bila diisi, direservasi per layer sebesar byte tensor
+	// key+value yang tersimpan; dilepas saat entry diganti/di-evict/direset/
+	// ditutup. budgets paralel dengan layers (nil bila tidak ada reservasi).
+	budget  *memory.Budget
+	budgets []*memory.Reservation
 	// offset adalah jumlah token yang sudah dibuang dari depan cache oleh
 	// EvictOldest. ForwardFn yang memakai eviction wajib menambahkan offset
 	// ini saat menghitung posisi absolut token baru.
@@ -43,7 +50,10 @@ type KVCache struct {
 // NewKVCache membuat cache kosong tak terbatas dengan jumlah layer yang
 // ditentukan. Untuk batas memori eksplisit gunakan NewKVCacheWithCapacity.
 func NewKVCache(numLayers int) *KVCache {
-	return &KVCache{layers: make([]*KVCacheEntry, numLayers)}
+	return &KVCache{
+		layers:  make([]*KVCacheEntry, numLayers),
+		budgets: make([]*memory.Reservation, numLayers),
+	}
 }
 
 // NewKVCacheWithCapacity membuat cache kosong yang membatasi sequence
@@ -61,6 +71,11 @@ func NewKVCacheWithCapacity(numLayers int, maxSeqLen int64) *KVCache {
 // NewKVCacheWithPolicy membuat cache kosong dengan kapasitas dan kebijakan
 // eviction eksplisit. Policy divalidasi sebelum cache dialokasikan.
 func NewKVCacheWithPolicy(numLayers int, policy CachePolicy) (*KVCache, error) {
+	if policy.Budget != nil {
+		stripped := policy
+		stripped.Budget = nil
+		return NewKVCacheWithBudget(numLayers, stripped, policy.Budget)
+	}
 	if err := policy.Validate(); err != nil {
 		return nil, err
 	}
@@ -69,6 +84,132 @@ func NewKVCacheWithPolicy(numLayers int, policy CachePolicy) (*KVCache, error) {
 	cache.maxSeqLen = policy.Capacity
 	cache.policy = policy
 	return cache, nil
+}
+
+// NewKVCacheWithBudget membuat cache dengan policy kapasitas token dan
+// budget memori eksternal (kategori MemoryKVCache). Policy queue pada
+// budget ditolak karena API KV cache tidak memiliki context pemanggil
+// untuk menunggu; gunakan policy reject (atau bounded, dengan grant
+// sebagian yang ditolak di sini sebagai tidak mencukupi).
+func NewKVCacheWithBudget(numLayers int, policy CachePolicy, budget *memory.Budget) (*KVCache, error) {
+	policy.Budget = nil // hindari delegasi rekursif dari NewKVCacheWithPolicy
+	cache, err := NewKVCacheWithPolicy(numLayers, policy)
+	if err != nil {
+		return nil, err
+	}
+	if budget != nil && budget.Stats().Policy == memory.PressureQueue {
+		return nil, fmt.Errorf("%w: KV cache budget requires reject or bounded policy", errs.ErrInvalidArgument)
+	}
+	cache.budget = budget
+	if cache.budgets == nil {
+		cache.budgets = make([]*memory.Reservation, numLayers)
+	}
+	return cache, nil
+}
+
+// BudgetStats mengembalikan snapshot budget eksternal bila cache dibuat
+// dengan budget; nil bila tanpa budget.
+func (c *KVCache) BudgetStats() *memory.BudgetStats {
+	if c == nil || c.budget == nil {
+		return nil
+	}
+	stats := c.budget.Stats()
+	return &stats
+}
+
+func tensorBytesChecked(t *tensor.Tensor) (int64, error) {
+	if t == nil {
+		return 0, fmt.Errorf("%w: nil cache tensor", errs.ErrInvalidArgument)
+	}
+	meta, err := t.Metadata()
+	if err != nil {
+		return 0, err
+	}
+	elemSize, err := meta.DType().Size()
+	if err != nil {
+		return 0, err
+	}
+	const maxInt64 = int64(^uint64(0) >> 1)
+	numel := int64(1)
+	for _, dim := range meta.Shape().Dims() {
+		if dim < 0 {
+			return 0, fmt.Errorf("%w: cache tensor dimension must be non-negative", errs.ErrInvalidArgument)
+		}
+		if dim > 0 && numel > maxInt64/dim {
+			return 0, fmt.Errorf("%w: cache tensor element count overflow", errs.ErrShapeOverflow)
+		}
+		numel *= dim
+	}
+	if elemSize > 0 && numel > maxInt64/elemSize {
+		return 0, fmt.Errorf("%w: cache tensor byte size overflow", errs.ErrShapeOverflow)
+	}
+	return numel * elemSize, nil
+}
+
+func pairBytes(key, value *tensor.Tensor) (int64, error) {
+	kb, err := tensorBytesChecked(key)
+	if err != nil {
+		return 0, err
+	}
+	vb, err := tensorBytesChecked(value)
+	if err != nil {
+		return 0, err
+	}
+	const maxInt64 = int64(^uint64(0) >> 1)
+	if kb > maxInt64-vb {
+		return 0, fmt.Errorf("%w: cache entry byte size overflow", errs.ErrShapeOverflow)
+	}
+	return kb + vb, nil
+}
+
+func mergedPairBytes(a, b *tensor.Tensor, dt dtype.DType, dims []int64, seqA, seqB, block int64) (int64, error) {
+	const maxInt64 = int64(^uint64(0) >> 1)
+	elemSize, err := dt.Size()
+	if err != nil {
+		return 0, err
+	}
+	mergedSeq := seqA + seqB
+	if mergedSeq < seqA {
+		return 0, fmt.Errorf("%w: cache merged sequence overflow", errs.ErrShapeOverflow)
+	}
+	numel := dims[0]
+	for _, factor := range []int64{mergedSeq, block} {
+		if factor > 0 && numel > maxInt64/factor {
+			return 0, fmt.Errorf("%w: cache merged tensor overflow", errs.ErrShapeOverflow)
+		}
+		numel *= factor
+	}
+	if elemSize > 0 && numel > maxInt64/elemSize {
+		return 0, fmt.Errorf("%w: cache merged tensor byte overflow", errs.ErrShapeOverflow)
+	}
+	return numel * elemSize, nil
+}
+
+// reserveEntryBytes mereservasi byte satu entry pada budget cache.
+// Tanpa budget, mengembalikan (nil, nil). Grant sebagian ditolak agar
+// reservasi selalu menutupi seluruh entry yang tersimpan.
+func (c *KVCache) reserveEntryBytes(bytes int64) (*memory.Reservation, error) {
+	if c.budget == nil || bytes == 0 {
+		return nil, nil
+	}
+	res, err := c.budget.Reserve(context.Background(), memory.MemoryKVCache, bytes)
+	if err != nil {
+		return nil, err
+	}
+	if !res.Satisfied() {
+		granted, requested := res.Bytes(), res.Requested()
+		_ = res.Release()
+		return nil, fmt.Errorf("%w: KV cache budget grant %d of %d bytes", memory.ErrMemoryLimit, granted, requested)
+	}
+	return res, nil
+}
+
+func (c *KVCache) releaseLayerBudget(layer int) {
+	if layer < 0 || layer >= len(c.budgets) || c.budgets[layer] == nil {
+		return
+	}
+	_ = c.budgets[layer].Release()
+	c.budgets[layer] = nil
 }
 
 // Policy mengembalikan kebijakan cache yang disimpan saat konstruksi.
@@ -144,6 +285,9 @@ func (c *KVCache) Reset() {
 		return
 	}
 	for i := range c.layers {
+		c.releaseLayerBudget(i)
+	}
+	for i := range c.layers {
 		if c.layers[i] != nil {
 			if c.layers[i].Key != nil {
 				_ = c.layers[i].Key.Close()
@@ -195,6 +339,18 @@ func (c *KVCache) TrySet(layer int, key, value *tensor.Tensor) error {
 	if _, err := sequenceLengthOf(value); err != nil {
 		return err
 	}
+	var newRes *memory.Reservation
+	if c.budget != nil {
+		bytes, err := pairBytes(key, value)
+		if err != nil {
+			return err
+		}
+		res, err := c.reserveEntryBytes(bytes)
+		if err != nil {
+			return err
+		}
+		newRes = res
+	}
 	if c.layers[layer] == nil {
 		c.layers[layer] = &KVCacheEntry{}
 	}
@@ -204,8 +360,12 @@ func (c *KVCache) TrySet(layer int, key, value *tensor.Tensor) error {
 	if c.layers[layer].Value != nil {
 		_ = c.layers[layer].Value.Close()
 	}
+	c.releaseLayerBudget(layer)
 	c.layers[layer].Key = key
 	c.layers[layer].Value = value
+	if newRes != nil {
+		c.budgets[layer] = newRes
+	}
 	return nil
 }
 
@@ -237,11 +397,26 @@ func (c *KVCache) Append(layer int, key, value *tensor.Tensor) error {
 		if _, err := sequenceLengthOf(value); err != nil {
 			return err
 		}
+		var newRes *memory.Reservation
+		if c.budget != nil {
+			bytes, err := pairBytes(key, value)
+			if err != nil {
+				return err
+			}
+			res, err := c.reserveEntryBytes(bytes)
+			if err != nil {
+				return err
+			}
+			newRes = res
+		}
 		if c.layers[layer] == nil {
 			c.layers[layer] = &KVCacheEntry{}
 		}
 		c.layers[layer].Key = key
 		c.layers[layer].Value = value
+		if newRes != nil {
+			c.budgets[layer] = newRes
+		}
 		return nil
 	}
 	currentLen, err := sequenceLengthOf(entry.Key)
@@ -255,21 +430,59 @@ func (c *KVCache) Append(layer int, key, value *tensor.Tensor) error {
 	if c.maxSeqLen > 0 && currentLen+newLen > c.maxSeqLen {
 		return fmt.Errorf("%w: append would grow sequence to %d, exceeding cache capacity %d", errs.ErrInvalidArgument, currentLen+newLen, c.maxSeqLen)
 	}
+	var newRes *memory.Reservation
+	if c.budget != nil {
+		kdt, kdims, kseqA, kseqB, kblock, err := checkConcatCompatible(entry.Key, key)
+		if err != nil {
+			return err
+		}
+		kb, err := mergedPairBytes(entry.Key, key, kdt, kdims, kseqA, kseqB, kblock)
+		if err != nil {
+			return err
+		}
+		vdt, vdims, vseqA, vseqB, vblock, err := checkConcatCompatible(entry.Value, value)
+		if err != nil {
+			return err
+		}
+		vb, err := mergedPairBytes(entry.Value, value, vdt, vdims, vseqA, vseqB, vblock)
+		if err != nil {
+			return err
+		}
+		const maxInt64 = int64(^uint64(0) >> 1)
+		if kb > maxInt64-vb {
+			return fmt.Errorf("%w: cache merged entry byte size overflow", errs.ErrShapeOverflow)
+		}
+		res, err := c.reserveEntryBytes(kb + vb)
+		if err != nil {
+			return err
+		}
+		newRes = res
+	}
 	mergedKey, err := concatSequence(entry.Key, key)
 	if err != nil {
+		if newRes != nil {
+			_ = newRes.Release()
+		}
 		return err
 	}
 	mergedValue, err := concatSequence(entry.Value, value)
 	if err != nil {
 		_ = mergedKey.Close()
+		if newRes != nil {
+			_ = newRes.Release()
+		}
 		return err
 	}
 	_ = entry.Key.Close()
 	_ = entry.Value.Close()
 	_ = key.Close()
 	_ = value.Close()
+	c.releaseLayerBudget(layer)
 	entry.Key = mergedKey
 	entry.Value = mergedValue
+	if newRes != nil {
+		c.budgets[layer] = newRes
+	}
 	return nil
 }
 
@@ -319,8 +532,10 @@ func (c *KVCache) EvictOldest(n int64) error {
 		return nil
 	}
 	type pendingEviction struct {
-		layer int
-		entry *KVCacheEntry
+		layer    int
+		entry    *KVCacheEntry
+		oldBytes int64
+		newBytes int64
 	}
 	pending := make([]pendingEviction, 0, len(c.layers))
 	closePending := func() {
@@ -357,8 +572,17 @@ func (c *KVCache) EvictOldest(n int64) error {
 			closePending()
 			return fmt.Errorf("%w: cannot evict %d tokens from layer %d with sequence length %d", errs.ErrInvalidArgument, n, i, seqLen)
 		}
+		var oldBytes int64
+		if c.budget != nil {
+			b, err := pairBytes(entry.Key, entry.Value)
+			if err != nil {
+				closePending()
+				return err
+			}
+			oldBytes = b
+		}
 		if n == seqLen {
-			pending = append(pending, pendingEviction{layer: i})
+			pending = append(pending, pendingEviction{layer: i, oldBytes: oldBytes})
 			continue
 		}
 		keySlice, err := sliceSequence(entry.Key, n, seqLen)
@@ -372,7 +596,18 @@ func (c *KVCache) EvictOldest(n int64) error {
 			closePending()
 			return err
 		}
-		pending = append(pending, pendingEviction{layer: i, entry: &KVCacheEntry{Key: keySlice, Value: valueSlice}})
+		var newBytes int64
+		if c.budget != nil {
+			b, err := pairBytes(keySlice, valueSlice)
+			if err != nil {
+				_ = keySlice.Close()
+				_ = valueSlice.Close()
+				closePending()
+				return err
+			}
+			newBytes = b
+		}
+		pending = append(pending, pendingEviction{layer: i, entry: &KVCacheEntry{Key: keySlice, Value: valueSlice}, oldBytes: oldBytes, newBytes: newBytes})
 	}
 	if len(pending) == 0 {
 		return fmt.Errorf("%w: cache is empty", errs.ErrInvalidArgument)
@@ -388,6 +623,13 @@ func (c *KVCache) EvictOldest(n int64) error {
 			}
 		}
 		c.layers[p.layer] = p.entry
+		if c.budget != nil && p.layer < len(c.budgets) && c.budgets[p.layer] != nil {
+			if p.entry == nil {
+				c.releaseLayerBudget(p.layer)
+			} else if delta := p.oldBytes - p.newBytes; delta > 0 {
+				_ = c.budgets[p.layer].Shrink(delta)
+			}
+		}
 	}
 	c.offset += n
 	return nil
@@ -412,6 +654,9 @@ func (c *KVCache) Close() error {
 				}
 			}
 		}
+	}
+	for i := range c.budgets {
+		c.releaseLayerBudget(i)
 	}
 	return firstErr
 }

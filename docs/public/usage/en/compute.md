@@ -61,6 +61,8 @@ func main {
 - OpenBLAS is opt-in: build tag `gotorch_blas` and `GOTORCH_OPENBLAS_LIBRARY` containing the exact library path.
 - `ExecutionPolicy` bounds BLAS threads with `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` and does not change the process `GOMAXPROCS`.
 
+- Packed GGML kernels (`PackedDot`/`PackedMatVec`) consume packed weight bytes directly per row without dequantizing the full matrix; unsupported types fail explicitly.
+
 ## Limitations
 
 - Operations: add, sub, mul, div, neg, exp, log, relu, abs, sqrt, sigmoid, tanh, gt, lt, eq, max, min, sum, mean, sum_axes, mean_axes, matmul, concat, stack, split, where, gather, scatter. Compute matmul is rank-2; `linalg.MatMul` additionally supports batch broadcasting.

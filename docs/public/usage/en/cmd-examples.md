@@ -11,6 +11,8 @@ Runnable inference, training and distributed tutorials using shipped APIs.
 ```bash
 go run ./cmd/examples
 go run ./cmd/examples --list
+go run ./cmd/examples workflow
+go run ./cmd/examples rag
 ```
 
 ## Contract
@@ -25,5 +27,5 @@ go test ./cmd/examples -count=1
 
 ## See also
 
-- `training`, `inference`, `distributed`
+- `training`, `inference`, `distributed`, `workflow` (tool workflow with streamed events), `rag` (document-grounded RAG)
 - [Public documentation index](../../README.md)

@@ -57,6 +57,7 @@ func main {
 ## Kontrak
 
 - `Close` melepaskan satu handle; `Retain` membuat handle independen. `Copy` dan `Contiguous` menghasilkan tensor baru dengan storage sendiri.
+- `ReplaceStorage` menukar backing storage di tempat (pointer tensor sama, ukuran tervalidasi, storage lama dilepas setelah yang baru di-retain); ini mutasi dan tidak boleh berpacu dengan pembacaan konkuren.
 - `Slice`, `Narrow`, `Select`, `Reshape`, `Transpose`, dan `BroadcastTo` adalah view yang tetap menahan storage dasar. Tutup view setelah selesai.
 - View yang saling overlap tidak boleh ditulis massal; `Write` mengembalikan `errs.ErrOverlappingWrite`.
 - `Reshape` memerlukan input contiguous dan tidak mendukung stride negatif.

@@ -79,7 +79,7 @@ func siluForward(input tensorData) tensorData {
 	return applyUnary(input, func(value float64) float64 { return value * sigmoid(value) })
 }
 
-func reluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func reluBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, input, err := readBackwardPair(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -90,10 +90,10 @@ func reluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 			values[index] = grad.values[index]
 		}
 	}
-	return tensorResults(grad.withValues(values))
+	return tensorResultsCtx(ctx, grad.withValues(values))
 }
 
-func sigmoidBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, output *tensor.Tensor) ([]*tensor.Tensor, error) {
+func sigmoidBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, output *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, _, err := readBackwardPair(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -106,10 +106,10 @@ func sigmoidBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 	for index, value := range values.values {
 		result[index] = grad.values[index] * value * (1 - value)
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
-func tanhBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, output *tensor.Tensor) ([]*tensor.Tensor, error) {
+func tanhBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, output *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, _, err := readBackwardPair(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -122,10 +122,10 @@ func tanhBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 	for index, value := range values.values {
 		result[index] = grad.values[index] * (1 - value*value)
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
-func geluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func geluBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, input, err := readBackwardPair(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -134,10 +134,10 @@ func geluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 	for index, value := range input.values {
 		result[index] = grad.values[index] * geluExactPrime(value)
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
-func geluTanhBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func geluTanhBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, input, err := readBackwardPair(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -146,10 +146,10 @@ func geluTanhBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*te
 	for index, value := range input.values {
 		result[index] = grad.values[index] * geluTanhPrime(value)
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
-func siluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func siluBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	grad, input, err := readBackwardPair(gradOutput, inputs)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func siluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 		activation := sigmoid(value)
 		result[index] = grad.values[index] * activation * (1 + value*(1-activation))
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
 func softmaxProbs(input tensorData) (tensorData, tensorData, error) {
@@ -217,7 +217,7 @@ func logSoftmaxForward(input tensorData) (tensorData, error) {
 	return output, nil
 }
 
-func softmaxBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func softmaxBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 1 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -251,10 +251,10 @@ func softmaxBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*ten
 			result[start+column] = probabilities.values[start+column] * (grad.values[start+column] - dot)
 		}
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
-func logSoftmaxBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
+func logSoftmaxBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 1 {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -289,7 +289,7 @@ func logSoftmaxBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*
 			result[index] = grad.values[index] - probabilities.values[index]*upstream
 		}
 	}
-	return tensorResults(grad.withValues(result))
+	return tensorResultsCtx(ctx, grad.withValues(result))
 }
 
 func scaleData(input tensorData, scale float64) tensorData {

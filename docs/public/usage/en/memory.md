@@ -70,9 +70,21 @@ func main {
 - A failed `Workspace.Close` leaves the workspace open so it can be retried.
 - Statistics include active, allocated, cached, and peak bytes. `PoolConfig` limits may mean unlimited when zero.
 - Errors: `ErrArenaClosed`, `ErrArenaFull`, `ErrArenaLive`, `ErrMemoryLimit`, `ErrPoolClosed`, `ErrWorkspaceClosed`, `ErrWorkspaceDuplicate`, `ErrWorkspaceMissing`.
+- With `PoolConfig.Budget` (or arena/workspace `Budget`), allocations are admitted against a shared `memory.Budget`: pool active allocations reserve before taking the pool lock, arena capacity is reserved in full at creation and released on `Close`, and partial bounded grants are rejected rather than under-accounted. `PoolStats`/`ArenaStats` expose the budget snapshot when configured.
+
+- Activation budgeting: `BudgetAllocator` reserves each allocation from a
+  `Budget` (category `activations` by default) and releases it when the
+  last storage handle closes. `nn.Context` created with
+  `NewContextWithBudget` routes op outputs, tape snapshots, and direct
+  `Context.NewTensor` allocations through it; pass
+  `Context.BackwardContext` to `Tape.Backward` to budget gradient
+  tensors the same way. Primitive autograd arithmetic temporaries
+  remain heap (see MEMORY_MODEL).
 
 ## Limitations
 
+- Arena/workspace budget policies must not be `queue` at construction (there is no caller context there); pool budget queue waits happen before the pool lock is taken so releases cannot deadlock.
+- Budget queue waiters are unbounded unless `BudgetConfig.MaxWaiters` is set; set it for budgets exposed to untrusted callers.
 - Arenas do not grow automatically; capacity must be chosen at construction.
 - The pool does not defragment or coalesce blocks.
 

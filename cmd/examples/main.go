@@ -22,6 +22,8 @@ Usage:
   go run ./cmd/examples arch
   go run ./cmd/examples bundle
   go run ./cmd/examples backend
+  go run ./cmd/examples workflow
+  go run ./cmd/examples rag
   go run ./cmd/examples help
 `
 
@@ -62,6 +64,10 @@ func run(args []string, out io.Writer) error {
 		return runBundleWorkflow(out)
 	case "backend":
 		return runBackend(out)
+	case "workflow":
+		return runWorkflow(out)
+	case "rag":
+		return runRAG(out)
 	default:
 		return fmt.Errorf("unknown example %q", args[0])
 	}

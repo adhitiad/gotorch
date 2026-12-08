@@ -62,6 +62,7 @@ func main {
 
 - `Generate` 每个 token 调用一次 `forwardFn`；`forwardFn` 返回 logits 和更新后的 cache。
 - `KVCache` 每层保存一个 `KVCacheEntry`，并借用调用方的张量；不再使用时用 `Close` 关闭 cache。
+- 使用 `NewKVCacheWithBudget` 时，每个已存储的层条目都会在共享的 `memory.Budget`（`MemoryKVCache`）上预留其 key+value 字节；替换、驱逐缩小、`Reset` 和 `Close` 会释放或缩小预留。由于 KV 缓存方法没有可供等待的调用方上下文，queue 策略的预算在构造时会被拒绝。
 - `Reset` 清空 cache 内容但不关闭它；cache 可用于新的 prompt。
 - `Temperature <= 0` 表示 greedy 解码。`TopK <= 0` 和 `TopP <= 0` 表示禁用。
 - `StopCondition` 在每个 token 之后求值；`CompositeStopCondition` 在任一条件为 true 时停止。

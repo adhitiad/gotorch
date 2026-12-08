@@ -50,3 +50,13 @@ This page records limits that apply to the current module and its verification m
 ## Upgrade behavior
 
 Earlier immutable tags remain available as rollback targets. Upgrades must follow [upgrade and migration notes](MIGRATION.md), read `CHANGELOG.md`, and verify release checksums described in [release engineering](RELEASE_ENGINEERING.md).
+
+## Off-heap / mapped storage (T15, parsial)
+
+- Mmap read-only (`storage.MmapReadOnly`/`MmapReadOnlyRegion`) tersedia sebagai jalur opsional Windows/Linux dengan fallback `OpenFileReadOnly`/`BoundedReaderAt`.
+- Byte ter-map tidak dihitung sebagai resident RAM; `storage.Stats()` melaporkan mapped virtual bytes/open mappings/outstanding handles. `ResidentBytes()` best-effort (Linux `/proc/self/statm`; Windows/other dapat `ErrUnsupportedBackend`).
+- Belum ada lazy runtime materialization penuh untuk parameter model; load GGUF masih mematerialisasi tensor float saat bind/load.
+- Belum ada jalur kernel packed-quantized yang ter-wire ke matmul model; helper packed dot terbatas ada dengan fallback eksplisit.
+- Eviction cache berbasis live session/KV-cache/model refs + budget belum terintegrasi end-to-end.
+- Anggaran aktivasi bersifat opt-in: tensor hasil operasi `nn` (forward dan backward lewat `nn.Context` berbudget, termasuk snapshot tape dan output attention) serta pertumbuhan KV cache lewat `CachePolicy.Budget` dicadangkan dari `memory.Budget` (kategori `activations`/`kv_cache`); salinan temporer internal aritmetika tensor autograd primitif dan salinan akumulasi gradien di dalam backward masih heap dan tidak terbudget.
+- Test mapped paths terverifikasi native di Windows AMD64 dan Linux AMD64 (guest WSL2), serta teremulasi di Linux ARM64 via qemu-aarch64; eksekusi ARM64 di perangkat keras asli belum dijalankan.

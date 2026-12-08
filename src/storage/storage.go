@@ -29,6 +29,8 @@ type Allocator interface {
 	Allocate(context.Context, int64) (Storage, error)
 }
 
+const maxInt64 = int64(^uint64(0) >> 1)
+
 // ValidateRange checks an offset/length pair without overflowing offset+length.
 func ValidateRange(size, offset, length int64) error {
 	if size < 0 || offset < 0 || length < 0 {

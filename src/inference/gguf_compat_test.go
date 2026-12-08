@@ -189,9 +189,9 @@ func TestGGUFLoadGenerateMetrics(t *testing.T) {
 	t.Logf("METRIC gguf_file_bytes=%d tensor_payload_bytes=%d", fileInfo.Size(), payloadBytes)
 	t.Logf("METRIC platform=%s/%s", runtime.GOOS, runtime.GOARCH)
 
-	if loadElapsed <= 0 {
-		t.Fatal("load elapsed must be positive")
-	}
+	// loadElapsed hanya metrik informasional: pada resolusi clock yang kasar
+	// (mis. Windows) load yang sangat cepat dapat terukur 0, sehingga tidak
+	// dijadikan assertion yang flaky.
 	if genElapsed <= 0 {
 		t.Fatal("generation elapsed must be positive")
 	}

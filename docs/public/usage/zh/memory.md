@@ -70,9 +70,14 @@ func main {
 - `Workspace.Close` 失败后 workspace 仍保持打开，以便重试。
 - 统计包括活跃字节、已分配字节、缓存字节和峰值。`PoolConfig` 的限制为零时表示无限制。
 - 错误：`ErrArenaClosed`、`ErrArenaFull`、`ErrArenaLive`、`ErrMemoryLimit`、`ErrPoolClosed`、`ErrWorkspaceClosed`、`ErrWorkspaceDuplicate`、`ErrWorkspaceMissing`。
+- 使用 `PoolConfig.Budget`（或 arena/workspace 的 `Budget`）时，分配会针对共享的 `memory.Budget` 进行准入：pool 的活动分配在获取 pool 锁之前预留，arena 容量在构造时全额预留并在 `Close` 时释放，部分 bounded 授权会被拒绝而不是少记账。配置时 `PoolStats`/`ArenaStats` 会公开预算快照。
+
+- 激活预算：`BudgetAllocator` 从 `Budget` 为每次分配预留（默认类别 `activations`），并在最后一个存储句柄关闭时释放。由 `NewContextWithBudget` 创建的 `nn.Context` 将算子输出、tape 快照与直接的 `Context.NewTensor` 分配经此路由；将 `Context.BackwardContext` 传给 `Tape.Backward` 可对梯度张量同样施加预算。原始 autograd 算术的临时数据仍为堆分配（见 MEMORY_MODEL）。
 
 ## 限制
 
+- arena/workspace 的预算策略在构造时不能使用 `queue`（那里没有调用方上下文）；pool 的预算排队发生在取 pool 锁之前，因此释放不会死锁。
+- 预算队列的等待者数量在未设置 `BudgetConfig.MaxWaiters` 时无上限；对暴露给不可信调用方的预算请设置该值。
 - arena 不会自动增长；容量必须在构造时选定。
 - pool 不做碎片整理或块合并。
 

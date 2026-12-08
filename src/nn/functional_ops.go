@@ -11,8 +11,12 @@ func intControl(ctx *Context, values ...int64) (*autograd.Variable, error) {
 	if ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
 	}
-	value, err := intTensor(values...)
+	value, err := ctx.NewTensor(dtype.Int64, int64(len(values)))
 	if err != nil {
+		return nil, err
+	}
+	if err := tensor.Write(value, values); err != nil {
+		_ = value.Close()
 		return nil, err
 	}
 	variable, err := ctx.Tape.NewVariable(value, false)
@@ -24,7 +28,7 @@ func floatControl(ctx *Context, elementType dtype.DType, dims []int64, values ..
 	if ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
 	}
-	value, err := tensor.NewTensor(elementType, dims...)
+	value, err := ctx.NewTensor(elementType, dims...)
 	if err != nil {
 		return nil, err
 	}

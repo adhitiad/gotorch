@@ -579,12 +579,12 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** independent mapped handles, bounded mapped-file regions, safe release/unmap lifecycle, model-store integration, separate heap/mapped budgets and platform-specific verification.
 
-- [ ] P19-001 Audit heap, pool, arena, workspace, mmap, tensor and KV-cache ownership contracts.
-- [ ] P19-002 Make mapped-storage Retain return independent handles and validate concurrent read/release behavior.
-- [ ] P19-003 Implement bounded/aligned mapping windows and large-file ReaderAt access.
+- [x] P19-001 Audit heap, pool, arena, workspace, mmap, tensor and KV-cache ownership contracts.
+- [x] P19-002 Make mapped-storage Retain return independent handles and validate concurrent read/release behavior.
+- [x] P19-003 Implement bounded/aligned mapping windows and large-file ReaderAt access.
 - [ ] P19-004 Define model store/residency lifecycle and map immutable weights without mandatory full-file heap copies.
-- [ ] P19-005 Add admission control and budgets for heap, mapped virtual bytes, workspaces, KV cache and request staging.
-- [ ] P19-006 Integrate storage release with model sessions, queued requests, cancellation and unload.
+- [x] P19-005 Add admission control and budgets for heap, mapped virtual bytes, workspaces, KV cache and request staging.
+- [x] P19-006 Integrate storage release with model sessions, queued requests, cancellation and unload.
 - [ ] P19-007 Add native Windows/Linux tests, race/stress/fuzz coverage and memory benchmarks.
 - [ ] P19-008 Document OS paging, resource accounting, fallback behavior and platform limitations.
 
@@ -596,14 +596,14 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** typed workflow DAG, run-state/checkpoint lifecycle, scoped tool registry, document ingestion, embedding contract, exact vector reference index, permission-filtered retrieval and provenance citations.
 
-- [ ] P20-001 Define workflow graph, typed node inputs/outputs, validation, versioning and deterministic execution order.
-- [ ] P20-002 Implement bounded run state, cancellation, step/token/time/concurrency budgets and resumable checkpoints.
-- [ ] P20-003 Define tool schemas, capability scopes, allowlists, timeout, output limits and retry/idempotency policies.
-- [ ] P20-004 Implement versioned document/source/chunk/provenance contracts and bounded text/Markdown ingestion.
-- [ ] P20-005 Define embedding and vector-store contracts with a Pure Go exact-search reference implementation.
-- [ ] P20-006 Implement top-k retrieval, metadata/tenant filtering, optional reranking and source-span preservation.
-- [ ] P20-007 Add grounded answer assembly, citations, prompt-injection tests and retrieval/answer evaluation fixtures.
-- [ ] P20-008 Publish runnable local workflow and RAG examples with safe observability and redaction.
+- [x] P20-001 Define workflow graph, typed node inputs/outputs, validation, versioning and deterministic execution order.
+- [x] P20-002 Implement bounded run state, cancellation, step/token/time/concurrency budgets and resumable checkpoints.
+- [x] P20-003 Define tool schemas, capability scopes, allowlists, timeout, output limits and retry/idempotency policies.
+- [x] P20-004 Implement versioned document/source/chunk/provenance contracts and bounded text/Markdown ingestion.
+- [x] P20-005 Define embedding and vector-store contracts with a Pure Go exact-search reference implementation.
+- [x] P20-006 Implement top-k retrieval, metadata/tenant filtering, optional reranking and source-span preservation.
+- [x] P20-007 Add grounded answer assembly, citations, prompt-injection tests and retrieval/answer evaluation fixtures.
+- [x] P20-008 Publish runnable local workflow and RAG examples with safe observability and redaction.
 
 **Exit gates:** a local workflow and RAG example run without a mandatory hosted orchestrator, enforce tool/retrieval permissions, obey budgets and preserve auditable source provenance.
 
@@ -613,13 +613,13 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** versioned HTTP API, SSE streaming, worker capability directory, bounded request queues, local/remote routing, client and worker authentication, backpressure and multi-node evidence.
 
-- [ ] P21-001 Define gateway topology, control/data-plane boundaries, API version and support subset.
-- [ ] P21-002 Implement bounded model, chat and embedding endpoint subsets plus health/readiness endpoints.
-- [ ] P21-003 Implement SSE streaming, request IDs, deadlines, cancellation and disconnect cleanup.
-- [ ] P21-004 Define worker registration, heartbeat, model capability advertisement and readiness state.
-- [ ] P21-005 Implement local-first routing, compatible worker selection, admission control and bounded queues.
-- [ ] P21-006 Add compatible batching, drain/shutdown and explicit retry/idempotency policies.
-- [ ] P21-007 Enforce client/worker auth, TLS/mTLS, tenant isolation, rate limits and redacted audit events.
+- [x] P21-001 Define gateway topology, control/data-plane boundaries, API version and support subset.
+- [x] P21-002 Implement bounded model, chat and embedding endpoint subsets plus health/readiness endpoints.
+- [x] P21-003 Implement SSE streaming, request IDs, deadlines, cancellation and disconnect cleanup.
+- [x] P21-004 Define worker registration, heartbeat, model capability advertisement and readiness state.
+- [x] P21-005 Implement local-first routing, compatible worker selection, admission control and bounded queues.
+- [x] P21-006 Add compatible batching, drain/shutdown and explicit retry/idempotency policies.
+- [x] P21-007 Enforce client/worker auth, TLS/mTLS, tenant isolation, rate limits and redacted audit events.
 - [ ] P21-008 Test multi-process and separate-host multi-machine topologies independently and publish the verified support boundary.
 
 **Exit gates:** the gateway serves declared model tasks locally and through verified workers, with bounded traffic, security and cleanup. Loopback tests are not multi-node proof.
@@ -831,9 +831,9 @@ The P0–P28 phase IDs above remain the canonical implementation checklist. TASK
 | TASK_12    | Competitive Benchmark & Performance Validation                 | [TASK_12.md](TASK_12.md) | Complete: T12.0–T12.7 done (audit/protocol, microbenchmarks, compiler/execution, training, inference, external comparison, regression policy, reporting); scheduled baselines continue per T12.6 policy |
 | TASK_13    | Production Hardening, Governance & Release                     | [TASK_13.md](TASK_13.md) | Planning complete; ongoing hardening remains                                                                                                               |
 | TASK_14    | Go-Native Model Runtime & Quantized Artifact Loading           | [TASK_14.md](TASK_14.md) | In progress (T14.0–T14.7 complete in declared subsets: GGUF assembly/generation, closed ONNX registry + QDQ/QOperators + external data, signed-off compatibility manifest)                                                                           |
-| TASK_15    | Off-Heap Memory, Mapped Storage & Model Residency              | [TASK_15.md](TASK_15.md) | Planning added; implementation not started                                                                                                                 |
-| TASK_16    | Agent Workflow & Retrieval-Augmented Generation                | [TASK_16.md](TASK_16.md) | Planning added; implementation not started                                                                                                                 |
-| TASK_17    | Distributed Inference Gateway & Serving Control Plane          | [TASK_17.md](TASK_17.md) | Planning added; implementation not started                                                                                                                 |
+| TASK_15    | Off-Heap Memory, Mapped Storage & Model Residency              | [TASK_15.md](TASK_15.md) | T15.0–T15.2 selesai; T15.3 parsial (residency+loader GGUF + lazy storage per-parameter/prefetch + kernel packed compute & modul nn.PackedLinear selesai, wiring transformer/loader packed belum; eviction cache sadar-budget+sesi-pin selesai, pemicu lifecycle sesi/KV belum); T15.4 (budget per-model/per-request + queue/bounded + observability + lifecycle/OOM tests + wiring Pool/Arena/Workspace/KV selesai); T15.5 selesai (kontrak mapped weights + cancel/shutdown KV/sesi + test unload-antrean/cancel/retained + benchmark startup/cold/warm/RSS + budget aktivasi nn/CachePolicy.Budget); T15.6 parsial (fuzz+docs+stress soak Windows; native Windows+Linux AMD64 terverifikasi 2026-12-08, ARM64 baru teremulasi qemu — item platform tetap terbuka). Sisa: wiring transformer packed, eviction terpicu sesi/KV, Linux ARM64 native |
+| TASK_16    | Agent Workflow & Retrieval-Augmented Generation                | [TASK_16.md](TASK_16.md) | T16.0 audit, T16.1 engine, T16.2 state/checkpoint, T16.3 tool registry/policy selesai; T16.4 selesai (kontrak source/document/revision/chunk/provenance+digest, ingestion text/Markdown terbatas, chunking deterministik berspan, dedup/revisi/delete/re-index); T16.5 selesai (paket src/rag: interface embedding+metadata, exact Pure Go index cosine/dot deterministik, filter metadata, retrieval budgets+reranker; binding embedding lokal TASK_14 menunggu arsitektur encoder yang didukung); T16.6 selesai (Runnable Pipe/Parallel, prompt template, output parser, conversation memory, RAGChain sitasi+abstention, injection berlabel dokumen+tool, metrik kualitas retrieval+fixture, grounding supported/unsupported/abstained, hook validasi jawaban); T16.7 selesai (Engine.Stream+RunStream.Cancel, Definition/Run Inspect bebas payload, event node/budget/terminal/paused, SafeLogLine+redaksi teruji, contoh runnable workflow tool & RAG di cmd/examples, docs usage 4 bahasa) |
+| TASK_17    | Distributed Inference Gateway & Serving Control Plane          | [TASK_17.md](TASK_17.md) | T17.0 audit+kontrak selesai; T17.1 selesai (src/gateway: /v1/models, chat+SSE, embeddings subset, health/ready/diagnostics, request ID, limit eksplisit, error terstruktur, adapter TextGenerator/GGUF/rag, cmd/gateway; tetap local-only); T17.2 selesai (Directory: registrasi terautentikasi+terverifikasi, CapabilityDescriptor berversi+digest, lease heartbeat 15s, state loading/ready/draining/unloaded sebagai gerbang readiness terpisah dari liveness, Eligible deterministik); T17.3 selesai (Router: kebijakan local-first/local-only/workers-only/least-loaded, antrean fair berbatas+deadline, reservasi slot/memori, retry/failover+idempotency per operasi, EmbedBatcher, drain/Stop; WorkerExecutor adalah titik adapter, belum protokol antar-proses); T17.4 selesai (streamPipe berbatas+backpressure worker→SSE, propagasi cancel/deadline/disconnect, afinita sesi routing-level tanpa migrasi KV, restart stream hanya dengan izin eksplisit); T17.5 selesai (auth klien scopes+rotasi key, kuota+ACL tenant, auth worker, TLS/mTLS, audit bebas payload, threat model); T17.6 parsial-substansial (metrik router/worker di /diagnostics, protokol worker HTTP + cmd/gateway -worker/TLS, test multi-proses nyata loopback + harness multi-host opt-in yang di-skip tanpa host kedua; P21-008 tetap terbuka); T17.7 didefinisikan sebagai gerbang verifikasi multi-host: harness opt-in diperkuat (chat/stream/embed), mTLS antar-proses loopback terbukti, skrip .github/scripts/gateway-multihost-verify.* ditambahkan — eksekusi host terpisah tetap belum dijalankan di sini, P21-008 tetap terbuka)                                                                                                                 |
 | TASK_18    | AI Runtime Integration, Evaluation & Production Qualification  | [TASK_18.md](TASK_18.md) | Planning added; implementation not started                                                                                                                 |
 | TASK_19    | Model Registry & Artifact Supply Chain                         | [TASK_19.md](TASK_19.md) | Planning added; implementation not started                                                                                                                 |
 | TASK_20    | Advanced Inference Scheduling & Optimization                   | [TASK_20.md](TASK_20.md) | Planning added; implementation not started                                                                                                                 |
