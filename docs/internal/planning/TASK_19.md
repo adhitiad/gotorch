@@ -1,6 +1,7 @@
 # TASK 19 — Model Registry & Artifact Supply Chain
 
-> **Status:** Planned
+> **Status:** In progress (T19.0-T19.7 selesai, T19.8 parsial; T19.4 remote import flow ter-wire, kualifikasi lintas-platform belum lengkap)
+> **Audit:** [TASK_19_AUDIT_T19.0.md](../audit/TASK_19_AUDIT_T19.0.md)
 > **Target branch:** main
 > **Target implementation phase:** P23
 > **Dependencies:** TASK_10 model discovery/registry contracts; TASK_13 security and supply-chain policy; TASK_14 model runtime and compatibility metadata; TASK_18 end-to-end qualification.
@@ -22,77 +23,77 @@ Provide a Go-native, local-first lifecycle for discovering, importing, verifying
 
 ### T19.0 — Registry and artifact lifecycle audit
 
-- [ ] Audit existing model registry, model hub, interop metadata, storage, cache and CLI capabilities.
-- [ ] Document gaps and define a migration path that reuses existing contracts.
+- [x] Audit existing model registry, model hub, interop metadata, storage, cache and CLI capabilities.
+- [x] Document gaps and define a migration path that reuses existing contracts.
 
-**Acceptance:** the audit identifies existing APIs to retain, missing guarantees and a minimal reference artifact set.
+**Acceptance:** the audit identifies existing APIs to retain, missing guarantees and a minimal reference artifact set. (Terpenuhi oleh `TASK_19_AUDIT.md`.)
 
 ### T19.1 — Versioned model manifest
 
-- [ ] Define a versioned manifest for model identity, immutable revision, architecture, tokenizer, tensor files, dtypes, quantization, adapter dependencies, context limits and runtime requirements.
-- [ ] Define strict schema/version handling and reject unknown mandatory fields.
-- [ ] Include license, source, publisher and provenance metadata.
+- [x] Define a versioned manifest for model identity, immutable revision, architecture, tokenizer, tensor files, dtypes, quantization, adapter dependencies, context limits and runtime requirements.
+- [x] Define strict schema/version handling and reject unknown mandatory fields.
+- [x] Include license, source, publisher and provenance metadata.
 
-**Acceptance:** a manifest can describe supported and deliberately unsupported artifacts without ambiguous capability claims.
+**Acceptance:** a manifest can describe supported and deliberately unsupported artifacts without ambiguous capability claims. (Terpenuhi oleh `src/registry/model_manifest.go` + test.)
 
 ### T19.2 — Registry provider and local artifact store
 
-- [ ] Define typed registry and artifact-store interfaces with context cancellation and bounded reads/writes.
-- [ ] Implement a local filesystem reference provider with safe path resolution and atomic publication.
-- [ ] Keep remote providers optional and isolate their credentials, retries and network policy.
+- [x] Define typed registry and artifact-store interfaces with context cancellation and bounded reads/writes.
+- [x] Implement a local filesystem reference provider with safe path resolution and atomic publication.
+- [x] Keep remote providers optional and isolate their credentials, retries and network policy.
 
-**Acceptance:** local import, lookup and retrieval work without a network service; unsafe paths and unbounded operations are rejected.
+**Acceptance:** local import, lookup and retrieval work without a network service; unsafe paths and unbounded operations are rejected. (Terpenuhi oleh `src/registry/store.go`, `src/registry/local_provider.go` + test.)
 
 ### T19.3 — Integrity, signature and provenance verification
 
-- [ ] Verify cryptographic digests for every artifact component before activation.
-- [ ] Define optional signature verification, trust roots, key rotation and revocation behavior.
-- [ ] Record origin, publisher, retrieval time, license and verification result.
-- [ ] Prevent secrets and private signing material from entering model manifests or logs.
+- [x] Verify cryptographic digests for every artifact component before activation.
+- [x] Define optional signature verification, trust roots, key rotation and revocation behavior.
+- [x] Record origin, publisher, retrieval time, license and verification result.
+- [x] Prevent secrets and private signing material from entering model manifests or logs.
 
-**Acceptance:** modified or policy-invalid files cannot be activated, and verification decisions are reproducible and auditable.
+**Acceptance:** modified or policy-invalid files cannot be activated, and verification decisions are reproducible and auditable. (Terpenuhi oleh `src/registry/verification.go` + test; aktivasi fail-closed lewat `AuthorizeActivation`.)
 
 ### T19.4 — Bounded import and synchronization
 
-- [ ] Implement bounded, resumable import/download with size, file-count and total-byte limits.
-- [ ] Stage imports separately and publish them atomically only after verification.
-- [ ] Handle cancellation, partial transfers, duplicate revisions and interrupted cleanup.
-- [ ] Enforce configured origin allowlists for remote retrieval.
+- [x] Implement bounded, resumable import/download with size, file-count and total-byte limits. (Local staged import + remote manifest import flow ter-wire lewat `BlobDownloader`/`HubBlobDownloader` ke unduhan resumable `src/hub`; batas size/file-count/total-byte diberlakukan.)
+- [x] Stage imports separately and publish them atomically only after verification.
+- [x] Handle cancellation, partial transfers, duplicate revisions and interrupted cleanup.
+- [x] Enforce configured origin allowlists for remote retrieval.
 
-**Acceptance:** interrupted imports never expose partial artifacts as ready models and retries do not corrupt existing revisions.
+**Acceptance:** interrupted imports never expose partial artifacts as ready models and retries do not corrupt existing revisions. (Terpenuhi untuk import lokal bertahap dan flow import manifest remote via `BlobDownloader`; resumable disediakan downloader hub.)
 
 ### T19.5 — Capability-aware model resolution
 
-- [ ] Resolve an immutable model revision against runtime, architecture, tokenizer, dtype, quantization and operator capabilities.
-- [ ] Return explicit compatible, unsupported and policy-rejected outcomes with actionable reasons.
-- [ ] Bind resolved manifests to the runtime session to prevent alias changes from silently changing a running request.
+- [x] Resolve an immutable model revision against runtime, architecture, tokenizer, dtype, quantization and operator capabilities.
+- [x] Return explicit compatible, unsupported and policy-rejected outcomes with actionable reasons.
+- [x] Bind resolved manifests to the runtime session to prevent alias changes from silently changing a running request.
 
-**Acceptance:** the resolver never selects a worker or runtime that cannot execute the exact declared artifact revision.
+**Acceptance:** the resolver never selects a worker or runtime that cannot execute the exact declared artifact revision. (Terpenuhi oleh `src/registry/resolve.go` + test; binding immutable via `ResolvedModel`.)
 
 ### T19.6 — Aliases, rollback and retention
 
-- [ ] Add mutable deployment aliases that resolve to immutable revisions.
-- [ ] Support safe promotion, rollback and pinning without rewriting artifact history.
-- [ ] Implement retention and garbage collection that respect active sessions, mapped storage and explicit pins.
-- [ ] Define behavior when an artifact is revoked while sessions are active.
+- [x] Add mutable deployment aliases that resolve to immutable revisions.
+- [x] Support safe promotion, rollback and pinning without rewriting artifact history.
+- [x] Implement retention and garbage collection that respect active sessions, mapped storage and explicit pins.
+- [x] Define behavior when an artifact is revoked while sessions are active.
 
-**Acceptance:** active sessions retain valid references; garbage collection cannot remove an artifact still in use.
+**Acceptance:** active sessions retain valid references; garbage collection cannot remove an artifact still in use. (Terpenuhi oleh src/registry/lifecycle.go + test; GC menerima active revisions, pin disimpan terpisah.)
 
 ### T19.7 — API, CLI and examples
 
-- [ ] Expose typed registry operations through stable Go APIs and the existing CLI conventions.
-- [ ] Add examples for local import, verification, inspection, pinning, resolution and rollback.
-- [ ] Document provider configuration, license handling and operational limitations.
+- [x] Expose typed registry operations through stable Go APIs and the existing CLI conventions.
+- [x] Add examples for local import, verification, inspection, pinning, resolution and rollback.
+- [x] Document provider configuration, license handling and operational limitations.
 
-**Acceptance:** a clean Go application can manage local model artifacts without Python or a mandatory hosted registry.
+**Acceptance:** a clean Go application can manage local model artifacts without Python or a mandatory hosted registry. (Terpenuhi oleh API Go + CLI + src/registry/example_test.go + docs/public/guides/MODEL_REGISTRY.md.)
 
 ### T19.8 — Security and compatibility qualification
 
-- [ ] Add parser/provider fuzzing, path traversal, symlink, size-limit, digest-mismatch and interrupted-import tests.
+- [x] Add parser/provider fuzzing, path traversal, symlink, size-limit, digest-mismatch and interrupted-import tests.
 - [ ] Test Windows AMD64, Linux AMD64 and Linux ARM64 filesystem behavior.
-- [ ] Publish a model-artifact compatibility and provenance matrix.
+- [x] Publish a model-artifact compatibility and provenance matrix.
 
-**Acceptance:** all supported artifact paths are bounded, verified and covered by native platform tests.
+**Acceptance:** all supported artifact paths are bounded, verified and covered by native platform tests. (Parsial: test/fuzz lokal Windows AMD64 lulus dan matrix publik diterbitkan; verifikasi native Linux AMD64/ARM64 belum dijalankan di environment ini.)
 
 ## 4. Dependencies and downstream mapping
 
@@ -100,11 +101,11 @@ This workstream extends existing registry and interop facilities rather than rep
 
 ## 5. Definition of Done
 
-- [ ] Versioned manifests describe the declared model support surface.
-- [ ] Local artifact import, digest verification, lookup and immutable resolution work end to end.
-- [ ] Optional signature and provenance policy fails closed when configured.
-- [ ] Aliases, rollback, retention and garbage collection preserve active references.
-- [ ] Fuzz, security, platform and integration tests pass.
-- [ ] Public support documentation makes no compatibility claim beyond verified artifacts.
+- [x] Versioned manifests describe the declared model support surface.
+- [x] Local artifact import, digest verification, lookup and immutable resolution work end to end.
+- [x] Optional signature and provenance policy fails closed when configured.
+- [x] Aliases, rollback, retention and garbage collection preserve active references.
+- [ ] Fuzz, security, platform and integration tests pass. (Parsial: test/fuzz lokal Windows AMD64 lulus; verifikasi native Linux AMD64/ARM64 belum dijalankan.)
+- [x] Public support documentation makes no compatibility claim beyond verified artifacts.
 
 **Guardrail:** a catalog entry, successful download or matching model name is not proof that a model can execute. Compatibility is established only by the runtime capability resolver and qualified tests.

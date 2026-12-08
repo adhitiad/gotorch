@@ -91,7 +91,7 @@ func main {
 
 API ini eksperimental: belum memuat bundle model end-to-end, belum mengompilasi artefak eksekusi, dan tidak mengklaim speedup backend atau kuantisasi.
 
-## Matriks kompatibilitas model (P22/T18, berbasis bukti)
+## Matriks kompatibilitas model (berbasis bukti)
 
 | Capability | Status | Evidence / scope | Known limitations |
 |---|---|---|---|

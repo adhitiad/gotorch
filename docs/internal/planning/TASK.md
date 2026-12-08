@@ -647,13 +647,13 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** versioned manifests, local-first registry/provider contract, digest and optional signature verification, provenance, bounded imports, compatibility resolution, aliases, rollback and safe retention.
 
-- [ ] P23-001 Audit existing registry, model hub, interop, storage and CLI contracts before extending them.
-- [ ] P23-002 Define a versioned model manifest with architecture, tokenizer, tensor formats, quantization, adapters, requirements, license and provenance.
-- [ ] P23-003 Define registry/provider contracts and implement a local filesystem reference provider.
-- [ ] P23-004 Implement digest verification, optional signature/trust policy and auditable provenance.
-- [ ] P23-005 Implement bounded resumable imports and atomic publication after complete verification.
-- [ ] P23-006 Resolve immutable revisions against actual runtime and worker capabilities.
-- [ ] P23-007 Implement aliases, pinning, rollback, retention and reference-safe garbage collection.
+- [x] P23-001 Audit existing registry, model hub, interop, storage and CLI contracts before extending them.
+- [x] P23-002 Define a versioned model manifest with architecture, tokenizer, tensor formats, quantization, adapters, requirements, license and provenance.
+- [x] P23-003 Define registry/provider contracts and implement a local filesystem reference provider.
+- [x] P23-004 Implement digest verification, optional signature/trust policy and auditable provenance.
+- [x] P23-005 Implement bounded resumable imports and atomic publication after complete verification.
+- [x] P23-006 Resolve immutable revisions against actual runtime and worker capabilities.
+- [x] P23-007 Implement aliases, pinning, rollback, retention and reference-safe garbage collection.
 - [ ] P23-008 Add CLI/API examples, fuzz/security/platform tests and the public artifact compatibility matrix.
 
 **Exit gates:** a local artifact can be imported, verified, resolved, loaded and safely retired; invalid artifacts fail closed and active sessions retain their references.
@@ -664,13 +664,13 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** typed admission and scheduling, compatibility grouping, fairness, continuous batching, chunked prefill, KV-cache block management, optional prefix reuse and reproducible benchmarks.
 
-- [ ] P24-001 Establish baseline workloads and record current single/concurrent request latency, throughput and memory.
-- [ ] P24-002 Define typed request classes, cost estimates, deadlines, reservations and bounded admission.
-- [ ] P24-003 Group only requests compatible by immutable model revision, tokenizer, adapter, dtype, quantization and policy.
-- [ ] P24-004 Implement bounded fair scheduling with aging, priorities and starvation tests.
-- [ ] P24-005 Implement optional continuous batching and chunked prefill with preserved stream ordering.
-- [ ] P24-006 Integrate bounded KV-cache block allocation and optional strictly scoped prefix reuse.
-- [ ] P24-007 Implement cancellation, safe preemption, cleanup and adaptive capacity under pressure.
+- [x] P24-001 Establish baseline workloads and record current single/concurrent request latency, throughput and memory.
+- [x] P24-002 Define typed request classes, cost estimates, deadlines, reservations and bounded admission.
+- [x] P24-003 Group only requests compatible by immutable model revision, tokenizer, adapter, dtype, quantization and policy.
+- [x] P24-004 Implement bounded fair scheduling with aging, priorities and starvation tests.
+- [x] P24-005 Implement optional continuous batching and chunked prefill with preserved stream ordering.
+- [x] P24-006 Integrate bounded KV-cache block allocation and optional strictly scoped prefix reuse.
+- [x] P24-007 Implement cancellation, safe preemption, cleanup and adaptive capacity under pressure.
 - [ ] P24-008 Run differential correctness, race, overload, long-duration and reproducible performance benchmarks.
 
 **Exit gates:** optimizations preserve reference semantics, remain within memory/queue budgets and demonstrate reproducible workload-specific improvements; the local non-batched path remains available.

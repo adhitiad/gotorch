@@ -1,4 +1,4 @@
-package registry
+﻿package registry
 
 import "testing"
 
@@ -32,3 +32,18 @@ func FuzzParseRegistry(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseModelManifest(f *testing.F) {
+	f.Add([]byte(`{"schema_version":1,"model":{"name":"demo-model"},"revision":"rev1","artifacts":[{"name":"weights","path":"w.bin","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd","size_bytes":1,"format":"bin"}],"architecture":{"name":"demo"},"status":"supported"}`))
+	f.Add([]byte("{}"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		m, err := ParseModelManifest(data, MaxManifestFileBytes)
+		if err != nil {
+			return
+		}
+		if err := m.Validate(); err != nil {
+			t.Fatalf("parsed manifest invalid: %v", err)
+		}
+	})
+}
+

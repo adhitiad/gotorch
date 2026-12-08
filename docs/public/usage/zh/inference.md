@@ -91,7 +91,7 @@ func main {
 
 这些 API 是实验性的：尚未端到端加载模型包，尚未编译执行工件，也不声称后端或量化加速。
 
-## 模型兼容性矩阵（P22/T18，基于证据）
+## 模型兼容性矩阵（基于证据）
 
 | Capability | Status | Evidence / scope | Known limitations |
 |---|---|---|---|

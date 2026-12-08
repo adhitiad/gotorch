@@ -43,7 +43,7 @@ type registryCacheVerifyData struct {
 
 func runRegistry(args []string) (any, cli.ErrorCode, error) {
 	if len(args) == 0 {
-		return nil, cli.CodeInvalidArgument, errors.New("registry requires a subcommand: list, verify, import, export, cache-put, or cache-verify")
+		return nil, cli.CodeInvalidArgument, errors.New("registry requires a subcommand: list, verify, import, export, cache-put, cache-verify, or manifest-validate")
 	}
 	switch args[0] {
 	case "list":
@@ -58,6 +58,8 @@ func runRegistry(args []string) (any, cli.ErrorCode, error) {
 		return runRegistryCachePut(args[1:])
 	case "cache-verify":
 		return runRegistryCacheVerify(args[1:])
+	case "manifest-validate":
+		return runRegistryManifestValidate(args[1:])
 	default:
 		return nil, cli.CodeInvalidArgument, errors.New("unknown registry subcommand: " + args[0])
 	}
@@ -240,4 +242,25 @@ func runRegistryCacheVerify(args []string) (any, cli.ErrorCode, error) {
 		return nil, cli.CodeExecution, err
 	}
 	return registryCacheVerifyData{Address: *address, Verified: true}, cli.CodeExecution, nil
+}
+
+func runRegistryManifestValidate(args []string) (any, cli.ErrorCode, error) {
+	fs := flag.NewFlagSet("registry manifest-validate", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	path := fs.String("manifest", "", "model manifest JSON file")
+	if err := fs.Parse(args); err != nil {
+		return nil, cli.CodeInvalidArgument, err
+	}
+	if fs.NArg() != 0 || *path == "" {
+		return nil, cli.CodeInvalidArgument, errors.New("registry manifest-validate requires --manifest")
+	}
+	data, err := os.ReadFile(*path)
+	if err != nil {
+		return nil, cli.CodeExecution, err
+	}
+	m, err := registry.ParseModelManifest(data, registry.MaxManifestFileBytes)
+	if err != nil {
+		return nil, cli.CodeExecution, err
+	}
+	return m, cli.CodeExecution, nil
 }

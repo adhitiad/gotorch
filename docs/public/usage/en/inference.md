@@ -91,7 +91,7 @@ func main {
 
 These APIs are experimental: bundle loading is limited to the declared decoder-only interop subset, compiled execution artifacts are not cached, and backend/quantization speedups are not claimed.
 
-## Model compatibility matrix (P22/T18, evidence-backed)
+## Model compatibility matrix (evidence-backed)
 
 | Capability | Status | Evidence / scope | Known limitations |
 |---|---|---|---|

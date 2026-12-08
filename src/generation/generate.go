@@ -45,6 +45,12 @@ type Generator struct {
 	// benar-benar memakai dan memperbarui state KV cache; jangan aktifkan
 	// untuk ForwardFn full-recompute yang mengabaikan cache.
 	PrefixCache *PrefixCache
+	// PrefixCacheKey adalah identitas semantik untuk reuse prefix cache.
+	// Bila PrefixCache diset dan kunci tidak terbukti, reuse dilewati.
+	PrefixCacheKey PrefixCacheKey
+	// PrefillChunkSize membagi prompt prefill menjadi chunk bounded. Nol
+	// berarti prefill sekaligus. Hanya aman untuk ForwardFn yang memakai/memperbarui KV cache.
+	PrefillChunkSize int
 	// TokenToString mengubah token ID menjadi string (opsional).
 	TokenToString func(id int64) string
 }
@@ -122,9 +128,32 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 		}
 	}
 
+	prefillChunked := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		// Chunked prefill: proses prompt panjang bertahap saat belum ada token output.
+		if !prefillChunked && len(generated) == 0 && g.PrefillChunkSize > 0 && len(inputIDs) > g.PrefillChunkSize {
+			for start := 0; start+g.PrefillChunkSize < len(inputIDs); start += g.PrefillChunkSize {
+				if err := ctx.Err(); err != nil { return nil, err }
+				end := start + g.PrefillChunkSize
+				chunk := inputIDs[start:end]
+				if err := prepareCache(cache, policy, len(chunk)); err != nil { return nil, err }
+				l, nc, err := g.ForwardFn(ctx, chunk, cache)
+				if err != nil { return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err) }
+				if l != nil { _ = l.Close() }
+				if nc != nil && nc != cache { cache.Close(); cache = nc }
+				if end+g.PrefillChunkSize >= len(inputIDs) {
+					inputIDs = append([]int64(nil), inputIDs[end:]...)
+					prefillChunked = true
+					break
+				}
+			}
+			if len(inputIDs) == 0 {
+				return nil, fmt.Errorf("%w: empty prefill chunk state", errs.ErrInvalidState)
+			}
+			prefillChunked = true
 		}
 		if err := prepareCache(cache, policy, len(inputIDs)); err != nil {
 			return nil, err

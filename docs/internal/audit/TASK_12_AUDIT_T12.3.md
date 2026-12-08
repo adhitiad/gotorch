@@ -4,7 +4,7 @@
 > Scope: TASK_12 / T12.3 training benchmarks: training step/epoch, time-to-target-metric, samples/tokens per second, memory, checkpoint overhead; identical weights/init/data split/batch/precision/optimizer/seeds; data-wait vs compute separation; single-process vs distributed with communication overhead; convergence/quality metrics.
 > Status: T12.3 complete. Acceptance gate honored throughout: no speed number below is reported without its quality metric (final loss, epochs-to-target) from the same run.
 
-Classification: Kanonik TASK.md: TASK_12 workstream row / TASK_12.md: T12.3 / Off-task: none. Builds on the T7.9 evidence in [TASK_7_BENCHMARKS_T7.9.md](TASK_7_BENCHMARKS_T7.9.md), re-measured fresh below (several numbers drifted since T7.9 as the code changed; fresh values supersede).
+Classification: Kanonik TASK.md: TASK_12 workstream row / TASK_12.md: T12.3 / Off-task: none. Builds on the T7.9 evidence in [TASK_7_BENCHMARKS_T7.9.md](../planning/TASK_7_BENCHMARKS_T7.9.md), re-measured fresh below (several numbers drifted since T7.9 as the code changed; fresh values supersede).
 
 ## 1. Coverage
 

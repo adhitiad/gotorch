@@ -160,3 +160,16 @@ func validateOptionalSlug(value string, maxBytes int, label string) error {
 	}
 	return validateSlug(value, maxBytes, label)
 }
+
+func validateNoSecretMaterial(value, label string) error {
+	if value == "" {
+		return nil
+	}
+	lower := strings.ToLower(value)
+	for _, bad := range []string{"-----begin private key-----", "-----begin rsa private key-----", "-----begin ec private key-----", "-----begin openssh private key-----"} {
+		if strings.Contains(lower, bad) {
+			return fmt.Errorf("%w: %s must not contain private key material", errs.ErrInvalidArgument, label)
+		}
+	}
+	return nil
+}

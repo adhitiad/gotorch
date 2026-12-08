@@ -1,6 +1,6 @@
 # TASK 12 — Competitive Benchmark & Performance Validation
 
-> **Status:** Complete — T12.0–T12.7 done (see [TASK_12_AUDIT_T12.0.md](TASK_12_AUDIT_T12.0.md) through [TASK_12_AUDIT_T12.7.md](TASK_12_AUDIT_T12.7.md)); Definition of Done addressed in the T12.7 audit. Ongoing: scheduled baselines and regression compare per T12.6 policy.
+> **Status:** Complete — T12.0–T12.7 done (see [TASK_12_AUDIT_T12.0.md](../audit/TASK_12_AUDIT_T12.0.md) through [TASK_12_AUDIT_T12.7.md](../audit/TASK_12_AUDIT_T12.7.md)); Definition of Done addressed in the T12.7 audit. Ongoing: scheduled baselines and regression compare per T12.6 policy.
 > **Target branch:** `main`
 > **Related published contracts:** `docs/public/guides/PERFORMANCE_BASELINES.md`, `TESTING_BENCHMARKS.md`, `CPU_COMPUTE.md`, `ACCELERATOR_EVIDENCE.md`, `COMPILER.md`
 > **Dependencies:** TASK_4–TASK_11 for representative correctness and workflows.
