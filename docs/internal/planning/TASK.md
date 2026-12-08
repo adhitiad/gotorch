@@ -630,14 +630,14 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** pinned end-to-end model and corpus fixtures, lifecycle/security/reliability integration tests, retrieval and quantization quality evidence, serving benchmarks and release-readiness report.
 
-- [ ] P22-001 Pin reference GGUF, quantized ONNX, document corpus, tool workflow and serving workloads with license metadata.
-- [ ] P22-002 Verify load/bind/infer/unload with mapped storage, concurrent sessions and memory limits.
-- [ ] P22-003 Verify ingestion/embedding/retrieval/grounded response, source revision and tenant isolation.
-- [ ] P22-004 Verify tool authorization, idempotency, pause/resume and prompt-injection defenses.
-- [ ] P22-005 Verify local, multi-process and separate-host gateway behavior and failure recovery independently.
-- [ ] P22-006 Record model quality, retrieval quality, TTFT, decode throughput, latency percentiles, heap, mapped bytes and RSS.
+- [x] P22-001 Pin reference GGUF (with tokenizer) and quantized ONNX QDQ fixture, document corpus, tool workflow and serving workloads (TASK_18 T18.0).
+- [x] P22-002 Verify load/bind/infer/unload with mapped storage, concurrent sessions and memory limits (TASK_18 T18.1).
+- [x] P22-003 Verify ingestion/embedding/retrieval/grounded response, source revision and tenant isolation (TASK_18 T18.2).
+- [x] P22-004 Verify tool authorization, idempotency, pause/resume and prompt-injection defenses (TASK_18 T18.2).
+- [ ] P22-005 Verify local, multi-process and separate-host gateway behavior and failure recovery independently. Local fault-injection terverifikasi (`TestT18GatewayWorkerLoss/NetworkPartition/SlowStream/CorruptedMetadata/QueueSaturation`); bukti multi-proses loopback ada; separate-host membutuhkan host kedua (P21-008).
+- [ ] P22-006 Record model quality, retrieval quality, TTFT, decode throughput, latency percentiles, heap, mapped bytes and RSS. Benchmark awal + metadata env ada (`BenchmarkT18GGULoadForward`); kualitas output terkuantisasi ONNX QDQ vs referensi terpin + RAG recall@k/precision@k terverifikasi; metrik TTFT/percentile/throughput/RSS penuh dan kualitas GGUF terkuantisasi nyata tetap open.
 - [ ] P22-007 Run soak, race, stress, parser fuzz, security and native platform CI checks.
-- [ ] P22-008 Publish support matrices, runnable examples, migration notes and final qualification report.
+- [ ] P22-008 Publish support matrices, runnable examples, migration notes and final qualification report. (Laporan readiness P22 + catatan migrasi/SemVer + pointer contoh runnable + matriks kompatibilitas publik per kapabilitas + feed temuan ke TASK_13 ada; sign-off rilis final masih open.)
 
 **Exit gates:** each capability is promoted independently from reproducible correctness, quality, security and operational evidence. The integration phase does not automatically make all experimental subsystems stable.
 

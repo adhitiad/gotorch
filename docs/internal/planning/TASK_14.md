@@ -49,7 +49,7 @@ A successful parser test is not a model-runtime acceptance test.
 
 **Acceptance:** baseline report lists existing reusable code, missing capabilities and the exact first model fixtures.
 
-**Evidence:** `docs/internal/planning/TASK_14_AUDIT_T14.0.md` — inventory of reusable primitives, gap matrix, model support matrix (planned), initial reference corpus selection (synthetic GGUF decoder-only).
+**Evidence:** `docs/internal/audit/TASK_14_AUDIT_T14.0.md` — inventory of reusable primitives, gap matrix, model support matrix (planned), initial reference corpus selection (synthetic GGUF decoder-only).
 
 ### T14.1 — Unified model runtime contract
 

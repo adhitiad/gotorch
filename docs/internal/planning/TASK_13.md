@@ -147,3 +147,11 @@ TASK_13 spans TASK_4–TASK_12. Each workstream must feed its own test, benchmar
 | Known limitations    | Published page                          | Continuous synchronization with implementation |
 
 **Guardrail:** a successful release workflow is necessary but does not prove that every experimental subsystem is production-capable.
+
+## 7. Follow-up inputs from TASK_18 (P22)
+
+- 2026-12-08 (local evidence, T18): go test ./... -count=1 PASS; cross-build CGO_ENABLED=0 windows/amd64, linux/amd64, linux/arm64 PASS. go test -race lokal tidak dijalankan (tanpa compiler C Windows); CI Linux tetap sumber kebenaran.
+- Temuan reliability: TestSessionStats teramati flake saat run paket paralel penuh (gagal sekali, lulus ulang/terisolasi) — bukan regresi T18, tetapi kandidat pemantauan flake.
+- Temuan security/gateway: fault-injection lokal terverifikasi (worker loss, timeout/partisi simulasi, slow stream, corrupted metadata, queue saturation 429) tanpa kebocoran pesan internal; bukti separate-host multi-node dan partisi jaringan nyata masih open (P21-008/P22-005).
+- Temuan kualitas: ONNX QDQ output cocok dengan referensi terpin (tol 1e-6); RAG recall@k/precision@k lulus pada korpus terpin kecil. Belum ada bukti kualitas GGUF terkuantisasi nyata, TTFT/persentil/RSS penuh, atau soak durasi panjang.
+- Aksi: tetap perlakukan item open sebagai non-supported sampai bukti tersedia; feed ke matriks dukungan publik dan readiness report P22 (TASK_18_READINESS_REPORT.md).

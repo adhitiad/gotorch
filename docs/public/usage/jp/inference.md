@@ -91,6 +91,24 @@ func main {
 
 これらの API は実験的です。モデルバンドルのエンドツーエンド読み込み、実行アーティファクトのコンパイル、バックエンドや量子化の高速化の主張は行いません。
 
+## モデル互換性マトリクス（P22/T18、証拠ベース）
+
+| Capability | Status | Evidence / scope | Known limitations |
+|---|---|---|---|
+| GGUF decoder-only (small F32 fixture, tokenizer bind) load/bind/infer/unload | Verified (local, Pure Go) | `TestT18LoadBindInferUnload`, `TestT18RuntimeLifecycle`, `TestT18NoStaleHandle` | Small F32 fixture; not a production/other-architecture claim. |
+| GGUF mapped weights cold/warm + concurrent sessions | Verified (local) | `TestT18MappedWeightsColdWarm` | Local result; not multi-host evidence. |
+| GGUF cancellation / KV-cache budget | Verified (local) | `TestT18Cancellation`, `TestT18KVCacheBudget` | Budget exercised on small fixture. |
+| ONNX QDQ (`QuantizeLinear` -> `DequantizeLinear`, opset 13) parse/validate/execute | Verified (local, Pure Go) | `TestT18ONNXParseVerify`, `TestT18ONNXArtifactVerify`, `TestT18ONNXQuantizedOutputQuality` (tol 1e-6) | Limited QDQ subset; not full ONNX coverage. |
+| Real-world quantized GGUF quality vs reference | Not verified | - | Needs pinned model/fixture + declared tolerance. |
+| Gateway chat/stream/embed (local in-process) | Verified (local) | `TestT18GatewayLocal/Stream/Embed/Concurrency` | Not multi-node evidence. |
+| Gateway fault injection (worker loss/timeout/slow stream/corrupted metadata/queue saturation) | Verified (local) | `TestT18GatewayWorkerLoss/NetworkPartition/SlowStream/CorruptedMetadata/QueueSaturation` | Local simulation; real cross-host network partition open. |
+| Gateway loopback multi-process + mTLS | Verified (loopback) | `TestMultiprocessGatewayAndWorker`, `TestMultiprocessMTLSWorkerProcess` | Loopback is not separate-host evidence. |
+| Gateway separate-host multi-node | Not verified | Harness: `TestMultihostWorkerOptIn`, `.github/scripts/gateway-multihost-verify.{ps1,sh}` | Requires second host + separate-host evidence. |
+| RAG ingest/retrieve/grounded/citation/tenant filter | Verified (local, deterministic) | `TestT18RagIngestRetrieveGrounded`, `TestT18RagTenantFilters`, `TestT18RagStaleRevision` | Deterministic test embedder; not production embedding quality claim. |
+| RAG recall@k/precision@k/ranking | Verified (pinned corpus) | `TestT18RAGRecallPrecision` | Small pinned corpus; not production RAG benchmark. |
+
+注: ステータスは能力単位。interface/mock だけで昇格しません。`docs/internal/planning/TASK_18_READINESS_REPORT.md` を参照。
+
 ## 関連項目
 
 - [`generation` パッケージ](generation.md)

@@ -35,7 +35,7 @@ A lower level does not imply a higher one.
 
 **Acceptance:** support claims are granular and backed by files, tests, and compatibility fixtures.
 
-**Evidence:** `docs/internal/planning/TASK_11_COMPATIBILITY_AUDIT.md` (audit record), `src/interop/compatibility_audit_test.go` (verification tests), all `go test ./src/interop/...`, `go vet`, `gofmt`, and `CGO_ENABLED=0` cross-builds for Windows AMD64, Linux AMD64 and Linux ARM64 pass.
+**Evidence:** `docs/internal/audit/TASK_11_COMPATIBILITY_AUDIT.md` (audit record), `src/interop/compatibility_audit_test.go` (verification tests), all `go test ./src/interop/...`, `go vet`, `gofmt`, and `CGO_ENABLED=0` cross-builds for Windows AMD64, Linux AMD64 and Linux ARM64 pass.
 
 ### T11.1 — Tensor and operator semantic compatibility
 
@@ -144,7 +144,7 @@ Downstream contracts provided:
 ## 5. Definition of Done
 
 - [x] Artifact-readable, architecture-mappable, executable, parity-verified, and training-compatible statuses are separate.
-  Evidence: the five-level taxonomy in Section 2 and `docs/internal/planning/TASK_11_COMPATIBILITY_AUDIT.md` §1; `SupportStatus` registry semantics in `src/interop/compatibility.go`; the five independent manifest parity dimensions (`config`, `tokenizer`, `weights`, `dtype`, `inference`) in `src/interop/manifest.go`; no registry entry is promoted by a lower-level fixture.
+  Evidence: the five-level taxonomy in Section 2 and `docs/internal/audit/TASK_11_COMPATIBILITY_AUDIT.md` §1; `SupportStatus` registry semantics in `src/interop/compatibility.go`; the five independent manifest parity dimensions (`config`, `tokenizer`, `weights`, `dtype`, `inference`) in `src/interop/manifest.go`; no registry entry is promoted by a lower-level fixture.
 - [x] Safe formats are bounded and validated.
   Evidence: per-format limit types and validated parsers (`onnx.go`, `safetensors.go`, `safetensors_index.go`, `native.go`, `manifest.go`, `huggingface.go`); limit and corruption coverage in `src/interop/parity_limits_test.go`, `parity_golden_test.go`, and `regression_suite_test.go`; digests documented as corruption detection, not authentication, in `MODEL_INTEROP.md`.
 - [x] Arbitrary pickle deserialization is not introduced into core.

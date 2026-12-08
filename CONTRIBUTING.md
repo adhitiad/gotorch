@@ -20,8 +20,8 @@ Thank you for helping improve GoTorch. Contributions include code, tests, benchm
 
 Documentation is part of the implementation, not an afterthought. Before opening a pull request that touches Markdown, YAML or PowerShell, run:
 
-```bash
-pwsh -NoProfile -File .github/scripts/validate-docs.ps1
+```PowerShell
+.github/scripts/validate-docs.ps1
 ```
 
 The same command runs in the documentation validation workflow. It checks conflict markers, trailing whitespace, relative Markdown links, one usage page per `src/` package and `cmd/` executable, package doc comments, language indexes, public/private separation and the absence of planning markers in published prose.

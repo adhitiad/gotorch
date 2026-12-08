@@ -44,7 +44,7 @@ The current mmap implementation needs a contract audit: Storage.Retain() promise
 
 **Acceptance:** a storage ownership and platform matrix identifies every current guarantee and gap.
 
-**Evidence (2026-12-07, Windows AMD64):** audit/matriks ownership+platform di `docs/internal/planning/TASK_15_AUDIT_T15.0.md`. Regression test kontrak handle-independen ditambahkan di `src/storage/mmap_contract_gap_test.go` (`TestMmapReadOnlyRetainReturnsIndependentHandle`, saat ini `Skip` dengan bukti gap); eksekusi sebelum skip menunjukkan `Retain` mmap mengembalikan objek yang sama. `go test ./src/storage -count=1` lulus.
+**Evidence (2026-12-07, Windows AMD64):** audit/matriks ownership+platform di `docs/internal/audit/TASK_15_AUDIT_T15.0.md`. Regression test kontrak handle-independen ditambahkan di `src/storage/mmap_contract_gap_test.go` (`TestMmapReadOnlyRetainReturnsIndependentHandle`, saat ini `Skip` dengan bukti gap); eksekusi sebelum skip menunjukkan `Retain` mmap mengembalikan objek yang sama. `go test ./src/storage -count=1` lulus.
 
 ### T15.1 — Correct mapped-storage handle semantics
 
@@ -69,7 +69,7 @@ The current mmap implementation needs a contract audit: Storage.Retain() promise
 
 **Acceptance:** large-file access is bounded, deterministic and tested at window boundaries on all declared platforms.
 
-**Evidence (2026-12-07, Windows AMD64):** `MmapReadOnlyRegion(path, offset, length)` ditambahkan di `src/storage/mmap_windows.go`/`mmap_linux.go` (fallback `mmap_other.go`) dengan validasi offset/length, align base ke granularity alokasi Windows / page size Linux, dan subrange logis terpisah. `BoundedReaderAt` ditambahkan di `src/storage/bounded_reader.go` untuk jalur bounded ReaderAt window. `ShardManifest.Validate` ditambahkan di `src/storage/shard_manifest.go` (nama/escape/duplikat/ukuran/checksum SHA-256 opsional). Definisi perilaku replacement/truncation/deletion/sharing/close didokumentasikan di `docs/internal/planning/TASK_15_AUDIT_T15.0.md` §8. Tes: `go test ./src/storage -count=1` lulus (termasuk window/validation/to-EOF/bounded reader/manifest); `go test -race ./src/storage -count=1` lulus di Windows AMD64 (konfirmasi user). Cross-build `linux/amd64`, `linux/arm64`, `windows/amd64`, `darwin/amd64(other)` lulus. Belum ada eksekusi native Linux/ARM64.
+**Evidence (2026-12-07, Windows AMD64):** `MmapReadOnlyRegion(path, offset, length)` ditambahkan di `src/storage/mmap_windows.go`/`mmap_linux.go` (fallback `mmap_other.go`) dengan validasi offset/length, align base ke granularity alokasi Windows / page size Linux, dan subrange logis terpisah. `BoundedReaderAt` ditambahkan di `src/storage/bounded_reader.go` untuk jalur bounded ReaderAt window. `ShardManifest.Validate` ditambahkan di `src/storage/shard_manifest.go` (nama/escape/duplikat/ukuran/checksum SHA-256 opsional). Definisi perilaku replacement/truncation/deletion/sharing/close didokumentasikan di `docs/internal/audit/TASK_15_AUDIT_T15.0.md` §8. Tes: `go test ./src/storage -count=1` lulus (termasuk window/validation/to-EOF/bounded reader/manifest); `go test -race ./src/storage -count=1` lulus di Windows AMD64 (konfirmasi user). Cross-build `linux/amd64`, `linux/arm64`, `windows/amd64`, `darwin/amd64(other)` lulus. Belum ada eksekusi native Linux/ARM64.
 
 ### T15.3 — Model residency and storage integration
 
