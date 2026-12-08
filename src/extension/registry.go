@@ -28,6 +28,13 @@ func NewRegistry() *Registry {
 // Register memvalidasi dan menyimpan salinan descriptor ekstensi. Nama
 // duplikat dan jumlah ekstensi melebihi batas ditolak.
 func (r *Registry) Register(ext Extension) error {
+	return r.RegisterWithPolicy(ext, LoadPolicy{})
+}
+
+// RegisterWithPolicy memvalidasi descriptor, menerapkan policy permission/license,
+// lalu menyimpan ekstensi. Policy kosong menolak permission berbahaya yang
+// dideklarasikan.
+func (r *Registry) RegisterWithPolicy(ext Extension, policy LoadPolicy) error {
 	if r == nil {
 		return fmt.Errorf("%w: nil extension registry", errs.ErrInvalidArgument)
 	}
@@ -36,6 +43,9 @@ func (r *Registry) Register(ext Extension) error {
 	}
 	descriptor := ext.Descriptor().Clone()
 	if err := descriptor.Validate(); err != nil {
+		return err
+	}
+	if err := policy.Check(descriptor); err != nil {
 		return err
 	}
 	r.mu.Lock()

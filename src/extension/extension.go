@@ -33,6 +33,10 @@ var (
 	ErrIncompatibleAPI = errors.New("gotorch: incompatible extension API version")
 	// ErrCapabilityNotDeclared menandakan kapabilitas tidak dideklarasikan.
 	ErrCapabilityNotDeclared = errors.New("gotorch: extension capability not declared")
+	// ErrPermissionDenied menandakan permission extension ditolak policy.
+	ErrPermissionDenied = errors.New("gotorch: extension permission denied")
+	// ErrLicenseDenied menandakan lisensi extension/dependency ditolak policy.
+	ErrLicenseDenied = errors.New("gotorch: extension license denied")
 )
 
 // Capability adalah kemampuan yang dideklarasikan sebuah ekstensi.

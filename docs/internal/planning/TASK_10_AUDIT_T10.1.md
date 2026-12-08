@@ -17,6 +17,7 @@
 
 ## 3. Config objects and validation
 - Explicit config structs with `Validate()` are common: `distributed.DDPConfig.Validate()`, `distributed.CheckpointConfig.Validate()`, `inference.ModelLimits.withDefaults()/Validate()`, `generation.SamplingConfig.Validate()`, `generation.CachePolicy.Validate()`, compiler/session/cache configs have constructors/defaults.
+- Follow-up closed: `training.GradientClipConfig`, `distributed.GradientSyncConfig`, `distributed.NetworkCollectiveConfig`, and `distributed.TCPTransportConfig` now expose pure `Validate() error` methods; the matching constructors call them before allocating resources. `compiler.DefaultSessionConfig()` provides the explicit default constructor because `SessionConfig` has no invalid zero-value state.
 - Pattern is mostly consistent: config struct + `New*`/`Default*` + `Validate()`.
 
 ## 4. Ownership / zero-value behavior
@@ -28,10 +29,13 @@
 1. Publish a package-by-package zero-value/nil-receiver contract (safe error vs must-construct) for public runtime types.
 2. Add/standardize "must not be copied after first use" notes where mutex/stateful ownership exists.
 3. Add migration notes for recent additive API changes (e.g. `TextGenerator.CachePolicy/PrefixCache`, `LoadTextModelBundle`, OpenCL `DiscoverProbed`/`Diagnose`) in release notes/API docs as appropriate.
-4. Add API examples/smoke tests for public workflows named by T10.1 (tensor/autograd/training/inference/data/compiler/distributed).
+4. ~~Add API examples/smoke tests for public workflows named by T10.1 (tensor/autograd/training/inference/data/compiler/distributed).~~ Closed: runnable `Example*` functions now exist in `src/tensor`, `src/autograd`, `src/training`, `src/inference`, `src/compiler`, and `src/distributed`; `src/data` already had them. `go test ./src/tensor ./src/autograd ./src/training ./src/inference ./src/compiler ./src/distributed -run Example -count=1` PASS.
 
 ## 6. Evidence
 
 - `go test ./src/cli ./src/registry ./src/inspect ./src/profiler ./src/extension ./cmd/gotorch -count=1` PASS (T10.0 baseline).
 - `go test ./src/generation ./src/inference ./src/interop -count=1` PASS after recent T9 changes.
+- `go test ./... -count=1` PASS for the constructor/validation + example changes (2026-12-08).
+- `go test -race ./src/tensor ./src/autograd ./src/training ./src/inference ./src/compiler ./src/distributed -count=1` PASS with `CC=gcc` (local default `zig cc` cannot link the Windows race runtime's `synchronization` library).
+- `go vet ./...` PASS; `powershell -File .github\scripts\validate-docs.ps1` PASS.
 - Code inspection references: `src/errs/*`, `src/compiler/*`, `src/distributed/*`, `src/generation/*`, `src/inference/*`, `src/inspect/*`, `src/registry/*`.

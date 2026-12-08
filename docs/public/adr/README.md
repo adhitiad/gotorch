@@ -21,6 +21,9 @@ This file is an index only. Each decision has a standalone record in this direct
 | [ADR-0015](0015-runtime-operations-governance-and-worker-lifecycle.md) | Runtime operations, governance and worker lifecycle | Add verifiable artifact lifecycle, bounded serving optimization, privacy-preserving telemetry, tenant governance and typed worker lifecycle control | Accepted |
 | [ADR-0016](0016-polyglot-interoperability-and-optional-backend-adapters.md) | Polyglot interoperability and optional backend adapters | Keep Go-native runtime and Pure Go fallback while defining artifact/protocol boundaries for external Python workflows and optional Rust compute workers | Accepted |
 | [ADR-0017](0017-serialized-graph-ir.md) | Serialized Graph IR format | Deterministic JSON envelope with integrity digest, strict decoding, hard input limits, and IR-version rejection rules | Accepted |
+| [ADR-0018](0018-extension-operator-registration.md) | Custom operator registration contract | Compile-time namespaced operators with registration-time inference conformance, compute-registry kernel binding, lifecycle hooks, and an explicit no-sandbox trust model | Accepted |
+| [ADR-0019](0019-extension-process-isolation.md) | Process isolation boundary for untrusted extension metadata | Separate-process JSON metadata/conformance exchange with bounded argv/stdout/timeout; no in-process untrusted code loading and no OS sandbox claim | Accepted |
+| [ADR-0020](0020-extension-permission-license-policy.md) | Extension permission, dependency, and license policy | Additive descriptor permissions/dependencies/license with deny-by-default dangerous-permission policy and load-time license allow/deny checks | Accepted |
 
 ## ADR requirements
 

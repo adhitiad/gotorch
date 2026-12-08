@@ -1,44 +1,26 @@
 # Extension developer guide
 
-## Scope
+This guide covers the supported extension workflow for GoTorch. Extensions are compile-time Go code in trusted builds. Do not load untrusted third-party code in-process.
 
-This guide describes the current supported extension surface: compile-time, in-process descriptor registration via `src/extension`. It does not describe a sandboxed plugin loader for untrusted third-party code.
+## Read first
 
-## Minimal starter (compile-time)
+- [Extension policy](EXTENSION_POLICY.md) — boundary, registration, policy, and troubleshooting.
+- [Extension starter template](EXTENSION_STARTER.md) — minimal descriptor/operator/policy/conformance code.
+- [ADR-0008](../adr/0008-extension-boundary.md), [ADR-0018](../adr/0018-extension-operator-registration.md), [ADR-0019](../adr/0019-extension-process-isolation.md), [ADR-0020](../adr/0020-extension-permission-license-policy.md).
+- Usage: [en](../usage/en/extension.md), [id](../usage/id/extension.md), [jp](../usage/jp/extension.md), [zh](../usage/zh/extension.md).
 
-```go
-package myext
+## Workflow
 
-import "github.com/adhitiad/gotorch/src/extension"
+1. Define a `Descriptor` with a stable lowercase name, semver version, `APIVersion`, capabilities, description, and optional license/permissions/dependencies.
+2. Register with `Registry.RegisterWithPolicy`. Default policy denies declared dangerous permissions.
+3. For custom operators (Experimental), implement `OperatorDescriptor` + `Infer` and register via `OperatorRegistry`. Names must be `<extension>.<operator>`. Provide reference backend and conformance examples.
+4. Bind kernels through `RegisterKernel` using `compute.KernelIdentity`/`compute.Backend`; dispatch stays in `compute.Registry`.
+5. Use `Init`/`Close` for lifecycle hooks; registration freezes after `Init`.
+6. Run `RunConformance` and check `CurrentCompatibility()` before claiming compatibility.
+7. For untrusted metadata exchange, use `ExecRunner` + `DescribeProcess`/`ConformanceProcess` (process boundary only, no OS sandbox).
 
-type Provider struct{}
+## Reference
 
-func (Provider) Descriptor() extension.Descriptor {
-	return extension.Descriptor{
-		Name:         "myext",
-		Version:      "0.1.0",
-		APIVersion:  extension.APIVersion,
-		Capabilities: []extension.Capability{extension.CapabilityDiagnostics},
-		Description:  "Example extension descriptor",
-		Metadata: map[string]string{"owner": "example"},
-	}
-}
-
-func Register(r *extension.Registry) error {
-	return r.Register(Provider{})
-}
-```
-
-## Rules
-
-- Validate descriptors with `Descriptor.Validate()` semantics (name/version/API version/capabilities/metadata limits).
-- Declare only capabilities you actually implement.
-- Do not put credentials in metadata (keys like token/secret/password/api_key/private_key are rejected).
-- Incompatible API version or undeclared capability fails at registration/resolve time (`ErrIncompatibleAPI`, `ErrCapabilityNotDeclared`).
-- Untrusted code requires process isolation/sandboxing; in-process registration is not a security boundary.
-
-## Verification
-
-```bash
-go test ./src/extension -count=1
-```
+- Errors: `ErrIncompatibleAPI`, `ErrCapabilityNotDeclared`, `ErrPermissionDenied`, `ErrLicenseDenied`, `ErrOperatorConformance`, `ErrOperatorInference`, `ErrExtensionLifecycle`, `ErrProcessIsolation`.
+- Trust model: `CurrentCompatibility().ProcessIsolation` is `false`.
+- Do not claim sandboxing, dynamic loading, or untrusted in-process execution.

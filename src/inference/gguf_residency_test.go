@@ -291,3 +291,94 @@ func TestGGUFLoadUnloadParallelInferenceStress(t *testing.T) {
 		}
 	}
 }
+
+func TestGGUFModelCloseRejectedWhileSessionActive(t *testing.T) {
+	data := buildMinimalGGUF(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "model.gguf")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	file, err := interop.ParseGGUFFile(path, interop.DefaultGGUFLimits())
+	if err != nil {
+		t.Fatalf("ParseGGUFFile: %v", err)
+	}
+	tensorInfos := make([]TensorInfo, 0, len(file.TensorNames()))
+	for _, name := range file.TensorNames() {
+		info, ok := file.Tensor(name)
+		if !ok {
+			t.Fatalf("tensor %q not found", name)
+		}
+		dims := make([]int64, len(info.Dimensions))
+		for i, d := range info.Dimensions {
+			dims[i] = int64(d)
+		}
+		tensorInfos = append(tensorInfos, TensorInfo{Name: info.Name, DType: "F32", Dimensions: dims, ByteSize: info.ByteSize, QuantType: "none"})
+	}
+	_ = file.Close()
+	art := &ModelArtifact{Format: ModelFormatGGUF, Path: path, TensorInfos: tensorInfos}
+	model, err := LoadGGUFModelReadOnly(context.Background(), art, path, interop.DefaultGGUFLimits(), LoadOptions{DType: "F32", Materialization: MaterializeLazy}, true)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	sess, err := NewModelSession(model, 1)
+	if err != nil {
+		t.Fatalf("NewModelSession: %v", err)
+	}
+	if err := sess.SetInferFunc(func(ctx context.Context, input any) (any, error) {
+		ids := input.([]int64)
+		out, _, err := model.Forward(ctx, ids, nil)
+		return out, err
+	}); err != nil {
+		t.Fatalf("SetInferFunc: %v", err)
+	}
+	if err := sess.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := model.Close(context.Background()); err == nil {
+		t.Fatal("expected model close to fail while session active")
+	}
+	if _, err := sess.Infer(context.Background(), []int64{0, 1, 2}); err != nil {
+		t.Fatalf("Infer: %v", err)
+	}
+	if err := sess.Close(); err != nil {
+		t.Fatalf("session close: %v", err)
+	}
+	if err := model.Close(context.Background()); err != nil {
+		t.Fatalf("model close after session close: %v", err)
+	}
+}
+func TestGGUFSourceMappedPackedBytesView(t *testing.T) {
+	data := buildMinimalGGUF(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "model.gguf")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	file, err := interop.ParseGGUFFile(path, interop.DefaultGGUFLimits())
+	if err != nil {
+		t.Fatalf("ParseGGUFFile: %v", err)
+	}
+	defer file.Close()
+	info, ok := file.Tensor("blk.0.attn_q.weight")
+	if !ok {
+		t.Fatal("tensor missing")
+	}
+	view, mapped, err := file.MappedTensorBytes("blk.0.attn_q.weight")
+	if err != nil {
+		t.Fatalf("MappedTensorBytes: %v", err)
+	}
+	if !mapped {
+		t.Skip("mmap view not available on this platform/source")
+	}
+	if int64(len(view)) != info.ByteSize {
+		t.Fatalf("len=%d want=%d", len(view), info.ByteSize)
+	}
+	copied, err := file.TensorBytes("blk.0.attn_q.weight")
+	if err != nil {
+		t.Fatalf("TensorBytes: %v", err)
+	}
+	if string(view) != string(copied) {
+		t.Fatal("mapped view differs from copied bytes")
+	}
+}

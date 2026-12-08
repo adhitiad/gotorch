@@ -13,6 +13,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/inspect"
+	"github.com/adhitiad/gotorch/src/interop"
 )
 
 // Kode problem verifikasi bersifat tertutup untuk konsumen machine-readable.
@@ -20,6 +21,8 @@ const (
 	ProblemArtifactDigestMismatch = "artifact_digest_mismatch"
 	ProblemArtifactMissing        = "artifact_missing"
 	ProblemPathEscape             = "path_escape"
+	ProblemManifestMissing        = "manifest_missing"
+	ProblemManifestInvalid        = "manifest_invalid"
 )
 
 // ArtifactStatus adalah hasil verifikasi satu artefak.
@@ -78,6 +81,9 @@ func Verify(reg *Registry, name, registryPath string, limits Limits) (Report, er
 			}
 			report.Problems = append(report.Problems, inspect.Problem{Code: code, Message: status.Message})
 		}
+	}
+	if entry.Manifest != "" {
+		report.Problems = append(report.Problems, verifyManifest(modelDir, entry.Manifest, limits)...)
 	}
 	report.OK = len(report.Problems) == 0
 	return report, nil
@@ -165,4 +171,55 @@ func verifyArtifact(modelDir string, artifact Artifact, maxBytes int64) Artifact
 	}
 	status.Verified = true
 	return status
+}
+
+func verifyManifest(modelDir, manifest string, limits Limits) []inspect.Problem {
+	path, err := containedPath(modelDir, manifest)
+	if err != nil {
+		return []inspect.Problem{{Code: ProblemPathEscape, Message: err.Error()}}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return []inspect.Problem{{Code: ProblemManifestMissing, Message: "declared manifest is missing"}}
+		}
+		return []inspect.Problem{{Code: ProblemManifestInvalid, Message: err.Error()}}
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, limits.Inspect.Manifest.MaxFileBytes+1))
+	closeErr := file.Close()
+	if readErr != nil {
+		return []inspect.Problem{{Code: ProblemManifestInvalid, Message: readErr.Error()}}
+	}
+	if closeErr != nil {
+		return []inspect.Problem{{Code: ProblemManifestInvalid, Message: closeErr.Error()}}
+	}
+	if int64(len(data)) > limits.Inspect.Manifest.MaxFileBytes {
+		return []inspect.Problem{{Code: ProblemManifestInvalid, Message: "declared manifest exceeds the manifest byte limit"}}
+	}
+	// End-to-end bundle validation when the declared manifest is a GoTorch
+	// model bundle manifest or the directory contains one.
+	bundleManifestPath := filepath.Join(modelDir, interop.ModelBundleManifestFile)
+	if filepath.Base(manifest) == interop.ModelBundleManifestFile || samePath(path, bundleManifestPath) {
+		if _, _, err := interop.ReadModelBundlePlan(modelDir); err != nil {
+			return []inspect.Problem{{Code: ProblemManifestInvalid, Message: err.Error()}}
+		}
+		return nil
+	}
+	if _, err := os.Stat(bundleManifestPath); err == nil {
+		if _, _, err := interop.ReadModelBundlePlan(modelDir); err != nil {
+			return []inspect.Problem{{Code: ProblemManifestInvalid, Message: err.Error()}}
+		}
+	}
+	return nil
+}
+
+func samePath(a, b string) bool {
+	cleanA := filepath.Clean(a)
+	cleanB := filepath.Clean(b)
+	if cleanA == cleanB {
+		return true
+	}
+	realA, errA := filepath.EvalSymlinks(cleanA)
+	realB, errB := filepath.EvalSymlinks(cleanB)
+	return errA == nil && errB == nil && realA == realB
 }

@@ -114,6 +114,13 @@ func (c *CompiledGraph) ExplainJSON() ([]byte, error) {
 	return json.Marshal(c.Explanation)
 }
 
+// DefaultSessionConfig mengembalikan SessionConfig eksplisit yang setara
+// dengan nilai nol: nama "compiler", satu worker, eksekusi serial, dan
+// registry CPU default yang dibuat serta ditutup oleh sesi.
+func DefaultSessionConfig() SessionConfig {
+	return SessionConfig{Name: "compiler", MaxWorkers: 1}
+}
+
 // NewSession membuat sesi dalam keadaan baru. Panggil Start sebelum
 // Compile/Run (runtime.Manager memanggil Start sebagai komponen).
 func NewSession(cfg SessionConfig) *Session {

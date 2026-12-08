@@ -255,6 +255,30 @@ func (r *Registry) Lookup(name string) (Entry, bool) {
 	return entry.Clone(), ok
 }
 
+// Resolve mengembalikan entri berdasarkan nama, alias, atau referensi
+// "name@revision". Resolusi bersifat read-only dan deterministik.
+func (r *Registry) Resolve(ref string) (Entry, bool) {
+	if r == nil || ref == "" {
+		return Entry{}, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if entry, ok := r.entries[ref]; ok {
+		return entry.Clone(), true
+	}
+	for _, entry := range r.entries {
+		if entry.Revision != "" && ref == entry.Name+"@"+entry.Revision {
+			return entry.Clone(), true
+		}
+		for _, alias := range entry.Aliases {
+			if alias == ref {
+				return entry.Clone(), true
+			}
+		}
+	}
+	return Entry{}, false
+}
+
 // Entries mengembalikan salinan semua entri dalam urutan nama terurut.
 func (r *Registry) Entries() []Entry {
 	if r == nil {

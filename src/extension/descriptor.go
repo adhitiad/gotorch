@@ -58,6 +58,9 @@ type Descriptor struct {
 	Capabilities []Capability      `json:"capabilities"`
 	Description  string            `json:"description"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
+	License      string            `json:"license,omitempty"`
+	Permissions  []Permission      `json:"permissions,omitempty"`
+	Dependencies []Dependency      `json:"dependencies,omitempty"`
 }
 
 // Clone mengembalikan salinan bebas alias dari descriptor.
@@ -70,6 +73,10 @@ func (d Descriptor) Clone() Descriptor {
 		}
 		d.Metadata = metadata
 	}
+	d.Permissions = append([]Permission(nil), d.Permissions...)
+	deps := make([]Dependency, len(d.Dependencies))
+	copy(deps, d.Dependencies)
+	d.Dependencies = deps
 	return d
 }
 
@@ -100,7 +107,42 @@ func (d Descriptor) Validate() error {
 	if d.Description == "" || len(d.Description) > MaxDescriptionBytes {
 		return fmtInvalidArgument("description must be between 1 and %d bytes", MaxDescriptionBytes)
 	}
-	return validateMetadata(d.Metadata)
+	if err := validateMetadata(d.Metadata); err != nil {
+		return err
+	}
+	if d.License != "" {
+		if err := validateLicenseID(d.License); err != nil {
+			return err
+		}
+	}
+	if len(d.Permissions) > MaxPermissions {
+		return fmtInvalidArgument("permission count exceeds %d", MaxPermissions)
+	}
+	seenPerm := make(map[Permission]struct{}, len(d.Permissions))
+	for _, perm := range d.Permissions {
+		if err := perm.Validate(); err != nil {
+			return err
+		}
+		if _, exists := seenPerm[perm]; exists {
+			return fmtInvalidArgument("duplicate extension permission %q", perm)
+		}
+		seenPerm[perm] = struct{}{}
+	}
+	if len(d.Dependencies) > MaxDependencies {
+		return fmtInvalidArgument("dependency count exceeds %d", MaxDependencies)
+	}
+	seenDep := make(map[string]struct{}, len(d.Dependencies))
+	for _, dep := range d.Dependencies {
+		if err := dep.Validate(); err != nil {
+			return err
+		}
+		key := dep.Name + "@" + dep.Version
+		if _, exists := seenDep[key]; exists {
+			return fmtInvalidArgument("duplicate extension dependency %q", key)
+		}
+		seenDep[key] = struct{}{}
+	}
+	return nil
 }
 
 func validateName(name string) error {

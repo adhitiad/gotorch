@@ -353,6 +353,15 @@ type LoadedModel interface {
 	Close(ctx context.Context) error
 }
 
+// SessionTrackedModel adalah LoadedModel opsional yang melacak sesi aktif.
+// Implementasi dapat menolak unload saat sesi aktif dan dapat memangkas cache
+// idle saat sesi dilepas.
+type SessionTrackedModel interface {
+	AcquireSession() error
+	ReleaseSession() error
+	TrimIdleCache()
+}
+
 // ModelSession adalah sesi inferensi terikat pada satu LoadedModel. Sesi
 // menanggani pembatasan batch, antrean, pembatalan konteks, dan penutupan
 // deterministik.
@@ -406,6 +415,12 @@ func NewModelSessionWithOptions(model LoadedModel, opts SessionOptions) (*ModelS
 	}
 	if opts.RequestBytes > 0 && opts.Budget == nil {
 		return nil, fmt.Errorf("%w: session request bytes requires a memory budget", errs.ErrInvalidArgument)
+	}
+	tracked, _ := model.(SessionTrackedModel)
+	if tracked != nil {
+		if err := tracked.AcquireSession(); err != nil {
+			return nil, err
+		}
 	}
 	return &ModelSession{
 		status:       SessionStatusNew,
@@ -514,6 +529,12 @@ func (s *ModelSession) Close() error {
 	}
 	s.wg.Wait()
 	close(s.done)
+	if tracked, ok := s.model.(SessionTrackedModel); ok {
+		// Lepas referensi sesi dan pangkas cache idle yang tidak lagi
+		// dipakai sesi. Tidak menutup entry aktif.
+		tracked.TrimIdleCache()
+		_ = tracked.ReleaseSession()
+	}
 	return nil
 }
 

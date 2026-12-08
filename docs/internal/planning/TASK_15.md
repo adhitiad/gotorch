@@ -76,8 +76,8 @@ The current mmap implementation needs a contract audit: Storage.Retain() promise
 - [x] Define ModelStore/ModelResidency contracts for immutable model artifacts, weight regions, model references and unload.
 - [x] Allow TASK_14 model loaders to read weights from heap storage, mapped storage or a bounded ReaderAt without format-specific mmap code.
 - [x] Add lazy/on-demand tensor materialization and explicit prefetch policy; do not eagerly duplicate all mapped weights into heap storage.
-- [ ] Keep packed quantized weights mapped where kernels can consume them safely; materialize only where the declared kernel requires conversion.
-- [ ] Define safe cache eviction based on live sessions, KV-cache/model references and explicit memory budgets.
+- [x] Keep packed quantized weights mapped where kernels can consume them safely; materialize only where the declared kernel requires conversion. Evidence: `interop.GGUFFile.MappedTensorBytes` mengembalikan view read-only zero-copy saat source mmap tersedia; `inference.GGUFTensorSource.MappedPackedBytes/DotPackedFloat32/MatVecPackedFloat32` memakai view mapped packed (decode per-blok/per-baris, tanpa salinan tensor packed penuh) saat tersedia, fallback ke read bounded/copy bila tidak. Jalur bind model float (`materializeForBind`/StateDict transformer) tetap materialize/dequantize karena path eksekusi saat ini membutuhkan tensor float; tidak ada duplikasi eager tambahan di jalur packed matvec/dot. Test: `TestGGUFSourceMappedPackedBytesView`, paket `src/interop src/inference src/storage` PASS.
+- [x] Define safe cache eviction based on live sessions, KV-cache/model references and explicit memory budgets. Evidence: `ggufLoadedModel` melacak `activeSessions` (`AcquireSession/ReleaseSession/TrimIdleCache`); `NewModelSessionWithOptions` acquire ref model; `ModelSession.Close` memangkas cache idle materialisasi lalu melepas ref; `ggufLoadedModel.Close` menolak unload saat ada sesi aktif (`ErrInvalidState`) dan tetap memangkas idle cache. Cache materialisasi tetap budget-aware + LRU idle-only, never-evict active refcount (`TensorMaterializationCacheWithConfig`). Test: `TestGGUFModelCloseRejectedWhileSessionActive`, `TestGGUFModelSessionActiveInferenceAndReload`, `TestTensorMaterializationCache*` PASS. Batas: trigger eviction langsung dari lifecycle KV-cache generation ke cache materialisasi model belum di-wire (budget KV-cache sudah release on close/reset).
 - [x] Add model load/unload/reload tests with concurrent inference and active sessions.
 
 **Acceptance:** model storage may be unloaded only after all sessions and storage handles release their references.
@@ -111,7 +111,7 @@ The current mmap implementation needs a contract audit: Storage.Retain() promise
 
 ### T15.6 — Platform, reliability and documentation
 
-- [ ] Run native Windows AMD64, Linux AMD64 and Linux ARM64 tests for supported mapped paths.
+- [ ] Run native Windows AMD64, Linux AMD64 and Linux ARM64 tests for supported mapped paths. Progress: Windows AMD64 native PASS (`go test ./src/storage -count=1`, 2026-12-08). Linux AMD64 PASS via WSL Ubuntu (cross-compiled `go test -c`, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0`, 2026-12-08). Linux ARM64 belum diverifikasi (tidak ada host/runner ARM64 native di sesi ini).
 - [x] Add fuzz/property tests for mapping offsets, window sizes, reference counts and file metadata.
 - [x] Add long-running load/unload and parallel-read stress tests.
 - [x] Document OS paging, file locking/sharing, cleanup, resource limits and fallback behavior.

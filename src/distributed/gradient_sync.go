@@ -43,8 +43,8 @@ func NewGradientSynchronizer(executor CollectiveExecutor, worldSize uint32, conf
 	if worldSize > 1 && executor == nil {
 		return nil, fmt.Errorf("%w: collective executor is required for world size %d", errs.ErrInvalidArgument, worldSize)
 	}
-	if math.IsNaN(config.PostScale) || math.IsInf(config.PostScale, 0) || config.PostScale < 0 {
-		return nil, fmt.Errorf("%w: gradient post scale %g is invalid", errs.ErrInvalidArgument, config.PostScale)
+	if err := config.Validate(); err != nil {
+		return nil, err
 	}
 	return &GradientSynchronizer{executor: executor, worldSize: worldSize, config: config}, nil
 }

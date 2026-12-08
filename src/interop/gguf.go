@@ -449,6 +449,33 @@ func (f *GGUFFile) TensorBytes(name string) ([]byte, error) {
 	return data, nil
 }
 
+// MappedTensorBytes mengembalikan view byte tensor tanpa salinan bila sumber
+// mendukung pemetaan read-only (mis. mmap). View hanya valid selama file/source
+// masih hidup dan tidak boleh dimutasi. Bila sumber tidak menyediakan view
+// mapped yang aman, fungsi mengembalikan (nil, false, nil).
+func (f *GGUFFile) MappedTensorBytes(name string) ([]byte, bool, error) {
+	if f == nil || f.source == nil {
+		return nil, false, fmt.Errorf("%w: nil GGUF file", errs.ErrInvalidArgument)
+	}
+	info, ok := f.tensors[name]
+	if !ok {
+		return nil, false, fmt.Errorf("%w: GGUF tensor %q", errs.ErrInvalidArgument, name)
+	}
+	mapped, ok := f.source.(interface{ Bytes() []byte })
+	if !ok {
+		return nil, false, nil
+	}
+	view := mapped.Bytes()
+	if info.AbsoluteOffset < 0 || info.ByteSize < 0 {
+		return nil, false, fmt.Errorf("%w: GGUF tensor %q has invalid range", errs.ErrInvalidArgument, name)
+	}
+	end := info.AbsoluteOffset + info.ByteSize
+	if end < info.AbsoluteOffset || end > int64(len(view)) {
+		return nil, false, fmt.Errorf("%w: GGUF tensor %q mapped range out of bounds", errs.ErrOutOfBounds, name)
+	}
+	return view[info.AbsoluteOffset:end], true, nil
+}
+
 // ReadTensorRow membaca satu baris tensor rank-2 (baris sepanjang
 // Dimensions[0] elemen, dalam format packed apa adanya) ke dst tanpa
 // menyalin seluruh tensor. dst harus berukuran minimal byte satu baris.

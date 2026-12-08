@@ -10,6 +10,16 @@ Names are lowercase ASCII letters, digits and hyphens, start with a letter and a
 
 `help` is available as a command and through `-h`/`--help`. Adding a group or command is additive and requires this document and the localized command guides to be updated in the same change.
 
+## Dispatch inspection
+
+```text
+gotorch dispatch --op=<name>[,<name>...] [--dtype=float32] [--layout=contiguous|strided] [--preference=reference|simd|blas]
+```
+
+`dispatch` reports declared CPU backend compatibility without executing a kernel or allocating tensor payload. `--op` is required, duplicate names are dropped, and at most 16 distinct operations are accepted. `--dtype` accepts any GoTorch dtype name; `--layout` accepts `contiguous` or `strided`; `--preference` reorders registered backends for selection.
+
+An operation, dtype, or layout that is not declared in the CPU coverage matrix produces a successful envelope whose `data.problems` carries a stable code (`unsupported_operation`, `unsupported_dtype`, `unsupported_layout`, or `unsupported_backend`). Automation should read those codes instead of treating an unsupported path as a usage error. Malformed flags remain `invalid_argument`. The report is a declaration snapshot for the running binary, not hardware proof; concrete shape-level dispatch stays in `compute.Registry.Explain` and compiled `ExecutionPlan.Explain`.
+
 ## Global flags
 
 ```text

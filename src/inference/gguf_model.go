@@ -885,6 +885,10 @@ type ggufLoadedModel struct {
 
 	bindMu sync.Mutex
 	bound  bool
+
+	sessionMu      sync.Mutex
+	activeSessions int64
+	closed         bool
 }
 
 func (m *ggufLoadedModel) Descriptor() *ModelDescriptor { return m.desc }
@@ -1012,12 +1016,62 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 	return retained, nil, nil
 }
 
+// AcquireSession mencatat satu sesi aktif yang memegang referensi model.
+func (m *ggufLoadedModel) AcquireSession() error {
+	if m == nil {
+		return fmt.Errorf("%w: nil model", errs.ErrInvalidArgument)
+	}
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	if m.closed {
+		return fmt.Errorf("%w: model is closed", errs.ErrInvalidState)
+	}
+	m.activeSessions++
+	return nil
+}
+
+// ReleaseSession melepas satu referensi sesi aktif.
+func (m *ggufLoadedModel) ReleaseSession() error {
+	if m == nil {
+		return fmt.Errorf("%w: nil model", errs.ErrInvalidArgument)
+	}
+	m.sessionMu.Lock()
+	defer m.sessionMu.Unlock()
+	if m.activeSessions <= 0 {
+		return fmt.Errorf("%w: session reference underflow", errs.ErrInvalidState)
+	}
+	m.activeSessions--
+	return nil
+}
+
+// TrimIdleCache memangkas entry materialisasi idle (refcount nol). Entry
+// aktif yang masih dipakai sesi/forward tidak disentuh.
+func (m *ggufLoadedModel) TrimIdleCache() {
+	if m == nil || m.matCache == nil {
+		return
+	}
+	m.matCache.Trim()
+}
+
 // Close melepaskan model transformer, file GGUF, dan residency storage.
-// Idempotent.
+// Close ditolak bila masih ada sesi aktif; sesi harus ditutup dulu.
 func (m *ggufLoadedModel) Close(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
+	m.sessionMu.Lock()
+	if m.activeSessions > 0 {
+		active := m.activeSessions
+		m.sessionMu.Unlock()
+		return fmt.Errorf("%w: model has %d active session(s)", errs.ErrInvalidState, active)
+	}
+	if m.closed {
+		m.sessionMu.Unlock()
+		return nil
+	}
+	m.closed = true
+	m.sessionMu.Unlock()
+
 	m.bindMu.Lock()
 	defer m.bindMu.Unlock()
 	if m.matCache != nil {

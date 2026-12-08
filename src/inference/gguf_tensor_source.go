@@ -421,6 +421,15 @@ func prefetchSourcesSequential(ctx context.Context, cache *TensorMaterialization
 	return nil
 }
 
+// MappedPackedBytes mengembalikan view packed bytes tanpa salinan bila sumber
+// GGUF ter-map read-only. View read-only dan hanya valid selama file hidup.
+func (s *GGUFTensorSource) MappedPackedBytes() ([]byte, bool, error) {
+	if s == nil || s.file == nil {
+		return nil, false, fmt.Errorf("%w: tensor source is not initialized", errs.ErrInvalidState)
+	}
+	return s.file.MappedTensorBytes(s.name)
+}
+
 // DotPackedFloat32 menghitung dot product memakai jalur packed-quantized terbatas
 // (decode per blok, tanpa materialisasi tensor float32 penuh) bila tipe GGML didukung.
 // Jika tidak didukung, caller harus memakai fallback materialisasi eksplisit.
@@ -438,9 +447,15 @@ func (s *GGUFTensorSource) DotPackedFloat32(ctx context.Context, input []float32
 	if !ok {
 		return 0, false, fmt.Errorf("%w: GGUF tensor %q", errs.ErrInvalidArgument, s.name)
 	}
-	packed, err := s.file.TensorBytes(s.name)
+	packed, mapped, err := s.file.MappedTensorBytes(s.name)
 	if err != nil {
 		return 0, false, err
+	}
+	if !mapped {
+		packed, err = s.file.TensorBytes(s.name)
+		if err != nil {
+			return 0, false, err
+		}
 	}
 	out, err := interop.DotGGMLTensorFloat32(input, info.Type, packed)
 	if err != nil {
@@ -451,12 +466,12 @@ func (s *GGUFTensorSource) DotPackedFloat32(ctx context.Context, input []float32
 }
 
 // MatVecPackedFloat32 menghitung input @ W^T untuk tensor rank-2 memakai
-// jalur packed terbatas: packed bytes dibaca per baris langsung dari sumber
-// (storage/file) ke satu buffer yang dipakai ulang, lalu didekode per blok
-// di dalam DotGGMLTensorFloat32. Seluruh matriks tidak pernah didekuantisasi
-// maupun disalin sebagai float. Bila tipe/shape tidak didukung jalur packed,
-// fungsi mengembalikan usedPacked=false beserta error agar caller memakai
-// fallback materialisasi eksplisit.
+// jalur packed terbatas. Bila source mmap tersedia, baris dibaca sebagai
+// view (tanpa salinan penuh tensor). Bila tidak, baris dibaca bounded ke
+// buffer yang dipakai ulang. Seluruh matriks tidak pernah didekuantisasi
+// maupun disalin sebagai float penuh. Bila tipe/shape tidak didukung jalur
+// packed, fungsi mengembalikan usedPacked=false beserta error agar caller
+// memakai fallback materialisasi eksplisit.
 func (s *GGUFTensorSource) MatVecPackedFloat32(ctx context.Context, input []float32) ([]float32, bool, error) {
 	if s == nil || s.file == nil {
 		return nil, false, fmt.Errorf("%w: tensor source is not initialized", errs.ErrInvalidState)
@@ -483,13 +498,34 @@ func (s *GGUFTensorSource) MatVecPackedFloat32(ctx context.Context, input []floa
 	if err != nil {
 		return nil, false, err
 	}
-	rowBuf := make([]byte, rowBytes)
+	mapped, hasMapped, err := s.file.MappedTensorBytes(s.name)
+	if err != nil {
+		return nil, false, err
+	}
+	var rowBuf []byte
+	if !hasMapped {
+		rowBuf = make([]byte, rowBytes)
+	}
 	out := make([]float32, outSize)
 	for row := int64(0); row < outSize; row++ {
-		if err := s.file.ReadTensorRow(s.name, row, rowBuf); err != nil {
-			return nil, false, err
+		var rowView []byte
+		if hasMapped {
+			if rowBytes > 0 && row > (int64(^uint64(0)>>1))/rowBytes {
+				return nil, false, fmt.Errorf("%w: GGUF tensor %q row offset overflow", errs.ErrShapeOverflow, s.name)
+			}
+			off := row * rowBytes
+			end := off + rowBytes
+			if off < 0 || end < off || end > int64(len(mapped)) {
+				return nil, false, fmt.Errorf("%w: GGUF tensor %q row %d mapped range out of bounds", errs.ErrOutOfBounds, s.name, row)
+			}
+			rowView = mapped[off:end]
+		} else {
+			if err := s.file.ReadTensorRow(s.name, row, rowBuf); err != nil {
+				return nil, false, err
+			}
+			rowView = rowBuf
 		}
-		dot, err := interop.DotGGMLTensorFloat32(input, info.Type, rowBuf)
+		dot, err := interop.DotGGMLTensorFloat32(input, info.Type, rowView)
 		if err != nil {
 			return nil, false, err
 		}

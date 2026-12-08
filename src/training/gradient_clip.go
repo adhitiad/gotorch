@@ -20,6 +20,18 @@ type GradientClipConfig struct {
 	MaxValue float64
 }
 
+// Validate memastikan kedua batas clipping berupa nilai finite. Nilai nol
+// atau negatif menonaktifkan batas terkait dan tetap valid.
+func (c GradientClipConfig) Validate() error {
+	if math.IsNaN(c.MaxNorm) || math.IsInf(c.MaxNorm, 0) {
+		return fmt.Errorf("%w: max norm %g is not finite", errs.ErrInvalidArgument, c.MaxNorm)
+	}
+	if math.IsNaN(c.MaxValue) || math.IsInf(c.MaxValue, 0) {
+		return fmt.Errorf("%w: max value %g is not finite", errs.ErrInvalidArgument, c.MaxValue)
+	}
+	return nil
+}
+
 // GradientClipper membatasi gradien untuk mencegah meledaknya gradien.
 // Urutan penerapannya tetap: pemeriksaan finite, lalu clipping norma
 // global, lalu clipping nilai per elemen.

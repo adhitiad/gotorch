@@ -68,13 +68,7 @@ type TCPTransportConfig struct {
 
 // NewTCPTransport membuat TCP transport baru yang mendengarkan pada alamat yang ditentukan.
 func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
-	if cfg.Self == "" {
-		return nil, fmt.Errorf("%w: self worker ID must not be empty", errs.ErrInvalidArgument)
-	}
-	if cfg.Listen == "" {
-		return nil, fmt.Errorf("%w: listen address must not be empty", errs.ErrInvalidArgument)
-	}
-	if err := validateTransportSecurity(cfg); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	if cfg.Auth == nil {
@@ -95,9 +89,6 @@ func NewTCPTransport(cfg TCPTransportConfig) (*TCPTransport, error) {
 	maxInbound := cfg.MaxInboundConnections
 	if maxInbound == 0 {
 		maxInbound = defaultMaxInboundConnections
-	}
-	if maxInbound < 0 {
-		return nil, fmt.Errorf("%w: max inbound connections must not be negative", errs.ErrInvalidArgument)
 	}
 
 	var tlsCfg *tls.Config

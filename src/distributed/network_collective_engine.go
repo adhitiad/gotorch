@@ -3,7 +3,6 @@ package distributed
 import (
 	"context"
 	"fmt"
-	"math"
 	"sync"
 	"time"
 
@@ -66,50 +65,9 @@ type NetworkCollectiveEngine struct {
 
 // NewNetworkCollectiveEngine membuat engine kolektif jaringan.
 func NewNetworkCollectiveEngine(cfg NetworkCollectiveConfig) (*NetworkCollectiveEngine, error) {
-	if cfg.Transport == nil {
-		return nil, fmt.Errorf("%w: collective transport must not be nil", errs.ErrInvalidArgument)
-	}
-	if cfg.Limits.MaxMessageSize == 0 && cfg.Limits.MaxTensorBytes == 0 && cfg.Limits.MaxWorldSize == 0 {
-		cfg.Limits = DefaultResourceLimits()
-	}
-	if err := cfg.Limits.Validate(); err != nil {
-		return nil, fmt.Errorf("collective limits: %w", err)
-	}
-	if cfg.Limits.MaxMessageSize <= collectiveHeaderBytes {
-		return nil, fmt.Errorf("%w: max message size must exceed collective header", errs.ErrInvalidArgument)
-	}
-	// Header wire membawa TotalBytes sebagai uint32; batas yang lebih besar
-	// akan terpotong sebelum validasi pengirim.
-	if cfg.Limits.MaxTensorBytes > math.MaxUint32 {
-		return nil, fmt.Errorf("%w: max tensor bytes %d exceeds wire limit %d", errs.ErrInvalidArgument, cfg.Limits.MaxTensorBytes, uint64(math.MaxUint32))
-	}
-	if err := validateIDString(string(cfg.RunID), "run ID"); err != nil {
+	cfg = cfg.withDefaultLimits()
+	if err := cfg.Validate(); err != nil {
 		return nil, err
-	}
-	if cfg.WorldSize == 0 || cfg.Rank >= cfg.WorldSize {
-		return nil, fmt.Errorf("%w: rank %d must be less than non-zero world size %d", errs.ErrInvalidDistributedID, cfg.Rank, cfg.WorldSize)
-	}
-	if uint64(len(cfg.Workers)) != uint64(cfg.WorldSize) {
-		return nil, fmt.Errorf("%w: got %d workers for world size %d", errs.ErrInvalidDistributedID, len(cfg.Workers), cfg.WorldSize)
-	}
-	members := make([]Identity, cfg.WorldSize)
-	for rank, worker := range cfg.Workers {
-		members[rank] = Identity{
-			RunID:     string(cfg.RunID),
-			WorkerID:  string(worker),
-			Rank:      uint32(rank),
-			WorldSize: cfg.WorldSize,
-			Epoch:     cfg.Epoch,
-		}
-	}
-	if err := ValidateMembership(members); err != nil {
-		return nil, err
-	}
-	if cfg.WorldSize > cfg.Limits.MaxWorldSize {
-		return nil, fmt.Errorf("%w: world size %d exceeds limit %d", errs.ErrInvalidDistributedID, cfg.WorldSize, cfg.Limits.MaxWorldSize)
-	}
-	if cfg.Workers[cfg.Rank] != cfg.Self {
-		return nil, fmt.Errorf("%w: self %q does not match worker at rank %d (%q)", errs.ErrInvalidDistributedID, cfg.Self, cfg.Rank, cfg.Workers[cfg.Rank])
 	}
 	peers := make([]uint32, 0, cfg.WorldSize-1)
 	for rank := uint32(0); rank < cfg.WorldSize; rank++ {

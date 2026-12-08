@@ -166,8 +166,8 @@ func TestRunHelp(t *testing.T) {
 			t.Fatalf("help group %d = %q; want %q", i, data.Groups[i].Name, want)
 		}
 	}
-	if len(data.Groups[0].Commands) != 2 || len(data.Groups[1].Commands) != 1 ||
-		len(data.Groups[2].Commands) != 3 || len(data.Groups[3].Commands) != 1 ||
+	if len(data.Groups[0].Commands) != 3 || len(data.Groups[1].Commands) != 1 ||
+		len(data.Groups[2].Commands) != 5 || len(data.Groups[3].Commands) != 2 ||
 		len(data.Groups[4].Commands) != 1 {
 		t.Fatalf("help data = %+v", data)
 	}

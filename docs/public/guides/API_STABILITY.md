@@ -34,11 +34,35 @@ The public API consists of:
 - sentinel errors and `errors.Is`/`errors.As` behavior described in the published contracts;
 - command names, global flags, JSON envelope fields, error codes and exit codes in the [CLI contract](CLI_CONTRACT.md);
 - versioned binary and text formats, manifests, checkpoint schemas and schema versions described in published documents;
-- extension descriptor fields, API versions and declared capability names in the [extension policy](EXTENSION_POLICY.md).
+- extension descriptor fields, API versions, declared capability names, permission/dependency/license policy fields, operator descriptors, registry limits, compatibility matrix fields and conformance report fields in the [extension policy](EXTENSION_POLICY.md).
 
 An exported identifier that is not documented as a contract is internal for compatibility purposes, even though Go's export rules make it reachable.
 
 The following are not part of the public API: unexported identifiers, `package main` internals, test helpers, undocumented implementation details, specific goroutine counts or backend-selection heuristics, benchmark numbers, and error message strings that are not tied to a documented sentinel. Capabilities labeled experimental, planned or unsupported are governed by the compatibility classes below.
+
+## Constructors, options, and typed validation
+
+Supported packages follow one configuration convention:
+
+- A required constructor is `New<Type>` and returns `(T, error)` when it must reject invalid inputs. Invalid configuration and arguments wrap `errs.ErrInvalidArgument`; state errors wrap `errs.ErrInvalidState`.
+- An explicit default constructor is `Default<Type>` or `Default<Type>Config` and returns a populated value equivalent to the documented zero value.
+- A configuration struct documents which zero values select defaults. Its `Validate() error` method checks the typed configuration only: it does not allocate, open a listener or connection, start a worker, or read a file, so callers can validate before construction.
+- Constructors that accept a configuration either call its `Validate()` method or normalize only the documented zero values. An invalid non-zero value is not silently accepted.
+- Resource-owning values document `Close` or `Stop`. Values that contain a mutex or worker state document that they must not be copied after first use.
+
+Runnable examples for the core workflows are Go example functions rendered by pkg.go.dev: `tensor.From`, `autograd.Tape`, `training.NewTrainLoop`, `inference.NewSession`, `data.NewSample`, `compiler.LowerGraph`, and `distributed.ShardRanges`.
+
+## Advanced and internal surface
+
+The following surfaces are deliberately outside the supported public API until their contracts stabilize:
+
+- The accelerator packages in the table below are Experimental. They are opt-in, build-tagged where noted, and never required by the Pure Go CPU path.
+- `compiler` graph placement that consumes accelerator registrations, backend-selection heuristics, worker-count tuning, and plan fingerprints beyond their documented contracts are internal for compatibility purposes.
+- Unexported identifiers, `app/` composition and adapters, `cmd/` internals, test helpers, `testdata/` fixtures, and `package main` code are not a public contract.
+- Concrete remote Hub transports and authentication adapters are supplied by applications; only the provider-neutral `src/hub` interfaces documented in the registry guide are part of the published surface.
+- In-process extension loading validates descriptors but is not a security sandbox for untrusted third-party code. Extension execution isolation is not a supported guarantee.
+- `src/extension` custom operator registration (`OperatorDescriptor`, `TensorType`, `OperatorRegistry`, `OperatorLifecycle`, `CurrentCompatibility`, `RunConformance`) is Experimental under [ADR-0018](../adr/0018-extension-operator-registration.md). It runs compile-time inference and lifecycle hooks in-process and never claims OS sandbox isolation.
+- `src/extension` process-isolated metadata boundary (`IsolationMode`, `ProcessRequest`, `ExecRunner`, `DescribeProcess`, `ConformanceProcess`) is Experimental under [ADR-0019](../adr/0019-extension-process-isolation.md). It provides a separate-process JSON boundary for metadata/conformance only; it does not load untrusted code in-process and does not provide OS sandboxing.
 
 ## Compatibility classes
 

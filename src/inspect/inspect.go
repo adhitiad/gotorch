@@ -24,6 +24,10 @@ const (
 	ProblemMissingManifest         = "missing_manifest"
 	ProblemManifestFixture         = "manifest_fixture_mismatch"
 	ProblemMissingWeights          = "missing_weights"
+	ProblemUnsupportedOperation    = "unsupported_operation"
+	ProblemUnsupportedDType        = "unsupported_dtype"
+	ProblemUnsupportedLayout       = "unsupported_layout"
+	ProblemUnsupportedBackend      = "unsupported_backend"
 )
 
 // SingleSafetensorsFileName adalah berkas bobot tunggal yang dikenali inspeksi.

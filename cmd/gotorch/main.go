@@ -86,8 +86,12 @@ func newRegistry() *cli.Registry {
 		{Name: "env", Group: cli.GroupInspect, Description: "Show environment diagnostics"},
 		{Name: "model", Group: cli.GroupInspect, Description: "Inspect metadata in a local model directory"},
 		{Name: "validate", Group: cli.GroupInspect, Description: "Validate a local model or bundle directory offline"},
+		{Name: "dispatch", Group: cli.GroupInspect, Description: "Explain backend compatibility for operations"},
+		{Name: "convert", Group: cli.GroupInspect, Description: "Inspect supported model metadata as JSON (GGUF)"},
 		{Name: "registry", Group: cli.GroupRegistry, Description: "List or verify local model registry metadata"},
 		{Name: "profile", Group: cli.GroupProfile, Description: "Show execution plan and memory estimates"},
+		{Name: "benchmark", Group: cli.GroupProfile, Description: "Benchmark a dispatchable CPU kernel (bounded microbenchmark)"},
+		{Name: "serve", Group: cli.GroupCore, Description: "Serving is app composition (app/serving), not a standalone CLI workflow"},
 	} {
 		if err := reg.Register(cmd); err != nil {
 			panic(err)
@@ -138,6 +142,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
 		}
 		return emitData(stdout, stderr, opts.format, name, dataResult)
+	case "dispatch":
+		dataResult, code, err := runDispatch(opts.rest[1:])
+		if err != nil {
+			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
+		}
+		return emitData(stdout, stderr, opts.format, name, dataResult)
+	case "convert":
+		dataResult, code, err := runConvert(opts.rest[1:])
+		if err != nil {
+			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
+		}
+		return emitData(stdout, stderr, opts.format, name, dataResult)
+	case "benchmark":
+		dataResult, code, err := runBenchmark(opts.rest[1:])
+		if err != nil {
+			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
+		}
+		return emitData(stdout, stderr, opts.format, name, dataResult)
+	case "serve":
+		_, code, err := runServe(opts.rest[1:])
+		if err != nil {
+			return emitFailure(stdout, stderr, opts.format, name, code, err.Error())
+		}
+		return emitData(stdout, stderr, opts.format, name, map[string]any{})
 	case "registry":
 		dataResult, code, err := runRegistry(opts.rest[1:])
 		if err != nil {
