@@ -106,6 +106,8 @@ Berdasarkan §1–§9: **LAYAK diterbitkan sebagai stabil pada garis `v0.x` yang
 
 Persetujuan publikasi final dicatat pada commit yang menutup T25.8 di [TASK_25.md](../internal/planning/TASK_25.md), bersama bukti eksekusi penerbitannya bila disetujui. Sampai persetujuan itu diberikan pemilik repository, dokumen ini sendiri tidak menerbitkan apa pun.
 
+**Bukti penerbitan stable `v0.2.7` (9 Desember 2026):** pemilik repository menyetujui publikasi setelah review ini. Signed annotated tag `v0.2.7` (objek `10be94c3c3bdbf9b075d28453d9cdf8340473616`) pada commit persiapan `d26dd36` diterbitkan melalui kedua workflow otomatis: workflow rilis run `48286141126` sukses penuh termasuk job `Publikasi rilis GitHub`, dan workflow publish run `48286141163` sukses penuh termasuk smoke instalasi tiga platform. Read-back independen: GitHub Release `v0.2.7` berstatus stable (`prerelease=false`, 34 aset, kini menjadi `latest`), notes sama persis dengan section `[0.2.7]` di CHANGELOG, proxy `.info` Origin menunjuk `d26dd36…`, record sumdb hadir (`h1:+wquSixKMQXsjx2wxRK1/ISgeGoJIoc2uozJoUDCwOw=`), pkg.go.dev `@v0.2.7` HTTP 200, consumer terpisah menginstal/menjalankan/menguji dari proxy saja dengan `Version` mencetak `0.2.7`, dan aset hasil unduhan lulus verifikasi hash serta `gh attestation verify`. Sesudah publikasi, `main` dikembalikan ke bentuk development (`VERSION=0.2.7-dev`) dan `BASE_REF` dinaikkan ke `v0.2.7` mengikuti §10 VERSIONING.md. Bahaya `@latest` yang masih menunjuk `v1.0.0` yang ditarik tetap berlaku persis seperti didokumentasikan.
+
 ## 11. Pemetaan terhadap acceptance criteria T25.8
 
 - [x] Seluruh platform yang dinyatakan didukung lulus build — §1–§2 (tiga platform resmi; sisanya dinyatakan belum terverifikasi).

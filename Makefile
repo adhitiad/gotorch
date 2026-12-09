@@ -1,7 +1,7 @@
 GO ?= go
 STRESS_ITERATIONS ?= 20000
-VERSION ?= 0.2.7
-BASE_REF ?= v0.2.6
+VERSION ?= 0.2.7-dev
+BASE_REF ?= v0.2.7
 ARTIFACTS_DIR ?= release-artifacts
 
 .PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-artifacts-verify release-notes api-compat version-check
