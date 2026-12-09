@@ -63,7 +63,7 @@ func TestPythonFixtureTokenizerUsesCanonicalLF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(data, []byte("\\r\\n")) {
+	if bytes.Contains(data, []byte("\r\n")) {
 		t.Fatal("tokenizer fixture must use canonical LF line endings; CRLF changes its declared digest and size")
 	}
 	if int64(len(data)) != tokenizerArtifact.Size {
