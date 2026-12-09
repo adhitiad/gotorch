@@ -23,11 +23,11 @@ A benchmark from a dirty working tree, a single smoke run, or a different worklo
 
 ### T28.0 — Baseline hygiene
 
-- [ ] Inspect the existing performance baseline and benchmark scripts.
-- [ ] Run from a clean, identified commit with no uncommitted source changes.
-- [ ] Record Go version, OS, architecture, CPU model/features, power mode where relevant, CGO state, BLAS version, build tags, dtype, shape, strides, and thread settings.
-- [ ] Separate cold start, setup, allocation, transfer, and steady-state kernel time.
-- [ ] Run multiple samples and report median plus dispersion; do not report only the fastest run.
+- [x] Inspect the existing performance baseline and benchmark scripts.
+- [x] Run from a clean, identified commit with no uncommitted source changes.
+- [x] Record Go version, OS, architecture, CPU model/features, power mode where relevant, CGO state, BLAS version, build tags, dtype, shape, strides, and thread settings.
+- [x] Separate cold start, setup, allocation, transfer, and steady-state kernel time.
+- [x] Run multiple samples and report median plus dispersion; do not report only the fastest run.
 
 ### T28.1 — CPU profiling
 
@@ -89,5 +89,46 @@ A benchmark from a dirty working tree, a single smoke run, or a different worklo
 ## 6. Evidence record
 
 Record commit SHA, benchmark command, machine snapshot, backend/build tags, workload, samples, median/dispersion, allocations, correctness comparison, and CI run URLs.
+
+### T28.0 evidence — clean baseline run (2026-12-09)
+
+Baseline hygiene run with the existing collector (`.github/scripts/collect-benchmarks.ps1`, reference settings `GOAMD64=v1`, `CGO_ENABLED=0`, `GOEXPERIMENT` unset, no build tags, no OpenBLAS library configured) from a clean tree at commit `e6cf7e0eb6e2139a6c9e324508943ff4b565a201` (`git_dirty=false` in the recorded environment). This supersedes the hygiene defect of the previously recorded Windows baseline in `PERFORMANCE_BASELINES.md`, which is an interim dirty-tree snapshot (`git_dirty=true` at `7bff2dc`) that its own text says must be regenerated clean before being quoted as publishable; regenerating the public document happens in T28.5, this stage records the clean run.
+
+Environment (collector `environment.txt` + `machine.json` + manual power query):
+
+- Collected `2026-12-09T15:21:14Z`; Go `go1.27.4 windows/amd64`; OS Microsoft Windows 10.0.28000; CPU AMD Ryzen 5 5600G with Radeon Graphics, 12 logical processors; detected features AVX2 + AES (`asimd=false`); effective `GOMAXPROCS=12` (env unset, runtime default); Windows power scheme `Performa tinggi` (High performance, GUID `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c`) queried immediately before the run; `GOAMD64=v1`, `CGO_ENABLED=0`, `GOEXPERIMENT=` unset, build tags empty, `GOTORCH_OPENBLAS_LIBRARY` unset (reference Pure Go path only, registered backends in `machine.json`: `purego-reference`); collector `200ms` benchtime × 5 samples over `./src/compute ./src/memory ./src/scheduler ./src/tensor ./src/compiler ./src/data ./src/quantization`. Known collector gap recorded honestly: `machine.json` reports `memory_unavailable` (total memory not reported on this platform).
+
+Command (the `Makefile` wrapper needs `pwsh`, unavailable on this host, so the collector was invoked directly with identical arguments):
+
+```bash
+GOAMD64=v1 CGO_ENABLED=0 powershell -NoProfile -File .github/scripts/collect-benchmarks.ps1 -OutputDir benchmarks/local -Benchtime 200ms -Count 5
+```
+
+Artifacts written under `benchmarks/local/` (gitignored, retained on this host): `summary.md`, `results.json` (schema `gotorch-benchmark/1`, all raw samples), `environment.txt`, `machine.json`, `benchmark.txt`, CPU/heap profiles per package. Cold-start/compile costs are measured by their dedicated benchmarks (`BenchmarkExecutionEngineColdStart`, `BenchmarkNewExecutionPlan`, `BenchmarkFullCompilePipeline`) separately from steady-state kernel rows; setup is excluded by timer resets after fixture construction per the collector method. Stable-subset medians with dispersion (ns/op median, CV%, B/op and allocs/op medians, 5 samples each):
+
+| Benchmark | ns/op (median) | CV% | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `ArenaAllocateRelease` | 12039 | 1.38 | 112 | 2 |
+| `BatchConstruction` | 12445 | 9.15 | 560 | 3 |
+| `CPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 1769444 | 9.37 | 2359844 | 30 |
+| `CPUElementwisePeakMemory` | 1338333 | 3.96 | 2359843 | 30 |
+| `CPUMatMulReference/float32/contiguous/n=64` | 245029 | 9.32 | 164240 | 25 |
+| `CPUMatMulReference/float32/contiguous/n=8` | 14755 | 3.82 | 4752 | 25 |
+| `CPUModelLevel/mlp-small/batch=1/mixed` | 53682 | 7.90 | 86336 | 142 |
+| `CPUWorkerScaling/elementwise-add/float32/purego-reference/workers=1` | 1317249 | 2.07 | 2359847 | 30 |
+| `CPUWorkerScaling/elementwise-add/float32/purego-reference/workers=4` | 962797 | 2.94 | 2360205 | 38 |
+| `CPUWorkerScaling/matmul/float32/purego-reference/workers=1` | 1325016 | 1.82 | 622992 | 25 |
+| `CPUWorkerScaling/matmul/float32/purego-reference/workers=4` | 595421 | 3.13 | 721644 | 36 |
+| `ExecutionEngineColdStart` | 17881 | 9.76 | 6528 | 45 |
+| `FullCompilePipeline` | 105130 | 5.42 | 52638 | 739 |
+| `NewExecutionPlan` | 26419 | 27.75 | 7632 | 94 |
+| `ParallelFor/chunk=256` | 26585 | 2.02 | 7680 | 145 |
+| `PoolAllocateRelease/size=4096` | 11849 | 0.52 | 56 | 2 |
+| `QuantizedMatMul` | 487502 | 5.59 | 92968 | 43 |
+| `QuantizeInt8PerTensor` | 165143 | 20.91 | 164344 | 29 |
+| `SubmitWait/workers=4` | 12147 | 2.53 | 440 | 8 |
+| `TensorCopy` | 45714 | 18.36 | 131673 | 24 |
+
+Dispersion is recorded, not hidden: most rows are within ~10% CV, while `NewExecutionPlan` (27.75%), `QuantizeInt8PerTensor` (20.91%), and `TensorCopy` (18.36%) carry high sample dispersion on this run and must not be quoted as precise point values. No optimization is claimed from this baseline; profiling and prioritization are T28.1/T28.2.
 
 A task-plan commit does not constitute a performance result.
