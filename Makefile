@@ -1,6 +1,6 @@
 GO ?= go
 STRESS_ITERATIONS ?= 20000
-VERSION ?= 0.2.7-dev
+VERSION ?= 1.0.1
 BASE_REF ?= v0.2.7
 ARTIFACTS_DIR ?= release-artifacts
 

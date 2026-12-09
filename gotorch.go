@@ -11,4 +11,4 @@
 package gotorch
 
 // Version is the semantic version of the source release represented by this commit.
-const Version = "0.2.7-dev"
+const Version = "1.0.1"

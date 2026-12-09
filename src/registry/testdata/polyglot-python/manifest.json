@@ -60,7 +60,7 @@
   },
   "revision": "py-fixture-1",
   "runtime_requirements": {
-    "min_runtime_version": "0.2.7",
+    "min_runtime_version": "1.0.1",
     "required_features": [
       "cpu"
     ],

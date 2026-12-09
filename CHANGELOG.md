@@ -11,6 +11,14 @@ Work on `main` that is not yet part of an immutable release tag. On the next rel
 - ONNX executor ownership/lifecycle (T25.5): each `Run` now uses a fresh per-run value store and closes its retained input/initializer handles and intermediates before returning (previously leaked on every run), returned outputs are caller-owned retained handles instead of executor-internal ones, `Close` is terminal and idempotent with `Run` after `Close` failing as `ErrInvalidState`, and concurrent `Run` calls remain safe via serialized single-flight execution. See `docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md`.
 - Batched MatMul backend compatibility (T25.6): explicit backend capability matrix and conformance suite for rank≥3 broadcasting, shape/dtype/layout rejection, special values, and registry/executor fallback decisions; the ONNX executor now falls back explicitly to the internal Pure Go reference (counted via `FallbackCount()`) when the caller's backend does not support a concrete invocation such as batched MatMul, instead of failing the node. See `docs/backend/BATCHED_MATMUL.md`.
 
+## [1.0.1] - 2026-12-09
+
+> **RETRACTION-ONLY — not a supported release.** This version exists only to carry `retract` directives in its `go.mod` (TASK_26); the release pipeline marks its GitHub Release as a prerelease from the marker above. Do not pin `v1.0.1` or the retracted `v1.0.0`. Use `v0.2.7` (or a later supported release) explicitly: once `v1.0.1` is published, Go `@latest` resolution excludes both retracted versions and resolves to `v0.2.7`, and explicit requests for `v1.0.0`/`v1.0.1` still install but warn that the version was retracted by the module author. Consumers already pinned to `v1.0.0` are not downgraded automatically; run `go get github.com/adhitiad/gotorch@latest` or pin `v0.2.7` explicitly.
+
+### Changed
+
+- `go.mod` retract block now retracts `v1.0.0` (published prematurely; use `v0.2.7`) and `v1.0.1` itself (contains retractions only), following the Go Modules Reference pattern for a premature `v1.0.0`. A retract directive only takes effect from the `@latest` version's `go.mod`, so the previous directives in SemVer-lower releases (`v0.2.5`–`v0.2.7`) could not redirect `@latest` (audit anomaly A1). No API release is made by this version: the work in `Unreleased` above remains unreleased and belongs to the next numbered supported release.
+
 ## [0.2.7] - 2026-12-09
 
 > Stable release succeeding candidate `v0.2.7-rc.1`, which proved the hardened release pipeline end-to-end on 2026-12-09 (see `docs/release/CANDIDATE_RELEASE_REPORT.md` and `docs/release/CROSS_PLATFORM_READINESS.md`). Pin this version explicitly; `@latest` still resolves to the retracted `v1.0.0` (see below).
