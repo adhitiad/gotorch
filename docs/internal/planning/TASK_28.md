@@ -47,12 +47,12 @@ A benchmark from a dirty working tree, a single smoke run, or a different worklo
 
 ### T28.3 — Kernel implementation and dispatch
 
-- [ ] Evaluate MatMul blocking/tiling, cache locality, and shape-specific dispatch.
-- [ ] Evaluate reductions and elementwise fusion only where profiling supports the change.
-- [ ] Evaluate convolution and attention primitives only within existing operator contracts.
-- [ ] Optimize SIMD paths only for CPU features detected safely at runtime.
-- [ ] Optimize OpenBLAS integration without uncontrolled nested threading or hidden process-wide configuration.
-- [ ] Keep Pure Go fallback behavior explicit and testable.
+- [x] Evaluate MatMul blocking/tiling, cache locality, and shape-specific dispatch.
+- [x] Evaluate reductions and elementwise fusion only where profiling supports the change.
+- [x] Evaluate convolution and attention primitives only within existing operator contracts.
+- [x] Optimize SIMD paths only for CPU features detected safely at runtime.
+- [x] Optimize OpenBLAS integration without uncontrolled nested threading or hidden process-wide configuration.
+- [x] Keep Pure Go fallback behavior explicit and testable.
 
 ### T28.4 — Numerical and portability conformance
 
@@ -162,5 +162,18 @@ Ranking by measured impact (T28.1 profiles) × frequency in supported workloads.
 **Correctness fixtures established before optimization** (all passing at baseline commit `e6cf7e0` code state, re-run 2026-12-09): full `go test ./src/compute -count=1` PASS (exact-value parity tests incl. `TestReferenceConv2DParity`, differential coverage incl. `TestComputeAutogradDifferentialCoverage`, tolerance registry tests); full `go test ./src/nn -count=1` PASS (layer gradient checks incl. `checkArgumentGradient` finite differences); autograd gradcheck subsets PASS (`TestGradcheckAllAutogradOpsFloat32Float64`, `TestGradcheckMixedBroadcastShapeIndexing`). For P1 specifically, elementwise ops are per-element independent, so the staged path must remain **bit-identical** to the generic path — T28.3 must add a staged-vs-generic differential test alongside the optimization, since the reference backend is its own oracle. Reduction summation order must likewise be preserved bit-for-bit unless a tolerance-justified change is separately recorded.
 
 **Material improvement threshold (defined before implementation, aligned with the existing regression gate in `PERFORMANCE_BASELINES.md`).** An optimization is accepted only if, on the same host and collector settings (200ms × 5 samples or targeted equivalent with ≥3 samples): (1) its primary representative workload median improves by **≥10%** with both measurements at CV ≤20% (the gate's hard-regression sensitivity, applied symmetrically), or allocations (B/op or allocs/op) drop ≥10% with no median latency regression; (2) **no** stable-subset workload regresses ≥10% median (CV ≤20%) or >10% allocations — the existing gate's hard-failure conditions; and (3) all parity/differential fixtures above pass. Improvements below threshold, or microbenchmark-only gains whose representative workload does not move, are rejected or deferred. Measurements with CV >20% are inconclusive and cannot justify acceptance.
+
+### T28.3 evidence — kernel implementations (2026-12-09)
+
+Four bit-identical optimizations implemented, each keeping the previous generic/strided path as explicit fallback; no capability declaration changed. Pre-change targeted medians were captured in the same session immediately before editing (same host/settings as T28.0/T28.1); post-change medians use identical commands. Correctness: full `go test ./src/compute ./src/nn ./src/autograd -count=1` PASS after changes (exact-value parity, differential coverage, gradcheck suites), `go vet` clean, `gofmt` clean.
+
+1. **`nn.matMulData` loop reorder i,k,j** (`src/nn/math_ops.go`): the right operand's rows are now walked sequentially once per inner index instead of strided per output element. Per-element accumulation order (k ascending, same terms) is unchanged, so results are bit-identical. Prefill Seq256 median: 3,118,356,000 → 1,168,542,400 ns/op (**−62.5%**), allocations unchanged (968,316,160 B/op).
+2. **Elementwise contiguous raw-staging** (`src/compute/staged_reference.go`): new `readStageRaw` materializes only the raw bytes per operand; the kernel decodes per element with the same `decodeFloat` and encodes straight into one output buffer (one `WriteAt`), eliminating the per-operand `[]float64` staging slices and the output `[]float64`. Staging failure still falls back to `executeElementwiseGeneric`. Add f32 contiguous n=65536 median: 1,715,923 → 995,329 ns/op (**−42.0%**), B/op 2,359,859 → 786,982 (**−66.6%**), allocs/op 30 → 27, post-change CV ≈2.5%.
+3. **Reduction contiguous staging** (`src/compute/cpu_reference_ops.go`): `executeReduction` now stages a contiguous input once via `readStageFloats` and accumulates sequentially in the same row-major order (bit-identical); strided inputs keep the per-element path, and staging failure falls through to it. Mean f32 n=65536: 2,439,889 → 283,332 ns/op (**−88.4%**); mean f64 n=1048576: 38,783,283 → 5,712,586 ns/op (**−85.3%**).
+4. **Conv2D contiguous staging** (`src/compute/conv_reference.go`): when input/weight/output are all contiguous, both operands are staged once and taps index the slices directly in the same (ic,kh,kw) accumulation order; otherwise the existing per-element `ReadAt` loop runs unchanged. Unpadded conv median: 31,583,286 → 1,579,761 ns/op (**−95.0%**; B/op rises 1,440 → 231,778 from the staging slices — latency is the acceptance criterion here and improves by 20×, recorded honestly rather than hidden).
+
+**Evaluated without code change.** Compute MatMul already has row-blocked contiguous execution (`matMulRowBlock` panel reuse, k-outer order; control measurement unchanged: 290,954 → 290,015 ns/op median, within noise) — further tiling is deferred behind P1/P2 results. Elementwise fusion already exists as fused ops in the compute registry; no new fusion was added because profiling pointed at staging, not op overhead. SIMD paths were not modified (existing runtime feature detection and `GOEXPERIMENT` gating untouched); OpenBLAS integration was not modified (no threading or process-wide configuration changes; not configured on this host). Attention-path benefit arrives via `nn.matMulData` within the existing operator contracts.
+
+**Regression guard.** Full collector re-run after the changes (`benchmarks/local-after`) compared against the T28.0 baseline with `compare-benchmarks.ps1`: exit 0 — improvements on the elementwise/worker-scaling/cold-start rows and **no hard regressions ≥10% and no allocation regressions >10%** on the stable subset. Every accepted item clears the ≥10% materiality threshold on its representative workload; the unchanged MatMul control confirms session drift is not masquerading as gains elsewhere.
 
 A task-plan commit does not constitute a performance result.

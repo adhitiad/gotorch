@@ -99,6 +99,30 @@ func (b *ReferenceCPUBackend) executeElementwiseGeneric(ctx context.Context, spe
 
 func (b *ReferenceCPUBackend) executeReduction(ctx context.Context, spec KernelSpec, call Invocation, out Argument) error {
 	n, _ := call.Inputs[0].Metadata.Numel()
+	// Jalur terstage contiguous (T28.3): baca input sekali ke slice float64
+	// lalu jumlahkan sekuensial dalam urutan row-major yang sama persis
+	// dengan loop generik per elemen di bawah, sehingga hasil bit-sama.
+	// Kegagalan staging jatuh kembali ke loop generik.
+	if call.Inputs[0].Metadata.Layout() == tensor.LayoutContiguous {
+		if vals, ok := readStageFloats(call.Inputs[0], spec.DType); ok {
+			stagedTotal := float64(0)
+			for i, x := range vals {
+				if i&1023 == 0 {
+					if err := ctx.Err(); err != nil {
+						return err
+					}
+				}
+				stagedTotal += x
+			}
+			if spec.Operation == OpMean {
+				if n == 0 {
+					return fmt.Errorf("%w: mean of empty tensor", errs.ErrInvalidArgument)
+				}
+				stagedTotal /= float64(n)
+			}
+			return writeFloat(out, 0, spec.DType, stagedTotal)
+		}
+	}
 	var total float64
 	inDims := call.Inputs[0].Metadata.Shape().Dims()
 	inStrides := call.Inputs[0].Metadata.Strides()

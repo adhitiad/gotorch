@@ -22,14 +22,20 @@ func matMulData(left, right tensorData) (tensorData, error) {
 	if rows < 0 || inner < 0 || columns < 0 {
 		return tensorData{}, errs.ErrInvalidShape
 	}
+	// Urutan i,k,j (T28.3): setiap baris operand kanan dibaca berurutan
+	// sekali dan terpakai untuk semua baris blok, bukan akses strided per
+	// elemen output. Urutan akumulasi per elemen output tetap menaik pada
+	// indeks k, sehingga hasil float identik dengan loop i,j,k lama.
 	result := make([]float64, rows*columns)
 	for row := 0; row < rows; row++ {
-		for column := 0; column < columns; column++ {
-			var total float64
-			for index := 0; index < inner; index++ {
-				total += left.values[row*inner+index] * right.values[index*columns+column]
+		rowBase := row * columns
+		leftBase := row * inner
+		for index := 0; index < inner; index++ {
+			x := left.values[leftBase+index]
+			rightBase := index * columns
+			for column := 0; column < columns; column++ {
+				result[rowBase+column] += x * right.values[rightBase+column]
 			}
-			result[row*columns+column] = total
 		}
 	}
 	return left.withValues(result).withDims([]int64{int64(rows), int64(columns)}), nil

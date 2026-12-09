@@ -43,6 +43,27 @@ func readStageFloats(arg Argument, dt dtype.DType) ([]float64, bool) {
 	return vals, true
 }
 
+// readStageRaw membaca storage contiguous apa adanya tanpa materialisasi
+// []float64 tambahan (T28.3): kernel mendecode per elemen langsung dari
+// byte mentah, sehingga hanya satu alokasi per operand. Nilai yang
+// dihasilkan identik dengan readStageFloats karena decodeFloat yang sama.
+func readStageRaw(arg Argument, dt dtype.DType) ([]byte, bool) {
+	count, err := arg.Metadata.Numel()
+	if err != nil || count > stagedMaxElements {
+		return nil, false
+	}
+	width := dtBytes(dt)
+	raw := make([]byte, int(count)*width)
+	if count == 0 {
+		return raw, true
+	}
+	n, err := arg.Storage.ReadAt(raw, arg.Offset)
+	if err != nil || int64(n) != int64(len(raw)) {
+		return nil, false
+	}
+	return raw, true
+}
+
 func writeStageFloats(arg Argument, dt dtype.DType, vals []float64) error {
 	width := dtBytes(dt)
 	raw := make([]byte, len(vals)*width)
@@ -132,20 +153,26 @@ func broadcastContiguousIndex(outCoords, inDims []int64) int64 {
 }
 
 func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, spec KernelSpec, call Invocation, out Argument, count int64) error {
-	decoded := make([][]float64, len(call.Inputs))
+	// Jalur mentah (T28.3): decode per elemen langsung dari byte storage
+	// contiguous dan encode langsung ke buffer output mentah, tanpa
+	// materialisasi slice []float64 per operand. Aritmetika per elemen dan
+	// decode/encode-nya identik dengan jalur terstage lama, sehingga hasil
+	// bit-sama; kegagalan staging tetap jatuh ke jalur generik.
+	width := dtBytes(spec.DType)
+	raws := make([][]byte, len(call.Inputs))
 	for i, in := range call.Inputs {
-		vals, ok := readStageFloats(in, spec.DType)
+		raw, ok := readStageRaw(in, spec.DType)
 		if !ok {
 			return b.executeElementwiseGeneric(ctx, spec, call, out, count)
 		}
-		decoded[i] = vals
+		raws[i] = raw
 	}
 	outDims := out.Metadata.Shape().Dims()
 	inputDims := make([][]int64, len(call.Inputs))
 	for i, in := range call.Inputs {
 		inputDims[i] = in.Metadata.Shape().Dims()
 	}
-	outVals := make([]float64, count)
+	outRaw := make([]byte, int(count)*width)
 	isBinary := len(call.Inputs) == 2
 	err := b.parallelFor(ctx, count, func(start, end int64) error {
 		var coordsStack [8]int64
@@ -162,19 +189,37 @@ func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, 
 			if err := linearToCoords(outDims, i, coords); err != nil {
 				return err
 			}
-			x := decoded[0][broadcastContiguousIndex(coords, inputDims[0])]
+			xIndex := broadcastContiguousIndex(coords, inputDims[0])
+			x, err := decodeFloat(spec.DType, raws[0][xIndex*int64(width):(xIndex+1)*int64(width)])
+			if err != nil {
+				return err
+			}
 			var z float64
 			if isBinary {
-				z = decoded[1][broadcastContiguousIndex(coords, inputDims[1])]
+				zIndex := broadcastContiguousIndex(coords, inputDims[1])
+				z, err = decodeFloat(spec.DType, raws[1][zIndex*int64(width):(zIndex+1)*int64(width)])
+				if err != nil {
+					return err
+				}
 			}
-			outVals[i] = elementwiseFloat(spec.Operation, x, z, isBinary)
+			encodeFloat(spec.DType, elementwiseFloat(spec.Operation, x, z, isBinary), outRaw[i*int64(width):(i+1)*int64(width)])
 		}
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	return writeStageFloats(out, spec.DType, outVals)
+	if len(outRaw) == 0 {
+		return nil
+	}
+	n, err := out.Storage.WriteAt(outRaw, out.Offset)
+	if err != nil {
+		return err
+	}
+	if n != len(outRaw) {
+		return errs.ErrInvalidState
+	}
+	return nil
 }
 
 func matMulAllContiguous(call Invocation, out Argument) bool {
