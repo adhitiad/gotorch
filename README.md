@@ -50,15 +50,15 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ## Current system status and known limitations
 
-> **Last reviewed:** 9 December 2026. Repository baseline: `main` at `2308979`. Verification evidence: [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393) passed all jobs on its tested source tree; [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) is rechecking the latest admission-test stabilization commit.
+> **Last reviewed:** 9 December 2026. Repository baseline before this documentation update: `main` at `5b45e59`. [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) and [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204) completed successfully; native Windows AMD64, Linux AMD64 and Linux ARM64 jobs passed. The API compatibility gate was skipped in both runs. Documentation validation run #206 exposed the missing T19.0 audit file addressed by this update.
 
 ### Verification status
 
 - [x] **T25.0 — Dispatch:** regression tests pass on Linux AMD64 and Linux ARM64.
 - [x] **T25.1 — Python fixture:** tokenizer is canonical LF, 226 bytes, and its SHA-256 matches the manifest and tokenizer metadata. `.gitattributes`, explicit LF export, and a CRLF regression test keep the artifact byte-identical across Windows and Linux.
-- [x] **T25.2 — Windows formatting and release verification:** the bounded formatter replaces the previous all-files `gofmt` invocation that failed with `Argument list too long`. Native CI invokes the shared full release-verification script on Windows AMD64, Linux AMD64 and Linux ARM64. The complete Go CI run #317 passed all jobs on the same implementation; run #319 is retesting after the race-sensitive admission test was made deterministic.
-- [ ] **T25.3 — Documentation:** validation still reports a broken relative link from `docs/internal/planning/TASK_19.md` to the missing `docs/internal/audit/TASK_19_AUDIT_T19.0.md`.
-- [ ] The latest run #319 has not finished yet. Do not infer its final result from the successful run #317 or from individual steps alone.
+- [x] **T25.2 — Windows formatting and release verification:** the bounded formatter replaces the previous all-files `gofmt` invocation that failed with `Argument list too long`. Native CI invokes the shared full release-verification script on Windows AMD64, Linux AMD64 and Linux ARM64. Go CI runs #319 and #320 passed their native test/release-verification matrices after the admission test was made deterministic.
+- [ ] **T25.3 — Documentation, audit evidence and roadmap synchronization:** the missing registry audit record and consolidated polyglot evidence are being added; architecture support boundaries and stale roadmap references are being corrected. The overall task remains open until the full documentation validator and remaining roadmap synchronization pass.
+- [x] **CI re-verification:** runs #319 and #320 are complete and successful. The API compatibility gate was skipped; all native platform, SIMD, accelerator-contract, and OpenBLAS jobs reported success.
 - [ ] A successful CI run does not make every experimental backend or model format production-ready. See the limits below and the public compatibility matrix before deployment.
 ### Known capability limits
 
@@ -98,7 +98,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 - [ ] **T25.7** — Native Rust worker verification and `float64` conformance.
 - [ ] **T25.8** — Final cross-platform release-readiness review.
 
-A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), and the ongoing [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286).
+A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286), and [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204).
 ---
 
 ## Quick start

@@ -1,6 +1,6 @@
 # TASK 24 — Polyglot Interoperability & Optional Backend Adapter Contracts
 
-> **Status:** Complete (T24.0–T24.7 selesai; bukti di audit `docs/internal/audit/TASK_24_AUDIT_T24.0.md` s.d. `TASK_24_AUDIT_T24.7.md`)
+> **Status:** Complete (T24.0–T24.7 selesai; audit evidence dikonsolidasikan di [TASK_24_AUDIT_T24.0_T24.7.md](../audit/TASK_24_AUDIT_T24.0_T24.7.md))
 > **Target branch:** main
 > **Target implementation phase:** P28
 > **Dependencies:** TASK_11 interoperability and compatibility policy; TASK_14 model runtime; TASK_15 memory/residency; TASK_17 gateway and worker protocol; TASK_19 artifact registry; TASK_20 serving benchmarks/scheduling; TASK_23 worker lifecycle; existing `src/interop`, compute backend, accelerator and extension contracts.
@@ -28,7 +28,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 
 - [x] Inventory current `src/interop`, model descriptors, tokenizer/quantization metadata, registry manifests, backend registration, accelerator capability and distributed worker contracts.
 - [x] Map existing artifact formats and identify which fields are preserved, transformed, validated or unsupported on import/export.
-- [x] Identify overlap with TASK_11, TASK_14, TASK_15, TASK_17, TASK_19 and TASK_23 before proposing new abstractions. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0.md`.)
+- [x] Identify overlap with TASK_11, TASK_14, TASK_15, TASK_17, TASK_19 and TASK_23 before proposing new abstractions. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md`.)
 
 **Acceptance:** a written contract map identifies reuse points, missing semantics and unsupported paths; no duplicate registry, protocol or backend abstraction is introduced without a documented reason.
 
@@ -37,7 +37,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Define a versioned responsibility matrix for Go core, external Python tooling and optional Rust compute adapters.
 - [x] Specify required, optional, experimental and unsupported integration levels separately.
 - [x] Define adapter discovery, capability negotiation, version compatibility and explicit fallback behavior.
-- [x] Verify the default GoTorch build, tests and local CPU inference do not require Python or Rust to be installed. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.1.md` — paket leaf `src/polyglot` `ContractVersion=1`, `CGO_ENABLED=0` + cross-build 3 platform, suite penuh lulus, dependensi modul tanpa Python/Rust.)
+- [x] Verify the default GoTorch build, tests and local CPU inference do not require Python or Rust to be installed. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — paket leaf `src/polyglot` `ContractVersion=1`, `CGO_ENABLED=0` + cross-build 3 platform, suite penuh lulus, dependensi modul tanpa Python/Rust.)
 
 **Acceptance:** language roles and compatibility guarantees are unambiguous; a clean Go-only environment can build and run the supported local path.
 
@@ -46,7 +46,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Define the canonical model/artifact descriptor fields needed across producers and consumers: architecture, tensor names/shapes/dtypes/layouts, tokenizer and special tokens, quantization, adapters, operator requirements, provenance, license and source revision.
 - [x] Reuse declared profiles for formats already owned by TASK_11/TASK_14/TASK_19 (including the supported subsets of ONNX, Safetensors and GGUF); do not imply that a format name alone guarantees complete compatibility.
 - [x] Define validation, required/optional metadata, unknown-field handling, conversion reports and deterministic failure behavior.
-- [x] Preserve artifact immutability, digest verification and provenance through registry import and publication. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.2.md` — `registry.ModelManifest` skema 2 aditif dengan legacy v1 tetap terbaca, resolusi opset gagal-tertutup untuk field baru, dan impor lokal/remote kini mempersist `registry-manifest.json` yang ditunjuk `Entry.Manifest`.)
+- [x] Preserve artifact immutability, digest verification and provenance through registry import and publication. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — `registry.ModelManifest` skema 2 aditif dengan legacy v1 tetap terbaca, resolusi opset gagal-tertutup untuk field baru, dan impor lokal/remote kini mempersist `registry-manifest.json` yang ditunjuk `Entry.Manifest`.)
 
 **Acceptance:** a producer can export a versioned artifact that GoTorch validates and resolves without executing producer-language code; unsupported metadata or operators fail explicitly.
 
@@ -55,7 +55,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Define a versioned, typed protocol for optional external compute workers, including handshake, operation IDs, tensor metadata, payload framing and capability advertisements.
 - [x] Define deadlines, cancellation, streaming/chunk behavior, idempotency, bounded retries, structured errors and graceful shutdown.
 - [x] Bind remote adapter use to authenticated worker identity and the existing gateway/fleet trust boundaries.
-- [x] Reject incompatible protocol versions, unsupported operations, oversized payloads and stale or unauthorized worker messages. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.3.md` — paket `src/adapterproto` protokol v1: handshake terautentikasi + negosiasi `polyglot`, payload terchunk terverifikasi digest, cache idempotensi (operasi, requestID), retry transport berbatas, error terstruktur berkode tertutup, shutdown teratur; authentikator nil menolak semua handshake dan test mengikat callback ke `gateway.StaticTokenAuthenticator`.)
+- [x] Reject incompatible protocol versions, unsupported operations, oversized payloads and stale or unauthorized worker messages. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — paket `src/adapterproto` protokol v1: handshake terautentikasi + negosiasi `polyglot`, payload terchunk terverifikasi digest, cache idempotensi (operasi, requestID), retry transport berbatas, error terstruktur berkode tertutup, shutdown teratur; authentikator nil menolak semua handshake dan test mengikat callback ke `gateway.StaticTokenAuthenticator`.)
 
 **Acceptance:** a local test worker can negotiate capabilities and execute a declared operation through a bounded protocol without exposing arbitrary command execution or weakening the local fast path.
 
@@ -64,7 +64,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Document a reference external workflow for dataset preparation, training/fine-tuning, conversion and export using a declared artifact profile.
 - [x] Provide small, licensed fixtures produced by a pinned Python toolchain for import, metadata and numerical parity tests.
 - [x] Verify GoTorch validates exported artifacts and reports conversion losses or unsupported features before activation.
-- [x] Keep Python environment setup and optional workflow tests outside the required Go core test/build path. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.4.md` — exporter ter-pin CPython 3.14.5/torch 2.15.0/safetensors 0.8.0 di `tools/polyglot-python-export`, fixture MIT di-check-in ke `src/registry/testdata/polyglot-python`, regenerasi byte-identik, konsumsi Go terbukti tanpa Python pada PATH.)
+- [x] Keep Python environment setup and optional workflow tests outside the required Go core test/build path. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — exporter ter-pin CPython 3.14.5/PyTorch 2.12.0/safetensors 0.7.0/NumPy 2.4.6 di `tools/polyglot-python-export`, fixture MIT di-check-in ke `src/registry/testdata/polyglot-python`, regenerasi byte-identik, konsumsi Go terbukti tanpa Python pada PATH.)
 
 **Acceptance:** a reproducible Python-produced artifact can be validated and consumed by the declared GoTorch subset; no Python runtime or Python object deserialization is needed at GoTorch inference time.
 
@@ -74,7 +74,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Select one bounded operation subset only where a benchmark identifies a material bottleneck and the Rust implementation demonstrates a measurable end-to-end benefit.
 - [x] Provide a process-isolated reference worker first, with explicit setup, version, resource and failure behavior.
 - [x] Preserve differential tests against Pure Go and make adapter absence, crash or incompatibility fall back safely where semantics permit.
-- [x] Keep any in-process FFI experiment separate, opt-in and subject to a dedicated portability, safety and ABI review. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.5.md` — kontrak `compute.RemoteBackend` kind `BackendRemoteProcess` sebelum Rust dipilih; subset tunggal matmul f32 rank-2 dengan manfaat end-to-end terukur 2.4x pada n=512 dan lebih lambat pada n=128 dicatat sebagai crossover; worker Rust std-only proses-terpisah di `tools/rust-adapter-worker`; differential + fallback teruji; FFI tidak dikerjakan sama sekali.)
+- [x] Keep any in-process FFI experiment separate, opt-in and subject to a dedicated portability, safety and ABI review. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — kontrak `compute.RemoteBackend` kind `BackendRemoteProcess` sebelum Rust dipilih; subset tunggal matmul f32 rank-2 dengan manfaat end-to-end sekitar 2x pada n=512 pada host yang tercatat; remote lebih lambat pada n=128 dan hanya marginal pada n=256; worker Rust std-only proses-terpisah di `tools/rust-adapter-worker`; differential + fallback teruji; FFI tidak dikerjakan sama sekali.)
 
 **Acceptance:** the optional worker improves a documented workload after serialization/transfer/startup costs are included; Go-only builds and Pure Go results remain correct when the worker is absent or disabled.
 
@@ -84,7 +84,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Bound artifact size, tensor count, rank, dimensions, payload chunks, queues, worker concurrency, memory reservations and execution time.
 - [x] Treat artifact metadata, worker messages and external outputs as untrusted; validate before allocation or execution.
 - [x] Define credential scope, tenant identity propagation, redaction and audit behavior for external adapters.
-- [x] Do not assume zero-copy or shared-memory semantics; measure and document copies and mapped/resident memory separately. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.6.md` — kepemilikan copy eksplisit di setiap batas, wire little-endian contiguous v1 dengan guard host di backend remote, propagasi tenant/correlation dari observability sebagai atribusi bukan izin, kunci cache idempotensi terikat (identitas, tenant, operasi, requestID) menutup kebocoran lintas-principal, batas pending client baru, kredensial tidak pernah ter-echo di error.)
+- [x] Do not assume zero-copy or shared-memory semantics; measure and document copies and mapped/resident memory separately. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — kepemilikan copy eksplisit di setiap batas, wire little-endian contiguous v1 dengan guard host di backend remote, propagasi tenant/correlation dari observability sebagai atribusi bukan izin, kunci cache idempotensi terikat (identitas, tenant, operasi, requestID) menutup kebocoran lintas-principal, batas pending client baru, kredensial tidak pernah ter-echo di error.)
 
 **Acceptance:** malformed, oversized, stale or unauthorized inputs fail closed; cancellation and worker failure release all owned resources without cross-request or cross-tenant data exposure.
 
@@ -94,7 +94,7 @@ This workstream makes language boundaries explicit. It is not a plan to rewrite 
 - [x] Compare supported adapter outputs against Pure Go references with operation-specific absolute/relative tolerances and determinism expectations.
 - [x] Benchmark cold start, serialization, data transfer, queueing, execution and end-to-end latency separately; report throughput, percentiles, allocations and memory.
 - [x] Verify the core Go-only path on Windows AMD64, Linux AMD64 and Linux ARM64; publish narrower adapter platform support when necessary.
-- [x] Publish tested producer/exporter, artifact, adapter, protocol and runtime compatibility matrices. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.7.md` — suite `src/polyglot/conformance_*_test.go` satu pintu artefak→registry→negosiasi→protokol→backend, benchmark terpisah dengan `-benchmem` + pengukuran persentil/cold-start opt-in, cross-build tiga platform, matriks terbit di guide polyglot dengan dukungan Rust yang lebih sempit dinyatakan eksplisit.)
+- [x] Publish tested producer/exporter, artifact, adapter, protocol and runtime compatibility matrices. (Bukti: `docs/internal/audit/TASK_24_AUDIT_T24.0_T24.7.md` — suite `src/polyglot/conformance_*_test.go` satu pintu artefak→registry→negosiasi→protokol→backend, benchmark terpisah dengan `-benchmem` + pengukuran persentil/cold-start opt-in, cross-build tiga platform, matriks terbit di guide polyglot dengan dukungan Rust yang lebih sempit dinyatakan eksplisit.)
 
 **Acceptance:** each interoperability claim has reproducible conformance, numerical, security and performance evidence; no adapter is promoted based only on successful compilation or a capability declaration.
 

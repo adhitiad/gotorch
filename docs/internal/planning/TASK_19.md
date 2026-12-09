@@ -1,6 +1,6 @@
 # TASK 19 — Model Registry & Artifact Supply Chain
 
-> **Status:** In progress (T19.0-T19.7 selesai, T19.8 parsial; T19.4 remote import flow ter-wire, kualifikasi lintas-platform belum lengkap)
+> **Status:** Complete (T19.0–T19.8 complete; native Windows AMD64, Linux AMD64, and Linux ARM64 verification passed in Go CI run #320; hosted registry providers remain outside the implemented scope)
 > **Audit:** [TASK_19_AUDIT_T19.0.md](../audit/TASK_19_AUDIT_T19.0.md)
 > **Target branch:** main
 > **Target implementation phase:** P23
@@ -26,7 +26,7 @@ Provide a Go-native, local-first lifecycle for discovering, importing, verifying
 - [x] Audit existing model registry, model hub, interop metadata, storage, cache and CLI capabilities.
 - [x] Document gaps and define a migration path that reuses existing contracts.
 
-**Acceptance:** the audit identifies existing APIs to retain, missing guarantees and a minimal reference artifact set. (Terpenuhi oleh `TASK_19_AUDIT.md`.)
+**Acceptance:** the audit identifies existing APIs to retain, missing guarantees and a minimal reference artifact set. (Terpenuhi oleh [TASK_19_AUDIT_T19.0.md](../audit/TASK_19_AUDIT_T19.0.md).)
 
 ### T19.1 — Versioned model manifest
 
@@ -90,7 +90,7 @@ Provide a Go-native, local-first lifecycle for discovering, importing, verifying
 ### T19.8 — Security and compatibility qualification
 
 - [x] Add parser/provider fuzzing, path traversal, symlink, size-limit, digest-mismatch and interrupted-import tests.
-- [ ] Test Windows AMD64, Linux AMD64 and Linux ARM64 filesystem behavior.
+- [x] Test Windows AMD64, Linux AMD64 and Linux ARM64 filesystem behavior. (Native test/release-verification jobs passed in [Go CI run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204); run #319 also passed after the admission-test stabilization.)
 - [x] Publish a model-artifact compatibility and provenance matrix.
 
 **Acceptance:** all supported artifact paths are bounded, verified and covered by native platform tests. (Parsial: test/fuzz lokal Windows AMD64 lulus dan matrix publik diterbitkan; verifikasi native Linux AMD64/ARM64 belum dijalankan di environment ini.)
@@ -105,7 +105,7 @@ This workstream extends existing registry and interop facilities rather than rep
 - [x] Local artifact import, digest verification, lookup and immutable resolution work end to end.
 - [x] Optional signature and provenance policy fails closed when configured.
 - [x] Aliases, rollback, retention and garbage collection preserve active references.
-- [ ] Fuzz, security, platform and integration tests pass. (Parsial: test/fuzz lokal Windows AMD64 lulus; verifikasi native Linux AMD64/ARM64 belum dijalankan.)
+- [x] Fuzz seed, security, platform and integration tests pass. Parser/provider fuzz targets and adversarial cases run in the Go test suite; all three native platform jobs passed in run #320. No long-duration fuzz campaign is claimed.
 - [x] Public support documentation makes no compatibility claim beyond verified artifacts.
 
 **Guardrail:** a catalog entry, successful download or matching model name is not proof that a model can execute. Compatibility is established only by the runtime capability resolver and qualified tests.

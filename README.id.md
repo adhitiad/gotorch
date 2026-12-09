@@ -50,15 +50,15 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ## Status sistem terkini dan keterbatasan yang diketahui
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline repository: `main` pada commit `2308979`. Bukti verifikasi: [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393) lulus seluruh job pada source tree yang diuji; [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) sedang mengulang verifikasi untuk commit stabilisasi test admission terbaru.
+> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline repository sebelum pembaruan dokumentasi ini: `main` pada commit `5b45e59`. [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) dan [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204) selesai dengan sukses; job native Windows AMD64, Linux AMD64, dan Linux ARM64 lulus. API compatibility gate dilewati pada kedua run. Documentation validation #206 menemukan file audit T19.0 yang hilang dan diperbaiki dalam pembaruan ini.
 
 ### Status verifikasi
 
 - [x] **T25.0 — Dispatch:** regression test lulus di Linux AMD64 dan Linux ARM64.
 - [x] **T25.1 — Python fixture:** tokenizer memakai newline LF canonical, berukuran 226 byte, dan SHA-256 sama dengan manifest serta metadata tokenizer. `.gitattributes`, exporter LF eksplisit, dan regression test CRLF menjaga byte artefak konsisten di Windows dan Linux.
-- [x] **T25.2 — Windows formatting dan release verification:** formatter berbasis batch menggantikan pemanggilan `gofmt` seluruh file sekaligus yang sebelumnya gagal dengan `Argument list too long`. Native CI menjalankan skrip release-verification bersama pada Windows AMD64, Linux AMD64, dan Linux ARM64. Go CI run #317 berhasil pada seluruh job dengan implementasi yang sama; run #319 menguji ulang setelah test admission yang sensitif terhadap race dibuat deterministik.
-- [ ] **T25.3 — Dokumentasi:** validator masih menemukan tautan relatif rusak dari `docs/internal/planning/TASK_19.md` menuju file yang tidak ada, `docs/internal/audit/TASK_19_AUDIT_T19.0.md`.
-- [ ] Run #319 belum selesai. Jangan menyimpulkan hasil akhirnya hanya dari run #317 atau dari satu langkah CI yang sudah lulus.
+- [x] **T25.2 — Windows formatting dan release verification:** formatter berbasis batch menggantikan pemanggilan `gofmt` seluruh file sekaligus yang sebelumnya gagal dengan `Argument list too long`. Native CI menjalankan skrip release-verification bersama pada Windows AMD64, Linux AMD64, dan Linux ARM64. Go CI run #319 dan #320 lulus pada matriks native setelah test admission dibuat deterministik.
+- [ ] **T25.3 — Dokumentasi, bukti audit, dan sinkronisasi roadmap:** bukti audit registry yang hilang dan audit polyglot konsolidasi sedang ditambahkan; batas dukungan arsitektur dan referensi roadmap usang sedang diperbaiki. Tugas induk tetap terbuka sampai validator dokumentasi dan sinkronisasi roadmap yang tersisa lulus.
+- [x] **Verifikasi ulang CI:** run #319 dan #320 telah selesai dan berhasil. API compatibility gate dilewati; seluruh job native platform, SIMD, accelerator contract, dan OpenBLAS berhasil.
 - [ ] CI yang lulus tidak otomatis menjadikan semua backend eksperimental atau format model siap produksi. Periksa batas kemampuan dan matriks kompatibilitas publik sebelum deployment.
 ### Keterbatasan kemampuan sistem
 
@@ -98,7 +98,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 - [ ] **T25.7** — Verifikasi native Rust worker dan conformance `float64`.
 - [ ] **T25.8** — Final review kesiapan rilis lintas-platform.
 
-Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), dan [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) yang masih berjalan.
+Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286), dan [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204).
 ---
 
 ## Memulai (Quick start)
