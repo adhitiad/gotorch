@@ -1,6 +1,6 @@
 ﻿# GoTorch usage guide - Chinese
 
-This guide covers 52 documented packages in `src/`, the root facade and 9 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 53 documented packages in `src/`, the root facade and 10 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -27,6 +27,7 @@ This guide covers 52 documented packages in `src/`, the root facade and 9 execut
 | [`dtype`](dtype.md) | Implemented | `github.com/adhitiad/gotorch/src/dtype` |
 | [`errs`](errs.md) | Implemented | `github.com/adhitiad/gotorch/src/errs` |
 | [`extension`](extension.md) | Implemented | `github.com/adhitiad/gotorch/src/extension` |
+| [`fleet`](fleet.md) | Experimental | `github.com/adhitiad/gotorch/src/fleet` |
 | [`generation`](generation.md) | Implemented | `github.com/adhitiad/gotorch/src/generation` |
 | [`gateway`](gateway.md) | Implemented | `github.com/adhitiad/gotorch/src/gateway` |
 | [gpu](gpu.md) | Experimental | `github.com/adhitiad/gotorch/src/gpu` |
@@ -73,6 +74,7 @@ This guide covers 52 documented packages in `src/`, the root facade and 9 execut
 | [`examples`](cmd-examples.md) | Implemented | `go run ./cmd/examples` |
 | [`gguf`](cmd-gguf.md) | Implemented | `go run ./cmd/gguf` |
 | [`gateway`](cmd-gateway.md) | Implemented | `go run ./cmd/gateway` |
+| [`fleetctl`](cmd-fleetctl.md) | Implemented | `go run ./cmd/fleetctl` |
 | [`gotorch`](cmd-gotorch.md) | Implemented | `go run ./cmd/gotorch` |
 | [`inference`](cmd-inference.md) | Implemented | `go run ./cmd/inference` |
 | [`lora`](cmd-lora.md) | Implemented | `go run ./cmd/lora` |

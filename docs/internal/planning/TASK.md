@@ -715,14 +715,14 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 
 **Deliverables:** fleet topology, secure enrollment, capability/readiness reconciliation, versioned deployment manifests, rolling lifecycle operations, quarantine and separate-host verification.
 
-- [ ] P27-001 Define cluster/worker-group topology, desired and observed state, lifecycle states and bounded reconciliation.
-- [ ] P27-002 Implement authenticated worker bootstrap, enrollment, identity rotation and revocation.
-- [ ] P27-003 Reconcile worker readiness and actual runtime/model capabilities against immutable manifests.
-- [ ] P27-004 Define versioned deployment/configuration manifests with transactional apply and previous-known-good revisions.
-- [ ] P27-005 Implement rolling rollout, admission stop, graceful drain, session cleanup and rollback.
-- [ ] P27-006 Define failure detection, quarantine, rejoin and bounded recovery without assuming exactly-once delivery.
-- [ ] P27-007 Add authenticated operator API/CLI, audit and control/data-plane separation; prohibit arbitrary remote shell execution.
-- [ ] P27-008 Verify enroll, rollout, drain, partition, restart and recovery across separate hosts and publish support boundaries.
+- [x] P27-001 Define cluster/worker-group topology, desired and observed state, lifecycle states and bounded reconciliation. (Kontrak `src/fleet` schema v1 dengan fencing generation/sequence dan `Plan` deterministik; audit `docs/internal/audit/TASK_23_AUDIT_T23.0.md`.)
+- [x] P27-002 Implement authenticated worker bootstrap, enrollment, identity rotation and revocation. (`EnrollmentService` di `src/fleet`: bootstrap config minimal, enrollment lewat `credential.Manager` dengan binding instance/tenant/trust-domain, idempotensi requestID, rotasi anti-overlap, revocation operator, audit tanpa secret; catatan `docs/internal/audit/TASK_23_AUDIT_T23.1.md`.)
+- [x] P27-003 Reconcile worker readiness and actual runtime/model capabilities against immutable manifests. (`CapabilityReconciler` di `src/fleet` memakai `registry.ResolveManifest` + pemeriksaan kuantisasi/required-ops/features fleet, readiness empat dimensi, placement berkriteria policy/query, dan ledger karantina rekualifikasi eksplisit; catatan `docs/internal/audit/TASK_23_AUDIT_T23.2.md`.)
+- [x] P27-004 Define versioned deployment/configuration manifests with transactional apply and previous-known-good revisions. (`DeploymentManifest` schema v1 + signature Ed25519 atas digest kanonis via `registry.TrustRoot`, preflight platform/API/runtime/resource/model, apply transaksional generation+1 ke desired state, readiness per laporan revisi eksak, rollback ke known-good; catatan `docs/internal/audit/TASK_23_AUDIT_T23.3.md`.)
+- [x] P27-005 Implement rolling rollout, admission stop, graceful drain, session cleanup and rollback. (`RolloutCoordinator.Step` dengan batas surge/unavailable per langkah, drain menghentikan admission lebih dulu, timeout drain eksplisit tercatat (`fail_remaining`/`abort_drain`), gerbang `ReleaseResources` sesudah cleanup terkonfirmasi, rollback dari T23.3 tetap menjadi jalur kembali; catatan `docs/internal/audit/TASK_23_AUDIT_T23.4.md`.)
+- [x] P27-006 Define failure detection, quarantine, rejoin and bounded recovery without assuming exactly-once delivery. (`ClassifyFailure` crash/slow/partition/unhealthy_model/indeterminate dari bukti observer, eskalasi karantina ambang berurutan + rekualifikasi eksplisit/policy, permit recovery berbudget jendela geser, ledger operasi idempoten ber-testing, checkpoint resume-safe konservatif; catatan `docs/internal/audit/TASK_23_AUDIT_T23.4_T23.5.md`.)
+- [x] P27-007 Add authenticated operator API/CLI, audit and control/data-plane separation; prohibit arbitrary remote shell execution. (HTTP `/fleet/v1` terpisah dari data-plane dengan action operator per rute, retire dua-kunci sesudah drain bersih, pemetaan error terpusat, CLI `cmd/fleetctl` token-dari-env tanpa shell remote; catatan `docs/internal/audit/TASK_23_AUDIT_T23.6.md`.)
+- [ ] P27-008 Verify enroll, rollout, drain, partition, restart and recovery across separate hosts and publish support boundaries. (Parsial: harness proses-terpisah loopback penuh + harness opt-in dua-host + matriks terbit di `docs/public/guides/FLEET_QUALIFICATION.md`; bukti mesin terpisah belum dijalankan — item tetap open dan multi-host tidak diklaim.)
 
 **Exit gates:** local operation remains independent of a controller; worker lifecycle is authenticated and auditable; multi-host claims are backed by separate-host test evidence.
 
