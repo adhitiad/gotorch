@@ -227,9 +227,7 @@ func (p *DoubleQuantParams) MarshalBinary() ([]byte, error) {
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(p.BlockSize))
 	buf = binary.LittleEndian.AppendUint64(buf, uint64(p.NumBlocks))
 	buf = binary.LittleEndian.AppendUint32(buf, math.Float32bits(p.ScaleAbsmax))
-	for _, s := range p.ScaleQuantized {
-		buf = append(buf, s)
-	}
+	buf = append(buf, p.ScaleQuantized...)
 	for _, w := range p.WeightInt8 {
 		buf = append(buf, byte(w))
 	}

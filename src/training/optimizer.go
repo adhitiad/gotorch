@@ -417,8 +417,3 @@ func readFloatValues(value *tensor.Tensor) ([]float64, error) {
 		return nil, errs.ErrUnsupportedDType
 	}
 }
-
-// tensorFromFloat64 membentuk tensor 1-D dari slice float64.
-func tensorFromFloat64(values []float64) (*tensor.Tensor, error) {
-	return tensor.From[float64](values, int64(len(values)))
-}

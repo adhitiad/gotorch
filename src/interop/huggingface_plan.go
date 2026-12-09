@@ -147,7 +147,7 @@ func ResolveHuggingFacePlan(config *HuggingFaceConfig, metadata *HuggingFaceGene
 		}
 	}
 	if err := plan.SamplingConfig.Validate(); err != nil {
-		return nil, fmt.Errorf("Hugging Face sampling config: %w", err)
+		return nil, fmt.Errorf("hugging face sampling config: %w", err)
 	}
 	return plan, nil
 }

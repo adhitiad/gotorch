@@ -203,7 +203,6 @@ type DDPTrainer struct {
 	ownsResources bool
 	dist          *DistributedSampler
 	callback      training.Callback
-	numBatches    int64
 	accumSteps    int
 	accumStep     int
 	windowWeight  float64

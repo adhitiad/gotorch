@@ -77,12 +77,6 @@ func (st *execState) snapshotInputs(node *Node) map[string]any {
 	return inputs
 }
 
-func (st *execState) isSkipped(id string) bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	return st.skipped[id]
-}
-
 func (st *execState) conditionValue(id string) (any, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()

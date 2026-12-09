@@ -30,7 +30,7 @@ func (g *TextGenerator) ApplyHuggingFacePlan(plan *interop.HuggingFacePlan) erro
 		sampling.TopP = 0
 	}
 	if err := sampling.Validate(); err != nil {
-		return fmt.Errorf("Hugging Face sampling config: %w", err)
+		return fmt.Errorf("hugging face sampling config: %w", err)
 	}
 	g.Sampling = sampling
 	g.StopTokenIDs = append([]int64(nil), plan.EOS...)

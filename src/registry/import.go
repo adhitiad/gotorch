@@ -231,6 +231,9 @@ func (p *LocalProvider) ImportLocalManifest(ctx context.Context, srcDir string, 
 	}); err != nil {
 		return res, err
 	}
+	if err := writeModelManifestFile(stageAbs, m); err != nil {
+		return res, err
+	}
 
 	// publish: move staged dir to final (atomic within filesystem when destination absent)
 	if err := os.MkdirAll(filepath.Dir(finalAbs), 0o755); err != nil {
@@ -252,7 +255,7 @@ func (p *LocalProvider) ImportLocalManifest(ctx context.Context, srcDir string, 
 		License:      m.License,
 		Architecture: m.Architecture.Name,
 		Tokenizer:    m.Tokenizer.Type,
-		Manifest:     "",
+		Manifest:     ModelManifestFileName,
 		Metadata:     map[string]string{"source": m.Source.URL, "publisher": m.Source.Publisher},
 	}
 	if entry.Metadata["source"] == "" {
@@ -281,6 +284,31 @@ func (p *LocalProvider) ImportLocalManifest(ctx context.Context, srcDir string, 
 	}
 	res = ImportLocalManifestResult{Entry: entry, Manifest: m.Clone(), Files: len(m.Artifacts), TotalBytes: total}
 	return res, nil
+}
+
+// writeModelManifestFile menulis manifest model sebagai registry-manifest.json
+// di direktori staging agar provenance, digest, dan field interchange
+// bertahan melalui publikasi. Nama berkas yang bertabrakan dengan artefak
+// produser, dan manifest yang melebihi batas baca ParseModelManifest,
+// ditolak sebelum publish.
+func writeModelManifestFile(stageAbs string, m *ModelManifest) error {
+	for _, art := range m.Artifacts {
+		if filepath.Clean(art.Path) == ModelManifestFileName {
+			return fmt.Errorf("%w: artifact path %q collides with the registry manifest file", errs.ErrInvalidArgument, art.Path)
+		}
+	}
+	data, err := MarshalModelManifest(m)
+	if err != nil {
+		return fmt.Errorf("marshal model manifest: %w", err)
+	}
+	if int64(len(data)) > MaxManifestFileBytes {
+		return fmt.Errorf("%w: marshaled model manifest exceeds %d bytes", errs.ErrResourceExhausted, MaxManifestFileBytes)
+	}
+	dst, err := containedPath(stageAbs, ModelManifestFileName)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
 }
 
 func ensureNoEscape(root, abs string) error {

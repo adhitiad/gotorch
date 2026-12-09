@@ -15,8 +15,7 @@ func (t *BPETokenizer) wordToUnitSpans(word string) []bpeUnitSpan {
 	units := make([]bpeUnitSpan, 0, len(word))
 	if t.byteLevel {
 		for i := 0; i < len(word); i++ {
-			s := string([]byte{word[i]})
-			if id, ok := t.vocab[s]; ok {
+			if id, ok := t.vocab[string([]byte{word[i]})]; ok {
 				units = append(units, bpeUnitSpan{id: id, start: int64(i), end: int64(i + 1)})
 			} else if unkID, ok := t.special[UNKName]; ok {
 				units = append(units, bpeUnitSpan{id: unkID, start: int64(i), end: int64(i + 1)})

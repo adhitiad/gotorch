@@ -2,9 +2,7 @@ package nn
 
 import (
 	"github.com/adhitiad/gotorch/src/autograd"
-	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 func variableData(variable *autograd.Variable) (tensorData, error) {
@@ -45,12 +43,4 @@ func unaryOperation(ctx *Context, name string, input *autograd.Variable, compute
 		return nil, err
 	}
 	return applyOperation(ctx, name, []*autograd.Variable{input}, func() (tensorData, error) { return compute(data), nil })
-}
-
-func newParameterValue(elementType dtype.DType, dims ...int64) (*tensor.Tensor, error) {
-	value, err := tensor.NewTensor(elementType, dims...)
-	if err != nil {
-		return nil, err
-	}
-	return value, nil
 }

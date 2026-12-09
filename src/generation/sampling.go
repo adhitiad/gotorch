@@ -114,7 +114,8 @@ func sampleLogits(values []float64, cfg SamplingConfig, rng *rand.Rand) (int64, 
 	if len(values) == 0 {
 		return 0, 0, fmt.Errorf("%w: sampling requires at least one logit", errs.ErrInvalidArgument)
 	}
-	probs, logProbs := softmaxLogProbs(values)
+	var probs, logProbs []float64
+	_, logProbs = softmaxLogProbs(values)
 	if cfg.Temperature == 0 {
 		best := 0
 		for i := range values {

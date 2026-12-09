@@ -270,10 +270,3 @@ func resourceCountLimit64(limit string, actual, allowed int64) error {
 	}
 	return &ResourceLimitError{Limit: limit, Actual: actual, Allowed: allowed}
 }
-
-func checkedONNXInt(value int64, min, max int64, label string) error {
-	if value < min || value > max {
-		return fmt.Errorf("%w: %s value %d is outside [%d,%d]", errs.ErrInvalidArgument, label, value, min, max)
-	}
-	return nil
-}

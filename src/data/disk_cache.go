@@ -102,10 +102,6 @@ func diskCacheEntryName(key string) string {
 	return hex.EncodeToString(digest[:]) + ".entry"
 }
 
-func (c *DiskCache[V]) entryPath(key string) string {
-	return filepath.Join(c.root, diskCacheEntryName(key))
-}
-
 // scanLocked membangun indeks dari file *.entry yang ada. Entry korup atau
 // kedaluwarsa dihapus. Urutan eviksi awal mengikuti waktu modifikasi file
 // (terlama paling duluan dieviksi).

@@ -4,8 +4,6 @@ package peft
 import (
 	"fmt"
 	"path"
-	"sort"
-	"strings"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -134,41 +132,4 @@ func writeFloatValues(value *tensor.Tensor, values []float64) error {
 	default:
 		return errs.ErrUnsupportedDType
 	}
-}
-
-func paramCount(parameter *nn.Parameter) (int, error) {
-	value := parameter.Value()
-	if value == nil {
-		return 0, errs.ErrInvalidState
-	}
-	metadata, err := value.Metadata()
-	if err != nil {
-		return 0, err
-	}
-	count := 1
-	for _, dim := range metadata.Shape().Dims() {
-		if dim < 0 || int64(count) > int64(^uint(0)>>1)/dim {
-			return 0, errs.ErrShapeOverflow
-		}
-		count *= int(dim)
-	}
-	return count, nil
-}
-
-func normalizeTargets(targets []string) []string {
-	seen := make(map[string]struct{}, len(targets))
-	result := make([]string, 0, len(targets))
-	for _, target := range targets {
-		target = strings.TrimSpace(strings.ToLower(target))
-		if target == "" {
-			continue
-		}
-		if _, exists := seen[target]; exists {
-			continue
-		}
-		seen[target] = struct{}{}
-		result = append(result, target)
-	}
-	sort.Strings(result)
-	return result
 }

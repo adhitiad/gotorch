@@ -145,7 +145,7 @@ func safeExtractTar(tr *tar.Reader, destDir string, limits ExtractLimits) error 
 			if err := os.MkdirAll(target, 0o750); err != nil {
 				return fmt.Errorf("create dir %q: %w", name, err)
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if hdr.Size < 0 || hdr.Size > limits.MaxEntryBytes {
 				return fmt.Errorf("%w: archive entry %q size %d exceeds limit", errs.ErrInvalidArgument, name, hdr.Size)
 			}

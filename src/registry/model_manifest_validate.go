@@ -65,7 +65,8 @@ func (a ManifestArchitecture) Validate() error {
 }
 
 func (t ManifestTokenizer) Validate() error {
-	if t.Type == "" && !t.Required && t.Config == "" && len(t.Files) == 0 && t.Digest == "" {
+	if t.Type == "" && !t.Required && t.Config == "" && len(t.Files) == 0 && t.Digest == "" &&
+		t.VocabularyDigest == "" && t.VocabularySize == 0 && len(t.SpecialTokens) == 0 {
 		return nil
 	}
 	if err := validateSlug(t.Type, MaxNameBytes, "tokenizer type"); err != nil {
@@ -93,6 +94,38 @@ func (t ManifestTokenizer) Validate() error {
 		if err := validateManifestDigest(t.Digest); err != nil {
 			return err
 		}
+	}
+	if t.VocabularyDigest != "" {
+		if err := validateManifestDigest(t.VocabularyDigest); err != nil {
+			return fmt.Errorf("vocabulary digest: %w", err)
+		}
+	}
+	if t.VocabularySize < 0 {
+		return fmt.Errorf("%w: tokenizer vocabulary size must not be negative", errs.ErrInvalidArgument)
+	}
+	if len(t.SpecialTokens) > MaxSpecialTokens {
+		return fmt.Errorf("%w: special token limit %d exceeded", errs.ErrResourceExhausted, MaxSpecialTokens)
+	}
+	seenIDs := make(map[int64]struct{}, len(t.SpecialTokens))
+	for name, id := range t.SpecialTokens {
+		if len(name) == 0 || len(name) > MaxNameBytes {
+			return fmt.Errorf("%w: special token name must be between 1 and %d bytes", errs.ErrInvalidArgument, MaxNameBytes)
+		}
+		for i := 0; i < len(name); i++ {
+			if name[i] < 0x20 || name[i] == 0x7f {
+				return fmt.Errorf("%w: special token name contains control characters", errs.ErrInvalidArgument)
+			}
+		}
+		if id < 0 {
+			return fmt.Errorf("%w: special token %q id must not be negative", errs.ErrInvalidArgument, name)
+		}
+		if t.VocabularySize > 0 && id >= t.VocabularySize {
+			return fmt.Errorf("%w: special token %q id %d is outside vocabulary size %d", errs.ErrInvalidArgument, name, id, t.VocabularySize)
+		}
+		if _, ok := seenIDs[id]; ok {
+			return fmt.Errorf("%w: duplicate special token id %d", errs.ErrInvalidArgument, id)
+		}
+		seenIDs[id] = struct{}{}
 	}
 	return nil
 }
@@ -225,8 +258,13 @@ func (m *ModelManifest) Validate() error {
 	if m == nil {
 		return fmt.Errorf("%w: nil model manifest", errs.ErrInvalidArgument)
 	}
-	if m.SchemaVersion != ModelManifestSchemaVersion {
-		return fmt.Errorf("%w: model manifest schema version %d, want %d", errs.ErrUnsupportedSerializationVersion, m.SchemaVersion, ModelManifestSchemaVersion)
+	switch m.SchemaVersion {
+	case ModelManifestSchemaVersionV1, ModelManifestSchemaVersion:
+	default:
+		return fmt.Errorf("%w: model manifest schema version %d is unsupported", errs.ErrUnsupportedSerializationVersion, m.SchemaVersion)
+	}
+	if m.SchemaVersion == ModelManifestSchemaVersionV1 && m.hasInterchangeFields() {
+		return fmt.Errorf("%w: interchange fields require model manifest schema version %d", errs.ErrUnsupportedSerializationVersion, ModelManifestSchemaVersion)
 	}
 	if err := m.Model.Validate(); err != nil {
 		return err
@@ -293,6 +331,9 @@ func (m *ModelManifest) Validate() error {
 		return err
 	}
 	if err := m.Status.Validate(); err != nil {
+		return err
+	}
+	if err := m.validateInterchangeFields(); err != nil {
 		return err
 	}
 	// Manifest yang unsupported tetap valid secara struktural; resolver yang

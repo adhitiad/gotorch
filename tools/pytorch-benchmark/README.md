@@ -19,7 +19,7 @@ added by it.
 ## Pinned environment (recorded reference run)
 
 - Python 3.14.5 (Windows `py` launcher; use `python3` elsewhere)
-- PyTorch 2.12.0+cpu (CPU wheel; CUDA unavailable on the reference host)
+- PyTorch 2.15.0 (CPU wheel; CUDA unavailable on the reference host)
 - Pin file: `requirements.txt` in this directory
 - Host: Windows AMD64 reference host (see the audit document for the
   recorded run), `torch.set_num_threads(1)`

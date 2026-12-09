@@ -68,9 +68,7 @@ func Verify(reg *Registry, name, registryPath string, limits Limits) (Report, er
 	if err != nil {
 		return report, fmt.Errorf("inspect model %q: %w", entry.Name, err)
 	}
-	for _, problem := range info.Problems {
-		report.Problems = append(report.Problems, problem)
-	}
+	report.Problems = append(report.Problems, info.Problems...)
 	for _, artifact := range entry.Artifacts {
 		status := verifyArtifact(modelDir, artifact, limits.Inspect.Manifest.MaxFixtureBytes)
 		report.Artifact = append(report.Artifact, status)

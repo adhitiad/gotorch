@@ -32,10 +32,7 @@ var procGetProcessMemoryInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("Ge
 func collectProcessMemory() (rssBytes, virtualBytes int64, rssOK, virtualOK bool) {
 	var counters processMemoryCounters
 	counters.cb = uint32(unsafe.Sizeof(counters))
-	handle, err := windows.GetCurrentProcess()
-	if err != nil {
-		return 0, 0, false, false
-	}
+	handle := windows.CurrentProcess()
 	r1, _, _ := procGetProcessMemoryInfo.Call(
 		uintptr(handle),
 		uintptr(unsafe.Pointer(&counters)),

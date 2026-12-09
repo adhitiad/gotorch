@@ -176,44 +176,6 @@ func applyMerge(seq []int64, left, right, newID int64) []int64 {
 	return result
 }
 
-// wordToUnitIDs mengubah kata menjadi urutan ID unit dasar (karakter atau byte).
-func (t *BPETokenizer) wordToUnitIDs(word string) []int64 {
-	units := make([]int64, 0, len(word))
-	if t.byteLevel {
-		for _, b := range []byte(word) {
-			s := string([]byte{b})
-			if id, ok := t.vocab[s]; ok {
-				units = append(units, id)
-			} else if unkID, ok := t.special[UNKName]; ok {
-				units = append(units, unkID)
-			}
-		}
-	} else {
-		for _, r := range word {
-			s := string(r)
-			if id, ok := t.vocab[s]; ok {
-				units = append(units, id)
-			} else if unkID, ok := t.special[UNKName]; ok {
-				units = append(units, unkID)
-			}
-		}
-	}
-	return units
-}
-
-// applyMerges menerapkan semua aturan penggabungan dalam urutan peringkat pada
-// urutan token, secara greedily hingga tidak ada penggabungan lagi.
-func (t *BPETokenizer) applyMerges(ids []int64) []int64 {
-	if len(ids) < 2 || len(t.merges) == 0 {
-		return ids
-	}
-	current := append([]int64(nil), ids...)
-	for _, rule := range t.merges {
-		current = applyMerge(current, rule.left, rule.right, rule.id)
-	}
-	return current
-}
-
 // NewByteLevelBPETokenizer membentuk tokenizer BPE tingkat byte dengan ukuran
 // kosakata dan special token yang diberikan.
 func NewByteLevelBPETokenizer(vocabSize int, special map[string]int64) *BPETokenizer {

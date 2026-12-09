@@ -1151,13 +1151,6 @@ func GGUFTensorNamesForArch(arch string, layers int64) ([]string, error) {
 	return loader.expectedTensorNames(tmpDesc), nil
 }
 
-// validateGGUFModelName adalah pemeriksaan internal untuk memastikan nama
-// tensor GGUF mengikuti konvensi yang diharapkan. Digunakan oleh tes.
-func validateGGUFModelName(name string) bool {
-	_, ok := ggufNameToLogical(name)
-	return ok
-}
-
 // buildTokenizer membangun data.Tokenizer dari metadata tokenizer GGUF
 // bila tersedia dan lengkap. Mengembalikan nil (tanpa error) bila metadata
 // tokenizer tidak ada (model tetap dapat dipakai tanpa tokenizer bawaan);

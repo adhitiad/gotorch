@@ -364,12 +364,6 @@ func isRetryable(err error) bool {
 	return false
 }
 
-// withRetry adalah helper untuk mengeksekusi fungsi dengan retry policy.
-func withRetry(ctx context.Context, policy RetryPolicy, budget *RetryBudget, store *IdempotencyStore, key IdempotencyKey, fn func() error) error {
-	executor := NewRetryExecutor(policy, budget, store)
-	return executor.Execute(ctx, key, fn)
-}
-
 // EnsureRetryBudget memastikan budget retry tersedia untuk kunci tertentu.
 func EnsureRetryBudget(budget *RetryBudget, key IdempotencyKey) error {
 	if budget == nil {

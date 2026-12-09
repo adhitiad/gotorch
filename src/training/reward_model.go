@@ -480,22 +480,6 @@ func scalarFromVar(v *autograd.Variable) (float64, error) {
 	return float64(vals[0]), nil
 }
 
-func setScalarGrad(v *autograd.Variable, g float32) error {
-	grad, err := tensor.NewTensor(dtype.Float32, int64(1))
-	if err != nil {
-		return err
-	}
-	if err := tensor.Write(grad, []float32{g}); err != nil {
-		grad.Close()
-		return err
-	}
-	if err := v.SetGrad(grad); err != nil {
-		grad.Close()
-		return err
-	}
-	return nil
-}
-
 // computeRewardLoss adalah negative log-likelihood Bradley-Terry
 // -log(sigmoid(chosen-rejected)), dihitung dalam bentuk softplus yang
 // stabil untuk logit ekstrem (tanpa overflow exp).

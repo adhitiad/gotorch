@@ -378,7 +378,6 @@ type ModelSession struct {
 	cancel       context.CancelFunc
 	stopping     chan struct{}
 	done         chan struct{}
-	nextID       int64
 	stats        SessionStats
 	budget       *memory.Budget
 	requestBytes int64

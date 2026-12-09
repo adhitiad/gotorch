@@ -1,6 +1,6 @@
 ﻿# GoTorch usage guide - Chinese
 
-This guide covers 53 documented packages in `src/`, the root facade and 10 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 55 documented packages in `src/`, the root facade and 10 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -12,6 +12,7 @@ This guide covers 53 documented packages in `src/`, the root facade and 10 execu
 
 | Topic | Status | Import |
 | --- | --- | --- |
+| [`adapterproto`](adapterproto.md) | Experimental | `github.com/adhitiad/gotorch/src/adapterproto` |
 | [`accelerator`](accelerator.md) | Experimental | `github.com/adhitiad/gotorch/src/accelerator` |
 | [`audit`](audit.md) | Experimental | `github.com/adhitiad/gotorch/src/audit` |
 | [`autograd`](autograd.md) | Implemented | github.com/adhitiad/gotorch/src/autograd |
@@ -46,6 +47,7 @@ This guide covers 53 documented packages in `src/`, the root facade and 10 execu
 | [`optim`](optim.md) | Implemented | `github.com/adhitiad/gotorch/src/optim` |
 | [`peft`](peft.md) | Implemented | `github.com/adhitiad/gotorch/src/peft` |
 | [`platform`](platform.md) | Implemented | `github.com/adhitiad/gotorch/src/platform` |
+| [`polyglot`](polyglot.md) | Experimental | `github.com/adhitiad/gotorch/src/polyglot` |
 | [`profiler`](profiler.md) | Implemented | `github.com/adhitiad/gotorch/src/profiler` |
 | [`quota`](quota.md) | Experimental | `github.com/adhitiad/gotorch/src/quota` |
 | [`quantization`](quantization.md) | Implemented | `github.com/adhitiad/gotorch/src/quantization` |

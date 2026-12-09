@@ -98,10 +98,6 @@ func (s *PreferenceSample) RejectedText() string {
 	return s.Prompt + s.Rejected
 }
 
-func (s *PreferenceSample) prompt() string   { return s.Prompt }
-func (s *PreferenceSample) chosen() string   { return s.Chosen }
-func (s *PreferenceSample) rejected() string { return s.Rejected }
-
 // DatasetSchema adalah tipe skema dataset yang didukung.
 type DatasetSchema string
 

@@ -217,8 +217,15 @@ allowlist destinations (see the workflow HTTP tool policy).
   `TestMultihostWorkerOptIn` with `GOTORCH_GATEWAY_WORKER_URL` set
   (the `.github/scripts/gateway-multihost-verify.ps1`/`.sh` wrappers run
   exactly that harness). Multi-process loopback evidence exists,
-  including mTLS across OS processes; separate-host evidence does not,
-  and must not be claimed from loopback results.
+  including mTLS across OS processes, and cross-OS evidence now also
+  exists between a Windows host worker process and a router running
+  in a WSL2 guest (chat, stream, and embeddings passed; killing the
+  host worker made the guest harness fail with connection refused,
+  and a restarted worker recovered it). A WSL2 guest is a separate
+  OS/kernel environment on the same physical machine over the
+  mirrored loopback network, so that is stronger than single-OS
+  loopback but is still not evidence for separate physical machines,
+  which remains unverified and must not be claimed from these results.
 
 ## Limitations
 

@@ -29,6 +29,12 @@ type RuntimeCapabilities struct {
 	Operators           []string
 	Features            []string
 	MaxContextTokens    int
+	// MaxOperatorOpset adalah opset maksimum domain default yang
+	// didukung runtime. Nol berarti tidak ada opset yang dinyatakan:
+	// kebutuhan operator beropset (skema v2) kemudian tidak kompatibel,
+	// karena opset yang tidak diketahui pemanggil tidak boleh dianggap
+	// didukung. Pemanggil tanpa kebutuhan beropset tidak terpengaruh.
+	MaxOperatorOpset int
 }
 
 // ResolutionResult menjelaskan keputusan resolusi model.
@@ -89,6 +95,19 @@ func ResolveManifest(m *ModelManifest, caps RuntimeCapabilities) (ResolutionResu
 		if len(caps.Operators) > 0 && !containsString(caps.Operators, op) {
 			res.Status = ResolutionUnsupported
 			add("required op not supported: " + op)
+		}
+	}
+	for _, requirement := range m.OperatorRequirements {
+		if len(caps.Operators) > 0 && !containsString(caps.Operators, requirement.Name) {
+			res.Status = ResolutionUnsupported
+			add("required operator not supported: " + requirement.Name)
+		}
+		// MaxOperatorOpset hanya berlaku untuk domain default (kosong);
+		// domain kustom dinilai dari kehadiran namanya saja karena
+		// snapshot kapabilitas tidak membawa batas opset per-domain.
+		if requirement.Domain == "" && requirement.Opset > caps.MaxOperatorOpset {
+			res.Status = ResolutionUnsupported
+			add(fmt.Sprintf("operator opset not supported: %s needs opset >= %d, runtime supports %d", requirement.Name, requirement.Opset, caps.MaxOperatorOpset))
 		}
 	}
 	for _, f := range m.Runtime.RequiredFeatures {

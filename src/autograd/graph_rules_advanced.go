@@ -167,7 +167,6 @@ func graphReduceAxisRule(g *Tape, grad, input *Variable, axes []int, keepDims, m
 		return nil, err
 	}
 	rank := len(dims)
-	normalized := make([]int, 0, len(axes))
 	seen := make([]bool, rank)
 	for _, axis := range axes {
 		ax := axis
@@ -178,7 +177,6 @@ func graphReduceAxisRule(g *Tape, grad, input *Variable, axes []int, keepDims, m
 			return nil, errs.ErrInvalidArgument
 		}
 		seen[ax] = true
-		normalized = append(normalized, ax)
 	}
 	keepShape := make([]int64, rank)
 	count := int64(1)

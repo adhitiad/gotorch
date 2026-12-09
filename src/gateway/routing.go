@@ -390,11 +390,10 @@ type RouteResult struct {
 }
 
 type idemEntry struct {
-	done    chan struct{}
-	stream  bool
-	result  RouteResult
-	err     error
-	payload string
+	done   chan struct{}
+	stream bool
+	result RouteResult
+	err    error
 }
 
 // Router adalah lapisan routing+penjadwalan gateway di atas Directory

@@ -173,10 +173,3 @@ func deteksiGPU() []InfoGPU {
 
 	return gpus
 }
-
-// Variabel untuk pengujian sehingga tidak tergantung pada hardware aktual.
-var (
-	deteksiCPUFungsi    = deteksiCPU
-	deteksiMemoriFungsi = deteksiMemori
-	deteksiGPUFungsi    = deteksiGPU
-)

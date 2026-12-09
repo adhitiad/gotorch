@@ -16,12 +16,6 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// kvPair adalah pasangan indeks-nilai untuk sorting.
-type kvPair struct {
-	idx int
-	val float32
-}
-
 // SFTConfig mengonfigurasi SFT (Supervised Fine-Tuning) trainer.
 type SFTConfig struct {
 	// Epochs adalah jumlah epoch pelatihan.

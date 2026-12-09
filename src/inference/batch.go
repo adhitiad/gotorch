@@ -130,7 +130,6 @@ func (s *BatchSession) batchWorker() {
 			// Proses sisa batch sebelum keluar
 			if len(batch) > 0 {
 				s.processBatch(batch)
-				batch = batch[:0]
 			}
 			return
 		case req, ok := <-s.reqCh:

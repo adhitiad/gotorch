@@ -1,61 +1,52 @@
-# GoTorch public documentation
+# Dokumentasi Publik GoTorch
 
-This directory contains documentation intended for publication. It describes shipped APIs, contracts, guides, usage examples and accepted architecture decisions. It does not carry internal planning status.
+Direktori ini berisi dokumentasi yang dimaksudkan untuk diterbitkan. Ini mendeskripsikan API yang telah dikirim, kontrak, panduan, contoh penggunaan, dan keputusan arsitektur yang diterima. Tidak berisi status perencanaan internal. Catatan maintainer tidak diterbitkan ke dalam direktori ini.
 
-## API references
-- [Tensor API](api/TENSOR_API.md)
-- [Autograd API](api/AUTOGRAD_API.md)
-- [Linear algebra API](api/LINALG_API.md)
-- [Neural networks and adapters](api/NEURAL_NETWORKS.md)
-- [Data engine contracts](api/DATA_ENGINE.md)
+---
 
-## Guides
-- [Architecture](guides/ARCHITECTURE.md)
-- [Architecture review](guides/ARCHITECTURE_REVIEW.md)
-- [Core contracts](guides/CORE_CONTRACTS.md)
-- [CPU compute](guides/CPU_COMPUTE.md)
-- [Compiler IR and passes](guides/COMPILER.md)
-- [Optional GPU backend](guides/GPU_BACKEND.md)
-- [TPU adapter](guides/TPU_ADAPTER.md)
-- [NPU adapter](guides/NPU_ADAPTER.md)
-- [Accelerator parity and benchmark evidence](guides/ACCELERATOR_EVIDENCE.md)
-- [Distributed computing](guides/DISTRIBUTED.md)
-- [Memory model](guides/MEMORY_MODEL.md)
-- [Security model](guides/SECURITY.md)
-- [Security review: model and distributed boundaries](guides/SECURITY_REVIEW.md)
-- [Platform support](guides/PLATFORMS.md)
-- [Glossary](guides/GLOSSARY.md)
-- [Model interoperability](guides/MODEL_INTEROP.md)
-- [Direct Go model workflows](guides/GO_MODEL_WORKFLOWS.md)
-- [Serving API contract](guides/SERVING_API.md)
-- [Testing and benchmarks](guides/TESTING_BENCHMARKS.md)
-- [Stress and resource leak testing](guides/STRESS_TESTING.md)
-- [Performance baselines](guides/PERFORMANCE_BASELINES.md)
-- [CLI contract](guides/CLI_CONTRACT.md)
-- [Inspection and registry](guides/INSPECTION_REGISTRY.md)
-- [Extension policy](guides/EXTENSION_POLICY.md)
-- [Profiler](guides/PROFILER.md)
-- [Progressive tutorials](guides/PROGRESSIVE_TUTORIALS.md)
-- [Versioning and public API compatibility](guides/API_STABILITY.md)
-- [Known limitations](guides/KNOWN_LIMITATIONS.md)
-- [Support policy](guides/SUPPORT_POLICY.md)
-- [Upgrade and migration notes](guides/MIGRATION.md)
-- [Dependency and license inventory](guides/DEPENDENCIES.md)
-- [Supply-chain policy](guides/SUPPLY_CHAIN.md)
-- [Publishing on pkg.go.dev](guides/PUBLISHING.md)
-- [Release engineering](guides/RELEASE_ENGINEERING.md)
-- [Operability: diagnostics, structured logs, and runbooks](guides/OPERABILITY.md)
-- [Go AI ecosystem](guides/AI_ECOSYSTEM.md)
+## Referensi API
 
-## Usage guides
+| Dokumen | Deskripsi |
+|---------|-----------|
+| [Tensor API](api/TENSOR_API.md) | API tensor, ownership, view, strides, dan aliasing |
+| [Autograd API](api/AUTOGRAD_API.md) | Otomatisasi diferensiasi, tape, backward, dan gradient |
+| [Linear algebra API](api/LINALG_API.md) | Operasi aljabar linear, faktorisasi, dan solusi |
+| [Neural networks and adapters](api/NEURAL_NETWORKS.md) | Modul NN, layer, loss, optimizer, dan adapter PEFT |
+| [Data engine contracts](api/DATA_ENGINE.md) | Kontrak engine data, tokenizer, DataLoader, dan batcher |
+| [Compute ops](api/COMPUTE_OPS.md) | Operasi komputasi CPU dan kernel referensi |
+
+## Panduan (Guides)
+
+| Kategori | Dokumen |
+|----------|---------|
+| Arsitektur | [Architecture](guides/ARCHITECTURE.md) · [Architecture Review](guides/ARCHITECTURE_REVIEW.md) · [Core Contracts](guides/CORE_CONTRACTS.md) |
+| Komputasi | [CPU Compute](guides/CPU_COMPUTE.md) · [Compiler IR and Passes](guides/COMPILER.md) |
+| Akselerator | [GPU Backend](guides/GPU_BACKEND.md) · [TPU Adapter](guides/TPU_ADAPTER.md) · [TPU Support Matrix](guides/TPU_SUPPORT_MATRIX.md) · [NPU Adapter](guides/NPU_ADAPTER.md) · [NPU Support Matrix](guides/NPU_SUPPORT_MATRIX.md) · [Accelerator Evidence](guides/ACCELERATOR_EVIDENCE.md) |
+| Terdistributed | [Distributed Computing](guides/DISTRIBUTED.md) |
+| Memori & Sumber daya | [Memory Model](guides/MEMORY_MODEL.md) · [Profiler](guides/PROFILER.md) · [Performance Baselines](guides/PERFORMANCE_BASELINES.md) · [Stress Testing](guides/STRESS_TESTING.md) |
+| Keamanan | [Security Model](guides/SECURITY.md) · [Security Review](guides/SECURITY_REVIEW.md) |
+| Platform | [Platform Support](guides/PLATFORMS.md) · [Glossary](guides/GLOSSARY.md) |
+| Model | [Model Interoperability](guides/MODEL_INTEROP.md) · [Model Artifact Compatibility](guides/MODEL_ARTIFACT_COMPATIBILITY.md) · [Model Registry](guides/MODEL_REGISTRY.md) · [Direct Go Model Workflows](guides/GO_MODEL_WORKFLOWS.md) |
+| Polyglot | [Polyglot Interoperability](guides/POLYGLOT_INTEROPERABILITY.md) |
+| Serving | [Serving API Contract](guides/SERVING_API.md) · [Scheduler Operations](guides/SCHEDULER_OPERATIONS.md) · [Fleet Qualification](guides/FLEET_QUALIFICATION.md) |
+| Operasional | [Testing and Benchmarks](guides/TESTING_BENCHMARKS.md) · [CLI Contract](guides/CLI_CONTRACT.md) · [Inspection and Registry](guides/INSPECTION_REGISTRY.md) · [Extension Policy](guides/EXTENSION_POLICY.md) · [Extension Developer Guide](guides/EXTENSION_DEVELOPER_GUIDE.md) · [Extension Starter](guides/EXTENSION_STARTER.md) · [Tenant Governance](guides/TENANT_GOVERNANCE.md) · [Operability](guides/OPERABILITY.md) · [Go AI Ecosystem](guides/AI_ECOSYSTEM.md) |
+| Rilis & Kebijakan | [Versioning and Public API Compatibility](guides/API_STABILITY.md) · [Known Limitations](guides/KNOWN_LIMITATIONS.md) · [Support Policy](guides/SUPPORT_POLICY.md) · [Upgrade and Migration Notes](guides/MIGRATION.md) · [Dependency and License Inventory](guides/DEPENDENCIES.md) · [Supply Chain](guides/SUPPLY_CHAIN.md) · [Publishing on pkg.go.dev](guides/PUBLISHING.md) · [Release Engineering](guides/RELEASE_ENGINEERING.md) |
+
+## Panduan penggunaan (Usage guides)
+
+Panduan penggunaan tersedia dalam beberapa bahasa:
+
 - [Bahasa Indonesia](usage/id/README.md)
 - [English](usage/en/README.md)
 - [日本語](usage/jp/README.md)
 - [中文](usage/zh/README.md)
 
-## Architecture decisions
-- [Decision index](adr/README.md)
+## Keputusan Arsitektur (ADR)
 
-## Publication rule
+- [Decision Index](adr/README.md)
 
-A file in `docs/public/` must not contain internal planning identifiers or words that describe planning stages. Maintainer material is not published. The documentation checker enforces this separation.
+---
+
+## Aturan Publikasi
+
+Berkas di `docs/public/` **tidak boleh** mengandung pengidentifikasi perencanaan internal atau kata-katadeskripsi tahapan perencanaan. Materi maintainer tidak diterbitkan. Pemeriksa dokumentasi memaksa pemisahan ini.

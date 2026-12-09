@@ -1,0 +1,17 @@
+{
+  "special_tokens": {
+    "<bos>": 0,
+    "<eos>": 1,
+    "<unk>": 2
+  },
+  "vocab": {
+    "<bos>": 0,
+    "<eos>": 1,
+    "<unk>": 2,
+    "fixture": 6,
+    "gotorch": 5,
+    "hello": 3,
+    "token": 7,
+    "world": 4
+  }
+}

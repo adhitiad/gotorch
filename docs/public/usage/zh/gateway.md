@@ -52,7 +52,7 @@ ts := httptest.NewServer(srv.Handler())
 - 指标：`/diagnostics` 暴露请求计数、限制、工作进程状态/租约过期；有路由器时还暴露每工作进程聚合：活跃/峰值并发、预留对声明内存字节、完成/失败、token 与每秒 token、平均执行、首 token（TTFT）、队列等待时长，以及本地/工作进程/亲和选路计数。
 - 优雅停机：在负载均衡停流后调用 `Server.Shutdown`（HTTP 排空后 `Router.Stop`）。工作进程经 `BeginDrain` 排空：不再分发新请求，在途作业完成。
 - 工作进程丢失：由租约过期检测（默认 15 秒）。丢失工作进程上的在途作业以上游错误失败，并仅按重试规则故障转移。替代工作进程重新注册、重新验证、标记就绪后自动恢复合格。
-- 多主机（可选，不凭回环测试主张）：在工作进程主机运行 `go run ./cmd/gateway -worker -path=model.gguf`（带 TLS/mTLS 标志），将网关 `HTTPWorkerExecutor` 指向它，并设置 `GOTORCH_GATEWAY_WORKER_URL` 运行 `TestMultihostWorkerOptIn`。`.github/scripts/gateway-multihost-verify.ps1`/`.sh` 包装器运行的正是该 harness。回环多进程证据存在（包括跨进程 mTLS）；独立主机证据不存在，不得由回环结果主张。
+- 多主机（可选，不凭回环测试主张）：在工作进程主机运行 `go run ./cmd/gateway -worker -path=model.gguf`（带 TLS/mTLS 标志），将网关 `HTTPWorkerExecutor` 指向它，并设置 `GOTORCH_GATEWAY_WORKER_URL` 运行 `TestMultihostWorkerOptIn`。`.github/scripts/gateway-multihost-verify.ps1`/`.sh` 包装器运行的正是该 harness。回环多进程证据存在（包括跨进程 mTLS），且现已有 Windows 主机 worker 进程与 WSL2 客户机内路由器之间的跨 OS 证据（chat、stream 与 embeddings 通过；终止主机 worker 会使客户机 harness 以连接被拒失败，重启 worker 后恢复）。WSL2 客户机是同一物理机器上独立的 OS/内核环境，经镜像回环网络通信，因此强于单 OS 回环，但仍不是独立物理机器的证据，该项尚未验证，不得由此主张。
 
 ## 限制
 

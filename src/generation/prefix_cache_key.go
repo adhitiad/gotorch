@@ -1,8 +1,6 @@
 package generation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -68,11 +66,6 @@ func (k PrefixCacheKey) String() string {
 	}
 	sort.Strings(parts[4:6]) // keep stable; no-op but explicit
 	return strings.Join(parts, "|")
-}
-
-func (k PrefixCacheKey) hash() string {
-	h := sha256.Sum256([]byte(k.String()))
-	return hex.EncodeToString(h[:])
 }
 
 func validatePrefixCacheKey(k PrefixCacheKey) error {

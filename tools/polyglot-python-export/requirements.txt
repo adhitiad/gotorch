@@ -1,0 +1,7 @@
+# Pinned external producer environment for the polyglot fixture.
+# Recorded generation: CPython 3.14.5, CPU wheel index (no CUDA).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+safetensors==0.8.0
+# safetensors 0.8 save_file imports numpy on its torch conversion path.
+numpy==2.4.6

@@ -189,11 +189,3 @@ func (s ReadinessSnapshot) EligibleFor(modelID, revision string) (bool, []string
 	}
 	return len(reasons) == 0, reasons
 }
-
-func cloneReadiness(s ReadinessSnapshot) ReadinessSnapshot {
-	out := s
-	if s.Models != nil {
-		out.Models = append([]ModelReadiness(nil), s.Models...)
-	}
-	return out
-}

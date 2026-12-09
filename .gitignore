@@ -9,6 +9,11 @@ coverage.out
 *.prof
 *.trace
 
+# Python tooling artifacts (tools/ producers and harnesses)
+__pycache__/
+*.py[cod]
+.venv/
+
 # IDE / OS
 .vscode/
 .idea/
@@ -20,10 +25,20 @@ Thumbs.db
 /dist/
 /build/
 
+# Rust build artifacts (tools/rust-adapter-worker)
+/tools/rust-adapter-worker/target/
+
 # Local environment
 .env
 .env.*
 !.env.example
+
+/src/**/testdata/
+# Exception: the pinned Python-produced fixture consumed by
+# src/registry/polyglot_fixture_test.go must stay tracked.
+!/src/registry/testdata/
+!/src/registry/testdata/polyglot-python/
+!/src/registry/testdata/polyglot-python/**
 
 # Local maintainer records and indexes
 /docs/internal/

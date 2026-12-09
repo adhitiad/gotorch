@@ -315,6 +315,13 @@ func (r *CapabilityReconciler) Reconcile(ctx context.Context, report CapabilityR
 				verdict.Details = append(verdict.Details, fmt.Sprintf("required op %q not reported", op))
 			}
 		}
+		for _, requirement := range manifest.OperatorRequirements {
+			if !containsString(report.Operators, requirement.Name) {
+				incompatible = true
+				addReason(&verdict, ReasonManifestIncompatible)
+				verdict.Details = append(verdict.Details, fmt.Sprintf("required operator %q not reported", requirement.Name))
+			}
+		}
 		for _, feature := range manifest.Runtime.RequiredFeatures {
 			if !containsString(report.Features, feature) {
 				incompatible = true

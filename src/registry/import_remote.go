@@ -129,6 +129,9 @@ func (p *LocalProvider) ImportRemoteManifest(ctx context.Context, sourceByArtifa
 	if err := VerifyManifestArtifactDigests(ctx, m, policy.MaxFileBytes, func(rel string) (string, error) { return containedPath(stageAbs, rel) }); err != nil {
 		return res, err
 	}
+	if err := writeModelManifestFile(stageAbs, m); err != nil {
+		return res, err
+	}
 
 	if err := os.MkdirAll(filepath.Dir(finalAbs), 0o755); err != nil {
 		return res, fmt.Errorf("create model dir: %w", err)
@@ -138,7 +141,7 @@ func (p *LocalProvider) ImportRemoteManifest(ctx context.Context, sourceByArtifa
 	}
 	cleanup = false
 
-	entry := Entry{Name: m.Model.Name, Version: "0.0.0", Directory: finalRel, Description: "Imported model " + m.Model.Name, Revision: m.Revision, License: m.License, Architecture: m.Architecture.Name, Tokenizer: m.Tokenizer.Type}
+	entry := Entry{Name: m.Model.Name, Version: "0.0.0", Directory: finalRel, Description: "Imported model " + m.Model.Name, Revision: m.Revision, License: m.License, Architecture: m.Architecture.Name, Tokenizer: m.Tokenizer.Type, Manifest: ModelManifestFileName}
 	if len(m.DTypes) > 0 {
 		entry.DType = m.DTypes[0]
 	}

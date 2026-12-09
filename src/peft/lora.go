@@ -286,18 +286,6 @@ func (l *LoRALinear) setMerged(target bool) error {
 	return nil
 }
 
-func rankDim(l *LoRALinear) int64 {
-	metadata, err := l.A.Value().Metadata()
-	if err != nil {
-		return 0
-	}
-	dims := metadata.Shape().Dims()
-	if len(dims) != 2 {
-		return 0
-	}
-	return dims[0]
-}
-
 func (l *LoRALinear) deltaWeight(aValues, bValues []float64) ([]float64, error) {
 	dims, err := l.A.Value().Metadata()
 	if err != nil {

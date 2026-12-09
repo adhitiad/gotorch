@@ -225,15 +225,6 @@ func (s *Session) Close() error {
 	return s.Stop(context.Background())
 }
 
-func (s *Session) requireRunning() (*compute.Registry, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if s.state != sessionRunning {
-		return nil, fmt.Errorf("%w: session %q is %s, not running", errs.ErrInvalidState, s.name(), s.state.String())
-	}
-	return s.registry, nil
-}
-
 // beginOp menandai satu operasi baru yang berjalan dan mengembalikan
 // registry sesi. Pendaftarannya berada di bawah lock baca yang sama dengan
 // pemeriksaan state, sehingga Stop (yang menulis state di bawah lock tulis

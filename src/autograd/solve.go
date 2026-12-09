@@ -66,6 +66,10 @@ func solveBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tenso
 		}
 		gradA, err = negateNumberTensor(outer)
 		_ = outer.Close()
+		if err != nil {
+			_ = gradB.Close()
+			return nil, err
+		}
 	} else if meta.Shape().Rank() == 2 {
 		xT, err := transpose2DNumberTensor(output)
 		if err != nil {
@@ -80,6 +84,10 @@ func solveBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tenso
 		}
 		gradA, err = negateNumberTensor(prod)
 		_ = prod.Close()
+		if err != nil {
+			_ = gradB.Close()
+			return nil, err
+		}
 	} else {
 		_ = gradB.Close()
 		return nil, fmt.Errorf("%w: solve output must be rank-1/2", errs.ErrInvalidShape)

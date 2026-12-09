@@ -52,7 +52,7 @@ ts := httptest.NewServer(srv.Handler())
 - メトリクス：`/diagnostics` はリクエストカウンタ、制限、ワーカーの状態/リース有効期限、そしてルーターがある場合はワーカーごとの集計（アクティブ/ピーク同時実行数、予約済み対宣言メモリバイト数、完了/失敗、トークンとトークン/秒、平均実行時間、最初のトークン（TTFT）、キュー待ち時間、ローカル/ワーカー/アフィニティ選択数）を公開します。
 - 通常シャットダウン：ロードバランサーでトラフィックを止め、`Server.Shutdown` を呼びます（HTTPドレイン後に `Router.Stop`）。ワーカーは `BeginDrain` でドレインします。新規ディスパッチはなく、実行中のジョブは完了します。
 - ワーカー喪失：リース有効期限（デフォルト15秒）で検出されます。喪失したワーカー上の実行中ジョブは上流エラーとして失敗し、リトライ規則に従う場合のみフェイルオーバーします。代替ワーカーは再登録、再検証、ready化して自動的にeligibleに戻ります。
-- マルチホスト（オプトイン、ループバックテストから主張しない）：ワーカーホストで `go run ./cmd/gateway -worker -path=model.gguf` を実行し（TLS/mTLSフラグ付き）、ゲートウェイの `HTTPWorkerExecutor` をそちらへ向け、`GOTORCH_GATEWAY_WORKER_URL` を設定して `TestMultihostWorkerOptIn` を実行します。`.github/scripts/gateway-multihost-verify.ps1`/`.sh`ラッパーがそのハーネスをそのまま実行します。ループバックのマルチプロセス証拠（プロセス間mTLSを含む）は存在しますが、別ホストの証拠は存在せず、ループバック結果から主張してはなりません。
+- マルチホスト（オプトイン、ループバックテストから主張しない）：ワーカーホストで `go run ./cmd/gateway -worker -path=model.gguf` を実行し（TLS/mTLSフラグ付き）、ゲートウェイの `HTTPWorkerExecutor` をそちらへ向け、`GOTORCH_GATEWAY_WORKER_URL` を設定して `TestMultihostWorkerOptIn` を実行します。`.github/scripts/gateway-multihost-verify.ps1`/`.sh`ラッパーがそのハーネスをそのまま実行します。ループバックのマルチプロセス証拠（プロセス間mTLSを含む）は存在し、WindowsホストのワーカーとWSL2ゲスト内のルーター間のクロスOS証拠（チャット、ストリーム、埋め込み成功。ホストワーカーを終了するとゲスト側ハーネスが接続拒否で失敗し、再起動で回復）も存在します。WSL2ゲストは同一物理マシン上の別OS/カーネル環境であり、ミラーされたループバック経由のため、単一OSループバックより強い証拠ですが、別物理マシンの証拠ではなく、未検証であり主張してはなりません。
 
 ## 制限
 

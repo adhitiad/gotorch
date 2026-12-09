@@ -21,7 +21,7 @@ func (e Entry) ContentID() (string, error) {
 	}
 	arts := make([]art, 0, len(e.Artifacts))
 	for _, a := range e.Artifacts {
-		arts = append(arts, art{Path: a.Path, Digest: a.Digest})
+		arts = append(arts, art(a))
 	}
 	sort.Slice(arts, func(i, j int) bool {
 		if arts[i].Path == arts[j].Path {

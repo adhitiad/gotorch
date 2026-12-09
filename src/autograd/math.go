@@ -34,9 +34,7 @@ func readNumbers(value *tensor.Tensor) ([]float64, dtype.DType, []int64, error) 
 			return nil, dtype.Invalid, nil, readErr
 		}
 		result := make([]float64, len(values))
-		for i, item := range values {
-			result[i] = item
-		}
+		copy(result, values)
 		return result, dtype.Float64, metadata.Shape().Dims(), nil
 	default:
 		return nil, dtype.Invalid, nil, fmt.Errorf("%w: autograd supports float32 and float64, got %s", errs.ErrUnsupportedDType, metadata.DType())
@@ -328,18 +326,6 @@ func eqNumberTensors(left, right *tensor.Tensor) (*tensor.Tensor, error) {
 		}
 		return 0, nil
 	})
-}
-
-func isScalarShape(dims []int64) bool {
-	return len(dims) == 0
-}
-
-func tensorShapeDims(t *tensor.Tensor) ([]int64, error) {
-	meta, err := t.Metadata()
-	if err != nil {
-		return nil, err
-	}
-	return meta.Shape().Dims(), nil
 }
 
 func meanNumberTensor(input *tensor.Tensor) (*tensor.Tensor, error) {

@@ -335,7 +335,7 @@ func (h *workerHandler) withPropagation(next http.HandlerFunc) http.HandlerFunc 
 		ctx, span = h.cfg.Tracer.Start(ctx, observability.StageWorkerRPC)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
-			spanErr, category := workerStatusSpan(rec.status)
+			category, spanErr := workerStatusSpan(rec.status)
 			span.EndWithCategory(spanErr, category)
 		}()
 		next(rec, r.WithContext(ctx))
@@ -344,9 +344,9 @@ func (h *workerHandler) withPropagation(next http.HandlerFunc) http.HandlerFunc 
 
 // workerStatusSpan memetakan status HTTP worker ke error dan kategori
 // span. Error ini tidak pernah ditulis ke respons klien.
-func workerStatusSpan(status int) (error, observability.ErrorCategory) {
+func workerStatusSpan(status int) (observability.ErrorCategory, error) {
 	if status < 400 {
-		return nil, observability.ErrorCategoryNone
+		return observability.ErrorCategoryNone, nil
 	}
 	category := observability.ErrorCategoryInvalidArgument
 	switch {
@@ -359,7 +359,7 @@ func workerStatusSpan(status int) (error, observability.ErrorCategory) {
 	case status >= 500:
 		category = observability.ErrorCategoryUnavailable
 	}
-	return fmt.Errorf("%w: worker handler status %d", ErrWorkerUnavailable, status), category
+	return category, fmt.Errorf("%w: worker handler status %d", ErrWorkerUnavailable, status)
 }
 
 // statusRecorder menangkap status HTTP pertama untuk klasifikasi span.

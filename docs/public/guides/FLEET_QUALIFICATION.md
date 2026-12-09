@@ -8,7 +8,8 @@ This guide states exactly what fleet lifecycle behavior has been verified, at wh
 | --- | --- | --- |
 | In-process contracts | Service-level tests in one Go test process | Enrollment, deployment, rollout, drain, recovery, and control-plane suites in `src/fleet` |
 | Multi-process loopback | Separate operating-system processes on one host over loopback HTTP | `TestQualificationSeparateProcessFlow` (child control-plane server, enroll → deploy → report → rollback → drain → retire across the process boundary) |
-| Separate-host | Controller and worker processes on different machines | Harness ready (`TestQualificationTwoHostOptIn`, opt-in by environment) plus the runbook below. **Not yet run; multi-host support is not claimed.** |
+| Cross-OS environments | Controller process and operator/worker clients in different OS environments (Windows host ↔ WSL2 guest) over the mirrored loopback network | Full lifecycle driven by `fleetctl` from Windows against a controller binary running in the guest: enroll, deploy, report-ready, second deploy, rollback, drain, release, retire — plus controller kill (client sees connection failure) and restarted-controller recovery. A WSL2 guest is a separate OS/kernel environment on the same physical machine, so this is stronger than single-OS loopback but is **not** separate-machine evidence. |
+| Separate-host | Controller and worker processes on different machines | Harness ready (`TestQualificationTwoHostOptIn`, opt-in by environment) plus the runbook below. **Not yet run on separate physical machines; multi-host support is not claimed.** |
 | Native platform runs | Test binaries executed on the target OS/architecture | Windows AMD64 locally; Linux AMD64 and Linux ARM64 via the CI native matrix and `CGO_ENABLED=0` cross-builds of `src/fleet` and `cmd/fleetctl` |
 
 ## Topology matrix
@@ -17,7 +18,8 @@ This guide states exactly what fleet lifecycle behavior has been verified, at wh
 | --- | --- | --- |
 | Local standalone | No controller; services called in-process; inference serving unchanged | Verified (in-process suites; serving never required a fleet controller) |
 | Single-host multi-process | Controller and workers are separate processes on one host | Verified over loopback HTTP (separate-process flow test) |
-| Multi-host | Controller and workers on separate machines | **Unverified.** Opt-in harness and runbook exist; no separate-machine evidence recorded yet |
+| Cross-OS environments | Controller in one OS environment, operator/worker clients in another (Windows host ↔ WSL2 guest, mirrored loopback) | Verified (full lifecycle + node-loss + restarted-controller recovery) for this environment pair only |
+| Multi-host | Controller and workers on separate machines | **Unverified.** Opt-in harness and runbook exist; no separate-machine evidence recorded yet. The cross-OS row above must not be read as multi-host evidence. |
 | External scheduler adapter | Container orchestrator or similar driving the same service interfaces | Interface-level only (adapter wiring is application work; no orchestrator is a core dependency) |
 
 ## Failure matrix

@@ -162,10 +162,10 @@ func decodeHuggingFaceObject(data []byte, limits HuggingFaceLimits, allowed map[
 			return fmt.Errorf("%w: malformed Hugging Face field %q", errs.ErrInvalidSerialization, key)
 		}
 		if err := validateHuggingFaceJSONValue(raw, limits, 1); err != nil {
-			return fmt.Errorf("Hugging Face field %q: %w", key, err)
+			return fmt.Errorf("hugging face field %q: %w", key, err)
 		}
 		if err := assign(key, raw); err != nil {
-			return fmt.Errorf("Hugging Face field %q: %w", key, err)
+			return fmt.Errorf("hugging face field %q: %w", key, err)
 		}
 	}
 	closing, err := decoder.Token()

@@ -131,8 +131,6 @@ func (d *Definition) Clone() *Definition {
 	return out
 }
 
-func (n Node) cloneDependsOn() []string { return n.DependsOn }
-
 // Budget adalah batas sumber daya satu run. Nilai nol berarti tanpa batas
 // pada dimensi tersebut, kecuali MaxConcurrent yang nol berarti sekuensial
 // deterministik (1). Budget yang terlampaui menghentikan run dengan error

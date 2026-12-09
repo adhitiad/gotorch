@@ -1,0 +1,113 @@
+{
+  "architecture": {
+    "name": "llama",
+    "variant": "fixture"
+  },
+  "artifacts": [
+    {
+      "digest": "sha256:c5995270e5e9b945b9ff636eb7cf59853f5568efe1ddd33b7e44581259ef4834",
+      "format": "json",
+      "name": "tokenizer",
+      "path": "tokenizer.json",
+      "role": "tokenizer",
+      "size_bytes": 243
+    },
+    {
+      "digest": "sha256:faa53e1df4038c66bcca7fd2dd54b0d44fe216ee34f6263299e97a7cd245e98f",
+      "format": "safetensors",
+      "name": "weights",
+      "path": "weights.safetensors",
+      "role": "weights",
+      "size_bytes": 252
+    }
+  ],
+  "context": {
+    "max_context_tokens": 128
+  },
+  "conversion": {
+    "dropped_fields": [
+      "optimizer_state"
+    ],
+    "source_format": "torch-state-dict",
+    "target_format": "safetensors",
+    "tool": "export_artifact.py",
+    "warnings": [
+      "fixture weights are synthetic constants, not a trained model"
+    ]
+  },
+  "dtypes": [
+    "float32"
+  ],
+  "license": "MIT",
+  "model": {
+    "family": "llama",
+    "name": "polyglot-fixture"
+  },
+  "operator_requirements": [
+    {
+      "name": "Gather",
+      "opset": 13
+    },
+    {
+      "name": "MatMul",
+      "opset": 13
+    }
+  ],
+  "provenance": {
+    "builder": "tools/polyglot-python-export export_artifact.py",
+    "created_at": "2026-12-09",
+    "source_digest": "sha256:faa53e1df4038c66bcca7fd2dd54b0d44fe216ee34f6263299e97a7cd245e98f"
+  },
+  "revision": "py-fixture-1",
+  "runtime_requirements": {
+    "min_runtime_version": "1.0.0",
+    "required_features": [
+      "cpu"
+    ],
+    "required_ops": [
+      "Gather",
+      "MatMul"
+    ]
+  },
+  "schema_version": 2,
+  "source": {
+    "commit": "polyglot-t24.4",
+    "publisher": "gotorch-fixture"
+  },
+  "status": "experimental",
+  "tensor_schemas": [
+    {
+      "dtype": "F32",
+      "layout": "contiguous",
+      "name": "model.embed_tokens.weight",
+      "shape": [
+        4,
+        3
+      ]
+    },
+    {
+      "dtype": "F32",
+      "layout": "contiguous",
+      "name": "model.norm.weight",
+      "shape": [
+        3
+      ]
+    }
+  ],
+  "tokenizer": {
+    "config": "tokenizer.json",
+    "digest": "sha256:c5995270e5e9b945b9ff636eb7cf59853f5568efe1ddd33b7e44581259ef4834",
+    "files": [
+      "tokenizer.json"
+    ],
+    "required": true,
+    "special_tokens": {
+      "<bos>": 0,
+      "<eos>": 1,
+      "<unk>": 2
+    },
+    "type": "wordlevel-fixture",
+    "vocabulary_digest": "sha256:85afe1512b8d6f4798eae5e239a40cecede0eb31ef40b868c739cff577c63d4e",
+    "vocabulary_size": 8
+  }
+}

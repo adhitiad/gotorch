@@ -38,10 +38,6 @@ func newManifestReader(data []byte, limits ManifestLimits) (*manifestReader, err
 	return &manifestReader{dec: dec, limits: limits}, nil
 }
 
-func (r *manifestReader) errorf(err error, format string, args ...any) error {
-	return fmt.Errorf("manifest %s: %w", fmt.Sprintf(format, args...), err)
-}
-
 func (r *manifestReader) token(what string) (json.Token, error) {
 	token, err := r.dec.Token()
 	if err != nil {

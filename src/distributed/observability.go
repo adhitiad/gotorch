@@ -125,28 +125,6 @@ func (m *Metrics) incHeartbeat(ok bool) {
 	}
 }
 
-func (m *Metrics) incSent(ok bool) {
-	if m == nil {
-		return
-	}
-	if ok {
-		m.messagesSent.Add(1)
-		return
-	}
-	m.sendFailures.Add(1)
-}
-
-func (m *Metrics) incReceived(ok bool) {
-	if m == nil {
-		return
-	}
-	if ok {
-		m.messagesReceived.Add(1)
-		return
-	}
-	m.receiveFailures.Add(1)
-}
-
 // HealthStatus merangkum status kesehatan worker/cluster.
 type HealthStatus string
 

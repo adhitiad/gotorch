@@ -3,7 +3,6 @@ package nn
 import (
 	"errors"
 	"fmt"
-	"path"
 	"sort"
 	"sync"
 
@@ -276,9 +275,4 @@ func joinName(prefix, name string) string {
 		return name
 	}
 	return prefix + "." + name
-}
-
-func matchName(name, pattern string) bool {
-	matched, err := path.Match(pattern, name)
-	return err == nil && matched
 }

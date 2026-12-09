@@ -109,10 +109,6 @@ type tensorData struct {
 	dims   []int64
 }
 
-func tensorResults(values ...tensorData) ([]*tensor.Tensor, error) {
-	return tensorResultsCtx(nil, values...)
-}
-
 // tensorResultsCtx sama seperti tensorResults tetapi alokasi tensor
 // hasil memakai allocator dari ctx bila ada (budget aktivasi backward).
 func tensorResultsCtx(ctx context.Context, values ...tensorData) ([]*tensor.Tensor, error) {

@@ -93,19 +93,6 @@ func coordInBounds(coord int64, dim int64) bool {
 	return dim > 0 && coord >= 0 && coord < dim
 }
 
-// alignShapeTo aligns a shape to a target rank by prepending 1s.
-func alignShapeTo(shape []int64, rank int) []int64 {
-	if len(shape) >= rank {
-		return shape
-	}
-	out := make([]int64, rank)
-	copy(out[rank-len(shape):], shape)
-	for i := 0; i < rank-len(shape); i++ {
-		out[i] = 1
-	}
-	return out
-}
-
 // inputIndexForCoords maps output coordinates to a flat index in the input
 // shape. Broadcast dimensions (input dim 1 or missing) map to index 0.
 // Returns -1 if any non-broadcast coordinate is out of bounds.

@@ -253,7 +253,6 @@ func (g *GGUFGenerator) GenerateBatch(ctx context.Context, prompts []string) ([]
 		return nil, fmt.Errorf("%w: batch must not be empty", errs.ErrInvalidArgument)
 	}
 	promptIDs := make([][]int64, 0, len(prompts))
-	lengths := make([]int64, 0, len(prompts))
 	for _, prompt := range prompts {
 		enc, err := g.tokenizer.Encode(ctx, prompt)
 		if err != nil {
@@ -261,7 +260,6 @@ func (g *GGUFGenerator) GenerateBatch(ctx context.Context, prompts []string) ([]
 		}
 		ids := enc.IDs()
 		promptIDs = append(promptIDs, ids)
-		lengths = append(lengths, int64(len(ids)))
 	}
 	return g.GenerateBatchIDs(ctx, promptIDs)
 }

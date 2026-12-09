@@ -220,17 +220,6 @@ func symmetrize(a []float64, n int) []float64 {
 	return out
 }
 
-// skewPart mengembalikan (A - A^T)/2.
-func skewPart(a []float64, n int) []float64 {
-	out := make([]float64, n*n)
-	for i := 0; i < n; i++ {
-		for j := 0; j < n; j++ {
-			out[i*n+j] = 0.5 * (a[i*n+j] - a[j*n+i])
-		}
-	}
-	return out
-}
-
 // sameDims melaporkan apakah dua shape identik.
 func sameDims(a, b []int64) bool {
 	if len(a) != len(b) {
