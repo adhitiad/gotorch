@@ -1,0 +1,4 @@
+# Trusted release-tag signers for adhitiad/gotorch (SSH signing).
+# Format per line: principal keytype base64 comment
+# Policy: docs/release/TAG_SIGNING.md. Private keys are never stored in this repository.
+68454354+adhitiad@users.noreply.github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9r8u82Ivh/uUOKs08jbfFRTGFecF64UNMBaaBgi7+Q gotorch-tag-signing

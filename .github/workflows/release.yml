@@ -96,9 +96,20 @@ jobs:
       - name: Test GPU adapter contract (no hardware required)
         run: go test -tags gotorch_gpu ./src/gpu -count=1
 
+  tag-signature:
+    name: Tag signature
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Verify signed annotated tag against trusted signers
+        shell: pwsh
+        run: .github/scripts/verify-tag-signature.ps1 -Tag "${{ github.ref_name }}"
+
   release-gate:
     name: Release gate
-    needs: [verify, docs, simd, accel-contract]
+    needs: [verify, docs, simd, accel-contract, tag-signature]
     runs-on: ubuntu-latest
     steps:
       - name: Semua required checks lulus
