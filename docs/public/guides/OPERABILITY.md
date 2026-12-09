@@ -338,10 +338,9 @@ Retention is bounded at the point of collection and owned downstream:
 | Profiles | Captured on demand only, `no-store` at the HTTP endpoint | Store captures with the incident record under the same access control as diagnostics, and delete when the incident closes |
 
 The measured instrumentation overhead that motivates the async defaults
-is recorded in the internal T21.7 verification audit
-(`docs/internal/audit/TASK_21_VERIFICATION_T21.7.md`): synchronous JSON
-logging costs microseconds per record, while async enqueue and span
-creation are sub-microsecond on the reference host used there.
+was verified during development: synchronous JSON logging costs
+microseconds per record, while async enqueue and span creation are
+sub-microsecond on the reference host used for that measurement.
 
 ## Diagnostics surfaces
 

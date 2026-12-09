@@ -107,7 +107,7 @@ func main {
 | RAG ingest/retrieve/grounded/citation/tenant filter | Verified (local, deterministic) | `TestT18RagIngestRetrieveGrounded`, `TestT18RagTenantFilters`, `TestT18RagStaleRevision` | Deterministic test embedder; not production embedding quality claim. |
 | RAG recall@k/precision@k/ranking | Verified (pinned corpus) | `TestT18RAGRecallPrecision` | Small pinned corpus; not production RAG benchmark. |
 
-注：仅按能力标注状态；接口/mock 不构成提升依据。参见 `docs/internal/planning/TASK_18_READINESS_REPORT.md`。
+注：仅按能力标注状态；接口/mock 不构成提升依据。
 
 ## 参见
 

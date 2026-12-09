@@ -107,7 +107,7 @@ func main {
 | RAG ingest/retrieve/grounded/citation/tenant filter | Verified (local, deterministic) | `TestT18RagIngestRetrieveGrounded`, `TestT18RagTenantFilters`, `TestT18RagStaleRevision` | Deterministic test embedder; not production embedding quality claim. |
 | RAG recall@k/precision@k/ranking | Verified (pinned corpus) | `TestT18RAGRecallPrecision` | Small pinned corpus; not production RAG benchmark. |
 
-注: ステータスは能力単位。interface/mock だけで昇格しません。`docs/internal/planning/TASK_18_READINESS_REPORT.md` を参照。
+注: ステータスは能力単位。interface/mock だけで昇格しません。
 
 ## 関連項目
 

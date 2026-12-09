@@ -107,7 +107,7 @@ These APIs are experimental: bundle loading is limited to the declared decoder-o
 | RAG ingest/retrieve/grounded/citation/tenant filter | Verified (local, deterministic) | `TestT18RagIngestRetrieveGrounded`, `TestT18RagTenantFilters`, `TestT18RagStaleRevision` | Deterministic test embedder; not production embedding quality claim. |
 | RAG recall@k/precision@k/ranking | Verified (pinned corpus) | `TestT18RAGRecallPrecision` | Small pinned corpus; not production RAG benchmark. |
 
-Notes: status per capability only; no feature is promoted by interface/mock alone. See `docs/internal/planning/TASK_18_READINESS_REPORT.md` for passed/failed/skipped/unsupported.
+Notes: status per capability only; no feature is promoted by interface/mock alone.
 
 ## See also
 

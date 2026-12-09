@@ -3,7 +3,7 @@
 Dokumen ini merangkum status nyata scheduler/admission T20 per 2026-12-08.
 
 ## Status
-- T20.0 baseline parsial: inventaris + baseline awal tercatat (`docs/internal/audit/TASK_20_BASELINE_T20.0.md`).
+- T20.0 baseline parsial: inventaris + baseline awal tercatat.
 - T20.1/T20.2 selesai di level scheduler: `RequestMeta`/`AdmissionConfig`/`CompatibilityKey`.
 - T20.3 dasar selesai: fair queue priority+aging+deadline, per-class active limit, stress test anti-starvation.
 - T20.4 parsial: `PrefillChunkSize` (KV-cache-aware path), fallback batch sequential; continuous batching kernel GGUF belum.
