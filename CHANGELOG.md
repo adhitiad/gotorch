@@ -6,6 +6,10 @@ All notable changes will be documented here.
 
 Work on `main` that is not yet part of an immutable release tag. On the next release-prep commit, the relevant content moves into a dated `[X.Y.Z]` section below (see `.github/scripts/generate-changelog.ps1` and `docs/release/VERSIONING.md`).
 
+### Fixed
+
+- ONNX executor ownership/lifecycle (T25.5): each `Run` now uses a fresh per-run value store and closes its retained input/initializer handles and intermediates before returning (previously leaked on every run), returned outputs are caller-owned retained handles instead of executor-internal ones, `Close` is terminal and idempotent with `Run` after `Close` failing as `ErrInvalidState`, and concurrent `Run` calls remain safe via serialized single-flight execution. See `docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md`.
+
 ## [0.2.7-rc.1] - 2026-12-09
 
 > Release candidate (T25.4.7): a prerelease published solely to prove the hardened release pipeline end-to-end — signed tag, release validation gate, native/SIMD testing, checksummed and attested artifacts, automated GitHub Release, and Go module proxy publication. It is **not** a stable release and must not be pinned as one. The stable line remains `v0.2.6` (pin it explicitly; `@latest` still resolves to the retracted `v1.0.0`).
