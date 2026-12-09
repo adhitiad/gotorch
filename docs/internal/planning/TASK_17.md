@@ -1,6 +1,6 @@
 # TASK 17 — Distributed Inference Gateway & Serving Control Plane
 
-> **Status:** Planned
+> **Status:** In progress — T17.0–T17.6 are implemented; T17.7 separate-physical-host qualification remains open. Loopback and WSL2 evidence do not qualify a two-host deployment.
 > **Target branch:** main
 > **Target implementation phase:** P21
 > **Dependencies:** TASK_9 serving lifecycle; TASK_10 CLI/registry; TASK_13 security/operations; TASK_14 model runtime; TASK_15 memory/residency; TASK_16 workflow/RAG; existing distributed identity, transport and worker contracts.

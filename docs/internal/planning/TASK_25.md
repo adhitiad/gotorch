@@ -1,0 +1,126 @@
+# TASK 25 — Release Stabilization & Repository Consistency
+
+> **Status:** In progress. T25.0–T25.2 are verified; T25.3.0–T25.3.4 are reconciled; repository About metadata and final documentation/CI recording remain open.
+> **Target branch:** main
+> **Module baseline:** v0.2.5 (the retracted v1.0.0 tag is not the current module version).
+> **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
+
+## 1. Objective
+
+Bring the repository to a coherent, verifiable release-stabilization state. This task reconciles source and test evidence with P0–P28, detailed TASK_14–TASK_24 workstreams, public support documentation, repository instructions, README metadata, SemVer/release processes, and CI.
+
+T25 is a release and repository-consistency workstream, not a new implementation phase and not a claim that every subsystem is production-ready. The P18–P28 crosswalk is maintained in [TASK.md](TASK.md); the detailed implementation and qualification checklists remain in TASK_14–TASK_24.
+
+## 2. Checklist rules
+
+- `[x]` means the item has source/documentation evidence and the relevant verification passed at the stated scope.
+- `[ ]` means implementation, evidence, review, or verification is still open. A skipped CI job is not a pass.
+- Local, loopback, process, WSL2, synthetic-fixture, and smoke-benchmark evidence must not be promoted into physical multi-host, real-checkpoint, or cross-platform qualification claims.
+- A documentation-only correction does not make an implementation capability complete.
+- The README files must link to this task rather than maintaining a competing T25 checklist.
+
+## 3. Canonical P18–P28 workstream crosswalk
+
+| Phase | Detailed workstream | Phase checks | Open boundary |
+|---|---|---:|---|
+| P18 | [TASK_14](TASK_14.md) | 9/9 | GGUF/ONNX are bounded subsets; complete GPTQ/AWQ/EXL2 checkpoint execution is not implemented. |
+| P19 | [TASK_15](TASK_15.md) | 8/8 | Mapped storage and budgets have explicit limits; temporary autograd allocations are not all budgeted. |
+| P20 | [TASK_16](TASK_16.md) | 8/8 | Workflow/RAG is bounded; no built-in general-purpose embedding model is implied. |
+| P21 | [TASK_17](TASK_17.md) | 7/8 | Separate-physical-host gateway qualification remains open. |
+| P22 | [TASK_18](TASK_18.md) | 5/8 | Separate-host integration, real quantized GGUF quality, and final owner sign-off remain open. |
+| P23 | [TASK_19](TASK_19.md) | 8/8 | Local filesystem provider is implemented; no hosted registry service is claimed. |
+| P24 | [TASK_20](TASK_20.md) | 7/8 | Comparable benchmark evidence across all supported platforms remains open. |
+| P25 | [TASK_21](TASK_21.md) | 8/8 | Observability and SLO examples are implemented for the declared scope. |
+| P26 | [TASK_22](TASK_22.md) | 8/8 | Governance components are implemented; applications still own external persistence/secret-provider integration. |
+| P27 | [TASK_23](TASK_23.md) | 7/8 | Separate-physical-host fleet lifecycle qualification remains open. |
+| P28 | [TASK_24](TASK_24.md) | 8/8 | Python fixture/export tooling and optional Rust rank-2 matmul worker; Rust evidence is Windows AMD64 only. |
+
+Phase-level total: **83/89 checked**, with six open gates: P21-008, P22-005, P22-006, P22-008, P24-008, and P27-008. Workstream files contain the source-level acceptance evidence and must remain consistent with these phase statuses.
+
+## 4. Release-stabilization checklist
+
+### T25.0 — Dispatch test semantics and regression coverage
+
+- [x] Dispatch tests assert stable semantic results rather than backend-specific ordering where ordering is not contractual.
+- [x] Regression tests pass on Linux AMD64 and Linux ARM64 for the repaired semantics.
+- [x] The relevant package tests are included in ordinary Go CI.
+
+### T25.1 — Python fixture, manifest, digest, and runtime compatibility
+
+- [x] The tokenizer fixture has canonical LF bytes (226 bytes) and its SHA-256 matches the manifest and tokenizer metadata.
+- [x] `.gitattributes` and explicit LF export behavior preserve byte-identical fixture output across Windows and Linux.
+- [x] A CRLF regression test verifies the exporter does not introduce platform-dependent fixture bytes.
+
+### T25.2 — Windows formatting and native release verification
+
+- [x] Replace the prior all-files `gofmt` invocation that exceeded the Windows command-line argument limit with the bounded formatter.
+- [x] The shared release-verification script is invoked by native CI on Windows AMD64, Linux AMD64, and Linux ARM64.
+- [x] Native CI run [#322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) passed all native test, SIMD, accelerator-contract, and OpenBLAS jobs on commit `444e542`; the API compatibility gate was skipped because this was a push event.
+
+### T25.3 — Documentation, audit evidence, and roadmap synchronization
+
+**Parent remains open until every child item is complete and GitHub repository metadata is reconciled.**
+
+- [x] **T25.3.0 — GitDiagram architecture review.** Embed the GitDiagram preview in the public Architecture Guide and state that it is sampled/inferred, not a source of truth. At review it showed 26 components and 24 connections; source evidence existed for 14 connections.
+- [x] **T25.3.1 — Registry audit evidence.** Add [T19.0 audit](../audit/TASK_19_AUDIT_T19.0.md) based on source, tests, manifest/provider, integrity verification, resolver, and lifecycle implementation. Explicitly state that the local filesystem provider is not a hosted registry.
+- [x] **T25.3.2 — Polyglot audit evidence.** Add the consolidated [T24.0–T24.7 audit](../audit/TASK_24_AUDIT_T24.0_T24.7.md), with source/test evidence, pins, bounded operation scope, platform and security limits.
+- [x] **T25.3.3 — Architecture documentation correction.** Separate implemented subsets, experimental/narrow integrations, and unqualified capabilities. Do not describe GGUF, ONNX, RAG, gateway, fleet, or distributed contracts as wholly planned.
+- [x] **T25.3.4 — Canonical roadmap synchronization.** Create this TASK_25 plan, remove duplicate T25 checklists from README files, add the P18–P28 ↔ TASK_14–TASK_24 crosswalk, correct stale task status headers, reconcile P24-008 with TASK_20 T20.7, and fix Python/Rust capability evidence mismatches.
+- [ ] **T25.3.5 — Repository metadata synchronization.** Source-controlled TASK.md, AGENTS.md, README.md, README.id.md, and public architecture/interoperability guides are synchronized. The GitHub repository About description still advertises a retracted v1.0.0 release and must be replaced and read back. Proposed description:
+
+  > Go-native deep learning and numerical computing framework with a Pure Go CPU reference path, optional SIMD/OpenBLAS acceleration, bounded GGUF/ONNX support, and experimental runtime, gateway, registry, fleet, and polyglot integrations.
+
+  This metadata field is outside the available repository-file write interface used for this change; do not mark this item complete until the owner updates it in GitHub Settings and the saved description is verified.
+- [ ] **T25.3.6 — Documentation verification.** Run the repository documentation validator (relative links, API-doc coverage and YAML validation), audit/checklist consistency checks, and a full Go CI run against the synchronized commit. Record exact workflow run IDs, conclusions, and any skipped gates below; a run on a prior SHA does not verify a later change.
+
+### T25.4 — SemVer, tag integrity, and release pipeline
+
+- [ ] Verify all existing tags against the current module version and release policy; explicitly account for the retracted v1.0.0 tag.
+- [ ] Ensure release notes, checksums, provenance, and tag-to-commit identity agree.
+- [ ] Run the complete tag-triggered release workflow on the declared native platform matrix before declaring a release ready.
+
+### T25.5 — ONNX executor ownership and repeated-run lifecycle
+
+- [ ] Test executor output ownership, aliasing, mutation, and caller-close semantics.
+- [ ] Add repeated `Run` and `Close` lifecycle tests, including failure and cancellation paths.
+- [ ] Document any unsupported ownership or re-entrancy behavior.
+
+### T25.6 — Batched ONNX MatMul backend compatibility and fallback
+
+- [ ] Define backend capability matching for the batched MatMul shapes/layouts used by ONNX.
+- [ ] Verify behavior when SIMD/OpenBLAS support rank-2 inputs but the executor receives a batched rank-3 tensor.
+- [ ] Provide an explicit reference fallback or a deterministic unsupported-operation error; never silently dispatch an incompatible backend.
+
+### T25.7 — Native Rust worker verification and float64 conformance
+
+- [ ] Build and execute the optional Rust worker natively on each platform that will be advertised.
+- [ ] Record float32 benchmark results separately from float64 differential/parity results.
+- [ ] Validate protocol, TLS-terminating proxy deployment assumptions, worker failure handling, and Pure Go fallback.
+- [ ] Do not infer Linux/ARM64 support from a Windows AMD64 build or Go-core CI.
+
+### T25.8 — Final cross-platform release-readiness review
+
+- [ ] Reconcile all task checklists, audit evidence, public compatibility matrices, README metadata, module version, tags, and GitHub repository description.
+- [ ] Verify native Windows AMD64, Linux AMD64, and Linux ARM64 CI plus required SIMD, accelerator-contract, optional BLAS, docs, and release-gate jobs.
+- [ ] Record any skipped PR-only or hardware/host-dependent checks as open rather than passing.
+- [ ] Obtain maintainer sign-off and publish the release only after the applicable exit gates pass.
+
+## 5. Capability boundaries relevant to release readiness
+
+- **Go version/module:** module version is `v0.2.5`; the retracted `v1.0.0` tag is not the current usable module baseline.
+- **CPU:** Pure Go is the required reference path. SIMD is experimental and limited to contiguous float32/float64 add/subtract/multiply. OpenBLAS is optional and limited to documented CBLAS/LAPACK operations.
+- **Accelerators:** GPU is a host-memory reference path; TPU/NPU packages are adapter/placement contracts. No physical GPU, TPU, or NPU kernel execution is claimed.
+- **Model formats:** GGUF and ONNX have bounded, explicit subsets. GPTQ/AWQ/EXL2 dequantization components exist, but full quantized checkpoint assembly/forward execution is not claimed. No general PyTorch API or Python pickle compatibility is provided.
+- **RAG/workflow:** workflow and retrieval foundations exist; embedding execution depends on a configured implementation. In-process tools are not security sandboxes.
+- **Gateway/fleet/distributed:** local and process-level evidence exists, but separate-physical-host gateway/fleet qualification and production multi-node distributed training are not established.
+- **Polyglot:** Python tooling exports a synthetic fixture, not a pretrained model or an integrated Python training runtime. The Rust worker is optional rank-2 float32/float64 matmul; performance measurement is float32 on Windows AMD64 and float64 is differential-verified only.
+
+## 6. Verification record
+
+- **Pre-synchronization Go CI:** [run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577), commit `444e542`, completed successfully. Native Windows AMD64, Linux AMD64, Linux ARM64, SIMD, accelerator contract, and OpenBLAS jobs passed. API compatibility gate was skipped on push.
+- **Pre-synchronization Documentation Validation:** [run #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513), commit `444e542`, passed. This is baseline evidence only; T25.3.6 remains open until the synchronized commit is validated.
+- **Synchronized commit verification:** pending T25.3.6.
+
+## 7. Contributor handoff
+
+Start with [AGENTS.md](../../../AGENTS.md), then [TASK.md](TASK.md), this release checklist, and the relevant detailed workstream. Keep the README files as summaries; update this file whenever T25 status changes.

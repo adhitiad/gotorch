@@ -50,16 +50,11 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ## Status sistem terkini dan keterbatasan yang diketahui
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline repository sebelum pembaruan dokumentasi ini: `main` pada commit `5b45e59`. [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) dan [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204) selesai dengan sukses; job native Windows AMD64, Linux AMD64, dan Linux ARM64 lulus. API compatibility gate dilewati pada kedua run. Documentation validation #206 menemukan file audit T19.0 yang hilang dan diperbaiki dalam pembaruan ini.
+> **Pemeriksaan terakhir:** 9 Desember 2026. Versi modul saat ini `v0.2.5`. Sebelum sinkronisasi roadmap ini, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) dan [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) lulus pada commit `444e542`. API compatibility gate dilewati pada push; verifikasi ulang commit sinkronisasi dicatat di [TASK_25.md](docs/internal/planning/TASK_25.md).
 
 ### Status verifikasi
 
-- [x] **T25.0 — Dispatch:** regression test lulus di Linux AMD64 dan Linux ARM64.
-- [x] **T25.1 — Python fixture:** tokenizer memakai newline LF canonical, berukuran 226 byte, dan SHA-256 sama dengan manifest serta metadata tokenizer. `.gitattributes`, exporter LF eksplisit, dan regression test CRLF menjaga byte artefak konsisten di Windows dan Linux.
-- [x] **T25.2 — Windows formatting dan release verification:** formatter berbasis batch menggantikan pemanggilan `gofmt` seluruh file sekaligus yang sebelumnya gagal dengan `Argument list too long`. Native CI menjalankan skrip release-verification bersama pada Windows AMD64, Linux AMD64, dan Linux ARM64. Go CI run #319 dan #320 lulus pada matriks native setelah test admission dibuat deterministik.
-- [ ] **T25.3 — Dokumentasi, bukti audit, dan sinkronisasi roadmap:** bukti audit registry yang hilang dan audit polyglot konsolidasi sedang ditambahkan; batas dukungan arsitektur dan referensi roadmap usang sedang diperbaiki. Tugas induk tetap terbuka sampai validator dokumentasi dan sinkronisasi roadmap yang tersisa lulus.
-- [x] **Verifikasi ulang CI:** run #319 dan #320 telah selesai dan berhasil. API compatibility gate dilewati; seluruh job native platform, SIMD, accelerator contract, dan OpenBLAS berhasil.
-- [ ] CI yang lulus tidak otomatis menjadikan semua backend eksperimental atau format model siap produksi. Periksa batas kemampuan dan matriks kompatibilitas publik sebelum deployment.
+Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2 telah diverifikasi; T25.3 masih terbuka untuk sinkronisasi metadata About repository dan verifikasi dokumentasi pada commit tersinkronisasi. T25.4–T25.8 tetap terbuka. README ini tidak menyimpan salinan checklist agar status tidak bercabang.
 
 ### Keterbatasan kemampuan sistem
 
@@ -87,19 +82,10 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 - [ ] Mapped storage dan materialization cache sudah memiliki dukungan lifecycle/budget, tetapi eviction belum terhubung langsung ke lifecycle generation KV-cache. Sebagian alokasi sementara aritmetika autograd dan akumulasi gradien belum dihitung dalam activation budget.
 - [ ] Ownership output ONNX executor serta lifecycle repeated `Run`/`Close` masih membutuhkan regression qualification (**T25.5**). Batched ONNX MatMul saat ini bergantung pada reference backend; jalur SIMD/OpenBLAS hanya rank-2 dan executor tidak melakukan fallback otomatis (**T25.6**).
 
-### Checklist stabilisasi rilis (TASK_25)
+### Rencana stabilisasi rilis
 
-- [x] **T25.0** — Semantik dispatch test dan regression coverage.
-- [x] **T25.1** — Python fixture, manifest, digest, dan runtime compatibility.
-- [x] **T25.2** — Windows `gofmt` dan native release verification.
-- [ ] **T25.3** — Tautan dokumentasi, bukti audit, dan sinkronisasi roadmap.
-- [ ] **T25.4** — SemVer, integritas tag, dan release pipeline.
-- [ ] **T25.5** — Ownership ONNX executor dan lifecycle repeated-run.
-- [ ] **T25.6** — Kompatibilitas backend dan fallback batched MatMul.
-- [ ] **T25.7** — Verifikasi native Rust worker dan conformance `float64`.
-- [ ] **T25.8** — Final review kesiapan rilis lintas-platform.
+See the canonical [TASK_25 release-stabilization checklist](docs/internal/planning/TASK_25.md). It records every release gate, evidence, and remaining limitation.
 
-Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286), dan [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204).
 ---
 
 ## Memulai (Quick start)

@@ -1,6 +1,6 @@
 # TASK 20 — Advanced Inference Scheduling & Optimization
 
-> **Status:** In progress (T20.0-T20.7 selesai lokal; sisa bukti platform matrix Linux AMD64/ARM64 + race CI)
+> **Status:** In progress — T20.0–T20.6 are implemented; T20.7 still requires comparable latency/throughput/memory benchmark evidence across Windows AMD64, Linux AMD64, and Linux ARM64. Existing Windows measurements and Linux smoke benchmarks are not a full cross-platform comparison.
 > **Target branch:** main
 > **Target implementation phase:** P24
 > **Dependencies:** TASK_9 inference lifecycle; TASK_12 benchmark methodology; TASK_14 model runtime; TASK_15 memory residency and KV-cache budgets; TASK_17 gateway admission and routing; TASK_18 qualification.

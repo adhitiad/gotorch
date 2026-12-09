@@ -1,6 +1,6 @@
 # TASK 14 — Go-Native Model Runtime & Quantized Artifact Loading
 
-> **Status:** In progress (T14.0–T14.8 complete in declared subsets)
+> **Status:** In progress — T14.0–T14.8 decoder/component work is implemented for declared subsets; complete GPTQ/AWQ/EXL2 checkpoint assembly, strict model loading, and forward execution remain unsupported.
 > **Target branch:** main
 > **Target implementation phase:** P18
 > **Dependencies:** TASK_4 tensor/numerical contracts; TASK_5 compiler and execution contracts; TASK_6 model architecture and Transformer workflows; TASK_8 tokenizer/data infrastructure; TASK_9 inference lifecycle; TASK_11 model-format compatibility; TASK_13 security and API governance.
@@ -138,9 +138,9 @@ A successful parser test is not a model-runtime acceptance test.
 
 **Evidence:** `src/inference/gguf_compat.go` + `src/inference/gguf_compat_test.go` (manifest build/validate/determinism/tamper, load+generate metrics), `src/interop/onnx_parity_test.go` (independent-reference QOp parity with pinned tolerances and METRIC error reporting), `src/interop/onnx_external_test.go` (`FuzzParseONNXExternalData`, checksum/limit/traversal fixtures), `cmd/gguf/main.go` (`manifest` subcommand; benchmark load-time/tokens-per-sec/heap/payload reporting) + `cmd/gguf/main_test.go`, `docs/public/guides/MODEL_INTEROP.md` (GGUF execution + manifest contract), `docs/public/guides/KNOWN_LIMITATIONS.md` (ONNX executor subset and GGUF limits).
 
-### T14.8 — GPTQ / AWQ / EXL2 Pure Go dequantization (planned, not yet supported)
+### T14.8 — Bounded GPTQ / AWQ / EXL2 Pure Go dequantization components
 
-These checkpoints store quantized tensors inside Safetensors containers, so the existing Safetensors reader can already parse their bytes as opaque tensors. That container readability is **not** execution support. Each scheme below is feasible in Pure Go (bounded parsing plus integer/float arithmetic, differentially tested against a Pure Go reference); none may be implemented by invoking Python, C/C++, or an external runtime. A scheme is claimed only after its own registry entry, reference decoder, tensor binding, and pinned parity fixtures exist.
+These checkpoints store quantized tensors inside Safetensors containers, so the existing reader can parse their bytes as opaque tensors. That container readability is **not** full model execution. Pure Go dequantization components now exist for the declared GPTQ, AWQ GEMM, and EXL2 subsets, with shape/packing validation and differential fixtures. The strict checkpoint loader still rejects these quantized keys until end-to-end checkpoint assembly, model binding, pinned real-checkpoint parity, and forward execution are implemented. None of this work invokes Python, C/C++, or an external inference runtime.
 
 - [x] GPTQ: define the supported subset (bit width, group size, symmetric/asymmetric, activation-order handling), implement the Pure Go packed-weight unpacking (`qweight`/`qzeros`/`scales`/`g_idx`) with shape/index validation, bind dequantized weights to `nn.Linear` parameters, and add byte-level golden fixtures plus dequantized-vs-packed differential tests.
       Evidence: `src/quantization/gptq.go` (`GPTQConfig` subset: bits 2/4/8, group sizes dividing the input features including 16/32/64/128, optional `desc_act` via `g_idx`, asymmetric stored-zero+1 convention and symmetric zero), `src/quantization/gptq_test.go` (hand-computed 2-bit, 4-bit golden, desc_act, symmetric, and rejection fixtures), `src/interop/gptq.go` (`DequantizeGPTQLinearWeight` per-linear binding by tensor name), `src/interop/gptq_test.go`.

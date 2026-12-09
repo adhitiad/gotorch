@@ -50,16 +50,11 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ## Current system status and known limitations
 
-> **Last reviewed:** 9 December 2026. Repository baseline before this documentation update: `main` at `5b45e59`. [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) and [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204) completed successfully; native Windows AMD64, Linux AMD64 and Linux ARM64 jobs passed. The API compatibility gate was skipped in both runs. Documentation validation run #206 exposed the missing T19.0 audit file addressed by this update.
+> **Last reviewed:** 9 December 2026. Current module version is `v0.2.5`. Before this roadmap synchronization, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) and [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) passed on commit `444e542`. The API compatibility gate was skipped on push; verification of the synchronized commit is recorded in [TASK_25.md](docs/internal/planning/TASK_25.md).
 
 ### Verification status
 
-- [x] **T25.0 — Dispatch:** regression tests pass on Linux AMD64 and Linux ARM64.
-- [x] **T25.1 — Python fixture:** tokenizer is canonical LF, 226 bytes, and its SHA-256 matches the manifest and tokenizer metadata. `.gitattributes`, explicit LF export, and a CRLF regression test keep the artifact byte-identical across Windows and Linux.
-- [x] **T25.2 — Windows formatting and release verification:** the bounded formatter replaces the previous all-files `gofmt` invocation that failed with `Argument list too long`. Native CI invokes the shared full release-verification script on Windows AMD64, Linux AMD64 and Linux ARM64. Go CI runs #319 and #320 passed their native test/release-verification matrices after the admission test was made deterministic.
-- [ ] **T25.3 — Documentation, audit evidence and roadmap synchronization:** the missing registry audit record and consolidated polyglot evidence are being added; architecture support boundaries and stale roadmap references are being corrected. The overall task remains open until the full documentation validator and remaining roadmap synchronization pass.
-- [x] **CI re-verification:** runs #319 and #320 are complete and successful. The API compatibility gate was skipped; all native platform, SIMD, accelerator-contract, and OpenBLAS jobs reported success.
-- [ ] A successful CI run does not make every experimental backend or model format production-ready. See the limits below and the public compatibility matrix before deployment.
+Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2 are verified; T25.3 remains open for repository About metadata synchronization and documentation verification on the reconciled commit. T25.4–T25.8 remain open. This README intentionally does not duplicate the checklist.
 
 ### Known capability limits
 
@@ -87,19 +82,10 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 - [ ] Mapped storage and materialization caches have explicit lifecycle/budget support, but eviction is not yet wired directly to KV-cache generation lifecycle. Some temporary autograd arithmetic and gradient-accumulation allocations are not included in the activation budget.
 - [ ] ONNX executor output ownership and repeated `Run`/`Close` lifecycle need dedicated regression qualification (**T25.5**). Batched ONNX MatMul currently depends on the reference backend; SIMD/OpenBLAS paths are rank-2 only and the executor does not silently fall back (**T25.6**).
 
-### Release-stabilization checklist (TASK_25)
+### Release-stabilization plan
 
-- [x] **T25.0** — Dispatch test semantics and regression coverage.
-- [x] **T25.1** — Python fixture, manifest, digest and runtime compatibility.
-- [x] **T25.2** — Windows `gofmt` and native release verification.
-- [ ] **T25.3** — Documentation links, audit evidence and roadmap synchronization.
-- [ ] **T25.4** — SemVer, tag integrity and release pipeline.
-- [ ] **T25.5** — ONNX executor ownership and repeated-run lifecycle.
-- [ ] **T25.6** — Batched MatMul backend compatibility and fallback.
-- [ ] **T25.7** — Native Rust worker verification and `float64` conformance.
-- [ ] **T25.8** — Final cross-platform release-readiness review.
+See the canonical [TASK_25 release-stabilization checklist](docs/internal/planning/TASK_25.md). It records every release gate, evidence, and remaining limitation.
 
-A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286), and [run #320](https://github.com/adhitiad/gotorch/actions/runs/48252706204).
 ---
 
 ## Quick start

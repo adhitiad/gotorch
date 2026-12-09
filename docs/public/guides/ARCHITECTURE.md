@@ -105,4 +105,6 @@ The current repository contains substantial implementations across the core fram
 - **Experimental or narrow integrations:** SIMD; OpenBLAS; selected GGUF/ONNX and quantization combinations; optional Rust process compute; adapter and accelerator reference paths.
 - **Not qualified or not implemented:** physical GPU/TPU/NPU kernel execution; broad PyTorch source/API compatibility; full GPTQ/AWQ/EXL2 checkpoint execution; general production embedding-model binding; separate-physical-host gateway/fleet behavior; and a production multi-node distributed training stack.
 
+**Release baseline (9 December 2026):** the current Go module version is `v0.2.5`; roadmap scope and experimental interfaces must not be interpreted as a `v1.0.0` public API or complete production qualification promise.
+
 Read the subsystem compatibility matrices, [known limitations](KNOWN_LIMITATIONS.md), [architecture review](ARCHITECTURE_REVIEW.md), and [public documentation index](../README.md) before relying on any particular capability.

@@ -1,6 +1,6 @@
 # TASK 15 — Off-Heap Memory, Mapped Storage & Model Residency
 
-> **Status:** Planned
+> **Status:** Complete — T15.0–T15.6 and the P19 phase checklist are implemented and verified within the documented memory/residency scope; residual accounting limits remain explicit in public guides.
 > **Target branch:** main
 > **Target implementation phase:** P19
 > **Dependencies:** TASK_4 tensor/memory semantics; TASK_9 inference lifecycle; TASK_14 model reader/runtime contracts; TASK_13 resource-safety and security policy.

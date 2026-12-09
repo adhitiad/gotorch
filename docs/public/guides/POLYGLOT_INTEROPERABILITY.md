@@ -177,7 +177,7 @@ or shared-memory semantics are assumed anywhere in this stack:
 
 `tools/rust-adapter-worker/` contains a process-isolated Rust worker
 (standard library only, no FFI) speaking protocol version 1 for exactly
-one bounded subset: float32 rank-2 matmul. On the recorded host
+one bounded operation family: contiguous rank-2 float32 and float64 matmul. The recorded end-to-end performance measurement is for float32; float64 has differential evidence only. On the recorded host
 (Windows AMD64, AMD Ryzen 5 5600G, Go 1.27.4, rustc 1.100.1) its
 end-to-end latency through loopback TCP — framing, chunked transfer,
 and digest verification included — was roughly 34–46 ms/op at n=512
