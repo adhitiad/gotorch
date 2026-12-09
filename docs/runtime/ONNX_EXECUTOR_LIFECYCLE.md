@@ -43,6 +43,7 @@ Kontrak yang dipilih (dari dua pilihan yang valid pada catatan tugas): **executo
 - Satu mutex internal menserialisasi seluruh `Run` dan `Close`. Ini bukan optimasi dan bukan omisi: toko nilai per-Run berbasis nama tensor dan backend bersama memang mengasumsikan satu eksekusi aktif pada satu waktu, dan serialisasi membuatnya benar tanpa menyalin model atau backend per goroutine.
 - Konsekuensinya: throughput satu executor adalah throughput satu eksekusi pada satu waktu; paralelisme dicapai dengan beberapa executor (mis. satu per worker), yang masing-masing bebas berjalan bersamaan atas model yang sama selama pemanggil tidak memutasi model/initializer di tengah jalan.
 - Backend custom yang diberikan pemanggil harus aman untuk panggilan sekuensial dari goroutine mana pun (executor tidak menjamin backend-nya dipanggil hanya dari goroutine pemilik). Backend referensi bawaan memenuhi syarat ini.
+- Bila backend utama tidak mendukung invokasi konkret sebuah node (mis. MatMul batched rank≥3 pada backend yang hanya mendukung rank-2), executor jatuh ke backend referensi Pure Go internal secara eksplisit dan menaikkan `FallbackCount()`; kegagalan eksekusi runtime tidak pernah diulang diam-diam (T25.6, lihat [BATCHED_MATMUL.md](../backend/BATCHED_MATMUL.md)).
 - Setiap Run mengisolasi input, intermediate, dan output-nya: dua Run bersamaan (terserialisasi) tidak saling melihat nilai, dan output Run yang lebih awal tetap valid dan tidak berubah setelah Run berikutnya selesai — diuji secara eksplisit.
 
 ## 4. Cacat yang ditemukan audit dan perbaikannya

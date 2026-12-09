@@ -1,6 +1,6 @@
 # TASK 25 — Release Stabilization & Repository Consistency
 
-> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.7 are verified; candidate `v0.2.7-rc.1` passed the full automated pipeline end-to-end on 2026-12-09 (see [CANDIDATE_RELEASE_REPORT.md](../../../docs/release/CANDIDATE_RELEASE_REPORT.md) and §6). T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.5 completed 2026-12-09 (ONNX executor lifecycle hardening). T25.6–T25.8 remain open.
+> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.7 are verified; candidate `v0.2.7-rc.1` passed the full automated pipeline end-to-end on 2026-12-09 (see [CANDIDATE_RELEASE_REPORT.md](../../../docs/release/CANDIDATE_RELEASE_REPORT.md) and §6). T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.5 completed 2026-12-09 (ONNX executor lifecycle hardening). T25.6 completed 2026-12-09 (batched MatMul capability matrix, conformance/fallback suites, executor reference fallback). T25.7–T25.8 remain open.
 > **Target branch:** main
 > **Module baseline:** v0.2.6 (the retracted v1.0.0 tag is not the current module version; pin `v0.2.6` or later explicitly — `@latest` still resolves to `v1.0.0`, audit anomaly A1).
 > **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
@@ -90,9 +90,9 @@ Sequential sub-tasks: T25.4.0 (audit) is the evidence base, T25.4.1 (policy) dec
 
 ### T25.6 — Batched ONNX MatMul backend compatibility and fallback
 
-- [ ] Define backend capability matching for the batched MatMul shapes/layouts used by ONNX.
-- [ ] Verify behavior when SIMD/OpenBLAS support rank-2 inputs but the executor receives a batched rank-3 tensor.
-- [ ] Provide an explicit reference fallback or a deterministic unsupported-operation error; never silently dispatch an incompatible backend.
+- [x] Define backend capability matching for the batched MatMul shapes/layouts used by ONNX. Completed 2026-12-09: [BATCHED_MATMUL.md](../../../docs/backend/BATCHED_MATMUL.md) records the full contract (rank≥2 operands, batch broadcasting, dtype/layout rules, K=0/empty edges, NaN/Inf semantics) and the explicit compatibility matrix — Pure Go reference supports batched broadcasting for F16/BF16/F32/F64 with strided inputs, OpenBLAS is rank-2-only F32/F64 contiguous, SIMD declares no MatMul support — enforced by `Supports` and covered by `DefaultCPUCoverage` assertions.
+- [x] Verify behavior when SIMD/OpenBLAS support rank-2 inputs but the executor receives a batched rank-3 tensor. Completed 2026-12-09: controlled `ErrUnsupportedBackend` rejection is asserted for the BLAS backend (tagged test), registry selection falls back to the reference with an explainable `Fallback=true` decision, and the ONNX executor now falls back explicitly (counted via `FallbackCount()`) with correct results — all covered by the new conformance, registry, BLAS-tagged, and executor suites.
+- [x] Provide an explicit reference fallback or a deterministic unsupported-operation error; never silently dispatch an incompatible backend. Completed 2026-12-09: selection-time fallback exists at the registry (precedence OpenBLAS→SIMD→Reference with `Explain`), in the ONNX executor (Supports-based, counted, error-wrapping), and in `RemoteBackend`; runtime execution failures are never retried silently on another backend. Numerical conformance vs the Pure Go baseline (independent naive implementation, documented per-dtype tolerances), special-value handling, and reproducible batched benchmarks (local Windows AMD64 numbers recorded without performance claims beyond measurement) are in the same document.
 
 ### T25.7 — Native Rust worker verification and float64 conformance
 

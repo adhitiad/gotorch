@@ -124,7 +124,7 @@ func (e *ONNXExecutor) executeComputeNode(ctx context.Context, node *ONNXNode, a
 		DType:     outputDType,
 		Layout:    tensor.LayoutContiguous,
 	}
-	if err := compute.Run(ctx, e.backend, spec, invocation); err != nil {
+	if err := e.runCompute(ctx, spec, invocation); err != nil {
 		for _, out := range outputTensors {
 			_ = out.Close()
 		}
@@ -204,7 +204,7 @@ func (e *ONNXExecutor) executeReduceNode(ctx context.Context, node *ONNXNode, al
 		Axes:      normalizedAxes,
 		KeepDims:  keepDims,
 	}
-	if err := compute.Run(ctx, e.backend, spec, invocation); err != nil {
+	if err := e.runCompute(ctx, spec, invocation); err != nil {
 		_ = out.Close()
 		return fmt.Errorf("eksekusi compute %s: %w", entry.ComputeOp, err)
 	}

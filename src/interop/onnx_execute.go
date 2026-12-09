@@ -13,7 +13,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
+	"sync/atomic"
 
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -35,13 +37,49 @@ import (
 //     diserialisasi oleh mutex internal (single-flight).
 //   - Close bersifat terminal dan idempotent; Run setelah Close gagal
 //     dengan ErrInvalidState.
+//   - Bila backend yang diberikan pemanggil tidak mendukung invokasi
+//     konkret sebuah node (mis. MatMul batched rank>=3 pada backend yang
+//     hanya mendukung rank-2), executor jatuh ke backend referensi Pure
+//     Go internal secara eksplisit; setiap fallback dihitung dan dapat
+//     dibaca lewat FallbackCount. Kegagalan eksekusi runtime tidak pernah
+//     diulang diam-diam pada backend lain.
 type ONNXExecutor struct {
-	mu      sync.Mutex
-	model   *ONNXModel
-	backend compute.Backend
-	values  map[string]*tensor.Tensor
-	limits  ONNXLimits
-	closed  bool
+	mu        sync.Mutex
+	model     *ONNXModel
+	backend   compute.Backend
+	fallback  compute.Backend
+	fallbacks atomic.Int64
+	values    map[string]*tensor.Tensor
+	limits    ONNXLimits
+	closed    bool
+}
+
+// FallbackCount melaporkan berapa kali eksekusi node dialihkan ke backend
+// referensi internal karena backend utama tidak mendukung invokasi konkret
+// tersebut. Nilainya hanya bertambah sebelum eksekusi fallback dimulai;
+// kegagalan fallback dilaporkan sebagai error dari Run.
+func (e *ONNXExecutor) FallbackCount() int64 {
+	return e.fallbacks.Load()
+}
+
+// runCompute menjalankan satu kernel compute pada backend utama bila
+// mendukung invokasi konkret tersebut; selain itu, bila backend utama bukan
+// referensi dan backend referensi internal mendukungnya, menjalankan
+// fallback referensi secara eksplisit. Bila tidak ada yang mendukung,
+// jalur akhir memanggil backend utama sehingga error kanonik
+// ErrUnsupportedBackend dari compute.Run yang diteruskan apa adanya.
+func (e *ONNXExecutor) runCompute(ctx context.Context, spec compute.KernelSpec, invocation compute.Invocation) error {
+	if e.backend.Supports(spec, invocation) {
+		return compute.Run(ctx, e.backend, spec, invocation)
+	}
+	if e.backend.Kind() != compute.BackendReference && e.fallback != nil && e.fallback.Supports(spec, invocation) {
+		e.fallbacks.Add(1)
+		if err := compute.Run(ctx, e.fallback, spec, invocation); err != nil {
+			return fmt.Errorf("backend %q tidak mendukung %q; fallback referensi %q gagal: %w", e.backend.Name(), spec.Operation, e.fallback.Name(), err)
+		}
+		return nil
+	}
+	return compute.Run(ctx, e.backend, spec, invocation)
 }
 
 // NewONNXExecutor membuat executor untuk model ONNX yang diberikan.
@@ -69,10 +107,11 @@ func NewONNXExecutor(model *ONNXModel, backend compute.Backend) (*ONNXExecutor, 
 		}
 	}
 	return &ONNXExecutor{
-		model:   model,
-		backend: backend,
-		values:  make(map[string]*tensor.Tensor),
-		limits:  model.limits,
+		model:    model,
+		backend:  backend,
+		fallback: compute.NewReferenceCPUBackendWithWorkers(runtime.GOMAXPROCS(0)),
+		values:   make(map[string]*tensor.Tensor),
+		limits:   model.limits,
 	}, nil
 }
 

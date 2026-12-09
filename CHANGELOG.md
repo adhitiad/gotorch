@@ -9,6 +9,7 @@ Work on `main` that is not yet part of an immutable release tag. On the next rel
 ### Fixed
 
 - ONNX executor ownership/lifecycle (T25.5): each `Run` now uses a fresh per-run value store and closes its retained input/initializer handles and intermediates before returning (previously leaked on every run), returned outputs are caller-owned retained handles instead of executor-internal ones, `Close` is terminal and idempotent with `Run` after `Close` failing as `ErrInvalidState`, and concurrent `Run` calls remain safe via serialized single-flight execution. See `docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md`.
+- Batched MatMul backend compatibility (T25.6): explicit backend capability matrix and conformance suite for rank≥3 broadcasting, shape/dtype/layout rejection, special values, and registry/executor fallback decisions; the ONNX executor now falls back explicitly to the internal Pure Go reference (counted via `FallbackCount()`) when the caller's backend does not support a concrete invocation such as batched MatMul, instead of failing the node. See `docs/backend/BATCHED_MATMUL.md`.
 
 ## [0.2.7-rc.1] - 2026-12-09
 
