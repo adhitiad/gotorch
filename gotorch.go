@@ -6,7 +6,7 @@
 // neural network, data, compiler, training/inference, quantization,
 // distributed, dan interop. Dukungan accelerator GPU/TPU/NPU bersifat
 // opsional/eksperimental sesuai matriks dukungan yang dipublikasikan;
-// lihat docs/public/guides/KOMPATIBILITAS.md dan CHANGELOG.md untuk
+// lihat docs/public/guides/KNOWN_LIMITATIONS.md dan CHANGELOG.md untuk
 // batas dukungan dan keterbatasan yang diketahui.
 package gotorch
 

@@ -113,7 +113,7 @@ Lihat [platform support policy](docs/public/guides/PLATFORMS.md) untuk detail va
 | [Polyglot interoperability](docs/public/guides/POLYGLOT_INTEROPERABILITY.md) | Interoperabilitas multi-bahasa |
 | [Memory model](docs/public/guides/MEMORY_MODEL.md) | Model memori |
 | [API stability and versioning](docs/public/guides/API_STABILITY.md) | Kebijakan stabilitas API dan versi |
-| [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) | Keterbatalan yang diketahui |
+| [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) | Keterbatasan yang diketahui |
 | [Contributing](CONTRIBUTING.md) | Panduan kontribusi |
 | [Changelog](CHANGELOG.md) | Catatan rilis |
 
