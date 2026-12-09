@@ -62,6 +62,48 @@ func matMulF32Handler(calls *atomic.Int32, fail bool) adapterproto.Handler {
 	}
 }
 
+func matMulF64Handler(calls *atomic.Int32, fail bool) adapterproto.Handler {
+	return func(_ context.Context, call *adapterproto.Call) ([]adapterproto.TensorPayload, error) {
+		calls.Add(1)
+		if fail {
+			return nil, errors.New("worker boom")
+		}
+		if len(call.Inputs) != 2 {
+			return nil, errors.New("need two inputs")
+		}
+		decode := func(p adapterproto.TensorPayload) ([]float64, int64, int64) {
+			rows, cols := p.Meta.Shape[0], p.Meta.Shape[1]
+			values := make([]float64, rows*cols)
+			for i := range values {
+				values[i] = math.Float64frombits(binary.LittleEndian.Uint64(p.Data[i*8:]))
+			}
+			return values, rows, cols
+		}
+		a, m, k := decode(call.Inputs[0])
+		b, k2, n := decode(call.Inputs[1])
+		if k != k2 {
+			return nil, errors.New("inner dimension mismatch")
+		}
+		out := make([]float64, m*n)
+		for i := int64(0); i < m; i++ {
+			for kk := int64(0); kk < k; kk++ {
+				aik := a[i*k+kk]
+				for j := int64(0); j < n; j++ {
+					out[i*n+j] += aik * b[kk*n+j]
+				}
+			}
+		}
+		data := make([]byte, len(out)*8)
+		for i, value := range out {
+			binary.LittleEndian.PutUint64(data[i*8:], math.Float64bits(value))
+		}
+		return []adapterproto.TensorPayload{{
+			Meta: adapterproto.TensorMeta{Shape: []int64{m, n}, DType: "float64", Layout: "contiguous"},
+			Data: data,
+		}}, nil
+	}
+}
+
 func startMatMulWorker(t testing.TB, fail bool) (string, *atomic.Int32) {
 	t.Helper()
 	calls := &atomic.Int32{}
@@ -79,7 +121,10 @@ func startMatMulWorker(t testing.TB, fail bool) (string, *atomic.Int32) {
 			Language:              polyglot.LanguageRust,
 			ProtocolVersion:       polyglot.ProtocolVersion,
 			ImplementationVersion: "1.0.0",
-			Operations:            []polyglot.OperationCapability{{Name: RemoteMatMulOperation, Level: polyglot.IntegrationOptional}},
+			Operations: []polyglot.OperationCapability{
+				{Name: RemoteMatMulOperation, Level: polyglot.IntegrationOptional},
+				{Name: RemoteMatMulF64Operation, Level: polyglot.IntegrationOptional},
+			},
 		},
 		Authenticator: func(_ context.Context, credential string) (string, error) {
 			if credential != "secret" {
@@ -87,7 +132,10 @@ func startMatMulWorker(t testing.TB, fail bool) (string, *atomic.Int32) {
 			}
 			return "worker-1", nil
 		},
-		Handlers: map[string]adapterproto.Handler{RemoteMatMulOperation: matMulF32Handler(calls, fail)},
+		Handlers: map[string]adapterproto.Handler{
+			RemoteMatMulOperation:    matMulF32Handler(calls, fail),
+			RemoteMatMulF64Operation: matMulF64Handler(calls, fail),
+		},
 	})
 	if err != nil {
 		_ = ln.Close()
@@ -112,7 +160,7 @@ func remoteMatMulClient(t testing.TB, addr string) *adapterproto.Client {
 		Credential: "secret",
 		Host: polyglot.HostRequirements{
 			ProtocolVersions:   []int{polyglot.ProtocolVersion},
-			RequiredOperations: []string{RemoteMatMulOperation},
+			RequiredOperations: []string{RemoteMatMulOperation, RemoteMatMulF64Operation},
 			Fallback:           polyglot.FallbackPureGo,
 		},
 		Retry: adapterproto.RetryPolicy{MaxAttempts: 1},
@@ -126,11 +174,16 @@ func remoteMatMulClient(t testing.TB, addr string) *adapterproto.Client {
 
 func remoteMatrixArg(t testing.TB, values []float64, rows, cols int64, output bool) Argument {
 	t.Helper()
+	return remoteMatrixArgDType(t, values, rows, cols, output, dtype.Float32)
+}
+
+func remoteMatrixArgDType(t testing.TB, values []float64, rows, cols int64, output bool, elementType dtype.DType) Argument {
+	t.Helper()
 	sh, err := shape.New(rows, cols)
 	if err != nil {
 		t.Fatal(err)
 	}
-	meta, err := tensor.NewMetadata(dtype.Float32, sh)
+	meta, err := tensor.NewMetadata(elementType, sh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +199,7 @@ func remoteMatrixArg(t testing.TB, values []float64, rows, cols int64, output bo
 	arg := Argument{Metadata: meta, Storage: backing}
 	if !output {
 		for i, value := range values {
-			if err := writeFloat(arg, int64(i), dtype.Float32, value); err != nil {
+			if err := writeFloat(arg, int64(i), elementType, value); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -185,6 +238,42 @@ func TestRemoteBackendMatMulDifferential(t *testing.T) {
 			t.Fatal(err)
 		}
 		y, err := readFloat(want, i, dtype.Float32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tol.Close(x, y) {
+			t.Fatalf("index %d: remote=%g reference=%g", i, x, y)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("worker handler executions = %d, want 1 (no fallback)", calls.Load())
+	}
+}
+
+func TestRemoteBackendMatMulF64Differential(t *testing.T) {
+	addr, calls := startMatMulWorker(t, false)
+	backend, err := NewRemoteBackend("remote-matmul-f64", remoteMatMulClient(t, addr), NewReferenceCPUBackend())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := remoteMatrixArgDType(t, []float64{1.5, 2, 3, 4}, 2, 2, false, dtype.Float64)
+	b := remoteMatrixArgDType(t, []float64{5, 6, 7, 8}, 2, 2, false, dtype.Float64)
+	got := remoteMatrixArgDType(t, make([]float64, 4), 2, 2, true, dtype.Float64)
+	want := remoteMatrixArgDType(t, make([]float64, 4), 2, 2, true, dtype.Float64)
+	spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+	if err := Run(context.Background(), backend, spec, Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{got}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), NewReferenceCPUBackend(), spec, Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{want}}); err != nil {
+		t.Fatal(err)
+	}
+	tol, _ := DefaultTolerance(OpMatMul, dtype.Float64)
+	for i := int64(0); i < 4; i++ {
+		x, err := readFloat(got, i, dtype.Float64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		y, err := readFloat(want, i, dtype.Float64)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -357,6 +446,33 @@ func TestRemoteBackendRustWorkerDifferential(t *testing.T) {
 			t.Fatalf("random index %d: rust=%g reference=%g tolerance=%+v", i, x, y, tol)
 		}
 	}
+
+	// Kasus float64: operasi wire tensor.matmul.f64 pada worker yang sama.
+	specF64 := KernelSpec{Operation: OpMatMul, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
+	a64 := remoteMatrixArgDType(t, []float64{1.5, 2, 3, 4}, 2, 2, false, dtype.Float64)
+	b64 := remoteMatrixArgDType(t, []float64{5, 6, 7, 8}, 2, 2, false, dtype.Float64)
+	got64 := remoteMatrixArgDType(t, make([]float64, 4), 2, 2, true, dtype.Float64)
+	want64 := remoteMatrixArgDType(t, make([]float64, 4), 2, 2, true, dtype.Float64)
+	if err := Run(context.Background(), backend, specF64, Invocation{Inputs: []Argument{a64, b64}, Outputs: []Argument{got64}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), NewReferenceCPUBackend(), specF64, Invocation{Inputs: []Argument{a64, b64}, Outputs: []Argument{want64}}); err != nil {
+		t.Fatal(err)
+	}
+	tol64, _ := DefaultTolerance(OpMatMul, dtype.Float64)
+	for i := int64(0); i < 4; i++ {
+		x, err := readFloat(got64, i, dtype.Float64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		y, err := readFloat(want64, i, dtype.Float64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tol64.Close(x, y) {
+			t.Fatalf("f64 index %d: rust=%g reference=%g", i, x, y)
+		}
+	}
 }
 
 func backendClientIdentity(t *testing.T, backend *RemoteBackend) string {
@@ -383,6 +499,12 @@ func TestRemoteBackendSupportsOnlyDeclaredSubset(t *testing.T) {
 	}
 	f64Spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
 	if backend.Supports(f64Spec, invocation) {
-		t.Fatal("float64 matmul is outside the declared subset")
+		t.Fatal("float64 spec with float32 invocation must not be supported")
+	}
+	a64 := remoteMatrixArgDType(t, []float64{1, 2, 3, 4}, 2, 2, false, dtype.Float64)
+	b64 := remoteMatrixArgDType(t, []float64{5, 6, 7, 8}, 2, 2, false, dtype.Float64)
+	got64 := remoteMatrixArgDType(t, make([]float64, 4), 2, 2, true, dtype.Float64)
+	if !backend.Supports(f64Spec, Invocation{Inputs: []Argument{a64, b64}, Outputs: []Argument{got64}}) {
+		t.Fatal("declared float64 matmul subset must be supported")
 	}
 }

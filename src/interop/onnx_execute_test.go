@@ -796,6 +796,7 @@ func TestONNXExecutorComputeOpsParity(t *testing.T) {
 		{"Sub", "Sub", []float32{5, 3}, []int64{2}, []float32{1, 4}, []int64{2}, []int64{2}, []float32{4, -1}},
 		{"Div", "Div", []float32{8, 9}, []int64{2}, []float32{2, 3}, []int64{2}, []int64{2}, []float32{4, 3}},
 		{"MatMul", "MatMul", []float32{1, 2, 3, 4, 5, 6}, []int64{2, 3}, []float32{7, 8, 9, 10, 11, 12}, []int64{3, 2}, []int64{2, 2}, []float32{58, 64, 139, 154}},
+		{"MatMulBatched", "MatMul", []float32{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, []int64{2, 2, 3}, []float32{7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}, []int64{2, 3, 2}, []int64{2, 2, 2}, []float32{58, 64, 139, 154, 364, 388, 499, 532}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

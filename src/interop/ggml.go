@@ -179,7 +179,10 @@ func DotGGMLTensorFloat32(input []float32, typ GGMLType, packed []byte) (float64
 	}
 	info := ggmlTypeInfos[typ]
 	var total float64
-	var blockValues [32]float32
+	var blockValues [256]float32
+	if info.blockElems > int64(len(blockValues)) {
+		return 0, fmt.Errorf("%w: GGML type %s block elements %d exceed dot buffer", errs.ErrInvalidArgument, typ, info.blockElems)
+	}
 	for start := int64(0); start < elements; start += info.blockElems {
 		blockStart := start / info.blockElems * info.blockBytes
 		segment := blockValues[:info.blockElems]

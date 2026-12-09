@@ -3,7 +3,8 @@
 //! Berbicara protokol wire adapterproto v1 yang sama dengan worker Go:
 //! handshake terautentikasi, advertisement polyglot, lalu panggilan
 //! operasi berbingkai dengan payload tensor contiguous. Subset operasi
-//! v1 hanya `tensor.matmul.f32` (rank-2, f32, contiguous row-major).
+//! v1 hanya `tensor.matmul.f32` dan `tensor.matmul.f64`
+//! (rank-2, contiguous row-major).
 //!
 //! Worker ini sengaja std-only: tidak ada dependensi crate, tidak ada
 //! FFI, dan tidak ada kode yang dimuat dari jaringan. Token autentikasi
@@ -37,6 +38,7 @@ impl Drop for ConnGuard {
 const PROTOCOL_VERSION: i64 = 1;
 const ADAPTER_ID: &str = "rust-matmul-worker-1";
 const OPERATION: &str = "tensor.matmul.f32";
+const OPERATION_F64: &str = "tensor.matmul.f64";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const CHUNK_BYTES: usize = 1024 * 1024;
@@ -393,11 +395,33 @@ fn matmul_f32(a: &[f32], rows_a: usize, inner: usize, b: &[f32], cols_b: usize) 
     out
 }
 
-fn encode_result_blob(shape: [i64; 2], data: &[u8]) -> Vec<u8> {
+fn decode_f64(data: &[u8]) -> Vec<f64> {
+    data.chunks_exact(8)
+        .map(|chunk| f64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]))
+        .collect()
+}
+
+fn matmul_f64(a: &[f64], rows_a: usize, inner: usize, b: &[f64], cols_b: usize) -> Vec<f64> {
+    let mut out = vec![0f64; rows_a * cols_b];
+    for i in 0..rows_a {
+        for k in 0..inner {
+            let aik = a[i * inner + k];
+            let b_row = &b[k * cols_b..(k + 1) * cols_b];
+            let c_row = &mut out[i * cols_b..(i + 1) * cols_b];
+            for j in 0..cols_b {
+                c_row[j] += aik * b_row[j];
+            }
+        }
+    }
+    out
+}
+
+fn encode_result_blob(shape: [i64; 2], dtype_name: &str, data: &[u8]) -> Vec<u8> {
     let meta = format!(
-        "[{{\"meta\":{{\"shape\":[{},{}],\"dtype\":\"float32\",\"layout\":\"contiguous\"}},\"offset\":0,\"length\":{}}}]",
+        "[{{\"meta\":{{\"shape\":[{},{}],\"dtype\":\"{}\",\"layout\":\"contiguous\"}},\"offset\":0,\"length\":{}}}]",
         shape[0],
         shape[1],
+        dtype_name,
         data.len()
     );
     let mut blob = Vec::with_capacity(4 + meta.len() + data.len());
@@ -410,10 +434,14 @@ fn encode_result_blob(shape: [i64; 2], data: &[u8]) -> Vec<u8> {
 fn execute_call(writer: &mut BufWriter<TcpStream>, header: &str, payload: Vec<u8>) {
     let request_id = field_str(header, "request_id").unwrap_or_default();
     let operation = field_str(header, "operation").unwrap_or_default();
-    if operation != OPERATION {
-        send_error(writer, &request_id, "unsupported-operation", "operation not advertised by this worker");
-        return;
-    }
+    let (dtype_name, width): (&str, i64) = match operation.as_str() {
+        OPERATION => ("float32", 4),
+        OPERATION_F64 => ("float64", 8),
+        _ => {
+            send_error(writer, &request_id, "unsupported-operation", "operation not advertised by this worker");
+            return;
+        }
+    };
     if payload.len() < 4 {
         send_error(writer, &request_id, "invalid-request", "tensor payload truncated");
         return;
@@ -433,8 +461,8 @@ fn execute_call(writer: &mut BufWriter<TcpStream>, header: &str, payload: Vec<u8
         send_error(writer, &request_id, "invalid-request", "expected exactly two input tensors");
         return;
     }
-    if dtypes.iter().any(|d| d != "float32") {
-        send_error(writer, &request_id, "unsupported-operation", "only float32 tensors are supported by this worker");
+    if dtypes.iter().any(|d| d != dtype_name) {
+        send_error(writer, &request_id, "unsupported-operation", &format!("only {} tensors are supported by this worker", dtype_name));
         return;
     }
     if shapes[0].len() != 2 || shapes[1].len() != 2 {
@@ -457,21 +485,33 @@ fn execute_call(writer: &mut BufWriter<TcpStream>, header: &str, payload: Vec<u8
         }
         let expected = shapes[idx][0]
             .checked_mul(shapes[idx][1])
-            .and_then(|elements| elements.checked_mul(4));
+            .and_then(|elements| elements.checked_mul(width));
         if expected != Some(length as i64) {
             send_error(writer, &request_id, "invalid-request", "tensor length does not match shape");
             return;
         }
         tensors.push(TensorData { offset, length });
     }
-    let a = decode_f32(&data[tensors[0].offset..tensors[0].offset + tensors[0].length]);
-    let b = decode_f32(&data[tensors[1].offset..tensors[1].offset + tensors[1].length]);
-    let out = matmul_f32(&a, m as usize, k as usize, &b, n as usize);
-    let mut out_bytes = Vec::with_capacity(out.len() * 4);
-    for value in &out {
-        out_bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    let blob = encode_result_blob([m, n], &out_bytes);
+    let out_bytes: Vec<u8> = if width == 4 {
+        let a = decode_f32(&data[tensors[0].offset..tensors[0].offset + tensors[0].length]);
+        let b = decode_f32(&data[tensors[1].offset..tensors[1].offset + tensors[1].length]);
+        let out = matmul_f32(&a, m as usize, k as usize, &b, n as usize);
+        let mut bytes = Vec::with_capacity(out.len() * 4);
+        for value in &out {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    } else {
+        let a = decode_f64(&data[tensors[0].offset..tensors[0].offset + tensors[0].length]);
+        let b = decode_f64(&data[tensors[1].offset..tensors[1].offset + tensors[1].length]);
+        let out = matmul_f64(&a, m as usize, k as usize, &b, n as usize);
+        let mut bytes = Vec::with_capacity(out.len() * 8);
+        for value in &out {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    };
+    let blob = encode_result_blob([m, n], dtype_name, &out_bytes);
     if send_message(writer, "result", &request_id, &operation, &blob).is_err() {
         // Client hilang; loop connection akan berakhir saat read berikutnya.
     }
@@ -512,8 +552,8 @@ fn handle_conn_inner(mut stream: TcpStream, token: String) {
         return;
     }
     let ack = format!(
-        "{{\"kind\":\"hello_ack\",\"protocol_version\":1,\"identity\":\"{}\",\"payload_len\":0,\"advertisement\":{{\"adapter_id\":\"{}\",\"language\":\"rust\",\"protocol_version\":1,\"implementation_version\":\"1.0.0\",\"operations\":[{{\"name\":\"{}\",\"level\":\"optional\"}}]}}}}",
-        ADAPTER_ID, ADAPTER_ID, OPERATION
+        "{{\"kind\":\"hello_ack\",\"protocol_version\":1,\"identity\":\"{}\",\"payload_len\":0,\"advertisement\":{{\"adapter_id\":\"{}\",\"language\":\"rust\",\"protocol_version\":1,\"implementation_version\":\"1.0.0\",\"operations\":[{{\"name\":\"{}\",\"level\":\"optional\"}},{{\"name\":\"{}\",\"level\":\"optional\"}}]}}}}",
+        ADAPTER_ID, ADAPTER_ID, OPERATION, OPERATION_F64
     );
     if write_frame(&mut writer, &ack, &[]).is_err() {
         return;
@@ -656,6 +696,14 @@ mod tests {
         let a = vec![1.0f32, 2.0, 3.0, 4.0];
         let b = vec![5.0f32, 6.0, 7.0, 8.0];
         assert_eq!(matmul_f32(&a, 2, 2, &b, 2), vec![19.0, 22.0, 43.0, 50.0]);
+    }
+
+    #[test]
+    fn matmul_f64_known_values() {
+        let a = vec![1.5f64, 2.0, 3.0, 4.0];
+        let b = vec![5.0f64, 6.0, 7.0, 8.0];
+        assert_eq!(matmul_f64(&a, 2, 2, &b, 2), vec![21.5, 25.0, 43.0, 50.0]);
+        assert_eq!(decode_f64(&21.5f64.to_le_bytes()), vec![21.5]);
     }
 
     #[test]

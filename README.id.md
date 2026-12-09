@@ -44,7 +44,7 @@ GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan
 | OpenBLAS | Adapter build-tag opsional untuk subset perkalian matriks yang didokumentasikan |
 | GPU | Jalur referensi host-memory; **tidak** mengeksekusi pada GPU fisik |
 | TPU / NPU | Kontrak adapter dan placement; **tidak ada** eksekusi kernel fisik |
-| Remote process worker | Backend `adapterproto` opsional (worker Go atau Rust); manfaat terukur hanya untuk matmul float32 besar, Pure Go sebagai fallback |
+| Remote process worker | Backend `adapterproto` opsional (worker Go atau Rust); manfaat terukur hanya untuk matmul f32/f64 besar, Pure Go sebagai fallback |
 
 Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API terdistributed membutuhkan aplikasi menyediakan transport dan keanggotaan; lihat [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) sebelum mengandalkan fitur ini.
 

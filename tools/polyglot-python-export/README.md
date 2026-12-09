@@ -47,9 +47,9 @@ what was dropped or approximated.
 ## Pinned toolchain (recorded fixture generation)
 
 - CPython 3.14.5
-- PyTorch 2.15.0 (CPU wheel)
-- safetensors 0.8.0
-- NumPy 2.4.6 (required by safetensors 0.8 `save_file` torch path)
+- PyTorch 2.12.0 (CPU wheel)
+- safetensors 0.7.0
+- NumPy 2.4.6 (required by safetensors `save_file` torch path)
 - Pin file: `requirements.txt` in this directory
 - Host: Windows AMD64 reference host, 2026-12-09
 

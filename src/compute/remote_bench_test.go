@@ -128,7 +128,7 @@ func rustWorkerClient(b testing.TB, addr string) *adapterproto.Client {
 		Credential: "bench-secret",
 		Host: polyglot.HostRequirements{
 			ProtocolVersions:   []int{polyglot.ProtocolVersion},
-			RequiredOperations: []string{RemoteMatMulOperation},
+			RequiredOperations: []string{RemoteMatMulOperation, RemoteMatMulF64Operation},
 			Fallback:           polyglot.FallbackPureGo,
 		},
 		Retry: adapterproto.RetryPolicy{MaxAttempts: 3, Backoff: 50 * time.Millisecond},

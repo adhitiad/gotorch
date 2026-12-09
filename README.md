@@ -44,7 +44,7 @@ GoTorch brings tensors, automatic differentiation, neural networks, training, in
 | OpenBLAS | Optional build-tag adapter for a documented matrix-multiplication subset |
 | GPU | Host-memory reference path; **does not** execute on a physical GPU |
 | TPU / NPU | Adapter and placement contracts; **no** physical kernel execution |
-| Remote process worker | Optional `adapterproto` backend (Go or Rust worker); measured benefit only for large float32 matmul, Pure Go fallback otherwise |
+| Remote process worker | Optional `adapterproto` backend (Go or Rust worker); measured benefit only for large f32/f64 matmul, Pure Go fallback otherwise |
 
 Ordinary local tensor operations in GoTorch **do not require network access**. Distributed APIs require applications to provide transport and membership; see [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) before relying on them.
 

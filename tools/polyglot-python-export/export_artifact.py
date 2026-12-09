@@ -12,8 +12,8 @@ in the manifest conversion report instead of being serialized.
 
 Pinned toolchain (recorded fixture generation):
   - CPython 3.14.5
-  - PyTorch 2.15.0
-  - safetensors 0.8.0
+  - PyTorch 2.12.0 (CPU wheel)
+  - safetensors 0.7.0
 Output is deterministic for a given toolchain: JSON is written with
 sorted keys, tensor order is sorted, and no wall-clock values are used.
 """

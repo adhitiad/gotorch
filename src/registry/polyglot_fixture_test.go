@@ -13,7 +13,8 @@ import (
 
 // Fixture pada testdata/polyglot-python dihasilkan oleh
 // tools/polyglot-python-export/export_artifact.py dengan toolchain
-// ter-pin (CPython 3.14.5, torch 2.15.0, safetensors 0.8.0).
+// ter-pin (CPython 3.14.5, torch 2.12.0, safetensors 0.7.0); regenerasi
+// terverifikasi menghasilkan byte yang identik dengan fixture ter-check-in.
 // Test ini adalah jalur konsumsi Go murni: tidak ada interpreter
 // Python, subprocess, atau deserialisasi objek Python yang terlibat.
 

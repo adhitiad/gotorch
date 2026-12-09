@@ -84,6 +84,9 @@ const (
 	ONNXShapeMatMulInteger
 	// ONNXShapeQLinearAddBroadcast: output = broadcast input A dan B.
 	ONNXShapeQLinearAddBroadcast
+	// ONNXShapeMatMul: matmul rank>=2 dengan broadcast dimensi batch:
+	// [batch..., M, K] x [batch..., K, N] -> [batch..., M, N].
+	ONNXShapeMatMul
 )
 
 // String mengembalikan nama kanonik aturan bentuk.
@@ -103,6 +106,8 @@ func (r ONNXShapeRule) String() string {
 		return "matmul_integer"
 	case ONNXShapeQLinearAddBroadcast:
 		return "qlinear_add_broadcast"
+	case ONNXShapeMatMul:
+		return "matmul"
 	default:
 		return fmt.Sprintf("onnx_shape_rule(%d)", uint8(r))
 	}
@@ -112,7 +117,7 @@ func (r ONNXShapeRule) String() string {
 func (r ONNXShapeRule) Validate() error {
 	switch r {
 	case ONNXShapeBroadcast, ONNXShapePreserve, ONNXShapeMatMulRank2, ONNXShapeReduceAxes,
-		ONNXShapeDynamicQuantize, ONNXShapeMatMulInteger, ONNXShapeQLinearAddBroadcast:
+		ONNXShapeDynamicQuantize, ONNXShapeMatMulInteger, ONNXShapeQLinearAddBroadcast, ONNXShapeMatMul:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown ONNX shape rule %d", errs.ErrInvalidArgument, uint8(r))
@@ -230,7 +235,7 @@ var onnxExecutableRegistry = []ONNXExecutableOp{
 	{ONNXOp: "Tanh", Domain: "", MinOpset: 6, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpTanh, Notes: "eksekusi inferensi memakai kernel compute tanh"},
 	{ONNXOp: "ReduceSum", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axes", "keepdims", "noop_with_empty_axes"}, ShapeRule: ONNXShapeReduceAxes, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpSumAxes, Notes: "axes dari input konstan int64 atau atribut axes; keepdims default 0"},
 	{ONNXOp: "ReduceMean", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axes", "keepdims", "noop_with_empty_axes"}, ShapeRule: ONNXShapeReduceAxes, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMeanAxes, Notes: "axes dari input konstan int64 atau atribut axes; keepdims default 0"},
-	{ONNXOp: "MatMul", Domain: "", MinOpset: 9, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapeMatMulRank2, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMatMul, Notes: "input rank-2 saja"},
+	{ONNXOp: "MatMul", Domain: "", MinOpset: 9, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapeMatMul, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMatMul, Notes: "matmul rank>=2 dengan broadcast batch"},
 	// Jalur QDQ.
 	{ONNXOp: "QuantizeLinear", Domain: "", MinOpset: 13, MaxOpset: OpsetOpen, InputDTypes: []dtype.DType{dtype.Float32}, OutputDTypes: quantizedDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelQDQQuantize, KernelName: onnxKernelQuantizeLinear, Notes: "skala skalar atau per-channel sepanjang axis; saturasi ke rentang dtype output"},
 	{ONNXOp: "DequantizeLinear", Domain: "", MinOpset: 13, MaxOpset: OpsetOpen, InputDTypes: quantizedDTypes, OutputDTypes: []dtype.DType{dtype.Float32}, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelQDQDequantize, KernelName: onnxKernelDequantizeLinear, Notes: "skala skalar atau per-channel sepanjang axis"},

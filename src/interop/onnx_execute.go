@@ -84,25 +84,34 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 		inputs = make(map[string]*tensor.Tensor)
 	}
 
-	// Inisialisasi nilai dengan input graf.
+	// Serialisasi eksekusi: e.values adalah state per-run yang sama untuk
+	// semua node, dan Close tidak boleh berjalan di tengah Run.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	// Inisialisasi nilai dengan input graf. Handle hasil Retain disimpan:
+	// executor menutup handle retained ini di Close, sedangkan handle asli
+	// tetap milik pemanggil.
 	for _, input := range e.model.Inputs {
 		t, ok := inputs[input.Name]
 		if !ok {
 			return nil, fmt.Errorf("%w: input graf %q tidak disediakan", errs.ErrInvalidArgument, input.Name)
 		}
-		if _, err := t.Retain(); err != nil {
+		retained, err := t.Retain()
+		if err != nil {
 			return nil, fmt.Errorf("retain input %q: %w", input.Name, err)
 		}
-		e.values[input.Name] = t
+		e.values[input.Name] = retained
 	}
 
 	// Inisialisasi nilai dengan initializer (bobot konstan).
 	for name, init := range e.model.initializers {
 		if _, exists := e.values[name]; !exists {
-			if _, err := init.Retain(); err != nil {
+			retained, err := init.Retain()
+			if err != nil {
 				return nil, fmt.Errorf("retain initializer %q: %w", name, err)
 			}
-			e.values[name] = init
+			e.values[name] = retained
 		}
 	}
 

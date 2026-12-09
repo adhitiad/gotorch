@@ -206,7 +206,7 @@ label alone:
 | Safetensors / ONNX / GGUF / native / HF metadata | Declared subsets in the model interoperability guide | Bounded readers and closed operator/dtype registries | Per-subset; anything outside the matrices fails explicitly |
 | Checkpoint pickle (`.pt`, `.pth`, `.bin`, `.pkl`, …) | — | Never deserialized by the core | Unsupported; external trusted conversion only |
 | Adapter protocol (`src/adapterproto`) | Wire version 1 | Contiguous little-endian tensor payloads; handler-defined operations | Experimental |
-| Remote compute backend | `tensor.matmul.f32` only | Pure Go fallback whenever the worker is absent, incompatible, or failing | Qualified only where measured (see Rust section) |
+| Remote compute backend | `tensor.matmul.f32` / `tensor.matmul.f64` | Pure Go fallback whenever the worker is absent, incompatible, or failing | Qualified only where measured (see Rust section) |
 | Rust worker | rustc 1.100.1, crate 0.1.0, std-only | Matmul float32 rank-2; Windows AMD64 measured | Experimental; other platforms not yet built or measured |
 
 Platforms: the Go module toolchain (see `go.mod`) is verified by

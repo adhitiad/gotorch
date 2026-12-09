@@ -14,10 +14,15 @@ import (
 
 // RemoteMatMulOperation adalah nama operasi wire untuk subset matmul
 // float32 rank-2 contiguous yang didelegasikan RemoteBackend ke worker
-// proses terpisah. Subset ini adalah satu-satunya yang diklaim backend
-// remote; operasi lain selalu ditolak Supports dan jatuh ke fallback
-// atau gagal eksplisit.
+// proses terpisah. RemoteMatMulF64Operation adalah padanannya untuk
+// float64. Subset ini adalah satu-satunya yang diklaim backend remote;
+// operasi lain selalu ditolak Supports dan jatuh ke fallback atau gagal
+// eksplisit.
 const RemoteMatMulOperation = "tensor.matmul.f32"
+
+// RemoteMatMulF64Operation adalah nama operasi wire untuk matmul
+// float64 rank-2 contiguous melalui RemoteBackend.
+const RemoteMatMulF64Operation = "tensor.matmul.f64"
 
 // RemoteBackend adalah Backend yang mendelegasikan matmul.float32
 // rank-2 contiguous ke worker eksternal lewat adapterproto. Backend ini
@@ -90,7 +95,10 @@ func remoteMatMulShape(spec KernelSpec, invocation Invocation) *remoteMatMulDims
 	if !hostLittleEndian() {
 		return nil
 	}
-	if spec.Operation != OpMatMul || spec.DType != dtype.Float32 || spec.Layout != tensor.LayoutContiguous {
+	if spec.Operation != OpMatMul || spec.Layout != tensor.LayoutContiguous {
+		return nil
+	}
+	if spec.DType != dtype.Float32 && spec.DType != dtype.Float64 {
 		return nil
 	}
 	if len(invocation.Inputs) != 2 || len(invocation.Outputs) != 1 {
@@ -98,7 +106,7 @@ func remoteMatMulShape(spec KernelSpec, invocation Invocation) *remoteMatMulDims
 	}
 	a, second, out := invocation.Inputs[0], invocation.Inputs[1], invocation.Outputs[0]
 	for _, arg := range []Argument{a, second, out} {
-		if arg.Metadata.DType() != dtype.Float32 || arg.Metadata.Layout() != tensor.LayoutContiguous {
+		if arg.Metadata.DType() != spec.DType || arg.Metadata.Layout() != tensor.LayoutContiguous {
 			return nil
 		}
 		if !isContiguousStrides(arg.Metadata) {
@@ -176,7 +184,11 @@ func (b *RemoteBackend) executeRemote(ctx context.Context, invocation Invocation
 			Data: data,
 		})
 	}
-	outputs, err := b.client.Call(ctx, "", RemoteMatMulOperation, payloads)
+	operation := RemoteMatMulOperation
+	if invocation.Outputs[0].Metadata.DType() == dtype.Float64 {
+		operation = RemoteMatMulF64Operation
+	}
+	outputs, err := b.client.Call(ctx, "", operation, payloads)
 	if err != nil {
 		return err
 	}
@@ -185,7 +197,7 @@ func (b *RemoteBackend) executeRemote(ctx context.Context, invocation Invocation
 	}
 	want := invocation.Outputs[0]
 	outMeta := outputs[0].Meta
-	if outMeta.DType != dtype.Float32.String() || outMeta.Layout != "" && outMeta.Layout != "contiguous" {
+	if outMeta.DType != want.Metadata.DType().String() || outMeta.Layout != "" && outMeta.Layout != "contiguous" {
 		return fmt.Errorf("%w: remote worker returned unexpected tensor metadata", errs.ErrInternal)
 	}
 	wantDims := want.Metadata.Shape().Dims()

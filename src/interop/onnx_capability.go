@@ -152,16 +152,20 @@ func syntheticComputeInvocation(model *ONNXModel, node *ONNXNode, entry ONNXExec
 			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
 		}
 		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
-	case ONNXShapeMatMulRank2:
+	case ONNXShapeMatMulRank2, ONNXShapeMatMul:
 		if len(inputNames) < 2 {
 			return compute.KernelSpec{}, compute.Invocation{}, "MatMul requires 2 inputs"
 		}
 		aDims := shapes[0].Dims()
 		bDims := shapes[1].Dims()
-		if len(aDims) != 2 || len(bDims) != 2 || aDims[1] != bDims[0] {
+		if entry.ShapeRule == ONNXShapeMatMulRank2 && (len(aDims) != 2 || len(bDims) != 2) {
 			return compute.KernelSpec{}, compute.Invocation{}, "MatMul declared shapes are not rank-2 compatible"
 		}
-		outShape, err := shape.New(aDims[0], bDims[1])
+		outDims, err := matMulBroadcastDims(aDims, bDims)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outShape, err := shape.New(outDims...)
 		if err != nil {
 			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
 		}

@@ -2,8 +2,8 @@
 
 A process-isolated Rust worker speaking the GoTorch `adapterproto` wire
 protocol (version 1) for exactly one bounded operation subset:
-`tensor.matmul.f32` — rank-2, float32, contiguous row-major matrix
-multiplication. It exists because end-to-end measurements (below) showed
+`tensor.matmul.f32` and `tensor.matmul.f64` — rank-2, contiguous
+row-major matrix multiplication. It exists because end-to-end measurements (below) showed
 a material benefit over the Pure Go reference at larger sizes after all
 serialization and transfer costs. It is optional tooling outside the Go
 module: no Go build, test, or supported local inference path requires
@@ -73,8 +73,9 @@ reg.RegisterKernel(compute.KernelIdentity{
 }, backend)
 ```
 
-`Supports` accepts only float32 rank-2 contiguous matmul; everything
-else reports unsupported so other backends (or the fallback) handle it.
+`Supports` accepts only float32/float64 rank-2 contiguous matmul;
+everything else reports unsupported so other backends (or the fallback)
+handle it.
 
 ## Measured benefit (recorded 2026-12-09)
 

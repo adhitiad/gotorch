@@ -120,6 +120,33 @@ func buildComputeInvocation(inputs, outputs []*tensor.Tensor) (compute.Invocatio
 	return invocation, func() {}, nil
 }
 
+// matMulBroadcastDims menghitung bentuk output matmul rank>=2 dengan
+// broadcast dimensi batch ala ONNX/NumPy: [batch..., M, K] x [batch..., K, N]
+// -> [batch..., M, N]. Dimensi batch yang hilang diartikan 1.
+func matMulBroadcastDims(aDims, bDims []int64) ([]int64, error) {
+	if len(aDims) < 2 || len(bDims) < 2 {
+		return nil, fmt.Errorf("%w: MatMul hanya mendukung input rank>=2", errs.ErrInvalidArgument)
+	}
+	if aDims[len(aDims)-1] != bDims[len(bDims)-2] {
+		return nil, fmt.Errorf("%w: MatMul dimensi tidak cocok: %d vs %d", errs.ErrInvalidArgument, aDims[len(aDims)-1], bDims[len(bDims)-2])
+	}
+	aBatch, err := shape.New(aDims[:len(aDims)-2]...)
+	if err != nil {
+		return nil, err
+	}
+	bBatch, err := shape.New(bDims[:len(bDims)-2]...)
+	if err != nil {
+		return nil, err
+	}
+	batch, err := tensor.BroadcastShapes(aBatch, bBatch)
+	if err != nil {
+		return nil, err
+	}
+	outDims := append([]int64(nil), batch.Dims()...)
+	outDims = append(outDims, aDims[len(aDims)-2], bDims[len(bDims)-1])
+	return outDims, nil
+}
+
 func (e *ONNXExecutor) inferOutputShape(node *ONNXNode, inputs []*tensor.Tensor, entry ONNXExecutableOp) (shape.Shape, error) {
 	if len(inputs) == 0 {
 		return shape.Shape{}, fmt.Errorf("%w: node %q tidak memiliki input", errs.ErrInvalidArgument, node.OpType)
@@ -152,6 +179,23 @@ func (e *ONNXExecutor) inferOutputShape(node *ONNXNode, inputs []*tensor.Tensor,
 			return shape.Shape{}, fmt.Errorf("%w: MatMul dimensi tidak cocok: %d vs %d", errs.ErrInvalidArgument, aDims[1], bDims[0])
 		}
 		return shape.New(aDims[0], bDims[1])
+	case ONNXShapeMatMul:
+		if len(inputs) < 2 {
+			return shape.Shape{}, fmt.Errorf("%w: MatMul membutuhkan 2 input", errs.ErrInvalidArgument)
+		}
+		aMeta, err := inputs[0].Metadata()
+		if err != nil {
+			return shape.Shape{}, err
+		}
+		bMeta, err := inputs[1].Metadata()
+		if err != nil {
+			return shape.Shape{}, err
+		}
+		outDims, err := matMulBroadcastDims(aMeta.Shape().Dims(), bMeta.Shape().Dims())
+		if err != nil {
+			return shape.Shape{}, err
+		}
+		return shape.New(outDims...)
 	case ONNXShapeBroadcast:
 		inputShapes := make([]shape.Shape, len(inputs))
 		for i, t := range inputs {
