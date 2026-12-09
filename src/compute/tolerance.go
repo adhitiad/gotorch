@@ -29,9 +29,9 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			return Tolerance{Abs: 4 * eps, Rel: 8 * eps}, true
 		case OpExp, OpLog, OpSqrt, OpSigmoid, OpTanh:
 			return Tolerance{Abs: 8 * eps, Rel: 16 * eps}, true
-		case OpSum, OpMean, OpSumAxes, OpMeanAxes:
+		case OpSum, OpMean, OpSumAxes, OpMeanAxes, OpSoftmax:
 			return Tolerance{Abs: 16 * eps, Rel: 16 * eps}, true
-		case OpMatMul:
+		case OpMatMul, OpConv2D:
 			return Tolerance{Abs: 32 * eps, Rel: 32 * eps}, true
 		default:
 			return Tolerance{}, false
@@ -51,12 +51,12 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			return Tolerance{Abs: 2e-6, Rel: 2e-5}, true
 		}
 		return Tolerance{Abs: 2e-12, Rel: 2e-10}, true
-	case OpSum, OpMean, OpSumAxes, OpMeanAxes:
+	case OpSum, OpMean, OpSumAxes, OpMeanAxes, OpSoftmax:
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 2e-5, Rel: 2e-5}, true
 		}
 		return Tolerance{Abs: 2e-11, Rel: 2e-10}, true
-	case OpMatMul:
+	case OpMatMul, OpConv2D:
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 5e-5, Rel: 5e-5}, true
 		}

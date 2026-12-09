@@ -841,3 +841,53 @@ func BenchmarkCPUModelLevel(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkCPUConv2DReference measures the naive NCHW cross-correlation
+// reference kernel. Added in T28.1 as the representative convolution
+// workload: the collector filter previously had no conv benchmark, so conv
+// cost was invisible to baseline profiling.
+func BenchmarkCPUConv2DReference(b *testing.B) {
+	benchmarkEnvironment(b)
+	backend := NewReferenceCPUBackend()
+	cases := []struct {
+		name        string
+		in, w, out  []int64
+		stride, pad int
+	}{
+		{"f32_1x3x32x32_16x3x3x3", []int64{1, 3, 32, 32}, []int64{16, 3, 3, 3}, []int64{1, 16, 30, 30}, 1, 0},
+		{"f32_padded_1x3x32x32_16x3x3x3", []int64{1, 3, 32, 32}, []int64{16, 3, 3, 3}, []int64{1, 16, 32, 32}, 1, 1},
+	}
+	for _, tc := range cases {
+		tc := tc
+		b.Run(tc.name, func(b *testing.B) {
+			x := benchmarkArgument(b, benchmarkMeta(b, dtype.Float32, tc.in, nil), 1)
+			w := benchmarkArgument(b, benchmarkMeta(b, dtype.Float32, tc.w, nil), 2)
+			out := benchmarkOutput(b, dtype.Float32, tc.out...)
+			spec := KernelSpec{
+				Operation: OpConv2D, DType: dtype.Float32, Layout: tensor.LayoutContiguous,
+				Stride: []int{tc.stride, tc.stride}, Padding: []int{tc.pad, tc.pad},
+			}
+			call := Invocation{Inputs: []Argument{x, w}, Outputs: []Argument{out}}
+			benchmarkCheckDifferential(b, backend, spec, call.Inputs, out)
+			var elems int64
+			for _, dims := range [][]int64{tc.in, tc.w, tc.out} {
+				n := int64(1)
+				for _, d := range dims {
+					n *= d
+				}
+				elems += n
+			}
+			b.SetBytes(elems * 4)
+			b.ReportAllocs()
+			samplePeak, reportPeak := benchPeakHeapBytes(b)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+				samplePeak()
+			}
+			reportPeak()
+		})
+	}
+}

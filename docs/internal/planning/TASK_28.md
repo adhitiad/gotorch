@@ -31,11 +31,11 @@ A benchmark from a dirty working tree, a single smoke run, or a different worklo
 
 ### T28.1 — CPU profiling
 
-- [ ] Select representative workloads from tensor ops, MatMul, reductions, convolution, attention-related primitives, and model execution.
-- [ ] Capture CPU profiles, allocation profiles, and memory/GC observations.
-- [ ] Identify whether each bottleneck is compute, memory bandwidth, allocation, scheduling, or external BLAS overhead.
-- [ ] Record profiling artifacts and the exact benchmark command.
-- [ ] Avoid adding a new dependency unless profiling demonstrates a need and the dependency is reviewed.
+- [x] Select representative workloads from tensor ops, MatMul, reductions, convolution, attention-related primitives, and model execution.
+- [x] Capture CPU profiles, allocation profiles, and memory/GC observations.
+- [x] Identify whether each bottleneck is compute, memory bandwidth, allocation, scheduling, or external BLAS overhead.
+- [x] Record profiling artifacts and the exact benchmark command.
+- [x] Avoid adding a new dependency unless profiling demonstrates a need and the dependency is reviewed.
 
 ### T28.2 — Kernel prioritization
 
@@ -130,5 +130,21 @@ Artifacts written under `benchmarks/local/` (gitignored, retained on this host):
 | `TensorCopy` | 45714 | 18.36 | 131673 | 24 |
 
 Dispersion is recorded, not hidden: most rows are within ~10% CV, while `NewExecutionPlan` (27.75%), `QuantizeInt8PerTensor` (20.91%), and `TensorCopy` (18.36%) carry high sample dispersion on this run and must not be quoted as precise point values. No optimization is claimed from this baseline; profiling and prioritization are T28.1/T28.2.
+
+### T28.1 evidence — CPU profiling classifications (2026-12-09)
+
+Profiles analyzed: the T28.0 collector captures at `e6cf7e0` (`benchmarks/local/cpu.prof`, `mem.prof`, per-package `cpu-*.prof`/`mem-*.prof`; Pure Go reference settings), plus targeted captures at the same reference settings for workload classes outside the collector filter. No new dependency was added — profiling used the stdlib `go tool pprof` only. Two infrastructure gaps were found and fixed while profiling: there was no convolution benchmark in the collector selection (added `BenchmarkCPUConv2DReference` to `src/compute/compute_benchmark_test.go`), and `compute.DefaultTolerance` had no `conv2d`/`softmax` entries, so differential benchmarks for those ops failed with "missing tolerance" (registered with the same budgets as their accumulation peers — conv with matmul, softmax with sum — in `src/compute/tolerance.go`).
+
+| Workload | Benchmark / command | Dominant profile evidence | Bottleneck class |
+|---|---|---|---|
+| Elementwise (tensor ops) | Collector `BenchmarkCPUElementwise*` (see T28.0) | `executeElementwiseGeneric` cum 24.0% of compute CPU profile; alloc_space: `readStageFloats` flat 57.5% + `writeStageFloats` 13.8% of 88.8 GB allocated in-suite; `linearToCoords` 5.2% flat | **Allocation + memory-copy**: per-op staging reads/writes through storage dominate; arithmetic itself is minor. Worker scaling only 1.37× (1→4 workers, T28.0) confirms memory saturation, not compute parallelism headroom |
+| MatMul (rank-2 reference) | Collector `BenchmarkCPUMatMulReference`, `BenchmarkCPUWorkerScaling/matmul` | `executeMatMulContiguous.func1` top flat node (5.7%); scaling 1→4 workers ≈2.2× (1325k→595k ns/op at T28.0) | **Compute-bound** (parallelizable; inner-loop arithmetic dominates once staged) |
+| Reductions | `go test ./src/compute -bench BenchmarkCPUReduction -benchtime 200ms -count 3 -cpuprofile benchmarks/local/t28-1-reduction-cpu.prof` | `executeReduction` cum 77.1%; `heapStorage.ReadAt` cum 42.5%; `linearToCoords` 10.2% flat; `readFloatAt` cum 52.8% | **Memory-access + index-conversion overhead**: per-element storage reads and coordinate math dominate the addition itself |
+| Convolution | New `BenchmarkCPUConv2DReference` (31.5 ms/op at 1×3×32×32→16×3×3, ≈12 MMAC/s) | `executeConv2D.func1` flat 26.6%, cum 91.7%; `heapStorage.ReadAt` cum 47.7%; `readFloatAt` cum 63.1% | **Naive-loop compute + unblocked memory access**: per-tap storage reads with no staging reuse; two orders below matmul throughput on equivalent MAC counts |
+| Attention / model execution | `BenchmarkDecoderOnlyPrefill` (Seq256: 2.74 s/op, 968 MB/op allocated) and collector `BenchmarkCPUModelLevel` | `nn.matMulData` flat 77.0% of prefill CPU profile; `attentionProbabilities` only 3.3%; allocation profile dominated by per-op staging as above | **Compute-bound in `nn.matMulData`** for prefill; allocation volume secondary but large (full-recompute model execution) |
+| Compiler/session & tensor profiles | Collector `cpu-compiler.prof`, `cpu-tensor.prof` | Top nodes are runtime sema/parking (`semawakeup`/`semasleep`/`lock2`) — idle worker goroutines in session benchmarks dominate samples | **Scheduling artifacts of the aggregated profile**, not kernel compute; compile-path allocation counts (739 allocs/op pipeline) recorded in T28.0 are the actionable signal there |
+| OpenBLAS / SIMD | Not configured in this local reference run (`machine.json` registers only `purego-reference`; `GOTORCH_OPENBLAS_LIBRARY` unset) | — | **Not measurable locally**; comparative SIMD/OpenBLAS statements remain gated to `BenchmarkCPUComparativeMatMul` runs with those backends enabled (CI OpenBLAS job), per `BACKEND_VALIDATION.md` |
+
+Exact targeted commands (reference env `GOAMD64=v1 CGO_ENABLED=0`, no tags): the reduction and conv commands above with `-cpuprofile`/`-memprofile` into `benchmarks/local/t28-1-*.prof`, and `go test ./src/transformer -bench BenchmarkDecoderOnlyPrefill -benchtime 100ms -count 2 -benchmem -cpuprofile benchmarks/local/t28-1-attention-cpu.prof`. Priority hypotheses handed to T28.2: elementwise/reduction staging-and-index overhead, conv naive-loop access pattern, and `nn.matMulData` inner loops are the measured hotspots; transcendental unary kernels (exp/log ≈9–10% flat combined in the compute profile) are compute-bound in `math.archExp/archLog` and only worth optimizing behind the staging question.
 
 A task-plan commit does not constitute a performance result.
