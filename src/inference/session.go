@@ -219,14 +219,11 @@ func (s *Session) Submit(ctx context.Context, input any) (<-chan *Result, error)
 	resultCh := make(chan *Result, 1)
 
 	work := func() {
-		defer func() {
+		// Periksa pembatalan konteks sebelum memulai inferensi.
+		if err := ctx.Err(); err != nil {
 			s.mu.Lock()
 			s.stats.ActiveRequests--
 			s.mu.Unlock()
-		}()
-
-		// Periksa pembatalan konteks sebelum memulai inferensi.
-		if err := ctx.Err(); err != nil {
 			resultCh <- &Result{ID: id, Err: err}
 			return
 		}
@@ -236,12 +233,18 @@ func (s *Session) Submit(ctx context.Context, input any) (<-chan *Result, error)
 			s.mu.Lock()
 			s.stats.RequestsFailed++
 			s.mu.Unlock()
+			s.mu.Lock()
+			s.stats.ActiveRequests--
+			s.mu.Unlock()
 			resultCh <- &Result{ID: id, Err: inferErr}
 			return
 		}
 
 		s.mu.Lock()
 		s.stats.RequestsCompleted++
+		s.mu.Unlock()
+		s.mu.Lock()
+		s.stats.ActiveRequests--
 		s.mu.Unlock()
 		resultCh <- &Result{ID: id, Data: data, Err: nil}
 	}

@@ -11,7 +11,9 @@ package interop
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -23,6 +25,7 @@ import (
 // ONNXExecutor mengeksekusi graf ONNX yang sudah diurai dan divalidasi.
 // Nilai intermediate disimpan dalam toko nilai yang diindeks nama.
 type ONNXExecutor struct {
+	mu      sync.Mutex
 	model   *ONNXModel
 	backend compute.Backend
 	values  map[string]*tensor.Tensor
@@ -89,12 +92,18 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 		if !ok {
 			return nil, fmt.Errorf("%w: input graf %q tidak disediakan", errs.ErrInvalidArgument, input.Name)
 		}
+		if _, err := t.Retain(); err != nil {
+			return nil, fmt.Errorf("retain input %q: %w", input.Name, err)
+		}
 		e.values[input.Name] = t
 	}
 
 	// Inisialisasi nilai dengan initializer (bobot konstan).
 	for name, init := range e.model.initializers {
 		if _, exists := e.values[name]; !exists {
+			if _, err := init.Retain(); err != nil {
+				return nil, fmt.Errorf("retain initializer %q: %w", name, err)
+			}
 			e.values[name] = init
 		}
 	}
@@ -507,7 +516,20 @@ func (e *ONNXExecutor) allocateNamedOutput(name string, dt dtype.DType, dims []i
 }
 
 // Close melepaskan semua nilai intermediate yang dimiliki executor. Input dan
-// initializer yang dipinjam dari pemanggil tidak ditutup.
+// initializer yang dipinjam dari pemanggil ditutup kembali melalui Retain yang
+// dilakukan saat NewONNXExecutor, sehingga pemanggil tetap bertanggung jawab
+// menutup salinan asli mereka.
 func (e *ONNXExecutor) Close() error {
-	return nil
+	e.mu.Lock()
+	values := e.values
+	e.values = make(map[string]*tensor.Tensor)
+	e.mu.Unlock()
+
+	var closeErr error
+	for name, t := range values {
+		if err := t.Close(); err != nil {
+			closeErr = errors.Join(closeErr, fmt.Errorf("close value %q: %w", name, err))
+		}
+	}
+	return closeErr
 }

@@ -452,7 +452,10 @@ func (e *CollectiveEngine) simulateBroadcast(req *CollectiveRequest) {
 	resultChan, ok := e.done[req.Seq]
 	e.mu.Unlock()
 	if ok {
-		resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}
+		select {
+		case resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}:
+		default:
+		}
 	}
 }
 
@@ -463,7 +466,10 @@ func (e *CollectiveEngine) simulateAllReduce(req *CollectiveRequest) {
 	resultChan, ok := e.done[req.Seq]
 	e.mu.Unlock()
 	if ok {
-		resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}
+		select {
+		case resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}:
+		default:
+		}
 	}
 }
 
@@ -474,7 +480,10 @@ func (e *CollectiveEngine) simulateAllGather(req *CollectiveRequest) {
 	resultChan, ok := e.done[req.Seq]
 	e.mu.Unlock()
 	if ok {
-		resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}
+		select {
+		case resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}:
+		default:
+		}
 	}
 }
 
@@ -488,10 +497,16 @@ func (e *CollectiveEngine) simulateReduce(req *CollectiveRequest) {
 		return
 	}
 	if req.Root == e.rank {
-		resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}
+		select {
+		case resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}:
+		default:
+		}
 		return
 	}
-	resultChan <- &CollectiveResponse{Seq: req.Seq}
+	select {
+	case resultChan <- &CollectiveResponse{Seq: req.Seq}:
+	default:
+	}
 }
 
 // simulateBarrier mensimulasikan operasi barrier untuk testing.
@@ -501,7 +516,10 @@ func (e *CollectiveEngine) simulateBarrier(req *CollectiveRequest) {
 	resultChan, ok := e.done[req.Seq]
 	e.mu.Unlock()
 	if ok {
-		resultChan <- &CollectiveResponse{Seq: req.Seq}
+		select {
+		case resultChan <- &CollectiveResponse{Seq: req.Seq}:
+		default:
+		}
 	}
 }
 
@@ -512,6 +530,9 @@ func (e *CollectiveEngine) simulateReduceScatter(req *CollectiveRequest) {
 	resultChan, ok := e.done[req.Seq]
 	e.mu.Unlock()
 	if ok {
-		resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}
+		select {
+		case resultChan <- &CollectiveResponse{Seq: req.Seq, Tensor: req.Tensor}:
+		default:
+		}
 	}
 }
