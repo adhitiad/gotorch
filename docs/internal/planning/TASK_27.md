@@ -23,11 +23,11 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.0 — Build the source-backed capability matrix
 
-- [ ] Enumerate public tensor/compute/autograd operations and their shape, dtype, layout, and ownership constraints.
-- [ ] Enumerate forward, reverse-mode VJP, forward-mode JVP, and higher-order support separately.
-- [ ] Read the implementation and tests for every advertised operation; do not infer support from names or interfaces.
-- [ ] Include the documented higher-order operation set and its explicit unsupported boundary.
-- [ ] Record whether each result is implemented, experimental, unsupported, or not yet verified.
+- [x] Enumerate public tensor/compute/autograd operations and their shape, dtype, layout, and ownership constraints.
+- [x] Enumerate forward, reverse-mode VJP, forward-mode JVP, and higher-order support separately.
+- [x] Read the implementation and tests for every advertised operation; do not infer support from names or interfaces.
+- [x] Include the documented higher-order operation set and its explicit unsupported boundary.
+- [x] Record whether each result is implemented, experimental, unsupported, or not yet verified.
 
 ### T27.1 — Verify existing first- and higher-order differentiation
 
@@ -95,5 +95,36 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 ## 6. Evidence record
 
 For each operation record source paths, test names, shape/dtype coverage, tolerance, platform, command, and result. Separate verified support from planned support.
+
+### T27.0 evidence — source-backed capability matrix (2026-12-09)
+
+Method: `SupportRegistry()` (`src/autograd/registry.go`, 45 built-in entries) was cross-checked line-by-line against the actual registrations — `builtinOperations()` (`ops.go:10-34`), per-method closures in `ops.go` (reductions, shape ops, concat/stack/split/where/gather/scatter), `solve.go`, and the factorization files (`cholesky/eigen/lu/qr/svd/least_squares_autograd.go`) — and against the rule implementations in `rules.go` (VJP + forward-mode pairs), `graph_rules.go`/`graph_rules_advanced.go` (graph-of-backward rules), `forward.go` (JVP dispatch: a node without a Forward rule fails with `ErrUnsupportedOperation`, `forward.go:96-97`), and `graph_backward.go` (a node without GraphForward/GraphBackward fails higher-order with `ErrUnsupportedOperation`, `graph_backward.go:56-58,96-98`). Registry and registrations agree for all 45 operations: VJP 45/45, JVP 45/45, Recompute 45/45, HigherOrder 22/45 — exactly the operations carrying both graph rules (15 `builtinOperations` entries + sum_axis/sum_axes/mean_axes/reshape/transpose closures + the `mean_axis`→`mean_axes` and `view`→`reshape` delegations below).
+
+Global constraints applying to every row: differentiable leaves are float32/float64 only (`tape.go:83-95`); mixing dtypes in an operation or producing a non-differentiable output dtype fails with `ErrUnsupportedDType` (`tape.go:196,201`); the Tape deep-snapshots values at `NewVariable` (`tape.go:95`) and at `Apply` output (`tape.go:204`), so caller storage layout/strides are not retained and in-place mutation of recorded tensors is unsupported; callbacks receive owned snapshots and returned gradients transfer ownership to the engine; one Backward/JVP/Hessian execution at a time per Tape (busy state, mutation while busy returns `ErrInvalidState`), with `ctx` cancellation checked per node. Forward values are computed by the Pure Go `*NumberTensor` kernels in `math.go` over snapshot values.
+
+| Operation(s) | Forward | VJP | JVP | Higher-order | Constraints (beyond global dtype/ownership) | Status |
+|---|---|---|---|---|---|---|
+| `add`, `sub`, `mul`, `div` | yes (`broadcastBinary`, `broadcast.go`) | yes | yes | yes | Broadcast binary, same dtype; `div` IEEE-754 (`x/0`→±Inf, `0/0`→NaN, no error) | Implemented |
+| `neg`, `exp`, `log`, `relu`, `abs`, `sqrt`, `sigmoid`, `tanh` | yes | yes | yes | yes | Elementwise; `log`/`sqrt` IEEE-754 domains; relu grad 0 at x≤0; abs grad 0 at 0 | Implemented |
+| `max`, `min` | yes (`broadcastBinary`) | yes | yes | **no** (no graph rules) | Broadcast binary; tie gradient split 0.5/0.5 | Implemented (first-order); higher-order unsupported |
+| `gt`, `lt`, `eq` | yes (float 0/1 mask) | yes (zero) | yes (zero) | **no** | Comparison mask output; bool-mask end-to-end unsupported | Implemented with documented boundary |
+| `sum`, `mean` | yes | yes | yes | yes | All-elements → rank-0 scalar; `mean` of empty input rejected | Implemented |
+| `sum_axis`, `sum_axes`, `mean_axis`, `mean_axes` | yes | yes | yes | yes | Axis/axes + keepDims; negative axes normalized; duplicate axes rejected in graph rule; `mean_axis` delegates to `mean_axes` (`ops.go:556-558`), so its graph node is `mean_axes` | Implemented (`mean_axis` via delegation) |
+| `matmul` | yes | yes | yes | yes | **Rank-2 only** (`ops.go:683`); inner dimensions must match (kernel checks dtype/shape, `math.go`) | Implemented (rank-2 scope); batched unsupported — see boundary |
+| `solve` | yes | yes | yes | **no** | Square A, rank-1/2 RHS; singular systems rejected | Implemented (first-order); higher-order unsupported |
+| `reshape`, `view`, `transpose` | yes | yes | yes | yes | Reshape numel must match; `view` is a snapshot-copy alias of `reshape`, not a storage alias (`ops.go:839-843`); transpose is a logical axis permutation with inverse-permutation backward | Implemented (`view` via delegation) |
+| `concat`, `stack`, `split`, `where`, `gather`, `scatter` | yes | yes | yes | **no** | Split-back gradients by axis; where cond grad 0; gather index grad 0 with duplicate-index accumulation; scatter last-write-wins (overwritten writers/data grad 0) | Implemented — coverage limited per registry Notes ("initial"); hardening is T27.2 |
+| `cholesky` | yes | yes | yes | **no** | SPD A; symmetrized gradient | Implemented (first-order); higher-order unsupported |
+| `eigen_values`, `eigen_vectors` | yes | yes | yes | **no** | Symmetric A; simple eigenvalues only (repeated rejected); sign gauge for vectors | Implemented (first-order); higher-order unsupported |
+| `least_squares` | yes | yes | yes | **no** | Full-column-rank A; rank-deficient rejected | Implemented (first-order); higher-order unsupported |
+| `lu_l`, `lu_u` | yes | yes | yes | **no** | Square nonsingular A; permutation P constant (non-differentiable) | Implemented (first-order); higher-order unsupported |
+| `qr_q`, `qr_r` | yes | yes | yes | **no** | m≥n; square nonsingular R (singular R / m<n rejected) | Implemented (first-order); higher-order unsupported |
+| `svd_u`, `svd_s`, `svd_vt` | yes | yes | yes | **no** | m≥n; positive distinct singular values (repeated/zero rejected) | Implemented (first-order); higher-order unsupported |
+
+Explicit unsupported boundary (not in the registry / rejected at runtime): batched MatMul beyond rank-2 in core autograd; convolution differentiation in core autograd (no core op exists — the `nn`-level boundary is determined in T27.4, not assumed here); complex, integer, Float16Bits, and BFloat16Bits gradients (dtype gate above); parallel/batched backward scheduling (per-Tape serialization); general non-symmetric eigen decomposition; rectangular LU, QR with m<n, SVD with m<n. Custom operations: Backward is mandatory at registration, JVP requires a Forward rule, and higher-order requires both graph rules — otherwise `ErrUnsupportedOperation`.
+
+Test evidence (2026-12-09, `go1.27.4 windows/amd64`, local): `go test ./src/autograd -count=1` PASS; `go test ./src/compute -run Differential -count=1` PASS (`TestComputeAutogradDifferentialCoverage`, `src/compute/compute_autograd_differential_test.go`). Per-group test files: registry/JVP (`registry_test.go`, `registry_jvp_test.go`), gradcheck (`gradcheck_ops_test.go`, `t4_6_gradcheck_*`, `broadcast_reduction_test.go`, `t4_6_gradcheck_dup_test.go`), higher-order (`higher_order_test.go`, `higher_order_more_test.go`), lifecycle/atomicity (`autograd_lifecycle_test.go`, `autograd_failure_injection_test.go`, `checkpoint_test.go`), solve (`solve_grad_test.go`, `solve_rank2_test.go`), factorizations (`factorization_grad_test.go`, `factorization_jvp_test.go`). CheckGradient defaults (float32 step 1e-3, float64 step 1e-6; max 256 elements) and per-operation tolerances are T27.5 scope; this stage records only that the suite exercising those defaults passes.
+
+Findings recorded for later stages (no code changed in T27.0): (1) `AUTOGRAD_API.md` Scope still contains the legacy blanket sentence excluding higher-order differentiation from autograd, contradicting its own Higher-order section and the registry — documentation fix belongs to T27.6. (2) Stale code comments in `ops.go` claim equal-shape-only arithmetic for Add/Mul/Sub, while the kernels broadcast via `broadcastBinary` and graph rules reduce broadcast gradients — comment correction belongs to T27.6. (3) `TASK_4_AUTOGRAD_COMPUTE_AUDIT.md` cites the differential test under `tests/integration/…`; the actual path is `src/compute/compute_autograd_differential_test.go`. (4) Registry entries `mean_axis` and `view` are delegations (`mean_axes`/`reshape` graph nodes), recorded above so the matrix is not read as separate graph operations.
 
 Creating this task document does not mean any numerical or autograd implementation has changed.
