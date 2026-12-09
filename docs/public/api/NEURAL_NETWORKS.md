@@ -32,6 +32,23 @@ This document records the implemented semantics. It is a behavioural contract, n
 - `CrossEntropyLoss` accepts logits `[batch, classes]` and int64 targets `[batch]`. It computes a numerically stable softmax log-loss with mean reduction; target values are control inputs, not differentiable parameters.
 - Initializers are deterministic when given an injected RNG: `Uniform`, `Normal`, `XavierUniform`, `XavierNormal`, `KaimingUniform` and `KaimingNormal`, plus `Fill`, `Zeros` and `Ones`.
 
+### Layer and operation support matrix (T27.4)
+
+All stateful layers and `nn` functional operations below execute on the core autograd Tape through `nn.Context`: `nn.RegisterOperations` attaches a `Backward` rule to each `nn.*` operation, so training gradients flow through ordinary `Tape.Backward` calls and `Context.Gradient`. Those custom operations register **no** forward-mode (`Forward`) or graph-of-backward rules, so `Tape.JVP`, `Hessian`, and `HessianVectorProduct` through them fail explicitly with `errs.ErrUnsupportedOperation` rather than silently approximating. Differentiable dtypes are float32/float64 only (constructors reject others via `isDifferentiable`); integer tensors remain non-differentiable control inputs.
+
+| Layer / operation | Training gradient (`Tape.Backward`) | `Tape.JVP` | Higher-order | Notes |
+|---|---|---|---|---|
+| `Linear` (`nn.linear`, `nn.linear.no_bias`) | Yes — input, weight, and optional bias gradients | No | No | Input `[*, in]`, weight `[out, in]`, bias `[out]` |
+| `Activation` (ReLU, Sigmoid, Tanh, GELU, GELU-tanh, SiLU) | Yes | No | No | Parameter-free element-wise ops |
+| `Conv2D` (`nn.conv2d`) | Yes — input, weight, and optional bias gradients (bias-free path included) | No | No | NCHW rank-4 only; stride/padding carried by a non-trainable int64 config leaf |
+| `MaxPool2D` / `AvgPool2D` | Yes — input gradient routed by the pooling backward | No | No | Parameter-free; NCHW rank-4 only |
+| `LayerNorm` / `RMSNorm` | Yes — input plus gain/bias (LayerNorm) or scale (RMSNorm) gradients | No | No | Last-dimension normalization |
+| `Dropout` | Yes — training mode multiplies by a constant mask through the core `Mul` op; eval mode is the identity | Via core `Mul` in training mode | Via core `Mul` in training mode | Parameter-free |
+| `PackedLinear` | **No — forward-only**: output is a non-differentiable leaf (`requiresGrad=false`) for inference | No | No | Packed GGML weights; input receives no gradient |
+| `MSELoss` (`none`/`mean`/`sum`), `CrossEntropyLoss` | Yes — to predictions/logits; MSE also to target when it requires gradients | No | No | Cross-entropy targets are int64 control inputs |
+| Functional `nn` ops (`Reshape`, `Transpose`, `MatMul`, `BiasAdd`, `Scale`, `ScaleLast`, `ConcatTime`, `ConcatTimePrefix`, `Softmax`, `LogSoftmax`, `Embedding`, `RoPE`, `Attention`) | Yes — registered `nn.*` backward rules | No | No | `Embedding` indices and RoPE tables are control/non-differentiable inputs |
+| Functional core delegations (`Concat`, `Stack`, `Split`, `Where`, `Gather`, `Scatter`, `Solve`, `Cholesky`, `LU`, `QR`, `SVD`, `Eigen`, `LeastSquares`) | Yes — built-in tape rules | Yes (core rules) | No (core higher-order boundary, see [Autograd API](AUTOGRAD_API.md)) | Constraint details in the bullets above |
+
 ## Optimizers and schedules
 
 - `optim.Param` binds a full parameter name to an `*nn.Parameter`. `Parameters` enumerates all parameters; `SelectParameters` uses glob patterns on full names.

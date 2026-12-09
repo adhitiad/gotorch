@@ -128,7 +128,10 @@ func conv2DDataTask(shape *convShape, input, weight, bias tensorData, output []f
 }
 
 func conv2DBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
-	if len(inputs) != 4 {
+	// Input dapat berupa [input, weight, bias, config] (dengan bias) atau
+	// [input, weight, config] (tanpa bias, seperti jalur Forward Conv2D
+	// dengan Bias=false). Config selalu merupakan input terakhir.
+	if len(inputs) != 3 && len(inputs) != 4 {
 		return nil, errs.ErrInvalidArgument
 	}
 	grad, err := dataOf(gradOutput)
@@ -143,13 +146,16 @@ func conv2DBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*te
 	if err != nil {
 		return nil, err
 	}
-	bias, err := dataOf(inputs[2])
+	config, err := readIntTensor(inputs[len(inputs)-1])
 	if err != nil {
 		return nil, err
 	}
-	config, err := readIntTensor(inputs[3])
-	if err != nil {
-		return nil, err
+	var bias tensorData
+	if len(inputs) == 4 {
+		bias, err = dataOf(inputs[2])
+		if err != nil {
+			return nil, err
+		}
 	}
 	shape, err := convLayout(input, weight, config)
 	if err != nil {
@@ -187,5 +193,11 @@ func conv2DBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs []*te
 			}
 		}
 	}
-	return tensorResultsCtx(ctx, input.withValues(gradInput), weight.withValues(gradWeight), bias.withValues(gradBias), tensorData{})
+	results := []tensorData{input.withValues(gradInput), weight.withValues(gradWeight)}
+	if len(inputs) == 4 {
+		results = append(results, bias.withValues(gradBias))
+	}
+	// Slot konfigurasi tidak dapat didiferensiasikan (tensor kosong).
+	results = append(results, tensorData{})
+	return tensorResultsCtx(ctx, results...)
 }

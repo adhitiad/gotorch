@@ -55,11 +55,11 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.4 — Neural-network operation boundary
 
-- [ ] Audit each `nn` layer's forward path and the gradient path actually used by training.
-- [ ] Determine whether Conv2D is connected to core Tape differentiation, a separate layer context, or forward-only execution.
-- [ ] Do not advertise Conv2D backward/autograd support until an end-to-end gradient test proves it.
-- [ ] Verify parameter gradients, optimizer consumption, zeroing, and repeated training-step lifecycle.
-- [ ] Add a documented support entry for each implemented layer and dtype.
+- [x] Audit each `nn` layer's forward path and the gradient path actually used by training.
+- [x] Determine whether Conv2D is connected to core Tape differentiation, a separate layer context, or forward-only execution.
+- [x] Do not advertise Conv2D backward/autograd support until an end-to-end gradient test proves it.
+- [x] Verify parameter gradients, optimizer consumption, zeroing, and repeated training-step lifecycle.
+- [x] Add a documented support entry for each implemented layer and dtype.
 
 ### T27.5 — Dtype and numerical stability
 
@@ -161,5 +161,17 @@ Kernel and rules read directly: `matmulNumberTensors` (`math.go`) rejects non-ra
 - **Batched boundary (explicitly unsupported in autograd).** `TestT273MatMulRejectsNonRank2` proves rank-3 (batched), rank-1, and rank-0 operands are rejected with `ErrUnsupportedOperation`, inner-dimension mismatch with `ErrGradientShapeMismatch`, and that previously committed gradients are unchanged by every rejection — so no unsupported gradient is silently routed through a rank-2 assumption. This is an autograd-layer boundary only: batched MatMul forward execution exists at the compute layer (`src/compute` batched conformance suite from T25.6) and is deliberately not exposed through `Tape.MatMul`. The conditional checklist item for batched *gradients* (batch broadcasting, transposed operands, accumulation) is therefore not triggered — batched autograd gradients are not implemented — while the rank-2 analogues that do apply are covered: a non-contiguous transposed operand view produces identical logical forward/gradients (`TestT273MatMulNonContiguousOperand`), and empty dimensions behave analytically (`[0,3]×[3,2]` → `[0,2]` zeros with zero gradB; `[2,0]×[0,3]` → `[2,3]` zeros).
 
 Commands (2026-12-09, `go1.27.4 windows/amd64`): targeted run of `TestT273*`, `TestMatMulBackward`, and `TestHessianMatchesFiniteDifference` — PASS; full `go test ./src/autograd -count=1` — PASS; `go vet ./src/autograd` and `gofmt -l` clean.
+
+### T27.4 evidence — neural-network operation boundary (2026-12-09)
+
+Architecture finding: every stateful `nn` layer and functional `nn` operation executes on the **core autograd Tape** through `nn.Context` — `applyOperation` computes the forward value on snapshots and records it via `Tape.Apply` under a registered `nn.*` operation (`ops.go:50-81`, `functional.go:20-38`). Those registrations carry **Backward rules only** (no Forward/graph rules), so training gradients flow through ordinary `Tape.Backward`, while `Tape.JVP` and higher-order differentiation through custom `nn` ops fail explicitly with `ErrUnsupportedOperation`. Parameter leaves are cached per Context (`context.go:125-144`) and read back via `Context.Gradient`. Two exceptions: `Dropout` multiplies by a constant mask through the core `Mul` op (eval mode is the identity), and the functional shape/linalg wrappers delegate to core tape rules (JVP per core registry, higher-order per core boundary). `PackedLinear` is forward-only by design: it returns a non-differentiable leaf and no gradient reaches its input.
+
+**Conv2D determination: Tape-connected, with one bug found and fixed.** `Conv2D.Forward` records `nn.conv2d` with inputs `[input, weight, bias?, config]` and `conv2DBackward` (`conv_ops.go`) computes input/weight/bias gradients. The pre-existing op-level test exercised only the 4-input (with-bias) helper directly, bypassing the layer. New layer-level tests (`src/autograd/t27_4_boundary_test.go` in `src/nn`) proved the with-bias path analytically (1×1 kernel: gradWeight = Σinput = 10, gradInput = w everywhere, gradBias = 4; plus a 2×2 kernel case against an independent naive analytic computation) — and exposed that **Bias=false always failed Backward** with `ErrInvalidArgument`, because `conv2DBackward` required exactly 4 inputs while the layer passes 3. Fixed `conv2DBackward` to accept 3 or 4 inputs (config always last; bias slot present only when recorded), mirroring Linear's separate no-bias handling. The no-bias layer test now passes with the same analytic gradients. Conv2D backward support is therefore advertised only as proven here: NCHW rank-4, float32/float64 (constructor `isDifferentiable` gate), stride/padding via the int64 config leaf.
+
+**Parameter lifecycle and optimizer consumption.** New `TestT274LinearParameterLifecycle`: over three fresh tape/Context steps, `HasGradient` is false before Backward, gradients equal the analytic values on every step (no cross-step accumulation), weights are unchanged without an optimizer, and same-tape `ZeroGrad` clears the gradient so a repeated Backward reproduces the single (not doubled) gradient. Optimizer consumption itself is covered by the existing packages re-run here: `go test ./src/optim -count=1` PASS and `go test ./src/training -run 'TestOptimizer|TestSGD|TestGradient|TestLossMetric|TestMetricSet|TestDPO|TestPPO' -count=1` PASS, exercising the training loop's ZeroGrad → NewContext → `optimizer.Step` flow (`src/training/optimizer.go`).
+
+**Documented support entries.** `docs/public/api/NEURAL_NETWORKS.md` gained a "Layer and operation support matrix (T27.4)" table with a per-layer/operation entry (training gradient, JVP, higher-order, dtype) for Linear, Activation, Conv2D, Pool2D, LayerNorm/RMSNorm, Dropout, PackedLinear (forward-only), both losses, functional `nn` ops, and functional core delegations.
+
+Commands (2026-12-09, `go1.27.4 windows/amd64`): `go test ./src/nn -run TestT274 -count=1 -v` — PASS after the conv fix (without-bias subtest failed before it, as recorded above); full `go test ./src/nn -count=1` — PASS; `go test ./src/optim -count=1` — PASS; targeted training tests — PASS; `go vet ./src/nn` and `gofmt -l` clean. Production change is limited to the `conv2DBackward` input-count fix; everything else is tests and documentation.
 
 Creating this task document does not mean any numerical or autograd implementation has changed.
