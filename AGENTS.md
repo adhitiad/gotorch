@@ -9,7 +9,7 @@ Repository-wide contract for humans and coding agents. Read this first, then the
 - **Hybrid CPU:** Pure Go is the correctness/portability reference. SIMD and BLAS/LAPACK are optional optimized paths; optimized kernels must be differentially tested against Pure Go.
 - **Distributed by design:** distributed contracts are first-class; ordinary local operations must not incur network overhead.
 - Platforms: **Windows AMD64 primary**; Linux AMD64 and Linux ARM64 compatibility.
-- No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core. Do not claim a capability is implemented because an interface, package, config, mock, reference kernel, or doc exists. Status comes from `docs/internal/planning/TASK.md`, `TASK_14.md`–`TASK_24.md`, and `TASK_25.md`, backed by code/tests/evidence.
+- No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core. Do not claim a capability is implemented because an interface, package, config, mock, reference kernel, or doc exists. Status comes from `docs/internal/planning/TASK.md`, `TASK_14.md`–`TASK_24.md`, `TASK_25.md`, and the post-T25 gap-closure workstreams `TASK_26.md`–`TASK_31.md`, backed by code/tests/evidence.
 
 ## 2. Canonical sources (read in order)
 
@@ -17,11 +17,12 @@ Repository-wide contract for humans and coding agents. Read this first, then the
 2. **All `.agent/rules/*.md` — mandatory before executing any task.** These are binding engineering rules; do not skip them.
 3. `docs/internal/planning/TASK.md` — canonical implementation-phase checklist (P0–P28), dependencies, acceptance criteria, and the P18–P28 crosswalk.
 4. `docs/internal/planning/TASK_14.md`–`TASK_24.md` — detailed engineering workstreams mapped one-to-one to P18–P28. Keep phase checklists, workstream status headers, subtask checklists, and evidence aligned.
-5. `docs/internal/planning/TASK_25.md` — canonical release-stabilization and repository-consistency checklist (T25.0–T25.8). README files must link here instead of maintaining a second T25 status checklist.
-6. Relevant docs under `docs/public/` and `docs/README.md`.
-6. Matching `.agents/skills/<skill>/SKILL.md`, and `.agent/workflows|templates` as needed.
+5. `docs/internal/planning/TASK_25.md` — canonical release-stabilization and repository-consistency checklist (T25.0–T25.8).
+6. `docs/internal/planning/TASK_26.md`–`TASK_31.md` — canonical post-T25 gap-closure workstreams (module version integrity, numerical/autograd conformance, CPU optimization, compiler integration, LLM inference, and multi-host qualification).
+7. Relevant docs under `docs/public/` and `docs/README.md`.
+8. Matching `.agents/skills/<skill>/SKILL.md`, and `.agent/workflows|templates` as needed.
 
-Do not create competing roadmaps or duplicate task statuses. `TASK.md` and `TASK_14.md`–`TASK_24.md` own implementation-phase/workstream status; `TASK_25.md` owns release-stabilization status. README files are summaries and links only. `docs/internal/process/off-task.md` is an event log for work with no applicable canonical task ID; never a roadmap and never invent task IDs/status there.
+Do not create competing roadmaps or duplicate task statuses. `TASK.md` owns P0–P28 phase status and indexes canonical workstreams; `TASK_14.md`–`TASK_24.md` own their mapped detailed workstream status; `TASK_25.md` owns release-stabilization status; `TASK_26.md`–`TASK_31.md` own the post-T25 engineering gap-closure workstreams. README files are summaries and links only. `docs/internal/process/off-task.md` is an event log for work with no applicable canonical task ID; never a roadmap and never invent task IDs/status there.
 
 ## 3. Layout and boundaries
 

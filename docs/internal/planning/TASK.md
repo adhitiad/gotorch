@@ -5,8 +5,8 @@
 
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Authoritative branch:** `main`
-- **Current module version:** `v0.2.5`; `v1.0.0` is retracted in `go.mod` and must not be presented as the current usable module version.
-- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; the T25 release-stabilization checklist is canonical in [`TASK_25.md`](TASK_25.md). README files link to that checklist and do not duplicate its status.
+- **Current module version:** `v0.2.7` (canonical release evidence: [TASK_25.md](TASK_25.md) §6). The retracted `v1.0.0` tag remains a module-resolution anomaly: TASK_25 records that `go list -m @latest` still resolves to `v1.0.0`; see [TASK_26.md](TASK_26.md) for the remediation workstream.
+- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; [`TASK_25.md`](TASK_25.md) is the canonical release-stabilization checklist. Post-T25 engineering gap-closure workstreams are indexed in §3.2 and detailed in [`TASK_26.md`](TASK_26.md)–[`TASK_31.md`](TASK_31.md). README files link to canonical documents and do not duplicate task status.
 - **Current main baseline:** the core framework and P14 accelerator contracts are present. P15/P16 physical accelerator execution and P17 hardware promotion remain open; the GPU package is a host-memory reference path and TPU/NPU packages are adapter/placement contracts. P18–P28 contain tested implementation subsets at different maturity levels. The current phase/workstream crosswalk is in [§3.1](#31-phase-to-workstream-crosswalk-p18p28); exact scope and remaining gates live in TASK_14–TASK_24. Separate-physical-host gateway/fleet qualification, production multi-node deployment, broad PyTorch compatibility, full GPTQ/AWQ/EXL2 checkpoint execution, and physical GPU/TPU/NPU kernels are not claimed.
 - **Current status:** P12-001/P12-002/P12-003/P12-004/P12-005/P12-006/P12-007/P12-008 are implemented and none remain open. P13-001/P13-002/P13-003/P13-004/P13-005/P13-006/P13-007/P13-008/P13-009/P13-010 are implemented and none remain open. P14-001/P14-002/P14-003/P14-004/P14-005/P14-006/P14-007 are implemented and none remain open. P15-001/P15-002/P15-003/P15-004/P15-005/P15-006 remain open. P16-001/P16-002/P16-003/P16-004/P16-005/P16-006 remain open. P17-002/P17-004/P17-005 are implemented and P17-001/P17-003/P17-006 remain open.
 - **Important:** a release tag, package, interface, mock, reference adapter, capability bit, or passing hardware-free test does not prove production hardware execution. P-phase checkboxes must be backed by source/test evidence and public support documentation.
@@ -904,3 +904,39 @@ These workstreams may proceed in parallel only when their dependency contracts a
 | CI and native platform verification                       | `.github/workflows/`                                                              |
 
 If another document conflicts with this checklist, update that document or record an ADR. Do not maintain competing task status tables.
+
+
+### 3.2 Post-T25 engineering gap-closure workstreams
+
+These are detailed workstreams beyond the P0–P28 phase map. They do not create new P-phase IDs or change the completion status of P0–P28. Each workstream starts **Planned**; implementation status changes only after its source, tests, documentation, and exit evidence are reviewed.
+
+| Workstream | Scope | Priority | Canonical document |
+|---|---|---:|---|
+| TASK_26 | Go Module retraction, version-resolution and release-metadata reconciliation | P0 | [TASK_26.md](TASK_26.md) |
+| TASK_27 | Numerical correctness and autograd conformance within explicitly supported operation/dtype scope | P0 | [TASK_27.md](TASK_27.md) |
+| TASK_28 | Measured CPU profiling and kernel performance optimization | P1 | [TASK_28.md](TASK_28.md) |
+| TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
+| TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
+| TASK_31 | Separate-host distributed runtime, gateway and fleet qualification | P1 | [TASK_31.md](TASK_31.md) |
+
+**Ordering and boundaries**
+
+1. Resolve module-version integrity before declaring a new usable release.
+2. Establish numerical/autograd correctness before performance optimization or compiler parity claims.
+3. Optimize CPU only against clean, reproducible baselines and the Pure Go reference.
+4. Integrate compiler and LLM runtime paths only for explicitly supported operators and model architectures.
+5. Qualify distributed execution on independent physical hosts; loopback, WSL2, and multiple local processes are not multi-host proof.
+6. Keep physical GPU/TPU/NPU execution outside TASK_26–TASK_31. The existing accelerator contracts/reference paths are not physical acceleration; accelerator execution remains a later, separately approved workstream.
+
+**Crosswalk to open evidence in TASK_25**
+
+| Existing open gate | Follow-up |
+|---|---|
+| P21-008 — separate-host gateway/worker security qualification | TASK_31 |
+| P22-005 — separate-host runtime integration | TASK_31 |
+| P22-006 — real quantized GGUF checkpoint quality | TASK_30 |
+| P22-008 — final owner sign-off | Owner decision after the relevant technical evidence is complete |
+| P27-008 — separate-host fleet lifecycle qualification | TASK_31 |
+| P24-008 — comparable cross-platform benchmark evidence | Not silently closed by TASK_26–TASK_31; retain its existing owner in TASK_20/TASK_25 until separately resolved |
+
+The TASK_26–TASK_31 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed.
