@@ -6,3 +6,7 @@
 *.mod text eol=lf
 *.sum text eol=lf
 Makefile text eol=lf
+
+# Keep digest-verified model fixtures byte-identical on every platform.
+/src/registry/testdata/polyglot-python/*.json text eol=lf
+/src/registry/testdata/polyglot-python/*.safetensors binary
