@@ -54,7 +54,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ### Verification status
 
-Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2 are verified; T25.3 remains open for repository About metadata synchronization and documentation verification on the reconciled commit. T25.4–T25.8 remain open. This README intentionally does not duplicate the checklist.
+Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2, T25.3.0–T25.3.4, and T25.3.6 are verified. T25.3 remains open only because the GitHub repository About description still advertises the retracted v1.0.0 release; T25.4–T25.8 also remain open. This README intentionally does not duplicate the checklist.
 
 ### Known capability limits
 

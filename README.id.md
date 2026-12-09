@@ -54,7 +54,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ### Status verifikasi
 
-Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2 telah diverifikasi; T25.3 masih terbuka untuk sinkronisasi metadata About repository dan verifikasi dokumentasi pada commit tersinkronisasi. T25.4–T25.8 tetap terbuka. README ini tidak menyimpan salinan checklist agar status tidak bercabang.
+Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2, T25.3.0–T25.3.4, dan T25.3.6 telah diverifikasi. T25.3 masih terbuka hanya karena deskripsi About repository GitHub masih menyebut rilis v1.0.0 yang sudah diretract; T25.4–T25.8 juga masih terbuka. README ini tidak menyimpan salinan checklist agar status tidak bercabang.
 
 ### Keterbatasan kemampuan sistem
 

@@ -1,6 +1,6 @@
 # TASK 25 — Release Stabilization & Repository Consistency
 
-> **Status:** In progress. T25.0–T25.2 are verified; T25.3.0–T25.3.4 are reconciled; repository About metadata and final documentation/CI recording remain open.
+> **Status:** In progress. T25.0–T25.2 and T25.3.0–T25.3.4, T25.3.6 are verified. T25.3.5 remains open because the GitHub repository About description still advertises the retracted v1.0.0 release.
 > **Target branch:** main
 > **Module baseline:** v0.2.5 (the retracted v1.0.0 tag is not the current module version).
 > **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
@@ -71,7 +71,7 @@ Phase-level total: **83/89 checked**, with six open gates: P21-008, P22-005, P22
   > Go-native deep learning and numerical computing framework with a Pure Go CPU reference path, optional SIMD/OpenBLAS acceleration, bounded GGUF/ONNX support, and experimental runtime, gateway, registry, fleet, and polyglot integrations.
 
   This metadata field is outside the available repository-file write interface used for this change; do not mark this item complete until the owner updates it in GitHub Settings and the saved description is verified.
-- [ ] **T25.3.6 — Documentation verification.** Run the repository documentation validator (relative links, API-doc coverage and YAML validation), audit/checklist consistency checks, and a full Go CI run against the synchronized commit. Record exact workflow run IDs, conclusions, and any skipped gates below; a run on a prior SHA does not verify a later change.
+- [x] **T25.3.6 — Documentation verification.** The documentation validator passed relative-link, API-doc-coverage, and YAML checks in [run #211](https://github.com/adhitiad/gotorch/actions/runs/48259850568). The full Go CI matrix passed in [run #325](https://github.com/adhitiad/gotorch/actions/runs/48259850646) on `055b1ef`; native Windows AMD64, Linux AMD64, Linux ARM64, SIMD, accelerator-contract, OpenBLAS and benchmark smoke jobs passed. The PR-only API compatibility gate was skipped on push and is not counted as a pass. The phase/workstream checklist reconciliation is recorded below.
 
 ### T25.4 — SemVer, tag integrity, and release pipeline
 
@@ -117,9 +117,12 @@ Phase-level total: **83/89 checked**, with six open gates: P21-008, P22-005, P22
 
 ## 6. Verification record
 
-- **Pre-synchronization Go CI:** [run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577), commit `444e542`, completed successfully. Native Windows AMD64, Linux AMD64, Linux ARM64, SIMD, accelerator contract, and OpenBLAS jobs passed. API compatibility gate was skipped on push.
-- **Pre-synchronization Documentation Validation:** [run #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513), commit `444e542`, passed. This is baseline evidence only; T25.3.6 remains open until the synchronized commit is validated.
-- **Synchronized commit verification:** pending T25.3.6.
+- **Final Go CI:** [run #325](https://github.com/adhitiad/gotorch/actions/runs/48259850646), commit `055b1efc51d04e3bbd80fe638d21c823e3680eb3`, completed successfully. Native Windows AMD64, Linux AMD64, Linux ARM64, SIMD (all three platform targets), accelerator-contract (all three platform targets), OpenBLAS build/vet without and with CGo, OpenBLAS benchmark, published examples, and Linux AMD64 compute/training/data benchmark smoke jobs passed. API compatibility gate was skipped on push (PR-only).
+- **Final documentation validation:** [run #211](https://github.com/adhitiad/gotorch/actions/runs/48259850568), same commit, completed successfully. Relative Markdown links, API documentation coverage, and YAML validation all passed.
+- **Phase checklist reconciliation:** P18–P28 phase-level checklist contains 89 items: 83 checked, six open (P21-008; P22-005/006/008; P24-008; P27-008).
+- **Detailed workstream reconciliation:** TASK_14–TASK_24 contains 457 checkboxes: 450 checked and seven open — TASK_17 (2), TASK_18 (2), TASK_20 (1), TASK_23 (2). Workstream-level definitions of done contain additional gates, so this count is not expected to equal the phase count.
+- **Outstanding repository metadata:** T25.3.5 remains open. GitHub About description was read back from repository metadata and still says `GoTorch v1.0.0 — First stable major release...`; the current module version is `v0.2.5`. The available GitHub connection exposes repository metadata as read-only, so the description could not be changed in this workflow. The proposed replacement is in T25.3.5 above.
+- **Earlier baseline:** Go CI [#322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) and Documentation Validation [#208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) also passed on commit `444e542`; the final #325/#211 runs supersede them for this synchronization.
 
 ## 7. Contributor handoff
 
