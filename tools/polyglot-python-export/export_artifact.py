@@ -71,7 +71,10 @@ def sha256_file(path):
 
 
 def write_json(path, value):
-    path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    # Explicit LF keeps checked-in artifact digests identical on Windows,
+    # Linux and macOS (Path.write_text otherwise uses platform newlines).
+    with path.open("w", encoding="utf-8", newline="\n") as stream:
+        stream.write(json.dumps(value, sort_keys=True, indent=2) + "\n")
 
 
 def main():

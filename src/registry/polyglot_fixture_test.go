@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"math"
@@ -44,6 +45,30 @@ func fixtureFloat32Values(t *testing.T, data []byte) []float32 {
 		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(data[i*4:]))
 	}
 	return out
+}
+
+func TestPythonFixtureTokenizerUsesCanonicalLF(t *testing.T) {
+	manifest := loadPythonFixtureManifest(t)
+	var tokenizerArtifact *ManifestTensorFile
+	for index := range manifest.Artifacts {
+		if manifest.Artifacts[index].Role == "tokenizer" {
+			tokenizerArtifact = &manifest.Artifacts[index]
+			break
+		}
+	}
+	if tokenizerArtifact == nil {
+		t.Fatal("manifest does not declare a tokenizer artifact")
+	}
+	data, err := os.ReadFile(filepath.Join(polyglotFixtureDir, tokenizerArtifact.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("\r\n")) {
+		t.Fatal("tokenizer fixture must use canonical LF line endings; CRLF changes its declared digest and size")
+	}
+	if int64(len(data)) != tokenizerArtifact.Size {
+		t.Fatalf("tokenizer size = %d, manifest declares %d", len(data), tokenizerArtifact.Size)
+	}
 }
 
 func TestPythonFixtureManifestValidatesAndReportsConversionLoss(t *testing.T) {
