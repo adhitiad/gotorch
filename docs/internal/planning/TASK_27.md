@@ -39,11 +39,11 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.2 — Audit shape, broadcasting, and indexing gradients
 
-- [ ] Verify broadcast-gradient reduction for all supported broadcast patterns.
-- [ ] Verify reductions over scalar, empty, singleton, and multi-axis inputs.
-- [ ] Verify gather duplicate-index accumulation and scatter last-write-wins gradient semantics.
-- [ ] Verify reshape, view, transpose, and non-contiguous input behavior.
-- [ ] Verify invalid shape/index inputs fail without partially committed gradients.
+- [x] Verify broadcast-gradient reduction for all supported broadcast patterns.
+- [x] Verify reductions over scalar, empty, singleton, and multi-axis inputs.
+- [x] Verify gather duplicate-index accumulation and scatter last-write-wins gradient semantics.
+- [x] Verify reshape, view, transpose, and non-contiguous input behavior.
+- [x] Verify invalid shape/index inputs fail without partially committed gradients.
 
 ### T27.3 — MatMul and batched MatMul boundary
 
@@ -138,5 +138,17 @@ Verification against the documented contracts in `AUTOGRAD_API.md` and the imple
 - **Custom operations with missing rules.** Missing Backward is rejected at registration (`tape.go:117`, new `TestT271RegisterOperationRejectsMissingBackward` also pins empty/untrimmed names → `ErrInvalidArgument`, duplicates → `ErrOperationAlreadyRegistered`, and Apply on an unregistered name → `ErrUnsupportedOperation`). Missing Forward makes JVP fail with `ErrUnsupportedOperation` (`TestJVPRequiresRegisteredForwardRule`). Missing graph rules make Hessian/HVP fail with `ErrUnsupportedOperation` (concat cases above).
 
 Commands (2026-12-09, `go1.27.4 windows/amd64`): targeted run of registry, Hessian/HVP, parity, checkpoint, failure-injection, JVP-rule, and the three new T27.1 tests — PASS; full `go test ./src/autograd -count=1` — PASS; `go vet ./src/autograd` and `gofmt -l` clean. Race execution remains T27.6 scope on supported CI (Linux), consistent with this stage's local verification.
+
+### T27.2 evidence — shape, broadcasting, indexing gradients (2026-12-09)
+
+Existing coverage was inventoried first (`broadcast_reduction_test.go`, `t4_6_gradcheck_shape/mixed/dup/duplicate/edge_test.go`, lifecycle tests), then gaps were pinned with new tests in `src/autograd/t27_2_shape_test.go`. No production code changed.
+
+- **Broadcast patterns.** Shape validation covers scalar-scalar, scalar-vector, vector-matrix, singleton, higher-rank, and incompatible (→ `ErrGradientShapeMismatch`)`. Analytic forward/backward cases assert exact reduced gradients for scalar×vector Add, vector×matrix Mul, `[2,1]×[1,3]` Add, and `[2,1,3]×[1,4,3]` Add, plus finite-difference confirmation; gradcheck composition covers broadcast Add/Mul and mixed broadcast+shape/indexing chains in float32/float64 (`TestGradcheckBroadcastingComposition`, `TestGradcheckMixedBroadcastShapeIndexing`). New coverage (float32/float64): Sub with `[1,3]` bias broadcast, Div with `[2,1]` scale broadcast, true rank-0 scalar broadcast into a vector (rank asserted 0 in-test), and Sum over a rank-0 input.
+- **Reductions.** Analytic cases cover single-axis keepDims, multi-axis, all-axes (empty axes slice), and mean scaling; empty `[0]` sum yields 0 while mean errors (`TestReductionEmptyInput`). New coverage: singleton `[1,1]` SumAxes/MeanAxes gradchecks, negative-axis (`-1`) SumAxes gradcheck, empty `[0,3]` SumAxes over axis 0 yielding per-column zeros `[0,0,0]` with a zero-length gradient of shape `[0,3]`, MeanAxes over an empty axis rejected, and duplicate/out-of-range axes rejected.
+- **Gather/scatter.** Duplicate-index semantics are pinned analytically (`TestGatherScatterDuplicateIndexGrad`: gather grad `[2,0,1]`; scatter data grad overwritten at position 1 = 0, src grad `[0,1]` last-write-wins) and by gradcheck in float32/float64 for scatter w.r.t. both src and data (`TestGradcheckScatterDuplicateIndexWrtSrc/WrtData`, indices `{1,1,2}`), plus shape/indexing gradchecks w.r.t. data and src.
+- **Reshape/view/transpose/non-contiguous.** Reshape, View, and Transpose are gradchecked in float32/float64 (including the composed reshape→transpose chain). New coverage: a tensor-level transposed view (non-contiguous storage) fed to the Tape produces logical-shape gradients (`[3,2]` ones through Mul+Sum), proving snapshot semantics operate on logical values independent of caller layout; View returns a snapshot whose gradient flows to the source shape. Reshape rejects negative dimensions (no `-1` inference in the kernel, `math.go`).
+- **Invalid inputs without partial commits.** New `TestT272InvalidShapeOpsLeaveGraphIntact`: after committing grads from a valid graph, incompatible Add (`ErrGradientShapeMismatch` asserted), reshape numel mismatch, reshape negative dim, duplicate/out-of-range reduction axes, duplicate transpose axes, gather out-of-bounds index, and gather out-of-range axis each fail — and after every failure the previously committed gradients are byte-identical, with a final ZeroGrad+Backward reproducing them exactly. Forward-record failures happen before `Apply`, so no node is appended for the rejected operation.
+
+Commands (2026-12-09, `go1.27.4 windows/amd64`): targeted run over broadcast/reduction/shape-indexing/duplicate/edge tests plus the four new T27.2 tests — PASS (one initial expectation corrected during verification: SumAxes over the empty axis of `[0,3]` yields per-column zeros, not a scalar); full `go test ./src/autograd -count=1` — PASS; `go vet ./src/autograd` and `gofmt -l` clean.
 
 Creating this task document does not mean any numerical or autograd implementation has changed.
