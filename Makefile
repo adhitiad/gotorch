@@ -1,10 +1,10 @@
 GO ?= go
 STRESS_ITERATIONS ?= 20000
-VERSION ?= 0.2.5
+VERSION ?= 0.2.5-dev
 BASE_REF ?= v0.2.5
 ARTIFACTS_DIR ?= release-artifacts
 
-.PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-artifacts-verify release-notes api-compat
+.PHONY: fmt test race vet check bench stress bench-baseline examples docs-check supply-chain-check release-verify release-artifacts release-artifacts-verify release-notes api-compat version-check
 fmt:
 	gofmt -w .
 
@@ -38,6 +38,9 @@ docs-check:
 
 api-compat:
 	pwsh -NoProfile -File .github/scripts/check-api-compat.ps1 -BaseRef $(BASE_REF)
+
+version-check:
+	pwsh -NoProfile -File .github/scripts/check-version-consistency.ps1
 
 supply-chain-check:
 	pwsh -NoProfile -File .github/scripts/verify-supply-chain.ps1 -AllowDirty

@@ -57,6 +57,15 @@ jobs:
       - name: Data benchmark smoke (Linux AMD64)
         if: runner.os == 'Linux' && matrix.goarch == 'amd64'
         run: go test -run=TestNoTests -bench='Benchmark(JSONLRecordsPerSec|DataLoaderWaitTime|DataLoaderWorkerScaling)$' -benchtime=1x -count=1 -benchmem ./src/data
+  version-consistency:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check VERSION is the single source of truth
+        shell: pwsh
+        run: .github/scripts/check-version-consistency.ps1
+
   api-compat:
     name: API compatibility gate
     if: github.event_name == 'pull_request'

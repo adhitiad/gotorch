@@ -76,6 +76,9 @@ if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Version '$version' bukan SemVer yang valid."
 }
 
+# VERSION adalah satu-satunya sumber kebenaran (lihat docs/release/VERSIONING.md).
+& (Join-Path $PSScriptRoot 'check-version-consistency.ps1') -SourceRoot $root
+
 & (Join-Path $PSScriptRoot 'verify-gofmt.ps1') -Root $root
 
 Write-Host "Memverifikasi preflight $GOOS/$GOARCH dengan $actualGoVersion dan versi $version."

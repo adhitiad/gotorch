@@ -1,6 +1,6 @@
 # TASK 25 — Release Stabilization & Repository Consistency
 
-> **Status:** In progress. T25.0–T25.2 and T25.3.0–T25.3.4, T25.3.6 are verified. T25.3.5 remains open because the GitHub repository About description still advertises the retracted v1.0.0 release.
+> **Status:** In progress. T25.0–T25.2, T25.3.0–T25.3.4, T25.3.6, and T25.4.0–T25.4.1 are verified. T25.3.5 remains open in this checklist pending owner read-back confirmation (see anomaly A10 in the T25.4.0 audit); T25.4.2 remains open.
 > **Target branch:** main
 > **Module baseline:** v0.2.5 (the retracted v1.0.0 tag is not the current module version).
 > **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
@@ -75,9 +75,11 @@ Phase-level total: **83/89 checked**, with six open gates: P21-008, P22-005, P22
 
 ### T25.4 — SemVer, tag integrity, and release pipeline
 
-- [ ] Verify all existing tags against the current module version and release policy; explicitly account for the retracted v1.0.0 tag.
-- [ ] Ensure release notes, checksums, provenance, and tag-to-commit identity agree.
-- [ ] Run the complete tag-triggered release workflow on the declared native platform matrix before declaring a release ready.
+Sequential sub-tasks: T25.4.0 (audit) is the evidence base, T25.4.1 (policy) decides from that evidence, and T25.4.2 (reconciliation) implements the decisions. No tag or history change is made before the T25.4.0 audit is approved.
+
+- [x] **T25.4.0 — Version-history audit.** [VERSION_AUDIT.md](../../../docs/release/VERSION_AUDIT.md) (2026-12-09) reconciles every version across Git tags (local, remote, dangling objects), GitHub Releases (none exist, including drafts), the Go module proxy and checksum database (five published versions), `CHANGELOG.md`, and `gotorch.Version`. Headline findings: the `retract v1.0.0` directive in the semver-lower `v0.2.5` does not redirect `@latest`/upgrade resolution (anomaly A1); the sole surviving remote tag `v0.2.5` points at a commit whose tag-triggered workflows failed on all native platforms (A2); no GitHub Release has ever been created because the publish job runs without a checkout (A3). The audit is read-only and changes no tag or history.
+- [x] **T25.4.1 — Versioning policy and single source of truth.** [VERSIONING.md](../../../docs/release/VERSIONING.md) (2026-12-09) establishes the root `VERSION` file as the only source of truth: `gotorch.Version` and the `Makefile` default are validated mirrors, `BASE_REF` is the last supported release tag (a distinct concept), tags are `v`+`VERSION` and immutable, build metadata is not part of version identity, development form (`<core>-dev`) is never taggable, major ≥2 requires the `/vN` module path validated against `VERSION`, and a retracting successor must exceed the retracted version (audit A1). Enforcement: `.github/scripts/check-version-consistency.ps1`, wired into the CI `version-consistency` job, the `verify-release.ps1` preflight on every native/tag path, the root Go test `TestVersionMatchesVersionFile`, and `make version-check`. The tree is seeded in development form (`0.2.5-dev`, matching const and Makefile); choosing the next release number is deferred to T25.4.2.
+- [ ] **T25.4.2 — Reconciliation implementation.** Choose the next release number (including semver ordering against the retracted `v1.0.0` and the proxy publication list), move `VERSION` from development form to the exact release form in the release-prep commit, fix the release publish job, synchronize changelog and status documents (including the stale `check-api-compat.ps1` default base ref and the T25.3.5 closure), and run the complete tag-triggered release workflow on the declared native platform matrix before declaring a release ready. Verify release notes, checksums, provenance, and tag-to-commit identity agree on the new tag, and read back proxy/checksum-database/GitHub Release evidence instead of assuming it.
 
 ### T25.5 — ONNX executor ownership and repeated-run lifecycle
 
