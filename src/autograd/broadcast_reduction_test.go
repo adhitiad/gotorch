@@ -320,7 +320,10 @@ func TestReductionEmptyInput(t *testing.T) {
 	// empty tensor: shape [0]
 	empty, err := tensor.From([]float64{}, 0)
 	if err != nil {
-		t.Skipf("empty tensor not supported: %v", err)
+		// Pembuatan tensor kosong didukung di semua platform CI (lihat
+		// juga T27.2 untuk [0,3]); kegagalan di sini adalah regresi nyata,
+		// bukan kondisi untuk di-skip diam-diam.
+		t.Fatalf("empty tensor not supported: %v", err)
 	}
 	defer empty.Close()
 	tape := NewTape()

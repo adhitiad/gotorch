@@ -225,6 +225,13 @@ func (it *BatchIterator) work(batcher *Batcher, dataset Dataset, sampler Sampler
 			if !ok {
 				return
 			}
+			// Jangan memulai bacaan baru setelah pipeline dibatalkan.
+			// Tanpa pemeriksaan ini, select di atas dapat memilih cabang
+			// job yang sudah siap bersamaan dengan ctx.Done dan membuka
+			// bacaan dataset setelah failure/Close teramati konsumen.
+			if it.ctx.Err() != nil {
+				return
+			}
 			batch, err := it.buildBatch(batcher, dataset, sampler, index)
 			select {
 			case it.results <- batchResult{index: index, batch: batch, err: err}:
