@@ -37,9 +37,9 @@ jobs:
         shell: bash
         run: |
           test "$(go env GOARCH)" = "${{ matrix.goarch }}"
-      - name: Verify Go formatting
+      - name: Verify release preflight (toolchain and Go formatting)
         shell: pwsh
-        run: .github/scripts/verify-gofmt.ps1
+        run: .github/scripts/verify-release.ps1 -PreflightOnly
       - name: List packages
         run: go list ./...
       - name: Test
