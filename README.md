@@ -24,26 +24,26 @@ GoTorch brings tensors, automatic differentiation, neural networks, training, in
 
 ## At a glance
 
-| Area | GoTorch stack |
-|------|---------------|
-| **Language** | [Go 1.27](https://go.dev/dl/) |
-| **Core compute** | Pure Go reference kernels (portable, required) |
-| **Optional CPU acceleration** | Experimental SIMD; OpenBLAS adapter via build tag |
-| **Framework** | Tensor, autograd, neural networks, optimizers, data, training, inference |
-| **Execution** | Graph compiler, runtime, scheduler, memory management, profiler |
-| **Interoperability** | Quantization, model formats, extensions, externally produced Python artifacts, optional Rust compute worker |
-| **Platforms** | Windows AMD64 (primary), Linux AMD64 and Linux ARM64 (compatibility) |
-| **Module** | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch) |
+| Area                          | GoTorch stack                                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Language**                  | [Go 1.27](https://go.dev/dl/)                                                                               |
+| **Core compute**              | Pure Go reference kernels (portable, required)                                                              |
+| **Optional CPU acceleration** | Experimental SIMD; OpenBLAS adapter via build tag                                                           |
+| **Framework**                 | Tensor, autograd, neural networks, optimizers, data, training, inference                                    |
+| **Execution**                 | Graph compiler, runtime, scheduler, memory management, profiler                                             |
+| **Interoperability**          | Quantization, model formats, extensions, externally produced Python artifacts, optional Rust compute worker |
+| **Platforms**                 | Windows AMD64 (primary), Linux AMD64 and Linux ARM64 (compatibility)                                        |
+| **Module**                    | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                             |
 
 ## Compute and accelerator status
 
-| Backend | Status |
-|---------|--------|
-| Pure Go CPU | Supported reference and portability path |
-| SIMD | Experimental, opt-in, limited to documented operations |
-| OpenBLAS | Optional build-tag adapter for a documented matrix-multiplication subset |
-| GPU | Host-memory reference path; **does not** execute on a physical GPU |
-| TPU / NPU | Adapter and placement contracts; **no** physical kernel execution |
+| Backend               | Status                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Pure Go CPU           | Supported reference and portability path                                                                                        |
+| SIMD                  | Experimental, opt-in, limited to documented operations                                                                          |
+| OpenBLAS              | Optional build-tag adapter for a documented matrix-multiplication subset                                                        |
+| GPU                   | Host-memory reference path; **does not** execute on a physical GPU                                                              |
+| TPU / NPU             | Adapter and placement contracts; **no** physical kernel execution                                                               |
 | Remote process worker | Optional `adapterproto` backend (Go or Rust worker); measured benefit only for large f32/f64 matmul, Pure Go fallback otherwise |
 
 Ordinary local tensor operations in GoTorch **do not require network access**. Distributed APIs require applications to provide transport and membership; see [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) before relying on them.
@@ -60,6 +60,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 - [ ] **T25.3 — Documentation:** validation still reports a broken relative link from `docs/internal/planning/TASK_19.md` to the missing `docs/internal/audit/TASK_19_AUDIT_T19.0.md`.
 - [ ] The latest run #319 has not finished yet. Do not infer its final result from the successful run #317 or from individual steps alone.
 - [ ] A successful CI run does not make every experimental backend or model format production-ready. See the limits below and the public compatibility matrix before deployment.
+
 ### Known capability limits
 
 **Compute and hardware**
@@ -98,8 +99,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 - [ ] **T25.7** — Native Rust worker verification and `float64` conformance.
 - [ ] **T25.8** — Final cross-platform release-readiness review.
 
-A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), and the ongoing [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286).
----
+## A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), and the ongoing [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286).
 
 ## Quick start
 
@@ -123,12 +123,13 @@ go run ./cmd/examples help
 
 ## Toolchain
 
-| Tool | Notes |
-|------|-------|
-| [Go](https://go.dev/) | Go 1.27 required (see `go.mod`); download at [go.dev/dl](https://go.dev/dl/) |
-| GCC | **Not required** for the default build or normal test suite (verified with `CGO_ENABLED=0`). Only needed for `go test -race` because the race runtime is built through CGo (`CGO_ENABLED=1` plus a working `CC`). Without GCC, skip race runs; everything else works. |
+| Tool                  | Notes                                                                                                                                                                                                                                                                 |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Go](https://go.dev/) | Go 1.27 required (see `go.mod`); download at [go.dev/dl](https://go.dev/dl/)                                                                                                                                                                                          |
+| GCC                   | **Not required** for the default build or normal test suite (verified with `CGO_ENABLED=0`). Only needed for `go test -race` because the race runtime is built through CGo (`CGO_ENABLED=1` plus a working `CC`). Without GCC, skip race runs; everything else works. |
 
 **Windows (primary platform):** install [WinLibs MinGW-w64](https://winlibs.com/) (UCRT build):
+
 ```powershell
 winget install BrechtSanders.WinLibs.POSIX.UCRT
 ```
@@ -136,6 +137,7 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT
 **Linux:** `sudo apt install gcc` (Debian/Ubuntu) or `sudo dnf install gcc` (Fedora/RHEL).
 
 Verify:
+
 ```powershell
 gcc --version
 go env CC CGO_ENABLED
@@ -147,28 +149,28 @@ Gotcha observed on Windows: if `go env CC` shows `zig cc -target x86_64-windows-
 
 ## Platform support
 
-| Platform | Role |
-|----------|------|
-| Windows AMD64 | Primary |
-| Linux AMD64 | Compatibility |
-| Linux ARM64 | Compatibility |
+| Platform      | Role          |
+| ------------- | ------------- |
+| Windows AMD64 | Primary       |
+| Linux AMD64   | Compatibility |
+| Linux ARM64   | Compatibility |
 
 See the [platform support policy](docs/public/guides/PLATFORMS.md) for validation details.
 
 ## Documentation
 
-| Document | Description |
-|----------|-------------|
-| [Documentation index](docs/public/README.md) | Public documentation index |
-| [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md) | Progressive tutorials |
-| [Architecture](docs/public/guides/ARCHITECTURE.md) | System architecture |
-| [CPU compute](docs/public/guides/CPU_COMPUTE.md) | CPU compute, SIMD, OpenBLAS |
-| [Polyglot interoperability](docs/public/guides/POLYGLOT_INTEROPERABILITY.md) | Multi-language interoperability |
-| [Memory model](docs/public/guides/MEMORY_MODEL.md) | Memory model |
-| [API stability and versioning](docs/public/guides/API_STABILITY.md) | API stability and versioning policy |
-| [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) | Known limitations |
-| [Contributing](CONTRIBUTING.md) | Contributing guide |
-| [Changelog](CHANGELOG.md) | Release notes |
+| Document                                                                     | Description                         |
+| ---------------------------------------------------------------------------- | ----------------------------------- |
+| [Documentation index](docs/public/README.md)                                 | Public documentation index          |
+| [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md)         | Progressive tutorials               |
+| [Architecture](docs/public/guides/ARCHITECTURE.md)                           | System architecture                 |
+| [CPU compute](docs/public/guides/CPU_COMPUTE.md)                             | CPU compute, SIMD, OpenBLAS         |
+| [Polyglot interoperability](docs/public/guides/POLYGLOT_INTEROPERABILITY.md) | Multi-language interoperability     |
+| [Memory model](docs/public/guides/MEMORY_MODEL.md)                           | Memory model                        |
+| [API stability and versioning](docs/public/guides/API_STABILITY.md)          | API stability and versioning policy |
+| [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md)                 | Known limitations                   |
+| [Contributing](CONTRIBUTING.md)                                              | Contributing guide                  |
+| [Changelog](CHANGELOG.md)                                                    | Release notes                       |
 
 ## Bahasa Indonesia / Indonesian
 

@@ -24,26 +24,26 @@ GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan
 
 ## Sekilas
 
-| Area | Stack GoTorch |
-|------|---------------|
-| **Bahasa** | [Go 1.27](https://go.dev/dl/) |
-| **Core compute** | Pure Go reference kernels (portabel, wajib) |
-| **Akselerasi CPU opsional** | SIMD eksperimental; OpenBLAS adapter melalui build tag |
-| **Framework** | Tensor, autograd, neural network, optimizer, data, training, inferensi |
-| **Eksekusi** | Graph compiler, runtime, scheduler, manajemen memori, profiler |
-| **Interoperabilitas** | Kuantisasi, format model, ekstensi, artefak Python hasil eksternal, worker komputasi Rust opsional |
-| **Platform** | Windows AMD64 (utama), Linux AMD64 dan Linux ARM64 (kompatibilitas) |
-| **Module** | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch) |
+| Area                        | Stack GoTorch                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------------- |
+| **Bahasa**                  | [Go 1.27](https://go.dev/dl/)                                                                      |
+| **Core compute**            | Pure Go reference kernels (portabel, wajib)                                                        |
+| **Akselerasi CPU opsional** | SIMD eksperimental; OpenBLAS adapter melalui build tag                                             |
+| **Framework**               | Tensor, autograd, neural network, optimizer, data, training, inferensi                             |
+| **Eksekusi**                | Graph compiler, runtime, scheduler, manajemen memori, profiler                                     |
+| **Interoperabilitas**       | Kuantisasi, format model, ekstensi, artefak Python hasil eksternal, worker komputasi Rust opsional |
+| **Platform**                | Windows AMD64 (utama), Linux AMD64 dan Linux ARM64 (kompatibilitas)                                |
+| **Module**                  | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                    |
 
 ## Status backend komputasi dan akselerator
 
-| Backend | Status |
-|---------|--------|
-| Pure Go CPU | Referensi dan jalur portabilitas yang didukung |
-| SIMD | Eksperimental, opt-in, terbatas pada operasi yang didokumentasikan |
-| OpenBLAS | Adapter build-tag opsional untuk subset perkalian matriks yang didokumentasikan |
-| GPU | Jalur referensi host-memory; **tidak** mengeksekusi pada GPU fisik |
-| TPU / NPU | Kontrak adapter dan placement; **tidak ada** eksekusi kernel fisik |
+| Backend               | Status                                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Pure Go CPU           | Referensi dan jalur portabilitas yang didukung                                                                                    |
+| SIMD                  | Eksperimental, opt-in, terbatas pada operasi yang didokumentasikan                                                                |
+| OpenBLAS              | Adapter build-tag opsional untuk subset perkalian matriks yang didokumentasikan                                                   |
+| GPU                   | Jalur referensi host-memory; **tidak** mengeksekusi pada GPU fisik                                                                |
+| TPU / NPU             | Kontrak adapter dan placement; **tidak ada** eksekusi kernel fisik                                                                |
 | Remote process worker | Backend `adapterproto` opsional (worker Go atau Rust); manfaat terukur hanya untuk matmul f32/f64 besar, Pure Go sebagai fallback |
 
 Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API terdistributed membutuhkan aplikasi menyediakan transport dan keanggotaan; lihat [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) sebelum mengandalkan fitur ini.
@@ -60,6 +60,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 - [ ] **T25.3 — Dokumentasi:** validator masih menemukan tautan relatif rusak dari `docs/internal/planning/TASK_19.md` menuju file yang tidak ada, `docs/internal/audit/TASK_19_AUDIT_T19.0.md`.
 - [ ] Run #319 belum selesai. Jangan menyimpulkan hasil akhirnya hanya dari run #317 atau dari satu langkah CI yang sudah lulus.
 - [ ] CI yang lulus tidak otomatis menjadikan semua backend eksperimental atau format model siap produksi. Periksa batas kemampuan dan matriks kompatibilitas publik sebelum deployment.
+
 ### Keterbatasan kemampuan sistem
 
 **Komputasi dan perangkat keras**
@@ -98,8 +99,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 - [ ] **T25.7** — Verifikasi native Rust worker dan conformance `float64`.
 - [ ] **T25.8** — Final review kesiapan rilis lintas-platform.
 
-Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), dan [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) yang masih berjalan.
----
+## Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), dan [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) yang masih berjalan.
 
 ## Memulai (Quick start)
 
@@ -123,12 +123,13 @@ go run ./cmd/examples help
 
 ## Toolchain
 
-| Alat | Keterangan |
-|------|------------|
-| [Go](https://go.dev/) | Go 1.27 diperlukan (lihat `go.mod`); unduh di [go.dev/dl](https://go.dev/dl/) |
-| GCC | **Tidak diperlukan** untuk build default atau suite tes biasa (diverifikasi dengan `CGO_ENABLED=0`). Hanya diperlukan untuk `go test -race` karena race runtime dibangun melalui CGo (`CGO_ENABLED=1` plus `CC` yang berfungsi). Tanpa GCC, lewati race runs; semua yang lain tetap berfungsi. |
+| Alat                  | Keterangan                                                                                                                                                                                                                                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Go](https://go.dev/) | Go 1.27 diperlukan (lihat `go.mod`); unduh di [go.dev/dl](https://go.dev/dl/)                                                                                                                                                                                                                  |
+| GCC                   | **Tidak diperlukan** untuk build default atau suite tes biasa (diverifikasi dengan `CGO_ENABLED=0`). Hanya diperlukan untuk `go test -race` karena race runtime dibangun melalui CGo (`CGO_ENABLED=1` plus `CC` yang berfungsi). Tanpa GCC, lewati race runs; semua yang lain tetap berfungsi. |
 
 **Windows (platform utama):** install [WinLibs MinGW-w64](https://winlibs.com/) (build UCRT):
+
 ```powershell
 winget install BrechtSanders.WinLibs.POSIX.UCRT
 ```
@@ -136,6 +137,7 @@ winget install BrechtSanders.WinLibs.POSIX.UCRT
 **Linux:** `sudo apt install gcc` (Debian/Ubuntu) atau `sudo dnf install gcc` (Fedora/RHEL).
 
 Verifikasi:
+
 ```powershell
 gcc --version
 go env CC CGO_ENABLED
@@ -147,28 +149,28 @@ Catatan Windows: jika `go env CC` menunjukkan `zig cc -target x86_64-windows-gnu
 
 ## Dukungan platform
 
-| Platform | Peran |
-|----------|-------|
+| Platform      | Peran                      |
+| ------------- | -------------------------- |
 | Windows AMD64 | Utama (production primary) |
-| Linux AMD64 | Kompatibilitas |
-| Linux ARM64 | Kompatibilitas |
+| Linux AMD64   | Kompatibilitas             |
+| Linux ARM64   | Kompatibilitas             |
 
 Lihat [platform support policy](docs/public/guides/PLATFORMS.md) untuk detail validasi.
 
 ## Dokumentasi
 
-| Dokumen | Deskripsi |
-|---------|-----------|
-| [Documentation index](docs/public/README.md) | Indeks dokumentasi publik |
-| [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md) | Tutorial bertahap |
-| [Architecture](docs/public/guides/ARCHITECTURE.md) | Arsitektur sistem |
-| [CPU compute](docs/public/guides/CPU_COMPUTE.md) | Komputasi CPU, SIMD, OpenBLAS |
-| [Polyglot interoperability](docs/public/guides/POLYGLOT_INTEROPERABILITY.md) | Interoperabilitas multi-bahasa |
-| [Memory model](docs/public/guides/MEMORY_MODEL.md) | Model memori |
-| [API stability and versioning](docs/public/guides/API_STABILITY.md) | Kebijakan stabilitas API dan versi |
-| [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) | Keterbatasan yang diketahui |
-| [Contributing](CONTRIBUTING.md) | Panduan kontribusi |
-| [Changelog](CHANGELOG.md) | Catatan rilis |
+| Dokumen                                                                      | Deskripsi                          |
+| ---------------------------------------------------------------------------- | ---------------------------------- |
+| [Documentation index](docs/public/README.md)                                 | Indeks dokumentasi publik          |
+| [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md)         | Tutorial bertahap                  |
+| [Architecture](docs/public/guides/ARCHITECTURE.md)                           | Arsitektur sistem                  |
+| [CPU compute](docs/public/guides/CPU_COMPUTE.md)                             | Komputasi CPU, SIMD, OpenBLAS      |
+| [Polyglot interoperability](docs/public/guides/POLYGLOT_INTEROPERABILITY.md) | Interoperabilitas multi-bahasa     |
+| [Memory model](docs/public/guides/MEMORY_MODEL.md)                           | Model memori                       |
+| [API stability and versioning](docs/public/guides/API_STABILITY.md)          | Kebijakan stabilitas API dan versi |
+| [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md)                 | Keterbatasan yang diketahui        |
+| [Contributing](CONTRIBUTING.md)                                              | Panduan kontribusi                 |
+| [Changelog](CHANGELOG.md)                                                    | Catatan rilis                      |
 
 ## English / Bahasa Inggris
 
