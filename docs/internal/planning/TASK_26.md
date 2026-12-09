@@ -4,7 +4,7 @@
 > **Priority:** P0
 > **Target branch:** `main`
 > **Baseline:** stable module release `v0.2.7`, as recorded by [TASK_25.md](TASK_25.md) §6.
-> **Related:** [TASK.md](TASK.md) §3.2 · [TASK_25.md](TASK_25.md) · [VERSION_AUDIT.md](../../../release/VERSION_AUDIT.md) · [VERSIONING.md](../../../release/VERSIONING.md)
+> **Related:** [TASK.md](TASK.md) §3.2 · [TASK_25.md](TASK_25.md) · [VERSION_AUDIT.md](../../../docs/release/VERSION_AUDIT.md) · [VERSIONING.md](../../../docs/release/VERSIONING.md)
 
 ## 1. Problem statement
 
@@ -32,7 +32,7 @@ This workstream is narrowly about Go Module version resolution and consistency o
 
 ### T26.1 — Audit SemVer and published release state
 
-- [ ] Re-read [VERSION_AUDIT.md](../../../release/VERSION_AUDIT.md), [VERSIONING.md](../../../release/VERSIONING.md), `go.mod`, root `VERSION`, `gotorch.Version`, `CHANGELOG.md`, Git tags, GitHub Releases, proxy and checksum-database records.
+- [ ] Re-read [VERSION_AUDIT.md](../../../docs/release/VERSION_AUDIT.md), [VERSIONING.md](../../../docs/release/VERSIONING.md), `go.mod`, root `VERSION`, `gotorch.Version`, `CHANGELOG.md`, Git tags, GitHub Releases, proxy and checksum-database records.
 - [ ] Confirm the current stable release and every published version from authoritative read-backs.
 - [ ] Confirm the exact version that contains the effective retraction directive; a directive in a lower SemVer version cannot be assumed to govern a higher published version.
 - [ ] Record immutable historical artifacts; do not retag, force-push, delete, or rewrite a published version.
@@ -63,7 +63,7 @@ This workstream is narrowly about Go Module version resolution and consistency o
 
 ### T26.5 — Reconcile documentation
 
-- [ ] Update [TASK.md](TASK.md), [TASK_25.md](TASK_25.md), [VERSIONING.md](../../../release/VERSIONING.md), installation guides, and changelog references as applicable.
+- [ ] Update [TASK.md](TASK.md), [TASK_25.md](TASK_25.md), [VERSIONING.md](../../../docs/release/VERSIONING.md), installation guides, and changelog references as applicable.
 - [ ] Remove stale statements that conflict with the verified module version.
 - [ ] Keep the retracted `v1.0.0` history visible and explain the safe consumer version.
 - [ ] Run the repository documentation validator and relevant release/version checks.
