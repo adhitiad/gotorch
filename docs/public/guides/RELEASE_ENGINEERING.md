@@ -12,7 +12,7 @@ A tag is verified on native runners before artifacts are built. A local cross-bu
 | Linux AMD64 | `ubuntu-latest` | Same checks plus race tests |
 | Linux ARM64 | `ubuntu-24.04-arm` | Same checks plus race tests |
 
-The shared script is `.github/scripts/verify-release.ps1`. It checks that the installed Go toolchain matches `go.mod`, that `gotorch.Version` is valid SemVer, that the requested target matches the runner, and that all Go files are formatted. It then runs `go list ./...`, `go test ./... -count=1`, `go vet ./...`, the [supply-chain check](SUPPLY_CHAIN.md), race tests on Linux, a `CGO_ENABLED=0 -trimpath` build, one binary build per command, and the three published examples.
+The shared scripts are `.github/scripts/verify-gofmt.ps1` and `.github/scripts/verify-release.ps1`. The formatting script checks Go files in bounded batches (up to 32 paths and approximately 12,000 path characters per `gofmt` invocation), avoiding Windows process argument-length limits. Native CI and release verification call this same script. The release verifier also checks that the installed Go toolchain matches `go.mod`, that `gotorch.Version` is valid SemVer, and that the requested target matches the runner. It then runs `go list ./...`, `go test ./... -count=1`, `go vet ./...`, the [supply-chain check](SUPPLY_CHAIN.md), race tests on Linux, a `CGO_ENABLED=0 -trimpath` build, one binary build per command, and the three published examples.
 
 For work in a development tree, the clean-worktree guard can be relaxed:
 

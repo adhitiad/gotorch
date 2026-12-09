@@ -63,18 +63,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
     throw "Version '$version' bukan SemVer yang valid."
 }
 
-$goFiles = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.go' |
-    Where-Object { $_.FullName -notmatch '([\\/])\.git([\\/])' } |
-    ForEach-Object { $_.FullName })
-if ($goFiles.Count -gt 0) {
-    $unformatted = @(& gofmt -l @goFiles)
-    if ($LASTEXITCODE -ne 0) {
-        throw 'gofmt gagal dijalankan.'
-    }
-    if ($unformatted.Count -gt 0) {
-        throw ("File Go belum diformat:`n" + ($unformatted -join "`n"))
-    }
-}
+& (Join-Path $PSScriptRoot 'verify-gofmt.ps1') -Root $root
+
 
 Write-Host "Memverifikasi $GOOS/$GOARCH dengan $actualGoVersion dan versi $version."
 
