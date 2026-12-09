@@ -38,6 +38,10 @@ VOCAB = {
 }
 SPECIAL_TOKENS = {"<bos>": 0, "<eos>": 1, "<unk>": 2}
 
+# Manifest minimum refers to the GoTorch module/runtime release version.
+# Bump this only when the fixture starts requiring a newer runtime contract.
+MIN_RUNTIME_VERSION = "0.2.5"
+
 
 def simulated_training_output():
     """Stand-in for a finished training run in the producer environment.
@@ -131,7 +135,7 @@ def main():
         },
         "revision": "py-fixture-1",
         "runtime_requirements": {
-            "min_runtime_version": "1.0.0",
+            "min_runtime_version": MIN_RUNTIME_VERSION,
             "required_features": ["cpu"],
             "required_ops": ["Gather", "MatMul"],
         },

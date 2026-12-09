@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adhitiad/gotorch"
 	"github.com/adhitiad/gotorch/src/interop"
 	"github.com/adhitiad/gotorch/src/polyglot"
 	"github.com/adhitiad/gotorch/src/registry"
@@ -35,7 +36,7 @@ func loadConformanceFixtureManifest(t *testing.T) *registry.ModelManifest {
 
 func conformanceCaps() registry.RuntimeCapabilities {
 	return registry.RuntimeCapabilities{
-		RuntimeVersion:   "2.0.0",
+		RuntimeVersion:   gotorch.Version,
 		Architectures:    []string{"llama"},
 		TokenizerTypes:   []string{"wordlevel-fixture"},
 		DTypes:           []string{"float32"},

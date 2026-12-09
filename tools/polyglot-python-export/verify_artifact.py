@@ -62,9 +62,36 @@ def main():
             print(f"dtype mismatch for {name}: {tensor_slice.get_dtype()}", file=sys.stderr)
             return 1
 
-    tokenizer = json.loads((root / "tokenizer.json").read_text(encoding="utf-8"))
-    if tokenizer["special_tokens"] != manifest["tokenizer"]["special_tokens"]:
+    tokenizer_artifacts = [a for a in manifest["artifacts"] if a.get("role") == "tokenizer"]
+    if len(tokenizer_artifacts) != 1:
+        print("manifest must declare exactly one tokenizer artifact", file=sys.stderr)
+        return 1
+    tokenizer_artifact = tokenizer_artifacts[0]
+    tokenizer_metadata = manifest.get("tokenizer", {})
+    if tokenizer_metadata.get("config") != tokenizer_artifact["path"]:
+        print("tokenizer config path does not match the tokenizer artifact", file=sys.stderr)
+        return 1
+    if tokenizer_metadata.get("digest") != tokenizer_artifact["digest"]:
+        print("tokenizer metadata digest does not match the tokenizer artifact digest", file=sys.stderr)
+        return 1
+
+    tokenizer_path = root.joinpath(*tokenizer_artifact["path"].split("/"))
+    tokenizer = json.loads(tokenizer_path.read_text(encoding="utf-8"))
+    if tokenizer["special_tokens"] != tokenizer_metadata["special_tokens"]:
         print("special token mismatch between tokenizer file and manifest", file=sys.stderr)
+        return 1
+    vocab = tokenizer.get("vocab")
+    if not isinstance(vocab, dict):
+        print("tokenizer vocab must be an object", file=sys.stderr)
+        return 1
+    actual_vocab_digest = "sha256:" + hashlib.sha256(
+        json.dumps(vocab, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    if tokenizer_metadata.get("vocabulary_digest") != actual_vocab_digest:
+        print("tokenizer vocabulary digest mismatch", file=sys.stderr)
+        return 1
+    if tokenizer_metadata.get("vocabulary_size") != len(vocab):
+        print("tokenizer vocabulary size mismatch", file=sys.stderr)
         return 1
 
     dropped = manifest.get("conversion", {}).get("dropped_fields", [])

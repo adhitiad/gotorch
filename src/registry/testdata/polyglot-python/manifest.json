@@ -5,12 +5,12 @@
   },
   "artifacts": [
     {
-      "digest": "sha256:c5995270e5e9b945b9ff636eb7cf59853f5568efe1ddd33b7e44581259ef4834",
+      "digest": "sha256:3e04e8e8e596c15ab820b32f2735f6b4a7666268052437fbf15a3aec15ee0ccc",
       "format": "json",
       "name": "tokenizer",
       "path": "tokenizer.json",
       "role": "tokenizer",
-      "size_bytes": 243
+      "size_bytes": 226
     },
     {
       "digest": "sha256:faa53e1df4038c66bcca7fd2dd54b0d44fe216ee34f6263299e97a7cd245e98f",
@@ -60,7 +60,7 @@
   },
   "revision": "py-fixture-1",
   "runtime_requirements": {
-    "min_runtime_version": "1.0.0",
+    "min_runtime_version": "0.2.5",
     "required_features": [
       "cpu"
     ],
@@ -96,7 +96,7 @@
   ],
   "tokenizer": {
     "config": "tokenizer.json",
-    "digest": "sha256:c5995270e5e9b945b9ff636eb7cf59853f5568efe1ddd33b7e44581259ef4834",
+    "digest": "sha256:3e04e8e8e596c15ab820b32f2735f6b4a7666268052437fbf15a3aec15ee0ccc",
     "files": [
       "tokenizer.json"
     ],

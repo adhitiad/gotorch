@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/adhitiad/gotorch"
 	"github.com/adhitiad/gotorch/src/interop"
 )
 
@@ -139,7 +140,7 @@ func TestPythonFixtureWeightsMatchDeclaredSchemasNumerically(t *testing.T) {
 func TestPythonFixtureResolvesAndRejectsUnsupportedMutations(t *testing.T) {
 	manifest := loadPythonFixtureManifest(t)
 	caps := RuntimeCapabilities{
-		RuntimeVersion:   "2.0.0",
+		RuntimeVersion:   gotorch.Version,
 		Architectures:    []string{"llama"},
 		TokenizerTypes:   []string{"wordlevel-fixture"},
 		DTypes:           []string{"float32"},
@@ -154,6 +155,23 @@ func TestPythonFixtureResolvesAndRejectsUnsupportedMutations(t *testing.T) {
 	}
 	if result.Status != ResolutionCompatible {
 		t.Fatalf("python fixture resolution = %s (%v), want compatible", result.Status, result.Reasons)
+	}
+	if manifest.Runtime.MinRuntimeVersion != gotorch.Version {
+		t.Fatalf("fixture minimum runtime = %q, want current runtime %q", manifest.Runtime.MinRuntimeVersion, gotorch.Version)
+	}
+
+	// A runtime older than the fixture's declared minimum must not be
+	// accepted. This guards against tests that use an artificial newer
+	// runtime and accidentally hide a release compatibility mismatch.
+	olderCaps := caps
+	olderCaps.RuntimeVersion = "0.2.4"
+	olderResult, err := ResolveManifest(manifest, olderCaps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRuntimeReason := "runtime version too old: need >= " + gotorch.Version
+	if olderResult.Status != ResolutionUnsupported || len(olderResult.Reasons) != 1 || olderResult.Reasons[0] != wantRuntimeReason {
+		t.Fatalf("older runtime resolution = %+v, want unsupported with reason %q", olderResult, wantRuntimeReason)
 	}
 
 	mutated := manifest.Clone()
