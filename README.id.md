@@ -48,9 +48,65 @@ GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan
 
 Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API terdistributed membutuhkan aplikasi menyediakan transport dan keanggotaan; lihat [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) sebelum mengandalkan fitur ini.
 
+## Status sistem terkini dan keterbatasan yang diketahui
+
+> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline verifikasi: `main` pada commit `f2253f4` (setelah T25.0), berdasarkan [Go CI run #308](https://github.com/adhitiad/gotorch/actions/runs/48248775075). Ini adalah snapshot status engineering, bukan pernyataan bahwa sistem sudah siap produksi.
+
+### Status verifikasi
+
+- [x] Test package dispatch lulus di Linux AMD64 dan Linux ARM64; jalur test SIMD Windows AMD64 juga lulus.
+- [x] Test kontrak/fallback accelerator lulus di Windows AMD64, Linux AMD64, dan Linux ARM64.
+- [x] Benchmark performa OpenBLAS lulus di Linux AMD64.
+- [ ] Suite test standar Linux masih terhalang Python tokenizer fixture: ukuran artefak **226 byte**, sedangkan manifest mengharapkan **243 byte**. Job SIMD Linux juga gagal karena masalah fixture yang sama; ditangani pada **T25.1**.
+- [ ] Job CI utama Windows AMD64 berhenti pada pemeriksaan format Go karena pemanggilan `gofmt` gagal dengan `Argument list too long`. Test dan pemeriksaan setelahnya pada job tersebut tidak berjalan; ditangani pada **T25.2**.
+- [ ] Dokumentasi-validation terakhir (#198, pada commit `7d7abd0`) gagal karena `docs/internal/planning/TASK_19.md` mengarah ke file yang tidak ada: `docs/internal/audit/TASK_19_AUDIT_T19.0.md`. Tautan dan bukti audit terkait perlu diperbaiki; ditangani pada **T25.3**.
+- [ ] Gerbang rilis lintas-platform belum hijau. Jangan menganggap branch `main` saat ini atau jalur rilis pre-1.0 `v0.2.5` sebagai rilis produksi yang sudah terkualifikasi penuh.
+
+### Keterbatasan kemampuan sistem
+
+**Komputasi dan perangkat keras**
+
+- [ ] **GPU:** backend opsional saat ini merupakan implementasi referensi berbasis host memory. Kernel belum dieksekusi pada GPU fisik; akselerasi CUDA, ROCm, Metal, dan DirectML belum disediakan oleh core.
+- [ ] **TPU / NPU:** adapter hanya menyediakan kontrak referensi/placement. Belum ada eksekusi kernel pada perangkat TPU atau NPU fisik.
+- [ ] **SIMD:** masih eksperimental dan opt-in melalui `GOEXPERIMENT=simd`. Jalur terdokumentasi terbatas pada operasi add, subtract, dan multiply untuk data contiguous `float32`/`float64`; operasi atau layout lain memakai jalur scalar reference.
+- [ ] **OpenBLAS:** opsional dan membutuhkan library native yang dikonfigurasi. Akselerasi CBLAS terbatas pada matrix multiplication rank-2; cakupan LAPACK terbatas pada operasi dense solve, Cholesky, dan least-squares yang didokumentasikan. OpenBLAS bukan akselerator umum untuk semua operasi tensor.
+
+**Model dan interoperabilitas framework**
+
+- [ ] **ONNX:** hanya subset IR/opset dan operator yang dinyatakan dalam matriks dukungan yang tersedia. Graph control-flow, custom domain, dynamic-shape, string tensor, dan operator kuantisasi yang tidak terdaftar akan ditolak.
+- [ ] **GGUF:** dukungan dibatasi pada versi, tipe tensor, serta subset `llama`, `mistral`, dan `qwen2` yang didokumentasikan. Keluarga tensor K-quant/IQ belum dapat didekode; generation memakai full recomputation, belum incremental KV-cache layout; batch dijalankan berurutan; parity dengan framework eksternal belum diklaim.
+- [ ] **Checkpoint terkuantisasi:** GPTQ, AWQ, dan EXL2 memiliki komponen dequantization terbatas, tetapi belum ada klaim bahwa seluruh jalur eksekusi quantized checkpoint sudah lengkap.
+- [ ] **Hugging Face config:** parsing metadata tidak otomatis memuat weights, menyusun model, atau menjalankan text generation.
+- [ ] **PyTorch:** GoTorch bukan pengganti drop-in API Python `torch.*`. Core tidak menyertakan embedded Python atau runtime LibTorch; `.pt`, `.ckpt`, dan `pytorch_model.bin` tidak didukung oleh jalur impor yang didokumentasikan. Python adalah toolchain eksternal opsional untuk authoring/training/export, bukan dependency runtime.
+- [ ] **Rust:** worker merupakan adapter proses opsional untuk subset operasi yang dinyatakan, bukan rewrite framework dalam Rust dan bukan dependency wajib. Verifikasi native worker dan conformance end-to-end `float64` masih menjadi pekerjaan stabilisasi rilis.
+
+**Runtime, distributed execution, dan memory**
+
+- [ ] Collective engine yang disertakan merupakan simulasi deterministik single-process. Ordering multi-process, retry, recovery, dan perilaku multi-host production masih membutuhkan integrasi serta verifikasi pada level deployment.
+- [ ] API distributed tidak otomatis membentuk cluster produksi. Aplikasi wajib menyediakan transport, keanggotaan worker, autentikasi, dan kebijakan operasional; authenticator no-op dan transport in-memory hanya untuk test, bukan keamanan produksi.
+- [ ] Extension dan workflow tool yang berjalan in-process bukan OS sandbox. Keduanya berjalan dengan hak akses proses pemanggil kecuali aplikasi menyediakan isolasi eksternal.
+- [ ] Mapped storage dan materialization cache sudah memiliki dukungan lifecycle/budget, tetapi eviction belum terhubung langsung ke lifecycle generation KV-cache. Sebagian alokasi sementara aritmetika autograd dan akumulasi gradien belum dihitung dalam activation budget.
+- [ ] Ownership output ONNX executor serta lifecycle repeated `Run`/`Close` masih membutuhkan regression qualification (**T25.5**). Batched ONNX MatMul saat ini bergantung pada reference backend; jalur SIMD/OpenBLAS hanya rank-2 dan executor tidak melakukan fallback otomatis (**T25.6**).
+
+### Checklist stabilisasi rilis (TASK_25)
+
+- [x] **T25.0** — Semantik dispatch test dan regression coverage.
+- [ ] **T25.1** — Python fixture, manifest, digest, dan runtime compatibility.
+- [ ] **T25.2** — Windows `gofmt` dan release verification.
+- [ ] **T25.3** — Tautan dokumentasi, bukti audit, dan sinkronisasi roadmap.
+- [ ] **T25.4** — SemVer, integritas tag, dan release pipeline.
+- [ ] **T25.5** — Ownership ONNX executor dan lifecycle repeated-run.
+- [ ] **T25.6** — Kompatibilitas backend dan fallback batched MatMul.
+- [ ] **T25.7** — Verifikasi native Rust worker dan conformance `float64`.
+- [ ] **T25.8** — Final review kesiapan rilis lintas-platform.
+
+Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), dan [CI run](https://github.com/adhitiad/gotorch/actions/runs/48248775075) sebelum mengambil keputusan deployment.
+
+---
+
 ## Memulai (Quick start)
 
-Pasang modul stabil:
+Pasang rilis modul saat ini (mengikuti kebijakan kompatibilitas pre-1.0 untuk v0.x):
 
 ```bash
 go get github.com/adhitiad/gotorch@v0.2.5

@@ -48,9 +48,65 @@ GoTorch brings tensors, automatic differentiation, neural networks, training, in
 
 Ordinary local tensor operations in GoTorch **do not require network access**. Distributed APIs require applications to provide transport and membership; see [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) before relying on them.
 
+## Current system status and known limitations
+
+> **Last reviewed:** 9 December 2026. Verification baseline: `main` at `f2253f4` (after T25.0), checked against [Go CI run #308](https://github.com/adhitiad/gotorch/actions/runs/48248775075). This is an engineering status snapshot, not a production-readiness claim.
+
+### Verification status
+
+- [x] Dispatch package tests pass on Linux AMD64 and Linux ARM64; the Windows AMD64 SIMD test path also passes.
+- [x] Accelerator contract/fallback tests pass on Windows AMD64, Linux AMD64 and Linux ARM64.
+- [x] The OpenBLAS performance benchmark passes on Linux AMD64.
+- [ ] The standard Linux test suites are blocked by the Python tokenizer fixture: the artifact is **226 bytes**, while its manifest expects **243 bytes**. This also blocks the Linux SIMD test jobs; it is tracked as **T25.1**.
+- [ ] The Windows AMD64 base CI job stops at Go formatting because the current `gofmt` invocation fails with `Argument list too long`. Tests and later checks in that job therefore do not run; tracked as **T25.2**.
+- [ ] The last documentation-validation run (#198, on commit `7d7abd0`) failed because `docs/internal/planning/TASK_19.md` links to the missing `docs/internal/audit/TASK_19_AUDIT_T19.0.md`. The link and related evidence need repair; tracked as **T25.3**.
+- [ ] The cross-platform release gate is not green. Do not treat the current `main` branch or the `v0.2.5` pre-1.0 release line as a fully qualified production release.
+
+### Known capability limits
+
+**Compute and hardware**
+
+- [ ] **GPU:** the optional backend is a host-memory reference implementation. It does not execute kernels on a physical GPU; CUDA, ROCm, Metal and DirectML acceleration are not provided by the core.
+- [ ] **TPU / NPU:** the adapters expose reference/placement contracts only. There is no physical TPU or NPU kernel execution.
+- [ ] **SIMD:** experimental and opt-in (`GOEXPERIMENT=simd`). The documented path is limited to contiguous `float32`/`float64` add, subtract and multiply; other operations/layouts use the scalar reference path.
+- [ ] **OpenBLAS:** optional and requires a configured native library. CBLAS acceleration is limited to rank-2 matrix multiplication; LAPACK coverage is limited to the documented dense solve, Cholesky and least-squares operations. It is not a general accelerator for every tensor operation.
+
+**Models and framework interoperability**
+
+- [ ] **ONNX:** only the declared IR/opset and executable operator subset is supported. Control-flow graphs, custom domains, dynamic-shape graphs, string tensors and unlisted quantization operators are rejected.
+- [ ] **GGUF:** support is bounded to documented versions, tensor types and the declared `llama`, `mistral` and `qwen2` subset. K-quant/IQ tensor families are not decoded; generation uses full recomputation rather than an incremental KV-cache layout; batch execution is sequential; external-framework parity is not claimed.
+- [ ] **Quantized checkpoints:** GPTQ, AWQ and EXL2 have limited dequantization components, but a complete quantized-checkpoint execution path is not claimed.
+- [ ] **Hugging Face configs:** supported metadata parsing does not itself load weights, assemble a model or execute text generation.
+- [ ] **PyTorch:** GoTorch is not a drop-in replacement for the Python `torch.*` API. There is no embedded Python or LibTorch runtime in the core, and `.pt`, `.ckpt` and `pytorch_model.bin` are not supported by the documented import path. Python is an optional external authoring/training/export toolchain, not a runtime dependency.
+- [ ] **Rust:** the worker is an optional process adapter for a declared operation subset, not a Rust rewrite of the framework or a required dependency. Native worker and end-to-end `float64` conformance remain in the release-stabilization work.
+
+**Runtime, distributed execution and memory**
+
+- [ ] The bundled collective engines are deterministic single-process simulations. Multi-process ordering, retry, recovery and production multi-host behavior require deployment-level integration and verification.
+- [ ] Distributed APIs do not create a production cluster by themselves. Applications must provide transport, worker membership, authentication and operational policies; test/no-op authenticators and in-memory transports are not production security.
+- [ ] In-process extensions and workflow tools are not OS sandboxes. They run with the privileges of the calling process unless the application supplies external isolation.
+- [ ] Mapped storage and materialization caches have explicit lifecycle/budget support, but eviction is not yet wired directly to KV-cache generation lifecycle. Some temporary autograd arithmetic and gradient-accumulation allocations are not included in the activation budget.
+- [ ] ONNX executor output ownership and repeated `Run`/`Close` lifecycle need dedicated regression qualification (**T25.5**). Batched ONNX MatMul currently depends on the reference backend; SIMD/OpenBLAS paths are rank-2 only and the executor does not silently fall back (**T25.6**).
+
+### Release-stabilization checklist (TASK_25)
+
+- [x] **T25.0** — Dispatch test semantics and regression coverage.
+- [ ] **T25.1** — Python fixture, manifest, digest and runtime compatibility.
+- [ ] **T25.2** — Windows `gofmt` and release verification.
+- [ ] **T25.3** — Documentation links, audit evidence and roadmap synchronization.
+- [ ] **T25.4** — SemVer, tag integrity and release pipeline.
+- [ ] **T25.5** — ONNX executor ownership and repeated-run lifecycle.
+- [ ] **T25.6** — Batched MatMul backend compatibility and fallback.
+- [ ] **T25.7** — Native Rust worker verification and `float64` conformance.
+- [ ] **T25.8** — Final cross-platform release-readiness review.
+
+A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md) and the [CI run](https://github.com/adhitiad/gotorch/actions/runs/48248775075) before making deployment decisions.
+
+---
+
 ## Quick start
 
-Install the stable module:
+Install the current module release (the v0.x pre-1.0 compatibility policy applies):
 
 ```bash
 go get github.com/adhitiad/gotorch@v0.2.5
