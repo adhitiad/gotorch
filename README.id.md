@@ -50,14 +50,14 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ## Status sistem terkini dan keterbatasan yang diketahui
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline verifikasi: `main` pada commit `f2253f4` (setelah T25.0), berdasarkan [Go CI run #308](https://github.com/adhitiad/gotorch/actions/runs/48248775075). Ini adalah snapshot status engineering, bukan pernyataan bahwa sistem sudah siap produksi.
+> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline verifikasi: `main` pada commit `260c5e2` (setelah T25.1), berdasarkan [Go CI run #310](https://github.com/adhitiad/gotorch/actions/runs/48249853538). Ini adalah snapshot status engineering, bukan pernyataan bahwa sistem sudah siap produksi.
 
 ### Status verifikasi
 
-- [x] Test package dispatch lulus di Linux AMD64 dan Linux ARM64; jalur test SIMD Windows AMD64 juga lulus.
-- [x] Test kontrak/fallback accelerator lulus di Windows AMD64, Linux AMD64, dan Linux ARM64.
-- [x] Benchmark performa OpenBLAS lulus di Linux AMD64.
-- [ ] Suite test standar Linux masih terhalang Python tokenizer fixture: ukuran artefak **226 byte**, sedangkan manifest mengharapkan **243 byte**. Job SIMD Linux juga gagal karena masalah fixture yang sama; ditangani pada **T25.1**.
+- [x] Test package dispatch lulus di Linux AMD64 dan Linux ARM64; jalur test SIMD Windows AMD64 lulus pada CI sebelumnya (#308).
+- [x] Tahap `go test ./...`, required compiler tests, published examples, dan `go vet ./...` lulus di Linux AMD64 dan Linux ARM64 pada run #310.
+- [x] Test dan vet SIMD Linux lulus di AMD64 dan ARM64 pada run #310. Test kontrak/fallback accelerator lulus pada ketiga target native.
+- [x] Python tokenizer fixture sekarang sesuai dengan manifest: **226 byte**, SHA-256 `3e04e8e8…15ee0ccc`; kedua field digest tokenizer konsisten. Minimum runtime fixture adalah `0.2.5`, dan test resolver memakai `gotorch.Version` aktual. Suite registry dan polyglot lulus pada Linux AMD64 serta Linux ARM64.
 - [ ] Job CI utama Windows AMD64 berhenti pada pemeriksaan format Go karena pemanggilan `gofmt` gagal dengan `Argument list too long`. Test dan pemeriksaan setelahnya pada job tersebut tidak berjalan; ditangani pada **T25.2**.
 - [ ] Dokumentasi-validation terakhir (#198, pada commit `7d7abd0`) gagal karena `docs/internal/planning/TASK_19.md` mengarah ke file yang tidak ada: `docs/internal/audit/TASK_19_AUDIT_T19.0.md`. Tautan dan bukti audit terkait perlu diperbaiki; ditangani pada **T25.3**.
 - [ ] Gerbang rilis lintas-platform belum hijau. Jangan menganggap branch `main` saat ini atau jalur rilis pre-1.0 `v0.2.5` sebagai rilis produksi yang sudah terkualifikasi penuh.
@@ -91,7 +91,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 ### Checklist stabilisasi rilis (TASK_25)
 
 - [x] **T25.0** — Semantik dispatch test dan regression coverage.
-- [ ] **T25.1** — Python fixture, manifest, digest, dan runtime compatibility.
+- [x] **T25.1** — Python fixture, manifest, digest, dan runtime compatibility.
 - [ ] **T25.2** — Windows `gofmt` dan release verification.
 - [ ] **T25.3** — Tautan dokumentasi, bukti audit, dan sinkronisasi roadmap.
 - [ ] **T25.4** — SemVer, integritas tag, dan release pipeline.

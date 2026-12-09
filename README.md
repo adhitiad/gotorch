@@ -50,14 +50,14 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ## Current system status and known limitations
 
-> **Last reviewed:** 9 December 2026. Verification baseline: `main` at `f2253f4` (after T25.0), checked against [Go CI run #308](https://github.com/adhitiad/gotorch/actions/runs/48248775075). This is an engineering status snapshot, not a production-readiness claim.
+> **Last reviewed:** 9 December 2026. Verification baseline: `main` at `260c5e2` (after T25.1), checked against [Go CI run #310](https://github.com/adhitiad/gotorch/actions/runs/48249853538). This is an engineering status snapshot, not a production-readiness claim.
 
 ### Verification status
 
-- [x] Dispatch package tests pass on Linux AMD64 and Linux ARM64; the Windows AMD64 SIMD test path also passes.
-- [x] Accelerator contract/fallback tests pass on Windows AMD64, Linux AMD64 and Linux ARM64.
-- [x] The OpenBLAS performance benchmark passes on Linux AMD64.
-- [ ] The standard Linux test suites are blocked by the Python tokenizer fixture: the artifact is **226 bytes**, while its manifest expects **243 bytes**. This also blocks the Linux SIMD test jobs; it is tracked as **T25.1**.
+- [x] The dispatch package tests pass on Linux AMD64 and Linux ARM64; the Windows AMD64 SIMD test path passed in the preceding CI run (#308).
+- [x] The full `go test ./...` step, required compiler tests, published examples and `go vet ./...` pass on Linux AMD64 and Linux ARM64 in run #310.
+- [x] Linux SIMD tests and vet pass on AMD64 and ARM64 in run #310. Accelerator contract/fallback tests pass on all three declared native targets.
+- [x] The Python tokenizer fixture now matches its manifest: **226 bytes**, SHA-256 `3e04e8e8…15ee0ccc`; both tokenizer digest fields agree. The fixture minimum runtime is `0.2.5`, and resolver tests use the actual `gotorch.Version`. The registry and polyglot test suites pass on Linux AMD64 and Linux ARM64.
 - [ ] The Windows AMD64 base CI job stops at Go formatting because the current `gofmt` invocation fails with `Argument list too long`. Tests and later checks in that job therefore do not run; tracked as **T25.2**.
 - [ ] The last documentation-validation run (#198, on commit `7d7abd0`) failed because `docs/internal/planning/TASK_19.md` links to the missing `docs/internal/audit/TASK_19_AUDIT_T19.0.md`. The link and related evidence need repair; tracked as **T25.3**.
 - [ ] The cross-platform release gate is not green. Do not treat the current `main` branch or the `v0.2.5` pre-1.0 release line as a fully qualified production release.
@@ -91,7 +91,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 ### Release-stabilization checklist (TASK_25)
 
 - [x] **T25.0** — Dispatch test semantics and regression coverage.
-- [ ] **T25.1** — Python fixture, manifest, digest and runtime compatibility.
+- [x] **T25.1** — Python fixture, manifest, digest and runtime compatibility.
 - [ ] **T25.2** — Windows `gofmt` and release verification.
 - [ ] **T25.3** — Documentation links, audit evidence and roadmap synchronization.
 - [ ] **T25.4** — SemVer, tag integrity and release pipeline.
