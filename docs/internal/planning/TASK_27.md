@@ -47,11 +47,11 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.3 — MatMul and batched MatMul boundary
 
-- [ ] Verify the rank-2 MatMul forward/VJP/JVP/higher-order contract.
-- [ ] Keep batched MatMul explicitly unsupported in autograd until implementation and tests prove otherwise.
-- [ ] If batched MatMul gradients are implemented, cover batch broadcasting, transposed operands, non-contiguous inputs, empty dimensions, and accumulation.
-- [ ] Compare analytic gradients with finite differences for finite, smooth test points.
-- [ ] Do not silently route an unsupported gradient through an incorrect rank-2 assumption.
+- [x] Verify the rank-2 MatMul forward/VJP/JVP/higher-order contract.
+- [x] Keep batched MatMul explicitly unsupported in autograd until implementation and tests prove otherwise.
+- [x] If batched MatMul gradients are implemented, cover batch broadcasting, transposed operands, non-contiguous inputs, empty dimensions, and accumulation.
+- [x] Compare analytic gradients with finite differences for finite, smooth test points.
+- [x] Do not silently route an unsupported gradient through an incorrect rank-2 assumption.
 
 ### T27.4 — Neural-network operation boundary
 
@@ -150,5 +150,16 @@ Existing coverage was inventoried first (`broadcast_reduction_test.go`, `t4_6_gr
 - **Invalid inputs without partial commits.** New `TestT272InvalidShapeOpsLeaveGraphIntact`: after committing grads from a valid graph, incompatible Add (`ErrGradientShapeMismatch` asserted), reshape numel mismatch, reshape negative dim, duplicate/out-of-range reduction axes, duplicate transpose axes, gather out-of-bounds index, and gather out-of-range axis each fail — and after every failure the previously committed gradients are byte-identical, with a final ZeroGrad+Backward reproducing them exactly. Forward-record failures happen before `Apply`, so no node is appended for the rejected operation.
 
 Commands (2026-12-09, `go1.27.4 windows/amd64`): targeted run over broadcast/reduction/shape-indexing/duplicate/edge tests plus the four new T27.2 tests — PASS (one initial expectation corrected during verification: SumAxes over the empty axis of `[0,3]` yields per-column zeros, not a scalar); full `go test ./src/autograd -count=1` — PASS; `go vet ./src/autograd` and `gofmt -l` clean.
+
+### T27.3 evidence — MatMul / batched MatMul boundary (2026-12-09)
+
+Kernel and rules read directly: `matmulNumberTensors` (`math.go`) rejects non-rank-2 operands with `ErrUnsupportedOperation` ("matmul currently supports rank-2 tensors") and inner-dimension or dtype mismatches with `ErrGradientShapeMismatch`, before any output is recorded; `matmulBackward` computes G·Bᵀ and Aᵀ·G (`rules.go`); `matmulForward` computes dA·B + A·dB; higher-order uses `graphMatMulRule` (transpose + MatMul on the gradient tape, `graph_rules_advanced.go`). New tests in `src/autograd/t27_3_matmul_test.go`; no production code changed.
+
+- **Rank-2 contract (forward/VJP/JVP).** Rectangular analytic case A=`[[1,2,3],[4,5,6]]`, B=`[[1,0],[0,1],[1,1]]`: forward `[[4,5],[10,11]]`, VJP grads dA=`[[1,1,2],[1,1,2]]` and dB=`[[5,5],[7,7],[9,9]]` asserted exactly, and JVP with both tangents asserted against the hand-computed `[[2,0],[5,6]]`. Existing square `TestMatMulBackward` and gradcheck wrt the left operand remain the complementary coverage.
+- **Higher-order.** Existing `TestHessianMatchesFiniteDifference/matmul_quadratic` (Hessian of Sum((x·W)²) vs finite differences) re-run and passing; graph rules for matmul are the transpose-based rules above.
+- **Finite differences at smooth points.** New gradcheck wrt the **right** operand in float32/float64 (`TestT273MatMulGradcheckWrtRightOperand`), complementing the existing wrt-left gradcheck; all test points are finite with nonzero inner sums.
+- **Batched boundary (explicitly unsupported in autograd).** `TestT273MatMulRejectsNonRank2` proves rank-3 (batched), rank-1, and rank-0 operands are rejected with `ErrUnsupportedOperation`, inner-dimension mismatch with `ErrGradientShapeMismatch`, and that previously committed gradients are unchanged by every rejection — so no unsupported gradient is silently routed through a rank-2 assumption. This is an autograd-layer boundary only: batched MatMul forward execution exists at the compute layer (`src/compute` batched conformance suite from T25.6) and is deliberately not exposed through `Tape.MatMul`. The conditional checklist item for batched *gradients* (batch broadcasting, transposed operands, accumulation) is therefore not triggered — batched autograd gradients are not implemented — while the rank-2 analogues that do apply are covered: a non-contiguous transposed operand view produces identical logical forward/gradients (`TestT273MatMulNonContiguousOperand`), and empty dimensions behave analytically (`[0,3]×[3,2]` → `[0,2]` zeros with zero gradB; `[2,0]×[0,3]` → `[2,3]` zeros).
+
+Commands (2026-12-09, `go1.27.4 windows/amd64`): targeted run of `TestT273*`, `TestMatMulBackward`, and `TestHessianMatchesFiniteDifference` — PASS; full `go test ./src/autograd -count=1` — PASS; `go vet ./src/autograd` and `gofmt -l` clean.
 
 Creating this task document does not mean any numerical or autograd implementation has changed.
