@@ -9,12 +9,12 @@ This API provides:
 - An append-only reverse-mode graph (Tape) and immutable Variable handles.
 - requiresGrad state for input and derived variables.
 - Reverse-mode vector-Jacobian products, gradient accumulation and ZeroGrad.
-- Built-in differentiable Add, Sub, Mul, Div, Neg, Exp, Log, Sum, Mean, SumAxis, MeanAxis, SumAxes, MeanAxes, MatMul, Solve, ReLU, Abs, Sqrt, Sigmoid, Tanh, Max, Min, Gt, Lt, Eq, Concat, Stack, Split, Where, Gather, Scatter, Cholesky, Eigen, LeastSquares, LU, QR, and SVD for float32/float64.
+- Built-in differentiable Add, Sub, Mul, Div, Neg, Exp, Log, Sum, Mean, SumAxis, MeanAxis, SumAxes, MeanAxes, MatMul, Solve, ReLU, Abs, Sqrt, Sigmoid, Tanh, Max, Min, Gt, Lt, Eq, Concat, Stack, Split, Where, Gather, Scatter, Reshape, View, Transpose, Cholesky, Eigen, LeastSquares, LU, QR, and SVD for float32/float64.
 - Per-Tape custom operation registration with backward and optional forward-mode rules.
 - Forward-mode Jacobian-vector products (JVP).
 - A central finite-difference CheckGradient helper for scalar-valued functions.
 
-This is not yet a full neural-network/training API. Batched matrix multiplication, convolution, complex/low-precision gradients, higher-order differentiation, graph compilation and parallel backward scheduling are not part of autograd. The built-in arithmetic is a small Pure Go reference path; the compute layer owns the general CPU kernel registry, dispatch and optimization strategy.
+This is not yet a full neural-network/training API. Batched matrix multiplication beyond the rank-2 primitive, convolution differentiation in core autograd (see the `nn` support matrix in [Neural Networks](NEURAL_NETWORKS.md)), complex/low-precision gradients, graph compilation, and parallel backward scheduling are not part of core autograd. Higher-order differentiation is supported only for the operation set listed under [Higher-order gradients](#higher-order-gradients) below; every other operation reached by the gradient graph fails with `errs.ErrUnsupportedOperation`. The built-in arithmetic is a small Pure Go reference path; the compute layer owns the general CPU kernel registry, dispatch and optimization strategy.
 
 ## Create variables and record operations
 

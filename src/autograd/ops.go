@@ -33,9 +33,8 @@ func builtinOperations() []Operation {
 	}
 }
 
-// Add records element-wise addition. The initial P2 primitive requires equal
-// shapes and dtypes; broadcasted arithmetic is intentionally left to a later
-// compute/API task so its gradient reduction semantics can be designed once.
+// Add records element-wise addition with broadcast-compatible shapes and
+// equal float32/float64 dtypes.
 func (t *Tape) Add(left, right *Variable) (*Variable, error) {
 	if t == nil {
 		return nil, errs.ErrInvalidArgument
@@ -58,7 +57,7 @@ func (t *Tape) Add(left, right *Variable) (*Variable, error) {
 	return t.Apply("add", []*Variable{left, right}, output)
 }
 
-// Mul records element-wise multiplication for equal-shaped float32/float64 tensors.
+// Mul records element-wise multiplication for broadcast-compatible float32/float64 tensors.
 func (t *Tape) Mul(left, right *Variable) (*Variable, error) {
 	if t == nil {
 		return nil, errs.ErrInvalidArgument
@@ -126,7 +125,8 @@ func sumRecompute(_ context.Context, inputs []*tensor.Tensor) (*tensor.Tensor, e
 	return sumNumberTensor(inputs[0])
 }
 
-// Sub records element-wise subtraction. Shapes and dtypes must match exactly.
+// Sub records element-wise subtraction with broadcast-compatible shapes and
+// equal float32/float64 dtypes.
 func (t *Tape) Sub(left, right *Variable) (*Variable, error) {
 	if t == nil {
 		return nil, errs.ErrInvalidArgument

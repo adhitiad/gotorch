@@ -913,7 +913,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | Workstream | Scope | Priority | Canonical document |
 |---|---|---:|---|
 | TASK_26 | Go Module retraction, version-resolution and release-metadata reconciliation — **completed 2026-12-09** (T26.0–T26.5; evidence in TASK_26 §6) | P0 | [TASK_26.md](TASK_26.md) |
-| TASK_27 | Numerical correctness and autograd conformance within explicitly supported operation/dtype scope | P0 | [TASK_27.md](TASK_27.md) |
+| TASK_27 | Numerical correctness and autograd conformance within explicitly supported operation/dtype scope — **completed 2026-12-09** (T27.0–T27.6; evidence in TASK_27 §6) | P0 | [TASK_27.md](TASK_27.md) |
 | TASK_28 | Measured CPU profiling and kernel performance optimization | P1 | [TASK_28.md](TASK_28.md) |
 | TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
 | TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
@@ -939,4 +939,4 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | P27-008 — separate-host fleet lifecycle qualification | TASK_31 |
 | P24-008 — comparable cross-platform benchmark evidence | Not silently closed by TASK_26–TASK_31; retain its existing owner in TASK_20/TASK_25 until separately resolved |
 
-The TASK_27–TASK_31 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed. TASK_26 is the exception: it is complete on the strength of its §6 evidence (reproduction, audit, isolated and public-proxy resolver proofs, signed-tag publication, clean-consumer verification), not merely because its document was committed.
+The TASK_28–TASK_31 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed. TASK_26 and TASK_27 are the exceptions: each is complete on the strength of its §6 evidence (TASK_26: reproduction, audit, isolated and public-proxy resolver proofs, signed-tag publication, clean-consumer verification; TASK_27: source-backed capability matrix, contract/shape/MatMul/`nn`-boundary/dtype/lifecycle verification suites), not merely because its document was committed.
