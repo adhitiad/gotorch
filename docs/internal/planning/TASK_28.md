@@ -3,7 +3,7 @@
 > **Status:** Planned — documentation and acceptance specification only; no performance improvement is claimed.
 > **Priority:** P1
 > **Target branch:** `main`
-> **Related:** [TASK.md](TASK.md) §3.2 · [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md) · [BACKEND_VALIDATION.md](../../../release/BACKEND_VALIDATION.md) · [BATCHED_MATMUL.md](../../backend/BATCHED_MATMUL.md)
+> **Related:** [TASK.md](TASK.md) §3.2 · [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md) · [BACKEND_VALIDATION.md](../../../docs/release/BACKEND_VALIDATION.md) · [BATCHED_MATMUL.md](../../backend/BATCHED_MATMUL.md)
 
 ## 1. Problem statement
 
