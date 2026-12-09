@@ -39,11 +39,11 @@ A benchmark from a dirty working tree, a single smoke run, or a different worklo
 
 ### T28.2 — Kernel prioritization
 
-- [ ] Prioritize kernels by measured impact and frequency in supported workloads.
-- [ ] Establish a correctness fixture and reference output before optimization.
-- [ ] Keep unsupported layouts/dtypes outside the optimized capability declaration.
-- [ ] Define a minimum material improvement threshold before implementation.
-- [ ] Reject optimizations that improve a microbenchmark while materially regressing representative end-to-end workloads.
+- [x] Prioritize kernels by measured impact and frequency in supported workloads.
+- [x] Establish a correctness fixture and reference output before optimization.
+- [x] Keep unsupported layouts/dtypes outside the optimized capability declaration.
+- [x] Define a minimum material improvement threshold before implementation.
+- [x] Reject optimizations that improve a microbenchmark while materially regressing representative end-to-end workloads.
 
 ### T28.3 — Kernel implementation and dispatch
 
@@ -146,5 +146,21 @@ Profiles analyzed: the T28.0 collector captures at `e6cf7e0` (`benchmarks/local/
 | OpenBLAS / SIMD | Not configured in this local reference run (`machine.json` registers only `purego-reference`; `GOTORCH_OPENBLAS_LIBRARY` unset) | — | **Not measurable locally**; comparative SIMD/OpenBLAS statements remain gated to `BenchmarkCPUComparativeMatMul` runs with those backends enabled (CI OpenBLAS job), per `BACKEND_VALIDATION.md` |
 
 Exact targeted commands (reference env `GOAMD64=v1 CGO_ENABLED=0`, no tags): the reduction and conv commands above with `-cpuprofile`/`-memprofile` into `benchmarks/local/t28-1-*.prof`, and `go test ./src/transformer -bench BenchmarkDecoderOnlyPrefill -benchtime 100ms -count 2 -benchmem -cpuprofile benchmarks/local/t28-1-attention-cpu.prof`. Priority hypotheses handed to T28.2: elementwise/reduction staging-and-index overhead, conv naive-loop access pattern, and `nn.matMulData` inner loops are the measured hotspots; transcendental unary kernels (exp/log ≈9–10% flat combined in the compute profile) are compute-bound in `math.archExp/archLog` and only worth optimizing behind the staging question.
+
+### T28.2 evidence — kernel prioritization (2026-12-09)
+
+Ranking by measured impact (T28.1 profiles) × frequency in supported workloads. No kernel code was changed in this stage.
+
+| Priority | Target | Measured impact (T28.1) | Frequency | Optimized scope (capability boundary) |
+|---|---|---|---|---|
+| P1 | Compute elementwise staging (`readStageFloats`/`writeStageFloats`, `executeElementwiseContiguous/Generic`) | Allocation-bound: staging = 57.5% + 13.8% of suite alloc_space; generic elementwise cum 24% CPU; only 1.37× scaling 1→4 workers | Every elementwise op in every workload | Contiguous float32/float64 staged path only; strided/broadcast/non-contiguous keep the generic per-element decode path. `Supports()` declarations unchanged |
+| P1 | `nn.matMulData` loop order (`src/nn/math_ops.go`: i,j,k order over float64 slices) | 77.0% flat in prefill profile | Every `nn` Linear/attention projection in model execution | Same rank-2 shapes/dtypes; i,k,j reordering keeps per-element k-ascending accumulation, so results stay bit-identical |
+| P2 | Compute reductions (`executeReduction` per-element `ReadAt` + `linearToCoords`) | Cum 77% in reduction profile (ReadAt cum 42.5%, coords 10.2% flat) | Loss/norm/softmax reductions in training and inference | Contiguous staging once per call; sequential accumulation order preserved; strided reductions keep the current path |
+| P2 | Conv2D reference kernel (per-tap storage reads) | ≈12 MMAC/s measured; `executeConv2D` cum 91.7%, `ReadAt` cum 47.7% | Vision workloads only; no collector-stable workload exercises conv yet | Contiguous NCHW float32/float64 staging of input/weight once per call; shape validation unchanged; batched/grouped/dilated layouts stay outside |
+| Deferred | Reference MatMul blocking, exp/log vectorization, compiler/session scheduling, SIMD/OpenBLAS tuning | MatMul already compute-bound with healthy scaling; transcendentals are stdlib-bound; compiler profile top is idle parking; OpenBLAS not configured locally | — | Revisit only after P1/P2 measurements or with backend-enabled comparative runs (`BenchmarkCPUComparativeMatMul`) |
+
+**Correctness fixtures established before optimization** (all passing at baseline commit `e6cf7e0` code state, re-run 2026-12-09): full `go test ./src/compute -count=1` PASS (exact-value parity tests incl. `TestReferenceConv2DParity`, differential coverage incl. `TestComputeAutogradDifferentialCoverage`, tolerance registry tests); full `go test ./src/nn -count=1` PASS (layer gradient checks incl. `checkArgumentGradient` finite differences); autograd gradcheck subsets PASS (`TestGradcheckAllAutogradOpsFloat32Float64`, `TestGradcheckMixedBroadcastShapeIndexing`). For P1 specifically, elementwise ops are per-element independent, so the staged path must remain **bit-identical** to the generic path — T28.3 must add a staged-vs-generic differential test alongside the optimization, since the reference backend is its own oracle. Reduction summation order must likewise be preserved bit-for-bit unless a tolerance-justified change is separately recorded.
+
+**Material improvement threshold (defined before implementation, aligned with the existing regression gate in `PERFORMANCE_BASELINES.md`).** An optimization is accepted only if, on the same host and collector settings (200ms × 5 samples or targeted equivalent with ≥3 samples): (1) its primary representative workload median improves by **≥10%** with both measurements at CV ≤20% (the gate's hard-regression sensitivity, applied symmetrically), or allocations (B/op or allocs/op) drop ≥10% with no median latency regression; (2) **no** stable-subset workload regresses ≥10% median (CV ≤20%) or >10% allocations — the existing gate's hard-failure conditions; and (3) all parity/differential fixtures above pass. Improvements below threshold, or microbenchmark-only gains whose representative workload does not move, are rejected or deferred. Measurements with CV >20% are inconclusive and cannot justify acceptance.
 
 A task-plan commit does not constitute a performance result.
