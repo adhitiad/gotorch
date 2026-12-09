@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/adhitiad/gotorch"
@@ -164,8 +165,12 @@ func TestPythonFixtureWeightsMatchDeclaredSchemasNumerically(t *testing.T) {
 
 func TestPythonFixtureResolvesAndRejectsUnsupportedMutations(t *testing.T) {
 	manifest := loadPythonFixtureManifest(t)
+	// Fixture menyatakan versi rilis inti; pada pohon development
+	// gotorch.Version berbentuk "<core>-dev" dan inti yang sama adalah
+	// runtime yang dimaksud (lihat docs/release/VERSIONING.md).
+	runtimeVersion := strings.SplitN(gotorch.Version, "-", 2)[0]
 	caps := RuntimeCapabilities{
-		RuntimeVersion:   gotorch.Version,
+		RuntimeVersion:   runtimeVersion,
 		Architectures:    []string{"llama"},
 		TokenizerTypes:   []string{"wordlevel-fixture"},
 		DTypes:           []string{"float32"},
@@ -181,8 +186,8 @@ func TestPythonFixtureResolvesAndRejectsUnsupportedMutations(t *testing.T) {
 	if result.Status != ResolutionCompatible {
 		t.Fatalf("python fixture resolution = %s (%v), want compatible", result.Status, result.Reasons)
 	}
-	if manifest.Runtime.MinRuntimeVersion != gotorch.Version {
-		t.Fatalf("fixture minimum runtime = %q, want current runtime %q", manifest.Runtime.MinRuntimeVersion, gotorch.Version)
+	if manifest.Runtime.MinRuntimeVersion != runtimeVersion {
+		t.Fatalf("fixture minimum runtime = %q, want current runtime %q", manifest.Runtime.MinRuntimeVersion, runtimeVersion)
 	}
 
 	// A runtime older than the fixture's declared minimum must not be
@@ -194,7 +199,7 @@ func TestPythonFixtureResolvesAndRejectsUnsupportedMutations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRuntimeReason := "runtime version too old: need >= " + gotorch.Version
+	wantRuntimeReason := "runtime version too old: need >= " + runtimeVersion
 	if olderResult.Status != ResolutionUnsupported || len(olderResult.Reasons) != 1 || olderResult.Reasons[0] != wantRuntimeReason {
 		t.Fatalf("older runtime resolution = %+v, want unsupported with reason %q", olderResult, wantRuntimeReason)
 	}
