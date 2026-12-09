@@ -35,7 +35,7 @@ func main {
 
 ## 限制
 
-- 核心平台契约中不含 GPU/CUDA/DirectML/CGo 支持。GPU、TPU 和 NPU 均不是执行后端；`src/device` 仅被动报告 GPU 信息。可选加速器支持是 1.0.0 目标，核心平台尚未实现。
+- 核心平台契约中不含 GPU/CUDA/DirectML/CGo 支持。GPU、TPU 和 NPU 均不是执行后端；`src/device` 仅被动报告 GPU 信息。可选加速器支持仍为实验性，核心平台尚未实现。
 - `Current` 读取 `runtime.GOOS`/`runtime.GOARCH`；不检查 OS 版本或微架构。
 
 ## 参见

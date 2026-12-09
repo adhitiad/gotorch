@@ -178,8 +178,8 @@ func validateONNXNodeAttrs(node *ONNXNode, model *ONNXModel) error {
 	rank, hasRank := onnxInputRank(node, model)
 	switch node.OpType {
 	case "MatMul":
-		if hasRank && rank != 2 {
-			return fmt.Errorf("%w: MatMul requires rank-2 inputs, got rank %d", errs.ErrUnsupportedOperation, rank)
+		if hasRank && rank < 2 {
+			return fmt.Errorf("%w: MatMul requires rank>=2 inputs, got rank %d", errs.ErrUnsupportedOperation, rank)
 		}
 	case "Gemm":
 		if hasRank && rank != 2 {

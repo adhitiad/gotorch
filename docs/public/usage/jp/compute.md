@@ -59,7 +59,7 @@ func main {
 - `Registry` は決定論的な優先順位順で最初に互換性のあるバックエンドを選択します（明示的なカーネル優先順位、同順位は登録順で決定）。`Close` はディスパッチを停止し、オプションのバックエンドを閉じます。
 - SIMD は対応するビルドで `GOEXPERIMENT=simd` により有効化されます。AMD64 は AVX2、ARM64 は ASIMD が必要です。スカラーフォールバックは必須です。
 - OpenBLAS はオプトインです。ビルドタグ `gotorch_blas` と、正しいライブラリパスを含む `GOTORCH_OPENBLAS_LIBRARY` が必要です。
-- `RemoteBackend`（`BackendRemoteProcess`）はオプトインのバックエンドで、float32 のランク2 matmul のみを `adapterproto` プロトコル経由でプロセス分離したワーカー（例：`tools/rust-adapter-worker/` の Rust ワーカー）に委譲します。デフォルトレジストリが暗黙に選択することは決してありません。リモート呼び出しが失敗するたびに、設定されたフォールバック（通常は Pure Go 参照）が実行されます。エンドツーエンドで測定された利点は大きなサイズでのみ一貫して存在します（記録ホストで n=512 では約2倍、n=256 ではわずか、n=128 では不利）。ポリグロットガイドを参照してください。
+- `RemoteBackend`（`BackendRemoteProcess`）はオプトインのバックエンドで、float32/float64 のランク2 matmul のみを `adapterproto` プロトコル経由でプロセス分離したワーカー（例：`tools/rust-adapter-worker/` の Rust ワーカー）に委譲します。デフォルトレジストリが暗黙に選択することは決してありません。リモート呼び出しが失敗するたびに、設定されたフォールバック（通常は Pure Go 参照）が実行されます。エンドツーエンドで測定された利点は大きなサイズでのみ一貫して存在します（記録ホストで n=512 では約2倍、n=256 ではわずか、n=128 では不利）。ポリグロットガイドを参照してください。
 - `ExecutionPolicy` は BLAS スレッド数を `min(BLASThreads, max(1, GOMAXPROCS/GoWorkers))` に制限し、プロセスの `GOMAXPROCS` を変更しません。
 
 - Packed GGML カーネル（`PackedDot`/`PackedMatVec`）は、行列全体をデコードせずに packed 重みバイトを直接行ごとに消費します。未対応タイプは明示的に失敗します。

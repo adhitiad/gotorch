@@ -10,7 +10,7 @@ GoTorch is a Go-native full deep-learning and computing framework. It provides t
 2. Hybrid CPU compute: Pure Go reference, optional SIMD, optional BLAS/LAPACK.
 3. Distributed computing is first-class in contracts and subsystem boundaries.
 4. Windows AMD64 is primary production; Linux AMD64 and Linux ARM64 are compatibility targets.
-5. GPU, TPU and NPU support is a 1.0.0 goal and remains optional; vendor SDKs are not core dependencies.
+5. GPU, TPU and NPU support remains optional and experimental (host-memory reference paths and adapter contracts, not physical device execution); vendor SDKs are not core dependencies.
 6. Module path: `github.com/adhitiad/gotorch`.
 7. Add a Go-native AI runtime and orchestration plane without narrowing the framework's training and numerical-computing scope.
 

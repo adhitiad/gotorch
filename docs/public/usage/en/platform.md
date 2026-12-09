@@ -35,7 +35,7 @@ func main {
 
 ## Limitations
 
-- No GPU/CUDA/DirectML/CGo support in the core platform contract. GPU, TPU and NPU are not execution backends; `src/device` only reports GPU information passively. Optional accelerator support is a 1.0.0 goal and is not implemented in the core platform.
+- No GPU/CUDA/DirectML/CGo support in the core platform contract. GPU, TPU and NPU are not execution backends; `src/device` only reports GPU information passively. Optional accelerator support remains experimental and is not implemented in the core platform.
 - `Current` reads `runtime.GOOS`/`runtime.GOARCH`; it does not check OS versions or microarchitecture.
 
 ## See also

@@ -35,7 +35,7 @@ func main {
 
 ## Batasan
 
-- Tidak ada dukungan GPU/CUDA/DirectML/CGo di kontrak platform inti. GPU, TPU, dan NPU belum menjadi backend eksekusi; `src/device` hanya melaporkan informasi GPU secara pasif. Dukungan akselerator opsional menjadi sasaran 1.0.0 dan belum diimplementasikan di platform inti.
+- Tidak ada dukungan GPU/CUDA/DirectML/CGo di kontrak platform inti. GPU, TPU, dan NPU belum menjadi backend eksekusi; `src/device` hanya melaporkan informasi GPU secara pasif. Dukungan akselerator opsional bersifat eksperimental dan belum diimplementasikan di platform inti.
 - `Current` membaca `runtime.GOOS`/`runtime.GOARCH`; tidak memeriksa versi OS atau mikroarsitektur.
 
 ## Lihat juga
