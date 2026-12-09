@@ -21,7 +21,7 @@ Total terinventarisasi per 9 Desember 2026: 20 file pada 8 direktori. Tidak ada 
 
 ## 2. Integritas fixture
 
-- **Polyglot Python fixture** adalah yang paling ketat: `manifest.json` mencatat digest SHA-256 dan ukuran setiap artefak, digest kosakata tokenizer, dan `min_runtime_version` yang harus sama dengan `gotorch.Version` berjalan (diuji di `src/registry/polyglot_fixture_test.go`). Timestamp di dalam manifest adalah tanggal tetap, bukan waktu dinding, sehingga regenerasi bersifat deterministik.
+- **Polyglot Python fixture** adalah yang paling ketat: `manifest.json` mencatat digest SHA-256 dan ukuran setiap artefak, digest kosakata tokenizer, dan `min_runtime_version` yang harus sama dengan inti `gotorch.Version` berjalan — pada pohon development bentuknya `<core>-dev`, sehingga perbandingan memakai inti versinya (diuji di `src/registry/polyglot_fixture_test.go`). Timestamp di dalam manifest adalah tanggal tetap, bukan waktu dinding, sehingga regenerasi bersifat deterministik.
 - **Byte-identical lintas platform** dijamin oleh `.gitattributes`: file JSON fixture polyglot dipaksa `eol=lf`, `weights.safetensors` ditandai `binary`, dan file Go/YAML/Markdown di seluruh repo dipaksa LF. Regresi CRLF pada fixture tokenizer ditutup oleh test khusus (T25.1): ukuran kanonik 226 byte dan digest cocok dengan manifest pada Windows maupun Linux.
 - **Fixture golden biner lain** dijaga oleh asersi nilai eksak di test masing-masing (round-trip serialisasi dan nilai yang diketahui), bukan oleh file digest terpisah. Mengubah byte fixture mana pun tanpa mengubah ekspektasi test akan menggagalkan suite pada platform mana pun.
 
