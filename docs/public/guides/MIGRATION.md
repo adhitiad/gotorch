@@ -1,6 +1,6 @@
 # Upgrade and migration notes
 
-This page defines how consumers move between GoTorch versions. The current version is `v0.2.5`; earlier immutable tags include `v0.1.0-alpha.1` and the `v0.1.2-rc` release candidate. The rules below apply to every later tag.
+This page defines how consumers move between GoTorch versions. The current version is `v0.2.6`. Earlier published versions include `v0.2.5`, `v1.0.0` (retracted), `v0.1.2`, `v0.1.2-rc`, and `v0.1.0-alpha.1`; two of those historical versions had version-identity defects described under [Historical version mismatches](#historical-version-mismatches-reconciled-in-t2542) below. The rules below apply to every later tag.
 
 ## Upgrade procedure
 
@@ -24,6 +24,21 @@ Do not upgrade by moving a tag, replacing an artifact or applying an unversioned
 | `v1.x` minor change | Additive supported changes; deprecated surfaces remain available for the documented window. |
 | `v1.x` patch change | Backward-compatible fix unless a security exception is documented. |
 | Major change after `v1` | New `/vN` module path and explicit import rewrite. |
+
+## Historical version mismatches (reconciled in T25.4.2)
+
+The T25.4 audit (`docs/release/VERSION_AUDIT.md`) found that several early versions were published with defects that later tags cannot retroactively repair, because published version numbers and proxy records are immutable. No historical tag was moved, recreated, or deleted as part of the reconciliation; the defects and the consumer action for each are:
+
+| Version | Historical defect | Consumer action |
+|---|---|---|
+| `v1.0.0` | Published prematurely as the first stable major release, then retracted (`retract v1.0.0` in `go.mod` since `v0.2.5`). Because every retracting successor so far is lower than `v1.0.0` in SemVer precedence, `go get @latest` and unpinned upgrades still resolve to `v1.0.0`. | Do not pin `v1.0.0`. Always pin an explicit version (`v0.2.6` or later); never rely on `@latest`. |
+| `v0.2.5` | Its tag commit failed the tag-triggered release verification on all three native platforms (fixture bytes, Windows formatter invocation, a SIMD dispatch test, one broken documentation link), so no release gate, GitHub Release, or workflow-triggered proxy request completed for it. The exported API surface of the `v0.2.6` tree is identical to this tag except for `gotorch.Version` itself. | Prefer `v0.2.6`, which contains the fixes. `v0.2.5` remains usable by explicit pin, but it was never a verified release. |
+| `v0.1.2-rc` | The tag's commit still carried `gotorch.Version = "0.1.0-alpha.1"` (and the same in `Makefile`), its changelog had no section for it, and Linux verification failed, so the publish workflow never requested it from the proxy. | Do not use; superseded by `v0.1.2`. |
+| `v0.1.0-alpha.1` | The tagged merge commit still carried `gotorch.Version = "0.0.0-dev"`, no `Makefile` version variable, and no changelog section, and it predated both release workflows. | Do not use; superseded by `v0.1.2`. |
+| `v1.0.0` → current API | Relative to the `v1.0.0` tree, `training.NewTrainLoop`, `training.NewEvalLoop`, and `training.SaveResumePoint` gained trailing variadic option parameters (existing calls still compile), the internal-class `compiler.Place` gained a required policy parameter, and several format-version constants were bumped (distributed checkpoint, interop manifest, registry schema); consult the format notes below for which old-format readers are retained. | Recompile against the pinned version; update any `compiler.Place` call sites. Treat anything else from the `v1.0.0` tree as a different API generation: the current tree adds most of its exported surface after `v1.0.0`. |
+| Pre-ruleset Git tags | The GitHub tags for `v0.1.0-alpha.1`, `v0.1.2-rc`, `v0.1.2`, and `v1.0.0` were deleted before the immutable-tag ruleset existed (created 2026-12-07). They were not recreated during reconciliation. | Historical versions remain downloadable by explicit pin from the Go module proxy (with checksum-database records); do not expect the GitHub tag or a GitHub Release to exist for them. |
+
+From `v0.2.6` onward, the root `VERSION` file is the single source of truth, validated against `gotorch.Version` and the `Makefile` in CI, and every release tag is immutable under the repository tag ruleset; see the [versioning policy](../../release/VERSIONING.md).
 
 ## Source and API migrations
 
@@ -64,4 +79,4 @@ These notes describe additive/behavioral changes on `main` that are not yet part
 
 ## Rollback
 
-Immutable tags remain available. To roll back, pin the previous supported tag, rebuild with its checksums and file an advisory for the defective version. Never silently replace a published artifact. See [release process](../../../community/RELEASE_PROCESS.md).
+Tags published since the immutable-tag ruleset was created (2026-12-07) cannot be moved or deleted. Earlier tags that were deleted before the ruleset existed are not recreated; those versions remain available by explicit pin from the Go module proxy with their checksum-database records. To roll back, pin the previous supported version, rebuild with its checksums and file an advisory for the defective version. Never silently replace a published artifact. See [release process](../../../community/RELEASE_PROCESS.md).

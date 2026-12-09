@@ -32,7 +32,7 @@ Global flags must appear before the command name. `--` ends global parsing. `--f
 Every command emits exactly one envelope. JSON is a single deterministic line ending with a newline. Text output writes `schema_version`, `command` and `status`, followed by either `error.code`/`error.message` or an indented `data` block.
 
 ```json
-{"schema_version":1,"command":"version","status":"ok","data":{"version":"0.2.5"}}
+{"schema_version":1,"command":"version","status":"ok","data":{"version":"0.2.6"}}
 ```
 ```json
 {"schema_version":1,"command":"missing","status":"error","error":{"code":"unknown_command","message":"unknown command \"missing\""}}

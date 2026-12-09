@@ -60,4 +60,4 @@ Report a suspected vulnerability through the repository's private security repor
 
 ## End of support
 
-When a line reaches end of support, the release notes and [changelog](../../../CHANGELOG.md) state the last supported version and the upgrade target. Immutable tags remain available for audit, but fixes are not backported. See [upgrade and migration notes](MIGRATION.md) for the upgrade procedure.
+When a line reaches end of support, the release notes and [changelog](../../../CHANGELOG.md) state the last supported version and the upgrade target. Tags published under the immutable-tag ruleset remain available for audit; earlier deleted tags remain available only as Go module proxy and checksum-database records (see the historical-mismatch table in [migration notes](MIGRATION.md)). Fixes are not backported. See [upgrade and migration notes](MIGRATION.md) for the upgrade procedure.

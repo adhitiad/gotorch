@@ -165,7 +165,8 @@ jobs:
             assets+=("$file")
           done < <(find release-artifacts/bin -type f -print0)
           assets+=(release-artifacts/SHA256SUMS release-artifacts/SOURCE_SHA256SUMS release-artifacts/manifest.json release-artifacts/sbom.spdx.json)
-          gh release create "$TAG" \
-            --title "$TAG" \
-            --notes-file release-artifacts/RELEASE_NOTES.md \
-            "${assets[@]}"
+          release_args=(--repo adhitiad/gotorch --title "$TAG" --notes-file release-artifacts/RELEASE_NOTES.md)
+          if [[ "$TAG" == *-* ]]; then
+            release_args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${release_args[@]}" "${assets[@]}"

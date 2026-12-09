@@ -4,7 +4,13 @@ All notable changes will be documented here.
 
 ## Unreleased
 
-Work landed after `v1.0.0` on `main`. On the next tag this section becomes that release's notes (see `.github/scripts/generate-changelog.ps1`).
+Work on `main` that is not yet part of an immutable release tag. On the next release-prep commit, the relevant content moves into a dated `[X.Y.Z]` section below (see `.github/scripts/generate-changelog.ps1` and `docs/release/VERSIONING.md`).
+
+## [0.2.6] - 2026-12-09
+
+> **Pin this version explicitly.** `go get github.com/adhitiad/gotorch@latest` still resolves to the retracted `v1.0.0` (see the `[1.0.0]` notice below and the T25.4.0 audit, anomaly A1). Always select a concrete version such as `v0.2.6`; do not rely on `@latest` or on an unpinned upgrade.
+
+The Added list below is cumulative since `v0.1.2`. Most of it was already present in the `v0.2.5` tag commit (see that section's retroactive note); the actual delta from `v0.2.5` to `v0.2.6` is the versioning reconciliation and the Fixed list. The exported API surface is unchanged from the `v0.2.5` tag commit except for the `gotorch.Version` constant itself (verified with `.github/scripts/check-api-compat.ps1` against `7db1bc2`).
 
 ### Added
 
@@ -16,6 +22,8 @@ Work landed after `v1.0.0` on `main`. On the next tag this section becomes that 
 - Operability surface: payload-free diagnostics snapshots and correlation-ID helpers in `src/inspect` (`CollectDiagnostics`, `ValidateCorrelationID`, context propagation), documented with structured-log field rules, redaction guidance, and runbooks in `docs/public/guides/OPERABILITY.md`.
 - Polyglot interoperability (TASK_24): versioned language-responsibility and negotiation contracts in `src/polyglot`, registry manifest schema 2 interchange profile (tensor schemas, operator requirements with opsets, tokenizer interchange metadata, conversion reports; schema 1 remains readable), the bounded `adapterproto` wire protocol, a pinned external Python export workflow with a checked-in fixture, and an optional process-isolated Rust matmul worker behind `compute.RemoteBackend` with Pure Go fallback. The default build and local inference require neither Python nor Rust.
 - Memory residency completion: independent mapped-storage handles, bounded mapping windows, lazy per-parameter materialization, separated heap/mapped budgets, and native platform verification including the Linux ARM64 CI job.
+- Versioning integrity (T25.4): a root-level `VERSION` file is now the single source of truth for the project version, with `gotorch.Version` and the `Makefile` default validated against it by `.github/scripts/check-version-consistency.ps1` in CI and in the release preflight; the policy, immutable-tag rules, and major-module-path rule are documented in `docs/release/VERSIONING.md`, based on the full version-history audit in `docs/release/VERSION_AUDIT.md`.
+- The tag-triggered release workflow now creates the GitHub Release with an explicit repository reference and marks prerelease tags as prereleases, so the published release notes and assets match the tagged changelog section.
 
 ### Changed
 
@@ -26,7 +34,23 @@ Work landed after `v1.0.0` on `main`. On the next tag this section becomes that 
 - Registry import now persists the imported model manifest as `registry-manifest.json` in the published model directory and points `Entry.Manifest` at it, so provenance and interchange fields survive publication instead of being dropped.
 - No physical accelerator backend is promoted in this unreleased line: GPU remains a host-memory reference path and TPU/NPU remain contracts, with hardware-free CI and Pure Go fallback verified across Windows AMD64, Linux AMD64, and Linux ARM64.
 
+### Fixed
+
+- Tokenizer fixture bytes are now canonical LF (226 bytes) on every platform, matching the manifest and tokenizer metadata digests, with a CRLF regression test; this was one of the failures that made the `v0.2.5` tag commit unverifiable on Linux.
+- Windows release verification uses the bounded-batch formatter instead of a single all-files `gofmt` invocation that exceeded the Windows command-line limit.
+- Dispatch tests assert stable semantic results rather than backend-specific ordering where ordering is not contractual, and pass on Linux AMD64 and Linux ARM64 in the ordinary Go CI suite.
+- Repaired the broken relative audit link that failed documentation validation on the `v0.2.5` tag commit, and synchronized the canonical release/roadmap checklists, README status, and public capability boundaries with the audited state.
+
+## [0.2.5] - 2026-12-09
+
+> Retroactive reconciliation (T25.4.2): this section was added after the tag was published, during the T25.4 version audit. It was not part of the tagged commit and was never published as release notes. No GitHub Release exists for `v0.2.5`, then or now. Superseded by `[0.2.6]` above; pin `v0.2.6` or later.
+
+- Renumbered the then-current `main` tree from `1.0.0` to `0.2.5` (`f7401af`, version strings only) and added the `retract v1.0.0` directive to `go.mod` (`7db1bc2`). The code content of the tag is the `main` tree of 2026-12-09, including the TASK_14–TASK_24 work listed cumulatively under `[0.2.6]`; it is not a re-issue of the `[1.0.0]` tree.
+- The tag commit failed its tag-triggered release verification on Windows AMD64, Linux AMD64, and Linux ARM64 (fixture size, Windows formatter invocation, SIMD dispatch test, and one broken documentation link; runs `48243970740` and `48243970687`), so no release gate, artifacts, GitHub Release, or workflow-triggered proxy request ever completed for this tag. The version remains downloadable from the Go module proxy by explicit pin, because the proxy had already fetched it outside the workflow.
+
 ## [1.0.0] - 2026-12-01
+
+> **RETRACTED — do not use.** This version was published prematurely and is retracted by the `retract v1.0.0` directive in `go.mod` (present since `v0.2.5`). Do not pin `v1.0.0`. Use `v0.2.6` or later, selected explicitly: `@latest` and unpinned upgrades still resolve to `v1.0.0` because the retracting release is lower in SemVer precedence than `v1.0.0` (audit anomaly A1 in `docs/release/VERSION_AUDIT.md`). The text below is the preserved historical record of what was claimed at publication, not current guidance. Note also that `1.0.0-rc` existed only as a `gotorch.Version` value in commit `bb23613`; it was never tagged or published.
 
 ### Accelerator support matrix (explicit)
 
@@ -97,3 +121,16 @@ The following accelerator combinations are declared for v1.0.0. All are opt-in, 
 - Published known limitations, a version support policy and upgrade/migration notes with links from the public documentation index and release procedure.
 - Completed the final architecture, dependency-license and supply-chain review: recorded the two-module allowlist with license hashes, added a repeatable supply-chain check, and documented the reviewed boundaries and residual limits.
 - Synchronized the published version to `0.1.2` across source, build, documentation and CLI examples after the `v0.1.2-rc` tag.
+
+## [0.1.2-rc] - 2026-11-30
+
+> Retroactive reconciliation (T25.4.2): this section was added after the tag was published, during the T25.4 version audit. It was not part of the tagged commit and was never published as release notes. No GitHub Release exists for `v0.1.2-rc`. Superseded by `[0.1.2]` below on the same day; do not use.
+
+- Release-candidate tag (annotated object `96484f9`) on commit `7119548`, whose `gotorch.Version` and `Makefile` version still said `0.1.0-alpha.1` and whose changelog contained only `Unreleased`: the tagged identity did not match its own version constants.
+- Tag-triggered verification failed on Linux AMD64 and Linux ARM64 (`TestSessionConcurrentSubmit`), so the publish workflow never requested this version from the proxy; the proxy and checksum-database copies came from outside the workflow. The Git tag itself no longer exists on GitHub (removed before the immutable-tag ruleset was created on 2026-12-07); the module remains downloadable by explicit pin from the proxy.
+
+## [0.1.0-alpha.1] - 2026-11-27
+
+> Retroactive reconciliation (T25.4.2): this section was added after the tag was published, during the T25.4 version audit. It was not part of the tagged commit and was never published as release notes. No GitHub Release exists for `v0.1.0-alpha.1`. Superseded by `[0.1.2]`; do not use.
+
+- First version fetched by the Go module proxy (origin commit `1157abb`). Defect: that merge commit still carried `gotorch.Version = "0.0.0-dev"`, had no `VERSION` variable in `Makefile`, contained only an `Unreleased` changelog section, and predated both release workflows, so no workflow ever ran for this tag. The Git tag no longer exists on GitHub (removed before the immutable-tag ruleset was created on 2026-12-07); the module remains downloadable by explicit pin from the proxy.

@@ -143,7 +143,7 @@ if (-not (Test-Path -LiteralPath $makePath)) {
     } else {
         $baseRef = $Matches['value']
         if ($baseRef -notmatch '^v(?<v>.+)$') {
-            Add-Problem "BASE_REF '$baseRef' harus berupa tag dengan prefix 'v' (mis. v0.2.5)."
+            Add-Problem "BASE_REF '$baseRef' harus berupa tag dengan prefix 'v' (mis. v0.2.6)."
         } else {
             $baseText = $Matches['v']
             if ($baseText -match '\+') {

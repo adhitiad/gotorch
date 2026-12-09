@@ -1,6 +1,6 @@
 # TASK 25 — Release Stabilization & Repository Consistency
 
-> **Status:** In progress. T25.0–T25.2, T25.3.0–T25.3.4, T25.3.6, and T25.4.0–T25.4.1 are verified. T25.3.5 remains open in this checklist pending owner read-back confirmation (see anomaly A10 in the T25.4.0 audit); T25.4.2 remains open.
+> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.1 are verified; T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.4.2 (reconciliation for release v0.2.6) completes with the tagged release verification recorded below.
 > **Target branch:** main
 > **Module baseline:** v0.2.5 (the retracted v1.0.0 tag is not the current module version).
 > **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
@@ -59,18 +59,14 @@ Phase-level total: **83/89 checked**, with six open gates: P21-008, P22-005, P22
 
 ### T25.3 — Documentation, audit evidence, and roadmap synchronization
 
-**Parent remains open until every child item is complete and GitHub repository metadata is reconciled.**
+**All child items are complete, including the GitHub repository metadata reconciliation in T25.3.5.**
 
 - [x] **T25.3.0 — GitDiagram architecture review.** Embed the GitDiagram preview in the public Architecture Guide and state that it is sampled/inferred, not a source of truth. At review it showed 26 components and 24 connections; source evidence existed for 14 connections.
 - [x] **T25.3.1 — Registry audit evidence.** Add [T19.0 audit](../audit/TASK_19_AUDIT_T19.0.md) based on source, tests, manifest/provider, integrity verification, resolver, and lifecycle implementation. Explicitly state that the local filesystem provider is not a hosted registry.
 - [x] **T25.3.2 — Polyglot audit evidence.** Add the consolidated [T24.0–T24.7 audit](../audit/TASK_24_AUDIT_T24.0_T24.7.md), with source/test evidence, pins, bounded operation scope, platform and security limits.
 - [x] **T25.3.3 — Architecture documentation correction.** Separate implemented subsets, experimental/narrow integrations, and unqualified capabilities. Do not describe GGUF, ONNX, RAG, gateway, fleet, or distributed contracts as wholly planned.
 - [x] **T25.3.4 — Canonical roadmap synchronization.** Create this TASK_25 plan, remove duplicate T25 checklists from README files, add the P18–P28 ↔ TASK_14–TASK_24 crosswalk, correct stale task status headers, reconcile P24-008 with TASK_20 T20.7, and fix Python/Rust capability evidence mismatches.
-- [ ] **T25.3.5 — Repository metadata synchronization.** Source-controlled TASK.md, AGENTS.md, README.md, README.id.md, and public architecture/interoperability guides are synchronized. The GitHub repository About description still advertises a retracted v1.0.0 release and must be replaced and read back. Proposed description:
-
-  > Go-native deep learning and numerical computing framework with a Pure Go CPU reference path, optional SIMD/OpenBLAS acceleration, bounded GGUF/ONNX support, and experimental runtime, gateway, registry, fleet, and polyglot integrations.
-
-  This metadata field is outside the available repository-file write interface used for this change; do not mark this item complete until the owner updates it in GitHub Settings and the saved description is verified.
+- [x] **T25.3.5 — Repository metadata synchronization.** Source-controlled TASK.md, AGENTS.md, README.md, README.id.md, and public architecture/interoperability guides are synchronized. The GitHub repository About description was updated by the owner and read back via the GitHub API on 2026-12-09 (repository `updated_at` 2026-12-09T08:30:48Z); the saved description matches the proposed text exactly ("Go-native deep learning and numerical computing framework with a Pure Go CPU reference path, optional SIMD/OpenBLAS acceleration, bounded GGUF/ONNX support, and experimental runtime, gateway, registry, fleet, and polyglot integrations.") and no longer advertises the retracted v1.0.0 release. Read-back evidence is recorded in the T25.4.0 audit (anomaly A10) and re-verified during T25.4.2.
 - [x] **T25.3.6 — Documentation verification.** The documentation validator passed relative-link, API-doc-coverage, and YAML checks in [run #211](https://github.com/adhitiad/gotorch/actions/runs/48259850568). The full Go CI matrix passed in [run #325](https://github.com/adhitiad/gotorch/actions/runs/48259850646) on `055b1ef`; native Windows AMD64, Linux AMD64, Linux ARM64, SIMD, accelerator-contract, OpenBLAS and benchmark smoke jobs passed. The PR-only API compatibility gate was skipped on push and is not counted as a pass. The phase/workstream checklist reconciliation is recorded below.
 
 ### T25.4 — SemVer, tag integrity, and release pipeline
