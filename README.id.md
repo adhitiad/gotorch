@@ -50,20 +50,16 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ## Status sistem terkini dan keterbatasan yang diketahui
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline verifikasi: `main` pada commit `260c5e2` (setelah T25.1), berdasarkan [Go CI run #310](https://github.com/adhitiad/gotorch/actions/runs/48249853538). Ini adalah snapshot status engineering, bukan pernyataan bahwa sistem sudah siap produksi.
+> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline repository: `main` pada commit `2308979`. Bukti verifikasi: [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393) lulus seluruh job pada source tree yang diuji; [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) sedang mengulang verifikasi untuk commit stabilisasi test admission terbaru.
 
 ### Status verifikasi
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Baseline: `main` pada commit `466027c`. Perbaikan batch formatting dan release preflight sudah masuk; koreksi newline tokenizer lintas-platform masih menunggu verifikasi Windows.
-
-- [x] Test dispatch lulus di Linux AMD64 dan Linux ARM64; jalur test SIMD Windows AMD64 lulus pada run sebelumnya.
-- [x] Linux AMD64 dan Linux ARM64 menyelesaikan `go test ./...`, required compiler tests, published examples, dan `go vet ./...` setelah T25.1.
-- [x] Pemeriksaan format Go berbasis batch lulus pada Windows AMD64, Linux AMD64, dan Linux ARM64 di CI run #312. Job Windows berhasil melewati pemeriksaan format dan listing package.
-- [x] Release preflight Windows sekarang memakai formatter batch yang sama dengan native CI; release verifier menerima direktif Go dua atau tiga komponen dan membandingkan toolchain dengan versi minimum yang dideklarasikan.
-- [ ] Fixture tokenizer masih membutuhkan verifikasi newline LF lintas-platform: CI Windows run #312 membaca `tokenizer.json` sebagai CRLF berukuran 243 byte, sedangkan manifest canonical mendeskripsikan file LF 226 byte. Repository sekarang mengunci fixture ke LF, exporter menulis LF secara eksplisit, dan regression test menolak CRLF. Tetap di **T25.1** sampai CI Windows terbaru lulus.
-- [ ] Documentation-validation masih gagal karena tautan ke `docs/internal/audit/TASK_19_AUDIT_T19.0.md` yang tidak tersedia dari `docs/internal/planning/TASK_19.md`; ditangani pada **T25.3**.
-- [ ] Gerbang rilis lintas-platform belum hijau. Jangan menganggap branch `main` atau jalur pre-1.0 `v0.2.5` sudah terkualifikasi untuk produksi.
-
+- [x] **T25.0 — Dispatch:** regression test lulus di Linux AMD64 dan Linux ARM64.
+- [x] **T25.1 — Python fixture:** tokenizer memakai newline LF canonical, berukuran 226 byte, dan SHA-256 sama dengan manifest serta metadata tokenizer. `.gitattributes`, exporter LF eksplisit, dan regression test CRLF menjaga byte artefak konsisten di Windows dan Linux.
+- [x] **T25.2 — Windows formatting dan release verification:** formatter berbasis batch menggantikan pemanggilan `gofmt` seluruh file sekaligus yang sebelumnya gagal dengan `Argument list too long`. Native CI menjalankan skrip release-verification bersama pada Windows AMD64, Linux AMD64, dan Linux ARM64. Go CI run #317 berhasil pada seluruh job dengan implementasi yang sama; run #319 menguji ulang setelah test admission yang sensitif terhadap race dibuat deterministik.
+- [ ] **T25.3 — Dokumentasi:** validator masih menemukan tautan relatif rusak dari `docs/internal/planning/TASK_19.md` menuju file yang tidak ada, `docs/internal/audit/TASK_19_AUDIT_T19.0.md`.
+- [ ] Run #319 belum selesai. Jangan menyimpulkan hasil akhirnya hanya dari run #317 atau dari satu langkah CI yang sudah lulus.
+- [ ] CI yang lulus tidak otomatis menjadikan semua backend eksperimental atau format model siap produksi. Periksa batas kemampuan dan matriks kompatibilitas publik sebelum deployment.
 ### Keterbatasan kemampuan sistem
 
 **Komputasi dan perangkat keras**
@@ -93,8 +89,8 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 ### Checklist stabilisasi rilis (TASK_25)
 
 - [x] **T25.0** — Semantik dispatch test dan regression coverage.
-- [ ] **T25.1** — Python fixture, manifest, digest, dan runtime compatibility.
-- [ ] **T25.2** — Windows `gofmt` dan release verification.
+- [x] **T25.1** — Python fixture, manifest, digest, dan runtime compatibility.
+- [x] **T25.2** — Windows `gofmt` dan native release verification.
 - [ ] **T25.3** — Tautan dokumentasi, bukti audit, dan sinkronisasi roadmap.
 - [ ] **T25.4** — SemVer, integritas tag, dan release pipeline.
 - [ ] **T25.5** — Ownership ONNX executor dan lifecycle repeated-run.
@@ -102,8 +98,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 - [ ] **T25.7** — Verifikasi native Rust worker dan conformance `float64`.
 - [ ] **T25.8** — Final review kesiapan rilis lintas-platform.
 
-Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), dan [CI run](https://github.com/adhitiad/gotorch/actions/runs/48248775075) sebelum mengambil keputusan deployment.
-
+Kotak yang dicentang berarti item memiliki bukti pada cakupan yang disebutkan; bukan berarti kemampuan terkait lainnya atau seluruh gerbang rilis sudah lulus. Periksa [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), dan [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) yang masih berjalan.
 ---
 
 ## Memulai (Quick start)

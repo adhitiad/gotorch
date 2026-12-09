@@ -50,20 +50,16 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ## Current system status and known limitations
 
-> **Last reviewed:** 9 December 2026. Verification baseline: `main` at `260c5e2` (after T25.1), checked against [Go CI run #310](https://github.com/adhitiad/gotorch/actions/runs/48249853538). This is an engineering status snapshot, not a production-readiness claim.
+> **Last reviewed:** 9 December 2026. Repository baseline: `main` at `2308979`. Verification evidence: [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393) passed all jobs on its tested source tree; [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286) is rechecking the latest admission-test stabilization commit.
 
 ### Verification status
 
-> **Last reviewed:** 9 December 2026. Verification baseline: `main` at `466027c` (T25.2 preflight + formatting changes; cross-platform tokenizer newline correction is being verified).
-
-- [x] The dispatch package tests pass on Linux AMD64 and Linux ARM64; the Windows AMD64 SIMD test path passed in an earlier run.
-- [x] Linux AMD64 and Linux ARM64 completed the full `go test ./...`, required compiler tests, published examples and `go vet ./...` after T25.1.
-- [x] The bounded Go-formatting check passes on Windows AMD64, Linux AMD64 and Linux ARM64 in CI run #312. The Windows job advanced past formatting and package listing.
-- [x] The Windows release preflight now uses the same bounded formatter as native CI; the release verifier accepts both two-component and three-component `go.mod` Go directives and compares the installed toolchain against the declared minimum.
-- [ ] The tokenizer fixture still needs cross-platform LF verification: Windows CI run #312 checked out `tokenizer.json` as 243-byte CRLF while the canonical manifest describes the 226-byte LF file. The repository now pins this fixture to LF, the exporter writes LF explicitly, and a regression test rejects CRLF. Tracked as **T25.1** until the new Windows run passes.
-- [ ] The latest documentation-validation job still fails on the missing `docs/internal/audit/TASK_19_AUDIT_T19.0.md` link from `docs/internal/planning/TASK_19.md`; tracked as **T25.3**.
-- [ ] The cross-platform release gate is not green. Do not treat the current `main` branch or the `v0.2.5` pre-1.0 line as a fully qualified production release.
-
+- [x] **T25.0 — Dispatch:** regression tests pass on Linux AMD64 and Linux ARM64.
+- [x] **T25.1 — Python fixture:** tokenizer is canonical LF, 226 bytes, and its SHA-256 matches the manifest and tokenizer metadata. `.gitattributes`, explicit LF export, and a CRLF regression test keep the artifact byte-identical across Windows and Linux.
+- [x] **T25.2 — Windows formatting and release verification:** the bounded formatter replaces the previous all-files `gofmt` invocation that failed with `Argument list too long`. Native CI invokes the shared full release-verification script on Windows AMD64, Linux AMD64 and Linux ARM64. The complete Go CI run #317 passed all jobs on the same implementation; run #319 is retesting after the race-sensitive admission test was made deterministic.
+- [ ] **T25.3 — Documentation:** validation still reports a broken relative link from `docs/internal/planning/TASK_19.md` to the missing `docs/internal/audit/TASK_19_AUDIT_T19.0.md`.
+- [ ] The latest run #319 has not finished yet. Do not infer its final result from the successful run #317 or from individual steps alone.
+- [ ] A successful CI run does not make every experimental backend or model format production-ready. See the limits below and the public compatibility matrix before deployment.
 ### Known capability limits
 
 **Compute and hardware**
@@ -93,8 +89,8 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 ### Release-stabilization checklist (TASK_25)
 
 - [x] **T25.0** — Dispatch test semantics and regression coverage.
-- [ ] **T25.1** — Python fixture, manifest, digest and runtime compatibility.
-- [ ] **T25.2** — Windows `gofmt` and release verification.
+- [x] **T25.1** — Python fixture, manifest, digest and runtime compatibility.
+- [x] **T25.2** — Windows `gofmt` and native release verification.
 - [ ] **T25.3** — Documentation links, audit evidence and roadmap synchronization.
 - [ ] **T25.4** — SemVer, tag integrity and release pipeline.
 - [ ] **T25.5** — ONNX executor ownership and repeated-run lifecycle.
@@ -102,8 +98,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 - [ ] **T25.7** — Native Rust worker verification and `float64` conformance.
 - [ ] **T25.8** — Final cross-platform release-readiness review.
 
-A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md) and the [CI run](https://github.com/adhitiad/gotorch/actions/runs/48248775075) before making deployment decisions.
-
+A checked box means the item has evidence at the stated scope; it does not imply that adjacent capabilities or the complete release gate have passed. See [Known limitations](docs/public/guides/KNOWN_LIMITATIONS.md), [API stability](docs/public/guides/API_STABILITY.md), [Go CI run #317](https://github.com/adhitiad/gotorch/actions/runs/48251514393), and the ongoing [run #319](https://github.com/adhitiad/gotorch/actions/runs/48252365286).
 ---
 
 ## Quick start
