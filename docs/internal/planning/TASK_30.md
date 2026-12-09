@@ -2,7 +2,7 @@
 
 > **Status:** Planned — documentation and acceptance specification only; no inference improvement is claimed.
 > **Priority:** P1
-> **Target branch:** \`main\`
+> **Target branch:** `main`
 > **Related:** [TASK.md](TASK.md) §3.2 · [TASK_14.md](TASK_14.md) · [TASK_18.md](TASK_18.md) · [TASK_20.md](TASK_20.md) · [TASK_22.md](TASK_22.md)
 
 ## 1. Problem statement
