@@ -15,12 +15,15 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            goos: windows
             goarch: amd64
             native_test: true
           - os: ubuntu-latest
+            goos: linux
             goarch: amd64
             native_test: true
           - os: ubuntu-24.04-arm
+            goos: linux
             goarch: arm64
             native_test: true
     runs-on: ${{ matrix.os }}
@@ -30,31 +33,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Verify supply chain
+      - name: Verify native release target
         shell: pwsh
-        run: .github/scripts/verify-supply-chain.ps1
-      - name: Verify architecture
-        shell: bash
+        run: .github/scripts/verify-release.ps1 -GOOS '${{ matrix.goos }}' -GOARCH '${{ matrix.goarch }}'
+      - name: Run additional published examples
         run: |
-          test "$(go env GOARCH)" = "${{ matrix.goarch }}"
-      - name: Verify release preflight (toolchain and Go formatting)
-        shell: pwsh
-        run: .github/scripts/verify-release.ps1 -PreflightOnly
-      - name: List packages
-        run: go list ./...
-      - name: Test
-        run: go test ./...
-      - name: Required compiler tests
-        run: go test ./src/compiler/ ./src/compute/ ./src/profiler/ ./src/runtime/ -count=1
-      - name: Run published examples
-        run: |
-          go run ./cmd/examples inference
-          go run ./cmd/examples training
           go run ./cmd/examples mlp
           go run ./cmd/examples transformer
-          go run ./cmd/examples distributed
-      - name: Vet
-        run: go vet ./...
       - name: Verify optional OpenBLAS build (no library required)
         run: go test -tags=gotorch_blas ./...
       - name: Vet optional OpenBLAS build
@@ -63,9 +48,6 @@ jobs:
         env:
           CGO_ENABLED: 0
         run: go test -tags=gotorch_blas ./...
-      - name: Race tests (Linux only)
-        if: runner.os == 'Linux'
-        run: go test -race ./...
       - name: Benchmark smoke (Linux AMD64)
         if: runner.os == 'Linux' && matrix.goarch == 'amd64'
         run: go test -run=TestNoTests -bench=BenchmarkCPU -benchtime=100ms -count=3 -benchmem -v ./src/compute
