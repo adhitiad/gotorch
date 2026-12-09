@@ -20,7 +20,7 @@
 
 GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan, inferensi, kompilasi, kuantisasi, interoperabilitas model, dan kontrak komputasi terdistributed ke dalam Go — semua tanpa memerlukan Python, CGo, CUDA, DirectML, atau vendor accelerator SDK di inti.
 
-> **Status:** v0.2.6. Inti adalah CPU-first. Paket accelerator (GPU, TPU, NPU) bersifat opsional dan eksperimental; kehadirannya **tidak** berarti eksekusi perangkat fisik didukung.
+> **Status:** v0.2.7. Inti adalah CPU-first. Paket accelerator (GPU, TPU, NPU) bersifat opsional dan eksperimental; kehadirannya **tidak** berarti eksekusi perangkat fisik didukung.
 
 ## Sekilas
 
@@ -50,11 +50,11 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ## Status sistem terkini dan keterbatasan yang diketahui
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Versi modul saat ini `v0.2.6`. Sebelum sinkronisasi roadmap ini, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) dan [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) lulus pada commit `444e542`. API compatibility gate dilewati pada push; verifikasi ulang commit sinkronisasi dicatat di [TASK_25.md](docs/internal/planning/TASK_25.md).
+> **Pemeriksaan terakhir:** 9 Desember 2026. Versi modul saat ini `v0.2.7`. Sebelum sinkronisasi roadmap ini, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) dan [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) lulus pada commit `444e542`. API compatibility gate dilewati pada push; verifikasi ulang commit sinkronisasi dicatat di [TASK_25.md](docs/internal/planning/TASK_25.md).
 
 ### Status verifikasi
 
-Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2, T25.3, dan T25.4.0–T25.4.1 telah diverifikasi; deskripsi About GitHub telah diperbarui dan dibaca balik, dan rekonsiliasi `v0.2.6` (T25.4.2) dikirim bersama rilis ini. T25.5–T25.8 juga masih terbuka. README ini tidak menyimpan salinan checklist agar status tidak bercabang.
+Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.8 telah diverifikasi melalui rilis ini, mengikuti candidate teraudit `v0.2.7-rc.1` dan review kesiapan lintas platform final; deskripsi About GitHub telah diperbarui dan dibaca balik. README ini tidak menyimpan salinan checklist agar status tidak bercabang.
 
 ### Keterbatasan kemampuan sistem
 
@@ -93,7 +93,7 @@ Lihat [checklist stabilisasi rilis kanonis TASK_25](docs/internal/planning/TASK_
 Pasang rilis modul saat ini (mengikuti kebijakan kompatibilitas pre-1.0 untuk v0.x):
 
 ```bash
-go get github.com/adhitiad/gotorch@v0.2.6
+go get github.com/adhitiad/gotorch@v0.2.7
 ```
 
 Jalankan contoh inferensi:

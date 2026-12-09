@@ -20,7 +20,7 @@
 
 GoTorch brings tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts to Go — all without requiring Python, CGo, CUDA, DirectML, or a vendor accelerator SDK in the core.
 
-> **Status:** v0.2.6. The core is CPU-first. Accelerator packages (GPU, TPU, NPU) are optional and experimental; their presence does **not** mean physical device execution is supported.
+> **Status:** v0.2.7. The core is CPU-first. Accelerator packages (GPU, TPU, NPU) are optional and experimental; their presence does **not** mean physical device execution is supported.
 
 ## At a glance
 
@@ -50,11 +50,11 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ## Current system status and known limitations
 
-> **Last reviewed:** 9 December 2026. Current module version is `v0.2.6`. Before this roadmap synchronization, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) and [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) passed on commit `444e542`. The API compatibility gate was skipped on push; verification of the synchronized commit is recorded in [TASK_25.md](docs/internal/planning/TASK_25.md).
+> **Last reviewed:** 9 December 2026. Current module version is `v0.2.7`. Before this roadmap synchronization, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) and [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) passed on commit `444e542`. The API compatibility gate was skipped on push; verification of the synchronized commit is recorded in [TASK_25.md](docs/internal/planning/TASK_25.md).
 
 ### Verification status
 
-Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.2, T25.3, and T25.4.0–T25.4.1 are verified; the GitHub About description has been updated and read back, and the `v0.2.6` reconciliation (T25.4.2) ships with this release. T25.5–T25.8 also remain open. This README intentionally does not duplicate the checklist.
+Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/planning/TASK_25.md). T25.0–T25.8 are verified through this release, following the audited candidate `v0.2.7-rc.1` and the final cross-platform readiness review; the GitHub About description has been updated and read back. This README intentionally does not duplicate the checklist.
 
 ### Known capability limits
 
@@ -93,7 +93,7 @@ See the canonical [TASK_25 release-stabilization checklist](docs/internal/planni
 Install the current module release (the v0.x pre-1.0 compatibility policy applies):
 
 ```bash
-go get github.com/adhitiad/gotorch@v0.2.6
+go get github.com/adhitiad/gotorch@v0.2.7
 ```
 
 Run the inference example:

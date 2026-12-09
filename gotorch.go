@@ -1,7 +1,7 @@
 // Package gotorch adalah titik masuk root modul untuk framework GoTorch.
 //
 // Paket framework yang dapat digunakan ulang berada di bawah
-// github.com/adhitiad/gotorch/src. Rilis v0.2.6 mencakup fondasi P0-P13
+// github.com/adhitiad/gotorch/src. Rilis v0.2.7 mencakup fondasi P0-P13
 // yang terdokumentasi: tensor, autograd, compute CPU, scheduler/memory,
 // neural network, data, compiler, training/inference, quantization,
 // distributed, dan interop. Dukungan accelerator GPU/TPU/NPU bersifat
@@ -11,4 +11,4 @@
 package gotorch
 
 // Version is the semantic version of the source release represented by this commit.
-const Version = "0.2.7-dev"
+const Version = "0.2.7"

@@ -8,7 +8,7 @@ GoTorch follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
 - `gotorch.Version` must match the release version without the leading `v`.
 - Tags are immutable. A published version must not be moved, deleted, replaced or reused.
 - The module path is `github.com/adhitiad/gotorch`. A `v2.0.0` or later release therefore requires a new module path ending in `/v2`; do not tag `v2+` on the current path.
-- The current release is `v0.2.6`, on the pre-1.0 line: minor releases may introduce additive or breaking supported changes, and no backward-compatibility guarantee is made within the `v0.x` line. From `v1.0.0` onward, backward compatibility is guaranteed within the `v1.x` line: patch and minor releases do not introduce breaking supported changes, and breaking changes require a new major version and module path.
+- The current release is `v0.2.7`, on the pre-1.0 line: minor releases may introduce additive or breaking supported changes, and no backward-compatibility guarantee is made within the `v0.x` line. From `v1.0.0` onward, backward compatibility is guaranteed within the `v1.x` line: patch and minor releases do not introduce breaking supported changes, and breaking changes require a new major version and module path.
 - A release tag must point at a commit where native CI, documentation validation and the release checklist pass.
 
 ## Version change rules
@@ -123,7 +123,7 @@ Deprecating a supported contract is a release activity, not a code-only edit:
 3. Keep behavior and tests intact for the published window in the compatibility-class table (at least one later minor release, or one major release after `v1.0.0`), and keep compatibility tests exercising the deprecated path until removal.
 4. Remove only in the first release after the window closes, at the version bump its class requires, with a changelog entry and migration notes in the same change.
 
-There is no deprecation register file: the changelog announcement plus `Deprecated:` markers are the register. At the `v0.2.6` baseline no supported API carries a `Deprecated:` doc marker; any future entry must appear in both places.
+There is no deprecation register file: the changelog announcement plus `Deprecated:` markers are the register. At the `v0.2.7` baseline no supported API carries a `Deprecated:` doc marker; any future entry must appear in both places.
 
 ## Experimental promotion and removal
 

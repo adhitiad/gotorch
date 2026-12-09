@@ -29,7 +29,7 @@ Use the unmodified call on a release tag. `-AllowDirty` is only for local verifi
 
 ```powershell
 powershell -NoProfile -File .github/scripts/generate-changelog.ps1 `
-  -Version v0.2.6 -OutputPath RELEASE_NOTES.md
+  -Version v0.2.7 -OutputPath RELEASE_NOTES.md
 ```
 
 ## Artifacts and checksums
@@ -54,7 +54,7 @@ Each command under `cmd/` is built for every target with `CGO_ENABLED=0`, `-trim
 
 ```powershell
 powershell -NoProfile -File .github/scripts/build-release-artifacts.ps1 `
-  -OutputDir release-artifacts -Version v0.2.6 -AllowDirty
+  -OutputDir release-artifacts -Version v0.2.7 -AllowDirty
 ```
 
 The scripted equivalent of the manual checks below is `pwsh -NoProfile -File .github/scripts/verify-release-artifacts.ps1 -ArtifactsDir <dir>` (also `make release-artifacts-verify ARTIFACTS_DIR=<dir>`), which additionally binds the manifest to `gotorch.Version`, the SBOM to the manifest commit, and every manifest artifact's size and hash. Release binaries and the SBOM also carry GitHub artifact attestations, verifiable with `gh attestation verify <file> --repo adhitiad/gotorch`.

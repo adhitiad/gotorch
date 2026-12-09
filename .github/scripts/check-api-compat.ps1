@@ -3,7 +3,7 @@
 # Baris deklarasi yang hilang atau berubah dianggap kandidat breaking change.
 # Keluar dengan kode 1 bila ada kandidat breaking tanpa -AllowBreaking.
 param(
-    [string]$BaseRef = 'v0.2.6',
+    [string]$BaseRef = 'v0.2.7',
     [switch]$AllowBreaking,
     [string]$DebugDumpDir = ''
 )
