@@ -72,3 +72,31 @@ func TestProbeDispatchReportsFallbackWhenReferenceSkippedOptimized(t *testing.T)
 		t.Fatalf("backends = %+v", probe.Backends)
 	}
 }
+
+func TestProbeDispatchDoesNotReportFallbackWithoutSkippedOptimizedCandidate(t *testing.T) {
+	coverage := compute.NewCoverageMatrixCPU()
+	if err := coverage.Declare(compute.CoverageEntryCPU{
+		Operation: compute.OpAdd,
+		DType:     dtype.Float32,
+		Layout:    tensor.LayoutContiguous,
+		Backend:   compute.BackendReference,
+		Status:    compute.CoverageCPUReference,
+		Reason:    "reference-only registry",
+	}); err != nil {
+		t.Fatalf("Declare: %v", err)
+	}
+
+	probe := probeDispatch(coverage, []compute.KernelIdentity{
+		{Name: "reference", Backend: compute.BackendReference, Precedence: 30},
+	}, DispatchRequest{
+		Operation: compute.OpAdd,
+		DType:     dtype.Float32,
+		Layout:    tensor.LayoutContiguous,
+	})
+	if probe.Selected != "reference" || probe.SelectedKind != "reference" {
+		t.Fatalf("selection = %q/%q, want reference", probe.Selected, probe.SelectedKind)
+	}
+	if probe.Fallback {
+		t.Fatal("fallback = true, want false when no optimized candidate was registered")
+	}
+}

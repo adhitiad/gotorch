@@ -35,10 +35,9 @@ func TestDispatchSupportedOperationSelectsReference(t *testing.T) {
 		t.Fatalf("problems = %+v, want none", probe.Problems)
 	}
 
-	// With GOEXPERIMENT=simd, SIMD backend is available and preferred over
-	// reference (precedence 20 vs 30). Without it, reference is selected.
-	// Both are valid; assert only that the selected backend is declared and
-	// eligible, and that reference is the fallback when SIMD is unavailable.
+	// The selected backend must be declared and eligible. The default CPU
+	// registry differs by build configuration: SIMD and BLAS kernels are
+	// optional, so a reference-only registry is valid.
 	selectedFound := false
 	for _, backend := range probe.Backends {
 		if backend.Selected {
@@ -46,7 +45,7 @@ func TestDispatchSupportedOperationSelectsReference(t *testing.T) {
 			if !backend.Declared || !backend.Eligible {
 				t.Fatalf("selected backend = %+v", backend)
 			}
-			if probe.SelectedKind != "simd" && probe.SelectedKind != "reference" {
+			if probe.SelectedKind != "simd" && probe.SelectedKind != "reference" && probe.SelectedKind != "blas" {
 				t.Fatalf("unexpected selected kind %q", probe.SelectedKind)
 			}
 		}
@@ -55,25 +54,23 @@ func TestDispatchSupportedOperationSelectsReference(t *testing.T) {
 		t.Fatalf("no backend selected")
 	}
 
-	// Reference should be marked as fallback when SIMD was preferred.
-	hasSIMD := false
+	// Fallback means an earlier registered non-reference candidate was
+	// skipped before reference was selected. Merely selecting reference
+	// because no optimized kernel is registered is not a fallback.
+	expectedFallback := false
 	for _, backend := range probe.Backends {
-		if backend.Kind == "simd" && backend.Selected {
-			hasSIMD = true
+		if backend.Selected {
 			break
 		}
+		if backend.Kind != "reference" {
+			expectedFallback = true
+		}
 	}
-	if hasSIMD {
-		if probe.Fallback {
-			t.Fatalf("fallback = true when SIMD is selected, want false")
-		}
-	} else {
-		if probe.SelectedKind != "reference" {
-			t.Fatalf("selection = %q/%q, want reference backend when SIMD unavailable", probe.Selected, probe.SelectedKind)
-		}
-		if !probe.Fallback {
-			t.Fatalf("fallback = false when reference is selected without SIMD, want true")
-		}
+	if probe.Fallback != expectedFallback {
+		t.Fatalf("fallback = %t, want %t based on registered candidates before selection", probe.Fallback, expectedFallback)
+	}
+	if probe.SelectedKind == "reference" && probe.Selected == "" {
+		t.Fatal("reference selected kind has no selected backend name")
 	}
 }
 
