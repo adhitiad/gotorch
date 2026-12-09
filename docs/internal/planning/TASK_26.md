@@ -55,11 +55,11 @@ This workstream is narrowly about Go Module version resolution and consistency o
 
 ### T26.4 — Verify with a clean external consumer
 
-- [ ] Publish only through the established signed-tag and release workflow after explicit release approval.
-- [ ] Verify the new version and retraction metadata from proxy.golang.org and sum.golang.org; record returned origin/checksum evidence.
-- [ ] In a separate clean consumer, verify `go list -m @latest`, explicit installation, build, and tests.
-- [ ] Verify that an explicit request for the retracted version reports its retraction status.
-- [ ] Record both expected and observed outputs; do not mark a skipped network/proxy check as passed.
+- [x] Publish only through the established signed-tag and release workflow after explicit release approval.
+- [x] Verify the new version and retraction metadata from proxy.golang.org and sum.golang.org; record returned origin/checksum evidence.
+- [x] In a separate clean consumer, verify `go list -m @latest`, explicit installation, build, and tests.
+- [x] Verify that an explicit request for the retracted version reports its retraction status.
+- [x] Record both expected and observed outputs; do not mark a skipped network/proxy check as passed.
 
 ### T26.5 — Reconcile documentation
 
@@ -202,5 +202,44 @@ Implemented locally after T26.2 approval (owner proceeded to T26.3). No tag was 
 **Retraction-only publication marking.** The release workflow's publish job now also treats a release as a GitHub prerelease when the generated release notes carry the `RETRACTION-ONLY` marker (in addition to the existing prerelease-tag rule), so `v1.0.1` cannot become the GitHub `Latest` stable release. Existing publish behavior, checksums, attestation, and asset staging are unchanged.
 
 **Verification.** Extended validator passes on the aligned tree (`VERSION=1.0.1-dev`, retract-only-target message); `go test -run TestVersionMatchesVersionFile .` and the polyglot fixture test pass; full `go test ./...` passes; `gofmt -l` is clean for the touched Go file; `validate-docs.ps1` passes. No Python/YAML parser was available locally to parse `release.yml` beyond visual inspection of the three-line additive change (indentation matched); the workflow will be exercised for real only in T26.4. Remaining for T26.4: release-prep flip to exact `1.0.1`, signed tag through the established workflow after explicit release approval, and clean-consumer + proxy/pkg.go.dev read-backs (the isolated proof in T26.2 does not substitute for the public-proxy proof).
+
+### T26.4 evidence (2026-12-09)
+
+Executed after explicit owner approval to proceed to T26.4 (2026-12-09, ~19:00+07:00). Signing capability was probed first with a local, never-pushed probe tag (`Good "git" signature … SHA256:kN/lPfjnopM/A4/ZGB/OH286wdW6unrx2MiWMzowAuA`, matching `TAG_SIGNING.md` §2 exactly; probe deleted locally). `v1.0.1` was confirmed unused before tagging (no local/remote tag, proxy `.info` HTTP 404).
+
+**Release preparation and main-branch gates.** Release-prep commit `be5fcc179ab1e6cd14a036b01952bd251a201524` on `main` (`chore(release): siapkan publikasi retract-only v1.0.1 (T26.4)`, 11 files: exact-form `1.0.1` metadata, retract block, validator, workflow prerelease marking, changelog/docs, and the T26.0–T26.3 records) was pushed to `origin/main`. All main-branch runs on that commit succeeded: Go CI [48297534246](https://github.com/adhitiad/gotorch/actions/runs/48297534246) (including the extended Version consistency job), Documentation validation [48297534146](https://github.com/adhitiad/gotorch/actions/runs/48297534146), License check [48297534102](https://github.com/adhitiad/gotorch/actions/runs/48297534102).
+
+**Signed tag and tag-triggered workflows.** Annotated signed tag `v1.0.1` (object `7df6dbd69b61e378f7f00b0be012ed72cced8471` → commit `be5fcc1`) was created with `git tag -s -a v1.0.1 -m "GoTorch v1.0.1"`, verified locally before pushing (`Good "git" signature for 68454354+adhitiad@users.noreply.github.com with ED25519 key SHA256:kN/lPfjnopM/A4/ZGB/OH286wdW6unrx2MiWMzowAuA`, exit 0), and pushed. No existing tag was moved or rewritten.
+
+- Release workflow [48298549138](https://github.com/adhitiad/gotorch/actions/runs/48298549138): **success**, all 14 jobs green (validate-release, verify matrices, SIMD, accelerator contracts, docs, release-gate, artifacts with attestation, GitHub publication). GitHub Release `v1.0.1` read back as **prerelease=true, draft=false, 34 assets**, published `2026-12-09T12:13:54Z`; `v0.2.7` remains the GitHub `Latest` release — the `RETRACTION-ONLY` notes marker worked as designed in T26.3.
+- Publish Go module workflow [48298549195](https://github.com/adhitiad/gotorch/actions/runs/48298549195): attempt 1 **failed** only at the proxy-fetch step (`go mod download …@v1.0.1` → proxy `404 … invalid version: unknown revision v1.0.1` at 12:12Z, minutes after the tag push; validate and verify jobs had passed, smoke jobs were skipped). Diagnosis: proxy propagation lag, not a tree/validator defect — the tag, signature, and target commit were all verified correct, and the same fetch succeeded later. The proxy served `v1.0.1` from `2026-12-09T12:29Z` (Origin `be5fcc1`, `refs/tags/v1.0.1`); `gh run rerun 48298549195 --failed` (attempt 2) then completed with **success**, including the three-platform module smoke tests (which install the explicit tag version). The failed attempt and rerun are recorded here rather than hidden; no skipped proxy check was marked passed.
+
+**Public proxy and checksum-database read-backs (expected → observed).**
+
+| Check | Expected (from T26.2 scenario C) | Observed |
+|---|---|---|
+| Proxy `@v/list` | contains `v1.0.1` | 9 versions, including `v1.0.1` |
+| Proxy `@v/v1.0.1.info` | Origin commit = prep commit | `Hash be5fcc179ab1e6cd14a036b01952bd251a201524`, `Ref refs/tags/v1.0.1`, `Time 2026-12-09T12:03:16Z` |
+| Proxy `@v/v1.0.1.mod` | retract block for `v1.0.1` + `v1.0.0` | exactly that block (`hanya memuat arahan retract…` / `dipublikasikan sebelum waktunya; gunakan v0.2.7`) |
+| SumDB `v1.0.1` | record exists | tree `73223384`; module `h1:vXNeuenlLFdcorFDW+GUq3yCGx9R5EnYDzXOnNF4yUY=`, `/go.mod h1:Qxo4ga95ONER17gWa4wuGG8dM2ItMkAvrFkq/lmrja4=` |
+| Proxy HTTP `@latest` | `v0.2.7` | `v0.2.7` (Origin `d26dd363…`) — now agrees with the go command |
+
+**Clean external consumer (fresh isolated module cache, `GOPROXY=https://proxy.golang.org,direct`, `GOSUMDB=sum.golang.org`, Go 1.27.4 windows/amd64, 2026-12-09T19:31+07:00).** Expected values are the T26.2 scenario-C predictions.
+
+| Check | Expected | Observed |
+|---|---|---|
+| `go list -m -json …@latest` | `v0.2.7` | `v0.2.7`, `Query: latest` |
+| `go list -m -versions` | `v1.0.0`/`v1.0.1` hidden | 7 unretracted versions only |
+| `go list -m -retracted -versions` | all 9 shown | all 9, including `v1.0.0 v1.0.1` |
+| `go list -m -retracted -json …@v1.0.0` | `Retracted` rationale present | `["dipublikasikan sebelum waktunya; gunakan v0.2.7"]`, Origin `2a6db20…` |
+| `go list -m -retracted -json …@v1.0.1` | `Retracted` rationale present | `["hanya memuat arahan retract; bukan rilis yang didukung"]`, Origin `be5fcc1…` |
+| `go get …@latest`, run/build/vet/test | installs `v0.2.7`; `Version` prints `0.2.7` | exactly that; vet clean, test `[no test files]` |
+| Explicit `go get …@v1.0.0` | installs with retraction warning | `warning: … retracted by module author: dipublikasikan…`; `go list -m -u` shows `v1.0.0 (retracted)` |
+| Explicit `go get …@v1.0.1` | installs with retraction warning | warning shown; `v1.0.1` recorded in consumer `go.mod` |
+| Pinned `v0.2.7`, then `-u` | stays at `v0.2.7` (no upgrade to `v1.0.0`) | `go list -m -u` printed plain `v0.2.7`; `go get -u` left `require … v0.2.7` unchanged |
+
+**pkg.go.dev read-back (residual discrepancy, recorded honestly).** `@v1.0.1` returned HTTP 200 after propagation (page contains a retracted indication) and `@v0.2.7` HTTP 200. However, the unversioned page still displayed `Version: v1.0.0` at read-back time (≈19:36+07:00, ~25 minutes after the proxy began serving `v1.0.1`), i.e. pkg.go.dev's cached latest pointer had not yet caught up with the proxy. Go-tool resolution is the authoritative consumer behavior and is proven correct above; pkg.go.dev's unversioned display must therefore not be treated as version truth until its cache refreshes — flagged for the T26.5 documentation reconciliation rather than claimed as fixed here.
+
+**Post-publication lifecycle (this commit).** `VERSION`/`gotorch.Version`/`Makefile` return to development form `1.0.1-dev`; `BASE_REF` deliberately stays `v0.2.7` (the supported stable release), now also enforced by the T26.3 validator rule against retracted bases. `VERSIONING.md` §10 was clarified to match. T26.5 (documentation reconciliation across TASK.md/TASK_25/installation guides) remains open.
 
 A documentation commit that creates this task does not satisfy any implementation checkbox above.
