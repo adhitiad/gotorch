@@ -149,7 +149,7 @@ Relevant Go tests:
 
 The Rust crate contains unit tests for its local helpers and kernels. The optional Rust differential test is not part of the default Go CI run unless the worker binary is supplied through its environment variable. The measured worker evidence is Windows AMD64 only; Linux and ARM64 worker builds/runs are not claimed.
 
-The worker itself listens on plain TCP and uses a shared-secret handshake. It does not implement TLS in the Rust process. Deployments must protect the connection with an authenticated TLS tunnel or an application-provided TLS transport before using it across an untrusted network; a token handshake alone does not encrypt tensor payloads.
+The worker itself listens on plain TCP and uses a shared-secret handshake. It does not implement TLS in the Rust process. Deployments must place a TLS-terminating proxy or tunnel in front of the worker before using it across an untrusted network, and keep the proxy-to-worker plaintext connection on a trusted local host or network. A token handshake alone does not encrypt tensor payloads.
 
 ## 8. T24.6 — Ownership, memory, and security boundaries
 
@@ -194,7 +194,7 @@ Relevant tests and benchmarks:
 1. Go owns the required runtime and Pure Go remains the correctness/fallback path.
 2. Python is an optional external producer. The checked-in fixture is synthetic, not a pretrained-model benchmark or a full training pipeline.
 3. Rust is an optional process worker for rank-2 float32/float64 matmul, not a general backend for all operations.
-4. The optional Rust worker's recorded benchmark/build evidence is Windows AMD64 only. Its process listener is plain TCP unless protected by an application-provided TLS transport.
+4. The optional Rust worker's recorded benchmark/build evidence is Windows AMD64 only. Its process listener is plain TCP unless a TLS-terminating proxy or tunnel is placed in front of it.
 5. The protocol is version 1 and carries contiguous tensors only. Unsupported layouts, operations, protocol versions, and payloads fail explicitly.
 6. There is no PyTorch Python API compatibility, Python pickle loader, embedded Python runtime, general Rust FFI, or zero-copy interop path.
 
