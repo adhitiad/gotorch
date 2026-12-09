@@ -47,7 +47,7 @@ func t284AssertBits(t *testing.T, label string, got, want []float64) {
 // naif i,j,k lama untuk berbagai bentuk, nilai khusus, dan dimensi kosong.
 func TestT284MatMulDataBitIdenticalToNaive(t *testing.T) {
 	cases := []struct {
-		name        string
+		name         string
 		aDims, bDims []int64
 		aVals, bVals []float64
 	}{
