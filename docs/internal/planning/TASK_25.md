@@ -1,6 +1,6 @@
 # TASK 25 — Release Stabilization & Repository Consistency
 
-> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.7 are verified; candidate `v0.2.7-rc.1` passed the full automated pipeline end-to-end on 2026-12-09 (see [CANDIDATE_RELEASE_REPORT.md](../../../docs/release/CANDIDATE_RELEASE_REPORT.md) and §6). T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.5–T25.8 remain open.
+> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.7 are verified; candidate `v0.2.7-rc.1` passed the full automated pipeline end-to-end on 2026-12-09 (see [CANDIDATE_RELEASE_REPORT.md](../../../docs/release/CANDIDATE_RELEASE_REPORT.md) and §6). T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.5 completed 2026-12-09 (ONNX executor lifecycle hardening). T25.6–T25.8 remain open.
 > **Target branch:** main
 > **Module baseline:** v0.2.6 (the retracted v1.0.0 tag is not the current module version; pin `v0.2.6` or later explicitly — `@latest` still resolves to `v1.0.0`, audit anomaly A1).
 > **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
@@ -84,9 +84,9 @@ Sequential sub-tasks: T25.4.0 (audit) is the evidence base, T25.4.1 (policy) dec
 
 ### T25.5 — ONNX executor ownership and repeated-run lifecycle
 
-- [ ] Test executor output ownership, aliasing, mutation, and caller-close semantics.
-- [ ] Add repeated `Run` and `Close` lifecycle tests, including failure and cancellation paths.
-- [ ] Document any unsupported ownership or re-entrancy behavior.
+- [x] Test executor output ownership, aliasing, mutation, and caller-close semantics. Completed 2026-12-09: the audit found per-Run retain leaks, output aliasing of executor-internal handles, and stale cross-run state in `ONNXExecutor`; the fix (per-run value store with guaranteed cleanup, caller-owned retained outputs, terminal idempotent `Close`) plus [ONNX_EXECUTOR_LIFECYCLE.md](../../../docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md) and the lifecycle suite in `src/interop/onnx_lifecycle_test.go` cover output isolation, caller-close independence, retain/release balance via counting storage, and post-Close output validity.
+- [x] Add repeated `Run` and `Close` lifecycle tests, including failure and cancellation paths. Completed 2026-12-09: repeated runs (including 100-run bounded-memory test and 20× create/destroy), shape-failure and context-cancellation recovery, concurrent runs, and concurrent Close are all covered by the lifecycle suite; local repeated-run heap delta after GC was negative (−248928 bytes over 100 × 256 KiB runs). Local `-race` linking is unavailable on this Windows host (zig cc lacks the `synchronization` import library); the Linux race job in `verify-release.ps1` is the race evidence path and is recorded as such in the lifecycle doc.
+- [x] Document any unsupported ownership or re-entrancy behavior. Completed 2026-12-09: [ONNX_EXECUTOR_LIFECYCLE.md](../../../docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md) states the contract explicitly — thread-safe but serialized single-flight execution, caller-owned model/initializer lifetimes, backend sequential-safety requirement, and terminal Close semantics — matching the implementation.
 
 ### T25.6 — Batched ONNX MatMul backend compatibility and fallback
 

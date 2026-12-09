@@ -22,18 +22,35 @@ import (
 
 // ONNXExecutor mengeksekusi graf ONNX yang sudah diurai dan divalidasi.
 // Nilai intermediate disimpan dalam toko nilai yang diindeks nama.
+//
+// Kontrak kepemilikan dan lifecycle (lihat docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md):
+//   - Executor meminjam model; pemanggil tetap memiliki tensor initializer
+//     di dalam model dan wajib menjaganya tetap valid selama executor hidup.
+//   - Setiap Run memakai toko nilai baru: handle retained dari input dan
+//     initializer pemanggil ditutup pada akhir Run (sukses atau gagal),
+//     sehingga tidak ada state atau handle yang tertinggal antar-Run.
+//   - Tensor output yang dikembalikan adalah handle retained milik
+//     pemanggil; pemanggil wajib menutupnya. Executor tidak menutupnya.
+//   - Run aman dipanggil bersamaan dari banyak goroutine, tetapi eksekusi
+//     diserialisasi oleh mutex internal (single-flight).
+//   - Close bersifat terminal dan idempotent; Run setelah Close gagal
+//     dengan ErrInvalidState.
 type ONNXExecutor struct {
 	mu      sync.Mutex
 	model   *ONNXModel
 	backend compute.Backend
 	values  map[string]*tensor.Tensor
 	limits  ONNXLimits
+	closed  bool
 }
 
 // NewONNXExecutor membuat executor untuk model ONNX yang diberikan.
 // Bentuk dinamis yang dideklarasikan (dimensi negatif pada input/output
 // yang diketahui) ditolak secara eksplisit: executor hanya menjalankan
 // graf statis yang bentuknya dapat diverifikasi dari tensor konkret.
+// Model dipinjam apa adanya (tidak di-clone): pemanggil wajib menjaga
+// model dan tensor initializer di dalamnya tetap valid dan tidak berubah
+// selama executor masih dipakai.
 func NewONNXExecutor(model *ONNXModel, backend compute.Backend) (*ONNXExecutor, error) {
 	if model == nil {
 		return nil, fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
@@ -75,7 +92,8 @@ func validateStaticDeclaredShape(info ONNXValueInfo) error {
 
 // Run mengeksekusi graf dengan tensor input yang diberikan dan mengembalikan
 // tensor output. Pemanggil bertanggung jawab menutup tensor output yang
-// dikembalikan.
+// dikembalikan; executor menutup semua handle retained dan intermediate
+// miliknya sendiri sebelum Run kembali, pada jalur sukses maupun gagal.
 func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor) (map[string]*tensor.Tensor, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
@@ -89,6 +107,23 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	if e.closed {
+		return nil, fmt.Errorf("%w: ONNX executor sudah ditutup", errs.ErrInvalidState)
+	}
+
+	// Toko nilai per-run yang baru: tidak ada nilai dari eksekusi sebelumnya
+	// yang dapat terbawa. Cleanup menutup setiap handle di toko ini tepat
+	// satu kali pada semua jalur keluar dari Run; handle output yang
+	// dikembalikan adalah Retain terpisah sehingga tetap hidup setelah
+	// cleanup menutup handle lokal executor.
+	values := make(map[string]*tensor.Tensor)
+	e.values = values
+	defer func() {
+		for _, t := range values {
+			_ = t.Close()
+		}
+	}()
+
 	// Inisialisasi nilai dengan input graf. Handle hasil Retain disimpan:
 	// executor menutup handle retained ini di Close, sedangkan handle asli
 	// tetap milik pemanggil.
@@ -96,6 +131,9 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 		t, ok := inputs[input.Name]
 		if !ok {
 			return nil, fmt.Errorf("%w: input graf %q tidak disediakan", errs.ErrInvalidArgument, input.Name)
+		}
+		if t == nil {
+			return nil, fmt.Errorf("%w: input graf %q adalah nil", errs.ErrInvalidArgument, input.Name)
 		}
 		retained, err := t.Retain()
 		if err != nil {
@@ -125,24 +163,45 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 		}
 	}
 
-	// Kumpulkan output graf.
+	// Kumpulkan output graf sebagai handle retained milik pemanggil.
+	// Handle lokal executor di toko nilai ditutup oleh cleanup di atas
+	// sebelum Run kembali, sedangkan handle retained ini tetap valid
+	// sampai pemanggil menutupnya sendiri.
 	outputs := make(map[string]*tensor.Tensor, len(e.model.Outputs))
+	closeRetainedOutputs := func() {
+		for _, retained := range outputs {
+			_ = retained.Close()
+		}
+	}
 	for _, output := range e.model.Outputs {
 		t, ok := e.values[output.Name]
 		if !ok {
+			closeRetainedOutputs()
 			return nil, fmt.Errorf("%w: output graf %q tidak dihasilkan oleh graf", errs.ErrInternal, output.Name)
 		}
-		outputs[output.Name] = t
+		retained, err := t.Retain()
+		if err != nil {
+			closeRetainedOutputs()
+			return nil, fmt.Errorf("retain output %q: %w", output.Name, err)
+		}
+		outputs[output.Name] = retained
 	}
 	return outputs, nil
 }
 
-// Close melepaskan semua nilai intermediate yang dimiliki executor. Input dan
-// initializer yang dipinjam dari pemanggil ditutup kembali melalui Retain yang
-// dilakukan saat NewONNXExecutor, sehingga pemanggil tetap bertanggung jawab
-// menutup salinan asli mereka.
+// Close menandai executor tidak dapat dipakai lagi dan melepaskan semua
+// nilai yang masih dimiliki executor. Nilai per-run sudah dibersihkan oleh
+// setiap Run, sehingga Close pada executor yang menganggur tidak menutup
+// apa pun. Tensor output yang sudah dikembalikan ke pemanggil tidak
+// terdampak Close dan tetap menjadi tanggung jawab pemanggil. Close
+// bersifat idempotent; Run setelah Close gagal dengan ErrInvalidState.
 func (e *ONNXExecutor) Close() error {
 	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return nil
+	}
+	e.closed = true
 	values := e.values
 	e.values = make(map[string]*tensor.Tensor)
 	e.mu.Unlock()
