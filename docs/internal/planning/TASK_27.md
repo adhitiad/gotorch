@@ -63,11 +63,11 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.5 — Dtype and numerical stability
 
-- [ ] Verify the documented float32/float64 gradient scope.
-- [ ] Keep complex and low-precision gradients unsupported unless complete forward/backward rules and tests are added.
-- [ ] Test overflow, underflow, cancellation, NaN/Inf propagation, and near-singular inputs with operation-specific expectations.
-- [ ] Use analytic tests at singular/non-finite points; do not use central finite differences where the stencil is undefined.
-- [ ] Define absolute and relative tolerances per operation and dtype.
+- [x] Verify the documented float32/float64 gradient scope.
+- [x] Keep complex and low-precision gradients unsupported unless complete forward/backward rules and tests are added.
+- [x] Test overflow, underflow, cancellation, NaN/Inf propagation, and near-singular inputs with operation-specific expectations.
+- [x] Use analytic tests at singular/non-finite points; do not use central finite differences where the stencil is undefined.
+- [x] Define absolute and relative tolerances per operation and dtype.
 
 ### T27.6 — Regression, lifecycle, and documentation
 
@@ -173,5 +173,17 @@ Architecture finding: every stateful `nn` layer and functional `nn` operation ex
 **Documented support entries.** `docs/public/api/NEURAL_NETWORKS.md` gained a "Layer and operation support matrix (T27.4)" table with a per-layer/operation entry (training gradient, JVP, higher-order, dtype) for Linear, Activation, Conv2D, Pool2D, LayerNorm/RMSNorm, Dropout, PackedLinear (forward-only), both losses, functional `nn` ops, and functional core delegations.
 
 Commands (2026-12-09, `go1.27.4 windows/amd64`): `go test ./src/nn -run TestT274 -count=1 -v` — PASS after the conv fix (without-bias subtest failed before it, as recorded above); full `go test ./src/nn -count=1` — PASS; `go test ./src/optim -count=1` — PASS; targeted training tests — PASS; `go vet ./src/nn` and `gofmt -l` clean. Production change is limited to the `conv2DBackward` input-count fix; everything else is tests and documentation.
+
+### T27.5 evidence — dtype scope and numerical stability (2026-12-09)
+
+New tests in `src/autograd/t27_5_dtype_test.go`; no production code changed.
+
+- **Gradient dtype scope.** Only float32/float64 leaves may require gradients (`tape.go:83-95`). New `TestT275UnsupportedDTypesRejected` pins all thirteen other dtypes (Bool, all integers, Float16, BFloat16, Complex64, Complex128) rejected with `ErrUnsupportedDType` when `requiresGrad=true`, while the same dtypes remain acceptable as non-differentiable control leaves (indices, tables). Mixed-dtype binary operands are rejected by the broadcast kernel with `ErrGradientShapeMismatch`. Complex and low-precision gradients therefore stay unsupported — no rules were added, per this stage's non-goal.
+- **Overflow/underflow/cancellation (analytic expectations).** `TestT275OverflowUnderflowAnalytic`: exp(1000) → +Inf/+Inf; exp(−1000) underflows to 0/0; sigmoid saturates to 0/0 at −1000 and 1/0 at +1000; Mul overflow forward is +Inf while the left-operand gradient stays finite (=10), because the VJP uses operands, not the overflowed output; 1/(1e-200) is finite (~1e200) with denominator gradient −Inf (square underflows to 0); log(1e-320) is finite with gradient +Inf; and the cancellation case ((x+1e16)−1e16 at x=1) evaluates to 0 in float64 while its graph derivative is exactly 1.
+- **Singular/non-finite points stay analytic.** Pre-existing `TestNonFiniteDomainGradientsT46` (div/log/sqrt VJP and JVP at 0/negative points: ±Inf and NaN exactly as the IEEE-754 derivative formulas dictate) and `TestCheckGradientRejectsNonFiniteEvaluation` (base NaN, base Inf, and stencils crossing the log/sqrt domains all return `ErrInvalidArgument` naming the non-finite value or element, never Passed=true) were re-run passing. Central finite differences are never used at those points.
+- **Near-singular Solve.** New `TestT275NearSingularSolveAnalytic`: with A=[[1,1],[1,1+1e-8]] the B-gradient is finite and satisfies the residual identity Aᵀ·gradB = ones within 1e-6; an exactly singular A is rejected at record time.
+- **Tolerance policy (defined from code).** `CheckGradient` pass criterion per element: `absErr ≤ absTol + relTol·max(|analytic|,|numerical|)`, NaN error always fails (`gradcheck.go:192-195`). Dtype-aware defaults (`normalizedCheckOptions`, `gradcheck.go:269-288`): float32 — step 1e-3, absTol 1e-3, relTol 1e-2; float64 — step 1e-6, absTol 1e-6, relTol 1e-4; MaxElements default 256. Hessian finite-difference comparisons in the higher-order tests use 5e-5 absolute (H·v and first-order parity use 1e-10 against analytic values); compute-kernel differential tests use the per-operation `compute.DefaultTolerance(op, dtype)` registry. Autograd gradcheck deliberately uses one dtype-aware default pair for all operations with per-call `GradientCheckOptions` overrides available — tolerances were not loosened anywhere in this stage.
+
+Commands (2026-12-09, `go1.27.4 windows/amd64`): targeted run of `TestT275*` plus non-finite/default-option/unsupported-dtype tests — PASS; full `go test ./src/autograd -count=1` — PASS; `go vet ./src/autograd` and `gofmt -l` clean.
 
 Creating this task document does not mean any numerical or autograd implementation has changed.
