@@ -41,8 +41,9 @@ Explicit setup and failure behavior:
   handshake credential; mismatches get a structured `unauthorized`
   error frame and a closed connection. In production the token should
   arrive through the operator's secret management, and the transport
-  may additionally be TLS-terminated by the application dialer; the
-  worker itself listens on a plain TCP socket the operator chooses.
+  must be protected by a TLS-terminating proxy or tunnel in front of
+  the worker; the proxy-to-worker plain TCP leg must stay on a trusted
+  local host or network. The worker itself does not terminate TLS.
 - Each connection runs on its own thread and executes calls
   sequentially; at most 64 connections are served concurrently and
   additional connections are closed without a handshake. A `cancel` frame arriving mid-computation cannot

@@ -120,7 +120,12 @@ shutdown exchange. Authentication is a callback supplied by the
 application, so deployments bind the protocol to the existing gateway or
 fleet credential checks instead of a second token store; a server without
 an authenticator rejects every handshake. Version 1 carries contiguous
-row-major tensors only; strided tensors are rejected explicitly.
+row-major tensors only; strided tensors are rejected explicitly. The optional
+Rust worker currently listens on plain TCP and does not implement TLS itself.
+Its shared-secret handshake authenticates a peer but does not encrypt tensor
+payloads; deployment over an untrusted network requires a TLS-terminating
+proxy or tunnel in front of the worker. Keep the proxy-to-worker plaintext
+connection on a trusted local host or network.
 
 No adapter, worker, or operation is qualified by declaring support here:
 qualification requires conformance tests, differential parity against the

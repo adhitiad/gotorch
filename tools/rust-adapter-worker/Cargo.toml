@@ -2,7 +2,7 @@
 name = "gotorch-rust-adapter-worker"
 version = "0.1.0"
 edition = "2021"
-description = "Optional process-isolated Rust compute worker speaking the GoTorch adapterproto wire protocol (matmul.f32 subset). Standard library only."
+description = "Optional process-isolated Rust compute worker speaking the GoTorch adapterproto wire protocol (rank-2 matmul subset). Standard library only."
 license = "MIT"
 
 [[bin]]
