@@ -38,8 +38,18 @@ func main() {
 '@
     [System.IO.File]::WriteAllText((Join-Path $tempDir 'main.go'), $main, (New-Object System.Text.UTF8Encoding($false)))
 
-    & go run .
+    $runOutput = & go run .
     if ($LASTEXITCODE -ne 0) { throw 'go run smoke test gagal.' }
+
+    # Program smoke mencetak gotorch.Version; pastikan versi terpasang dari
+    # proxy adalah persis tag yang diminta (tanpa awalan 'v'), bukan versi
+    # lain yang terpilih diam-diam (audit TASK_26: smoke lama hanya
+    # menjalankan program tanpa memeriksa outputnya).
+    $expectedVersion = $version.Substring(1)
+    $printedVersion = (($runOutput | Select-Object -Last 1) -as [string]).Trim()
+    if ($printedVersion -ne $expectedVersion) {
+        throw "Smoke test gagal: program mencetak '$printedVersion', diharapkan '$expectedVersion' dari $ModulePath@$version."
+    }
 
     Write-Host "Smoke test modul $ModulePath@$version lulus."
 }

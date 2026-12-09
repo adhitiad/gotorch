@@ -282,7 +282,7 @@ if ((Test-Path -LiteralPath $goModPath) -and $null -ne $versionParsed) {
             }
         }
 
-        if ($null -ne $baseParsed -and $baseParsed -ne $false) {
+        if ($null -ne $baseParsed) {
             $baseCovered = $false
             foreach ($range in $retractRanges) {
                 if ((Compare-SemVer $baseParsed $range.Low) -ge 0 -and (Compare-SemVer $baseParsed $range.High) -le 0) {
