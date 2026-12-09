@@ -122,7 +122,7 @@ Tanggal pemeriksaan: 9 Desember 2026. Objek: bundle artefak workflow run `482686
 | Provenance attestation | `gh attestation verify` pada binary Linux, binary Windows, dan SBOM hasil unduhan | Ketiganya exit 0 (terverifikasi) |
 | Satu proses build untuk semua artefak | Bundle berasal dari satu job artifacts pada satu run; manifest `generated_utc` tunggal; `SOURCE_SHA256SUMS` dan `sbom_sha256` saling mengikat pada entri yang sama | Terkonfirmasi |
 | Tag dan distribusi module | `git verify-tag` dengan allowed signers repo; proxy `.info` origin; sumdb lookup; `go get @v0.2.6` mencetak `Version = 0.2.6`; pkg.go.dev `@v0.2.6` HTTP 200 | Seluruhnya cocok pada commit `030aaf6…` |
-| Ketidakpastian yang tersisa | `@latest` masih menunjuk `v1.0.0` yang ditarik (A1 pada audit) | Diketahui dan terdokumentasi; konsumen wajib pin eksplisit. Ini keterbatasan resolusi versi, bukan cacat integritas artefak `v0.2.6` |
+| Ketidakpastian yang tersisa | `@latest` masih menunjuk `v1.0.0` yang ditarik (A1 pada audit) | Diketahui dan terdokumentasi; konsumen wajib pin eksplisit. Ini keterbatasan resolusi versi, bukan cacat integritas artefak `v0.2.6`. **Ditutup TASK_26 pada 2026-12-09:** successor retract-only `v1.0.1` terpublikasi (signed tag `7df6dbd`) dan `@latest` terverifikasi menyelesaikan ke `v0.2.7` dari konsumen bersih (TASK_26 §6 T26.4); pin eksplisit tetap dianjurkan. |
 
 ## 8. Pemetaan terhadap acceptance criteria T25.4.6
 

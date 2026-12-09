@@ -6,6 +6,10 @@ All notable changes will be documented here.
 
 Work on `main` that is not yet part of an immutable release tag. On the next release-prep commit, the relevant content moves into a dated `[X.Y.Z]` section below (see `.github/scripts/generate-changelog.ps1` and `docs/release/VERSIONING.md`).
 
+### Changed
+
+- Module-resolution anomaly A1 closed (TASK_26; published 2026-12-09 as retract-only `v1.0.1`, see the `[1.0.1]` section below): `go get @latest` and unpinned upgrades now resolve to `v0.2.7` instead of retracted `v1.0.0`, verified with a clean external consumer against `proxy.golang.org` (TASK_26 §6, T26.4). Explicit pins of `v1.0.0`/`v1.0.1` still install but warn as retracted; consumers pinned to `v1.0.0` are not auto-downgraded. The release version validator now also rejects retract directives that sit above the development core, releases that do not exceed every other retracted version, and a `BASE_REF` pointing at a retracted version.
+
 ### Fixed
 
 - ONNX executor ownership/lifecycle (T25.5): each `Run` now uses a fresh per-run value store and closes its retained input/initializer handles and intermediates before returning (previously leaked on every run), returned outputs are caller-owned retained handles instead of executor-internal ones, `Close` is terminal and idempotent with `Run` after `Close` failing as `ErrInvalidState`, and concurrent `Run` calls remain safe via serialized single-flight execution. See `docs/runtime/ONNX_EXECUTOR_LIFECYCLE.md`.

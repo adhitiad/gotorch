@@ -5,7 +5,7 @@
 
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Authoritative branch:** `main`
-- **Current module version:** `v0.2.7` (canonical release evidence: [TASK_25.md](TASK_25.md) §6). The retracted `v1.0.0` tag remains a module-resolution anomaly: TASK_25 records that `go list -m @latest` still resolves to `v1.0.0`; see [TASK_26.md](TASK_26.md) for the remediation workstream.
+- **Current module version:** `v0.2.7` (canonical release evidence: [TASK_25.md](TASK_25.md) §6). The retracted `v1.0.0` no longer captures `@latest`: retract-only successor `v1.0.1`, published 2026-12-09 under [TASK_26.md](TASK_26.md), retracts `v1.0.0` and itself, so Go `@latest` resolves to `v0.2.7` (verified with a clean external consumer); the pkg.go.dev unversioned display may lag behind that resolution (see TASK_26 §6).
 - **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; [`TASK_25.md`](TASK_25.md) is the canonical release-stabilization checklist. Post-T25 engineering gap-closure workstreams are indexed in §3.2 and detailed in [`TASK_26.md`](TASK_26.md)–[`TASK_31.md`](TASK_31.md). README files link to canonical documents and do not duplicate task status.
 - **Current main baseline:** the core framework and P14 accelerator contracts are present. P15/P16 physical accelerator execution and P17 hardware promotion remain open; the GPU package is a host-memory reference path and TPU/NPU packages are adapter/placement contracts. P18–P28 contain tested implementation subsets at different maturity levels. The current phase/workstream crosswalk is in [§3.1](#31-phase-to-workstream-crosswalk-p18p28); exact scope and remaining gates live in TASK_14–TASK_24. Separate-physical-host gateway/fleet qualification, production multi-node deployment, broad PyTorch compatibility, full GPTQ/AWQ/EXL2 checkpoint execution, and physical GPU/TPU/NPU kernels are not claimed.
 - **Current status:** P12-001/P12-002/P12-003/P12-004/P12-005/P12-006/P12-007/P12-008 are implemented and none remain open. P13-001/P13-002/P13-003/P13-004/P13-005/P13-006/P13-007/P13-008/P13-009/P13-010 are implemented and none remain open. P14-001/P14-002/P14-003/P14-004/P14-005/P14-006/P14-007 are implemented and none remain open. P15-001/P15-002/P15-003/P15-004/P15-005/P15-006 remain open. P16-001/P16-002/P16-003/P16-004/P16-005/P16-006 remain open. P17-002/P17-004/P17-005 are implemented and P17-001/P17-003/P17-006 remain open.
@@ -912,7 +912,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 
 | Workstream | Scope | Priority | Canonical document |
 |---|---|---:|---|
-| TASK_26 | Go Module retraction, version-resolution and release-metadata reconciliation | P0 | [TASK_26.md](TASK_26.md) |
+| TASK_26 | Go Module retraction, version-resolution and release-metadata reconciliation — **completed 2026-12-09** (T26.0–T26.5; evidence in TASK_26 §6) | P0 | [TASK_26.md](TASK_26.md) |
 | TASK_27 | Numerical correctness and autograd conformance within explicitly supported operation/dtype scope | P0 | [TASK_27.md](TASK_27.md) |
 | TASK_28 | Measured CPU profiling and kernel performance optimization | P1 | [TASK_28.md](TASK_28.md) |
 | TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
@@ -939,4 +939,4 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | P27-008 — separate-host fleet lifecycle qualification | TASK_31 |
 | P24-008 — comparable cross-platform benchmark evidence | Not silently closed by TASK_26–TASK_31; retain its existing owner in TASK_20/TASK_25 until separately resolved |
 
-The TASK_26–TASK_31 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed.
+The TASK_27–TASK_31 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed. TASK_26 is the exception: it is complete on the strength of its §6 evidence (reproduction, audit, isolated and public-proxy resolver proofs, signed-tag publication, clean-consumer verification), not merely because its document was committed.

@@ -1,6 +1,6 @@
 # TASK 26 — Go Module Retraction & Release Metadata Reconciliation
 
-> **Status:** Planned — documentation and acceptance specification only; no remediation is claimed.
+> **Status:** Completed 2026-12-09 — T26.0–T26.5 verified; evidence in §6. Retract-only successor `v1.0.1` is published and Go `@latest` resolves to the supported stable `v0.2.7`.
 > **Priority:** P0
 > **Target branch:** `main`
 > **Baseline:** stable module release `v0.2.7`, as recorded by [TASK_25.md](TASK_25.md) §6.
@@ -63,10 +63,10 @@ This workstream is narrowly about Go Module version resolution and consistency o
 
 ### T26.5 — Reconcile documentation
 
-- [ ] Update [TASK.md](TASK.md), [TASK_25.md](TASK_25.md), [VERSIONING.md](../../../docs/release/VERSIONING.md), installation guides, and changelog references as applicable.
-- [ ] Remove stale statements that conflict with the verified module version.
-- [ ] Keep the retracted `v1.0.0` history visible and explain the safe consumer version.
-- [ ] Run the repository documentation validator and relevant release/version checks.
+- [x] Update [TASK.md](TASK.md), [TASK_25.md](TASK_25.md), [VERSIONING.md](../../../docs/release/VERSIONING.md), installation guides, and changelog references as applicable.
+- [x] Remove stale statements that conflict with the verified module version.
+- [x] Keep the retracted `v1.0.0` history visible and explain the safe consumer version.
+- [x] Run the repository documentation validator and relevant release/version checks.
 
 ## 4. Non-goals
 
@@ -241,5 +241,25 @@ Executed after explicit owner approval to proceed to T26.4 (2026-12-09, ~19:00+0
 **pkg.go.dev read-back (residual discrepancy, recorded honestly).** `@v1.0.1` returned HTTP 200 after propagation (page contains a retracted indication) and `@v0.2.7` HTTP 200. However, the unversioned page still displayed `Version: v1.0.0` at read-back time (≈19:36+07:00, ~25 minutes after the proxy began serving `v1.0.1`), i.e. pkg.go.dev's cached latest pointer had not yet caught up with the proxy. Go-tool resolution is the authoritative consumer behavior and is proven correct above; pkg.go.dev's unversioned display must therefore not be treated as version truth until its cache refreshes — flagged for the T26.5 documentation reconciliation rather than claimed as fixed here.
 
 **Post-publication lifecycle (this commit).** `VERSION`/`gotorch.Version`/`Makefile` return to development form `1.0.1-dev`; `BASE_REF` deliberately stays `v0.2.7` (the supported stable release), now also enforced by the T26.3 validator rule against retracted bases. `VERSIONING.md` §10 was clarified to match. T26.5 (documentation reconciliation across TASK.md/TASK_25/installation guides) remains open.
+
+### T26.5 evidence (2026-12-09)
+
+Documentation reconciliation completed against the verified post-T26.4 state (supported release `v0.2.7`; retract-only `v1.0.1` published; Go `@latest` → `v0.2.7`).
+
+**Updated live guidance.**
+
+- `TASK.md`: current-module-version line now states the anomaly is closed (with the pkg.go.dev lag caveat at decision time); §3.2 marks TASK_26 completed; the §3.2 closing note now scopes the planning-only warning to TASK_27–TASK_31 and records why TASK_26 alone is complete.
+- `TASK_25.md`: header status and module-baseline lines now record A1's closure by TASK_26 with a pointer here; the dated §6 evidence entries are untouched historical record.
+- `docs/public/guides/MIGRATION.md` (the consumer installation/upgrade guide): intro and the `v1.0.0` historical-defect row now explain the full arc — SemVer-lower retracts could not redirect `@latest`, successor `v1.0.1` retracts both versions, `@latest` resolves to `v0.2.7`, explicit retracted pins warn but install, `v1.0.0`-pinned consumers must move manually, and pkg.go.dev's unversioned page must not be trusted over `go list -m` against the proxy. The retracted `v1.0.0` history remains fully visible.
+- `docs/release/VERSIONING.md`: §5 baseline example updated to `v0.2.7` (successor `v1.0.1` deliberately not a baseline); §11 step 5 gained the retract-only `BASE_REF` exception cross-reference.
+- `CHANGELOG.md`: new `Unreleased` entry recording A1's closure and the validator strengthening. Published sections (`[1.0.0]`, `[0.2.6]`, `[0.2.7]`) were **not** rewritten (`VERSIONING.md` §8); their at-publication `@latest` warnings are superseded by the `[1.0.1]` section above them, the new `Unreleased` entry, and MIGRATION.md.
+- `docs/release/SUPPLY_CHAIN_SECURITY.md`: the residual-uncertainty row keeps its original v0.2.6-era text and appends the TASK_26 closure in the same cell.
+- `docs/release/CROSS_PLATFORM_READINESS.md`: dated addendum after the T25.8 publication-evidence paragraph recording A1's closure by TASK_26; the original paragraph is preserved verbatim as the historical record.
+
+**Reviewed and intentionally unchanged.** `VERSION_AUDIT.md` and `CANDIDATE_RELEASE_REPORT.md` are dated point-in-time records whose `@latest` findings were correct when written; they stay unaltered and are superseded by this workstream's records. `README.md`/`README.id.md` quick-start already pin `v0.2.7` explicitly with no `@latest` claim, and `PUBLISHING.md` contains no stale `@latest` statement, so neither needed edits. A final grep for stale present-tense `@latest`-still statements (`still resolves`, `masih menunjuk`, `never rely on @latest`) leaves only the preserved historical occurrences above (published changelog sections, dated T25 reports with addenda/closure notes, and the audit), each now framed by a current pointer.
+
+**pkg.go.dev final read-back.** The unversioned-page lag recorded in T26.4 resolved during T26.5: it still displayed `Version: v1.0.0` at 19:36–19:40+07:00 checks, but by `2026-12-09T19:41:51+07:00` it displayed `Version: v0.2.7`, and `@v1.0.1` returns HTTP 200. The displayed latest now agrees with the proxy and the go command; the MIGRATION guidance to verify via `go list -m` remains as the robust consumer practice.
+
+**Verification.** `check-version-consistency.ps1` passes on the reconciled tree (`VERSION=1.0.1-dev`, retract-only-target message); `validate-docs.ps1` passes. Exit criteria (§5) are all met: anomaly reproduced with root cause recorded (T26.0/T26.1), strategy valid under Go SemVer/retract rules and proxy-tested before publishing (T26.2), repository and published metadata agree (T26.3/T26.4), clean consumer resolves `v0.2.7` without overrides (T26.4), public proxy/sumdb evidence read back and recorded (T26.4), and no published tag or history was rewritten (all publications used new signed tags; corrections were additive).
 
 A documentation commit that creates this task does not satisfy any implementation checkbox above.
