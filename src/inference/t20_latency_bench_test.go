@@ -1,4 +1,4 @@
-﻿package inference
+package inference
 
 import (
 	"context"
@@ -84,8 +84,16 @@ func BenchmarkT20GenerateInterTokenLatency(b *testing.B) {
 				b.ReportMetric(float64(after.HeapInuse), "heap-inuse-bytes")
 				b.ReportMetric(float64(rssAfter), "rss-bytes")
 				b.ReportMetric(float64(mappedAfter), "mapped-private-bytes")
-				if rssAfter >= rssBefore { b.ReportMetric(float64(rssAfter-rssBefore), "rss-delta-bytes") } else { b.ReportMetric(-float64(rssBefore-rssAfter), "rss-delta-bytes") }
-				if mappedAfter >= mappedBefore { b.ReportMetric(float64(mappedAfter-mappedBefore), "mapped-private-delta-bytes") } else { b.ReportMetric(-float64(mappedBefore-mappedAfter), "mapped-private-delta-bytes") }
+				if rssAfter >= rssBefore {
+					b.ReportMetric(float64(rssAfter-rssBefore), "rss-delta-bytes")
+				} else {
+					b.ReportMetric(-float64(rssBefore-rssAfter), "rss-delta-bytes")
+				}
+				if mappedAfter >= mappedBefore {
+					b.ReportMetric(float64(mappedAfter-mappedBefore), "mapped-private-delta-bytes")
+				} else {
+					b.ReportMetric(-float64(mappedBefore-mappedAfter), "mapped-private-delta-bytes")
+				}
 				_ = before
 			})
 		}

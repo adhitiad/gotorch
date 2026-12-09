@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/identity"
 )
 
 func validTool(handler ToolFunc) Tool {
@@ -117,6 +118,31 @@ func TestToolInvokePolicyChecks(t *testing.T) {
 	}
 	if _, err := registry.Invoke(context.Background(), basePolicy, ToolCall{Name: "ghost", Input: "x"}); !errors.Is(err, ErrToolNotRegistered) {
 		t.Fatalf("unregistered err=%v want ErrToolNotRegistered", err)
+	}
+}
+
+func TestTenantScopedToolAcceptsPrincipalTenant(t *testing.T) {
+	calls := 0
+	registry := NewToolRegistry()
+	tool := validTool(echoHandler(&calls))
+	tool.TenantScoped = true
+	if err := registry.Register(tool); err != nil {
+		t.Fatal(err)
+	}
+	principal := identity.Principal{
+		Kind: identity.PrincipalClient, ID: "key-1",
+		TenantID: "tenant-a", AuthMethod: identity.AuthAPIKey,
+	}
+	ctx, err := identity.WithPrincipal(context.Background(), principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := registry.Invoke(ctx, ToolPolicy{AllowedTools: []string{"echo"}}, ToolCall{Name: "echo", Input: "hi"})
+	if err != nil || out != "hi" {
+		t.Fatalf("tenant dari principal harus memenuhi syarat tool: out=%v err=%v", out, err)
+	}
+	if _, err := registry.Invoke(context.Background(), ToolPolicy{AllowedTools: []string{"echo"}}, ToolCall{Name: "echo"}); !errors.Is(err, ErrToolPolicyDenied) {
+		t.Fatalf("tanpa tenant sama sekali err=%v, ingin ErrToolPolicyDenied", err)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/memory"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // ModelFormat mengidentifikasi format kontainer artefak model.
@@ -657,4 +658,6 @@ type LoadOptions struct {
 	// materialisasi direservasi sebelum bobot dimuat, dan dilepas saat
 	// LoadedModel ditutup. Kegagalan reservasi menggagalkan load.
 	Budget *memory.Budget `json:"-"`
+	// Tracer, bila diisi, merekam span model.load untuk pemuatan.
+	Tracer *observability.Tracer `json:"-"`
 }

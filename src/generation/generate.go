@@ -7,6 +7,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -53,6 +54,11 @@ type Generator struct {
 	PrefillChunkSize int
 	// TokenToString mengubah token ID menjadi string (opsional).
 	TokenToString func(id int64) string
+	// Tracer, bila diisi, merekam satu span per panggilan ForwardFn:
+	// panggilan prompt sebagai prefill dan panggilan token tunggal
+	// sesudahnya sebagai decode. Nil berarti ForwardFn dipanggil dengan
+	// konteks asli tanpa span dan tanpa overhead tracing.
+	Tracer *observability.Tracer
 }
 
 // NewGenerator membuat generator baru. Seed 0 pada config dinormalisasi
@@ -119,7 +125,7 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 	inputIDs := make([]int64, len(promptIDs))
 	copy(inputIDs, promptIDs)
 	if g.PrefixCache != nil {
-		if seeded, n, ok := g.PrefixCache.GetLongest(promptIDs); ok {
+		if seeded, n, ok := g.prefixCacheGetLongest(promptIDs); ok {
 			_ = cache.Close()
 			cache = seeded
 			cache.maxSeqLen = policy.Capacity
@@ -136,14 +142,29 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 		// Chunked prefill: proses prompt panjang bertahap saat belum ada token output.
 		if !prefillChunked && len(generated) == 0 && g.PrefillChunkSize > 0 && len(inputIDs) > g.PrefillChunkSize {
 			for start := 0; start+g.PrefillChunkSize < len(inputIDs); start += g.PrefillChunkSize {
-				if err := ctx.Err(); err != nil { return nil, err }
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 				end := start + g.PrefillChunkSize
 				chunk := inputIDs[start:end]
-				if err := prepareCache(cache, policy, len(chunk)); err != nil { return nil, err }
-				l, nc, err := g.ForwardFn(ctx, chunk, cache)
-				if err != nil { return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err) }
-				if l != nil { _ = l.Close() }
-				if nc != nil && nc != cache { cache.Close(); cache = nc }
+				if err := prepareCache(cache, policy, len(chunk)); err != nil {
+					return nil, err
+				}
+				var l *tensor.Tensor
+				var nc *KVCache
+				var ferr error
+				ctx, l, nc, ferr = g.forwardTraced(ctx, observability.StagePrefill, chunk, cache)
+				err := ferr
+				if err != nil {
+					return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err)
+				}
+				if l != nil {
+					_ = l.Close()
+				}
+				if nc != nil && nc != cache {
+					cache.Close()
+					cache = nc
+				}
 				if end+g.PrefillChunkSize >= len(inputIDs) {
 					inputIDs = append([]int64(nil), inputIDs[end:]...)
 					prefillChunked = true
@@ -158,7 +179,15 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 		if err := prepareCache(cache, policy, len(inputIDs)); err != nil {
 			return nil, err
 		}
-		logits, newCache, err := g.ForwardFn(ctx, inputIDs, cache)
+		forwardStage := observability.StageDecode
+		if len(generated) == 0 {
+			forwardStage = observability.StagePrefill
+		}
+		var logits *tensor.Tensor
+		var newCache *KVCache
+		var ferr error
+		ctx, logits, newCache, ferr = g.forwardTraced(ctx, forwardStage, inputIDs, cache)
+		err := ferr
 		if err != nil {
 			return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err)
 		}
@@ -167,7 +196,7 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 			cache = newCache
 		}
 		if g.PrefixCache != nil && len(generated) == 0 {
-			_ = g.PrefixCache.Put(promptIDs, cache)
+			g.prefixCachePut(promptIDs, cache)
 		}
 		lastLogits, err := sliceLastLogits(logits)
 		if logits != nil {
@@ -204,6 +233,51 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 		inputIDs = []int64{tokenID}
 	}
 	return results, nil
+}
+
+// prefixCacheGetLongest memilih jalur reuse berdasarkan kunci
+// generator (T22.4): kunci terbukti memakai lookup bertenant;
+// kunci yang ditetapkan sebagian (misalnya tenant terisi tetapi
+// revisi kosong) tidak pernah jatuh ke bucket legacy bersama;
+// kunci nol mempertahankan perilaku lokal legacy.
+func (g *Generator) prefixCacheGetLongest(promptIDs []int64) (*KVCache, int, bool) {
+	if g.PrefixCacheKey.Proven() {
+		return g.PrefixCache.GetLongestWithKey(g.PrefixCacheKey, promptIDs)
+	}
+	if !g.PrefixCacheKey.IsZero() {
+		return nil, 0, false
+	}
+	return g.PrefixCache.GetLongest(promptIDs)
+}
+
+// prefixCachePut adalah pasangan penulisan prefixCacheGetLongest
+// dengan aturan fail-safe yang sama.
+func (g *Generator) prefixCachePut(promptIDs []int64, cache *KVCache) {
+	if g.PrefixCacheKey.Proven() {
+		_ = g.PrefixCache.PutWithKey(g.PrefixCacheKey, promptIDs, cache)
+		return
+	}
+	if !g.PrefixCacheKey.IsZero() {
+		return
+	}
+	_ = g.PrefixCache.Put(promptIDs, cache)
+}
+
+// forwardTraced menjalankan satu panggilan ForwardFn. Dengan Tracer
+// terpasang, panggilan dibungkus span stage yang diberikan dan ForwardFn
+// menerima konteks anak; tanpa tracer, panggilan diteruskan persis seperti
+// sebelumnya. Hanya durasi dan hasil panggilan forward yang dicatat —
+// sampling dan emit di luar span panggilan ini.
+func (g *Generator) forwardTraced(ctx context.Context, stage observability.Stage, inputIDs []int64, cache *KVCache) (context.Context, *tensor.Tensor, *KVCache, error) {
+	if g.Tracer == nil {
+		logits, newCache, err := g.ForwardFn(ctx, inputIDs, cache)
+		return ctx, logits, newCache, err
+	}
+	var span *observability.Span
+	ctx, span = g.Tracer.Start(ctx, stage)
+	logits, newCache, err := g.ForwardFn(ctx, inputIDs, cache)
+	span.End(err)
+	return ctx, logits, newCache, err
 }
 
 // sliceLastLogits mengekstrak logits posisi terakhir sebagai []float64.

@@ -100,6 +100,26 @@ func TestTenantLimiterTokenBucketAndConcurrency(t *testing.T) {
 	release4()
 }
 
+func TestTenantLimiterDerivedBurstRefills(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(1_700_000_000, 0)}
+	limiter := newTenantLimiter(nil, TenantQuota{RatePerSecond: 1}, clock.Now)
+
+	release, _, ok := limiter.Acquire("t1")
+	if !ok {
+		t.Fatal("acquire pertama harus lolos")
+	}
+	release()
+	if _, retryAfter, ok := limiter.Acquire("t1"); ok || retryAfter <= 0 {
+		t.Fatalf("burst turunan harus habis dulu: ok=%v retry=%v", ok, retryAfter)
+	}
+	clock.Advance(1100 * time.Millisecond)
+	release2, _, ok := limiter.Acquire("t1")
+	if !ok {
+		t.Fatal("burst turunan harus terisi ulang oleh laju positif")
+	}
+	release2()
+}
+
 func TestServerClientAuthScopesTenantACLQuotaAndAudit(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(1_700_000_000, 0)}
 	var audit []AuditEvent

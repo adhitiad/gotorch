@@ -11,6 +11,7 @@ import (
 	"github.com/adhitiad/gotorch/src/generation"
 	"github.com/adhitiad/gotorch/src/interop"
 	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/observability"
 	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
 )
@@ -33,6 +34,9 @@ type TextBundleOptions struct {
 	// Ini adalah kuantisasi in-memory setelah bobot float dimuat; bukan
 	// pemuatan artefak terkuantisasi terpisah.
 	Quantize *transformer.QuantizedLinearConfig
+	// Tracer, bila diisi, merekam span model.load untuk pemuatan bundle
+	// dan diteruskan ke TextGenerator untuk span tokenize/prefill/decode.
+	Tracer *observability.Tracer
 }
 
 // TextModelBundle adalah model teks yang sudah dimuat beserta generator siap
@@ -69,9 +73,14 @@ func (b *TextModelBundle) Close() error {
 //
 // Bundle dengan adapter LoRA ditolak oleh jalur ini karena tidak ada opsi
 // injeksi adapter; gunakan interop.LoadModelBundle secara langsung.
-func LoadTextModelBundle(ctx context.Context, dir string, opts TextBundleOptions) (*TextModelBundle, error) {
+func LoadTextModelBundle(ctx context.Context, dir string, opts TextBundleOptions) (bundle *TextModelBundle, err error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	if opts.Tracer != nil {
+		var span *observability.Span
+		ctx, span = opts.Tracer.Start(ctx, observability.StageModelLoad)
+		defer func() { span.End(err) }()
 	}
 	if strings.TrimSpace(dir) == "" {
 		return nil, fmt.Errorf("%w: empty model bundle directory", errs.ErrInvalidArgument)
@@ -114,6 +123,7 @@ func LoadTextModelBundle(ctx context.Context, dir string, opts TextBundleOptions
 		Tokenizer: tokenizer,
 		ForwardFn: forward.forward,
 		Limits:    opts.Limits,
+		Tracer:    opts.Tracer,
 	}
 	if err := generator.ApplyHuggingFacePlan(plan); err != nil {
 		_ = model.Close()

@@ -65,6 +65,9 @@ func (s *DocumentStore) PutSource(ctx context.Context, source Source) error {
 	if err := source.Validate(); err != nil {
 		return err
 	}
+	if err := enforceTenantValue(ctx, source.TenantID); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if existing, ok := s.sources[source.ID]; ok {
@@ -111,6 +114,9 @@ func (s *DocumentStore) IngestDocument(ctx context.Context, reader io.Reader, op
 	}
 	if opts.TenantID == "" {
 		opts.TenantID = source.TenantID
+	}
+	if err := enforceTenantValue(ctx, opts.TenantID); err != nil {
+		return nil, err
 	}
 	result, err := Ingest(ctx, reader, opts)
 	if err != nil {
@@ -162,6 +168,9 @@ func (s *DocumentStore) Chunks(ctx context.Context, tenantID, revisionID string)
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
 	}
+	if err := enforceTenantArg(ctx, tenantID); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if _, err := s.revisionForTenant(tenantID, revisionID); err != nil {
@@ -173,6 +182,9 @@ func (s *DocumentStore) Chunks(ctx context.Context, tenantID, revisionID string)
 // Revisions mengembalikan semua revisi satu dokumen terurut urutan ingest.
 func (s *DocumentStore) Revisions(ctx context.Context, tenantID, documentID string) ([]Revision, error) {
 	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	if err := enforceTenantArg(ctx, tenantID); err != nil {
 		return nil, err
 	}
 	s.mu.RLock()
@@ -196,6 +208,9 @@ func (s *DocumentStore) CurrentRevision(ctx context.Context, tenantID, documentI
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
 	}
+	if err := enforceTenantArg(ctx, tenantID); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	doc, ok := s.documents[documentID]
@@ -216,6 +231,9 @@ func (s *DocumentStore) CurrentRevision(ctx context.Context, tenantID, documentI
 // tersisa terbaru (atau dihapus bila tidak ada).
 func (s *DocumentStore) DeleteRevision(ctx context.Context, tenantID, revisionID string) error {
 	if err := ctxErr(ctx); err != nil {
+		return err
+	}
+	if err := enforceTenantArg(ctx, tenantID); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -249,6 +267,9 @@ func (s *DocumentStore) DeleteDocument(ctx context.Context, tenantID, documentID
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
+	if err := enforceTenantArg(ctx, tenantID); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	doc, ok := s.documents[documentID]
@@ -277,6 +298,9 @@ func (s *DocumentStore) ReindexRevision(ctx context.Context, revisionID string, 
 	rev, err := s.revisionForTenant("", revisionID)
 	s.mu.RUnlock()
 	if err != nil {
+		return 0, err
+	}
+	if err := enforceTenantValue(ctx, rev.TenantID); err != nil {
 		return 0, err
 	}
 	chunks, err := s.Chunks(ctx, rev.TenantID, revisionID)

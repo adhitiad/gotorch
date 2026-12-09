@@ -36,7 +36,7 @@ func TestPrefixCacheRejectsUnprovenKey(t *testing.T) {
 	if err := pc.PutWithKey(bad, []int64{1, 2}, cache); err == nil {
 		t.Fatal("unproven key must fail")
 	}
-	good := PrefixCacheKey{ModelRevision: "m1", Tokenizer: "tok", PositionConfig: "rope", AttentionConfig: "mha"}
+	good := PrefixCacheKey{ModelRevision: "m1", Tokenizer: "tok", PositionConfig: "rope", AttentionConfig: "mha", Tenant: "t1"}
 	if err := pc.PutWithKey(good, []int64{1, 2}, cache); err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +48,8 @@ func TestPrefixCacheSemanticKeyModelRevisionIsolation(t *testing.T) {
 	prefix := []int64{7, 8}
 	cache := makeTestCache(t, prefix)
 	defer cache.Close()
-	k1 := PrefixCacheKey{ModelRevision: "rev1", Tokenizer: "tok", PositionConfig: "rope", AttentionConfig: "mha"}
-	k2 := PrefixCacheKey{ModelRevision: "rev2", Tokenizer: "tok", PositionConfig: "rope", AttentionConfig: "mha"}
+	k1 := PrefixCacheKey{ModelRevision: "rev1", Tokenizer: "tok", PositionConfig: "rope", AttentionConfig: "mha", Tenant: "t1"}
+	k2 := PrefixCacheKey{ModelRevision: "rev2", Tokenizer: "tok", PositionConfig: "rope", AttentionConfig: "mha", Tenant: "t1"}
 	if err := pc.PutWithKey(k1, prefix, cache); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-﻿package registry
+package registry
 
 import "testing"
 
@@ -46,4 +46,3 @@ func FuzzParseModelManifest(f *testing.F) {
 		}
 	})
 }
-

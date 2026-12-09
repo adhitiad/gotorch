@@ -121,7 +121,7 @@ See the [platform support policy](docs/public/guides/PLATFORMS.md) for validatio
 GoTorch is open source. Contributions help sustain development, maintenance, documentation, and testing.
 
 <p align="center">
-  <img src="docs/assets/saweria-qr.png" alt="Saweria donation QR code for GoTorch" width="240" />
+  <img src="docs/assets/qr.png" alt="Saweria donation QR code for GoTorch" width="240" />
 </p>
 
 - [View the Saweria supporter leaderboard](https://saweria.co/widgets/leaderboard?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)

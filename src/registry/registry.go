@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/identity"
 	"github.com/adhitiad/gotorch/src/inspect"
 	"github.com/adhitiad/gotorch/src/interop"
 )
@@ -105,6 +106,11 @@ type Entry struct {
 	DType          string            `json:"dtype,omitempty"`
 	ArtifactFormat string            `json:"artifact_format,omitempty"`
 	Manifest       string            `json:"manifest,omitempty"`
+	// Owner adalah tenant pemilik entri (T22.4). Nil berarti entri
+	// lokal/bersama tanpa scope tenant; jalur ctx-aware
+	// menegakkan owner bila terisi. Field opsional agar berkas lama
+	// tetap terbaca.
+	Owner *identity.ResourceOwner `json:"owner,omitempty"`
 }
 
 // Clone mengembalikan salinan bebas alias dari entry.
@@ -118,6 +124,10 @@ func (e Entry) Clone() Entry {
 			m[k] = v
 		}
 		e.Metadata = m
+	}
+	if e.Owner != nil {
+		owner := *e.Owner
+		e.Owner = &owner
 	}
 	return e
 }
@@ -186,6 +196,11 @@ func (e Entry) Validate() error {
 	}
 	if e.Manifest != "" {
 		if err := validateRelativePath(e.Manifest, MaxPathBytes, "manifest"); err != nil {
+			return err
+		}
+	}
+	if e.Owner != nil {
+		if err := e.Owner.Validate(); err != nil {
 			return err
 		}
 	}

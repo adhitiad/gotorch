@@ -13,16 +13,21 @@ type affinityRecord struct {
 	expires  time.Time
 }
 
-func affinityKey(sessionID, modelID string) string { return sessionID + "\x00" + modelID }
+// affinityKey menamespacekan afinita sesi per tenant (T22.4):
+// session ID dipilih klien, sehingga tanpa tenant, tenant lain
+// yang menebak session ID yang sama dapat membajak afinita.
+func affinityKey(tenantID, sessionID, modelID string) string {
+	return tenantID + "\x00" + sessionID + "\x00" + modelID
+}
 
 // affinityWorkerLocked mengembalikan worker afinita yang masih berlaku
 // untuk sesi+model, atau "" bila tidak ada/kedaluwarsa. Entry kedaluwarsa
 // dihapus malas di sini. Dipanggil dengan r.mu terpegang.
-func (r *Router) affinityWorkerLocked(sessionID, modelID string) string {
+func (r *Router) affinityWorkerLocked(tenantID, sessionID, modelID string) string {
 	if sessionID == "" {
 		return ""
 	}
-	key := affinityKey(sessionID, modelID)
+	key := affinityKey(tenantID, sessionID, modelID)
 	rec, ok := r.affinity[key]
 	if !ok {
 		return ""
@@ -37,11 +42,11 @@ func (r *Router) affinityWorkerLocked(sessionID, modelID string) string {
 // recordAffinityLocked mencatat keberhasilan eksekusi sebuah sesi ke
 // worker tertentu dengan eviksi FIFO berbatas. Dipanggil hanya pada
 // penyelesaian sukses. Dipanggil dengan r.mu terpegang.
-func (r *Router) recordAffinityLocked(sessionID, modelID, workerID string) {
+func (r *Router) recordAffinityLocked(tenantID, sessionID, modelID, workerID string) {
 	if sessionID == "" {
 		return
 	}
-	key := affinityKey(sessionID, modelID)
+	key := affinityKey(tenantID, sessionID, modelID)
 	if _, exists := r.affinity[key]; !exists {
 		r.affinityOrder = append(r.affinityOrder, key)
 	}

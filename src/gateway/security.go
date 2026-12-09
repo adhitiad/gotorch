@@ -28,11 +28,14 @@ const (
 	ScopeChatCreate       Scope = "chat:create"
 	ScopeEmbeddingsCreate Scope = "embeddings:create"
 	ScopeDiagnosticsRead  Scope = "diagnostics:read"
+	// ScopeDiagnosticsProfile mengizinkan pengambilan profil runtime
+	// mahal (CPU/heap) melalui endpoint diagnostik khusus.
+	ScopeDiagnosticsProfile Scope = "diagnostics:profile"
 )
 
 // AllScopes adalah daftar semua scope yang dikenal.
 func AllScopes() []Scope {
-	return []Scope{ScopeModelsRead, ScopeChatCreate, ScopeEmbeddingsCreate, ScopeDiagnosticsRead}
+	return []Scope{ScopeModelsRead, ScopeChatCreate, ScopeEmbeddingsCreate, ScopeDiagnosticsRead, ScopeDiagnosticsProfile}
 }
 
 // ClientIdentity adalah identitas klien terautentikasi: tenant pemilik
@@ -138,8 +141,11 @@ func (a StaticClientAuthenticator) Authenticate(_ context.Context, presentedKey 
 	}, nil
 }
 
-// TenantQuota membatasi request tenant: laju token bucket (burst =
-// kapasitas bucket; nol pada field berarti tak terbatas pada dimensi itu).
+// TenantQuota membatasi request tenant: laju token bucket dengan
+// burst sebagai kapasitas bucket. RatePerSecond nol berarti dimensi
+// laju tak terbatas. Burst nol dengan laju positif memakai burst
+// turunan dari laju (minimal 1); MaxConcurrent nol berarti dimensi
+// konkurensi tak terbatas.
 type TenantQuota struct {
 	RatePerSecond float64
 	Burst         int
@@ -178,7 +184,14 @@ func (l *tenantLimiter) quotaFor(key string) TenantQuota {
 // release (idempoten) dan estimasi durasi retry bila ditolak.
 func (l *tenantLimiter) Acquire(key string) (release func(), retryAfter time.Duration, ok bool) {
 	quota := l.quotaFor(key)
-	if quota.RatePerSecond <= 0 && quota.Burst <= 0 && quota.MaxConcurrent <= 0 {
+	burst := quota.Burst
+	if burst <= 0 && quota.RatePerSecond > 0 {
+		burst = int(quota.RatePerSecond)
+		if burst < 1 {
+			burst = 1
+		}
+	}
+	if quota.RatePerSecond <= 0 && burst <= 0 && quota.MaxConcurrent <= 0 {
 		return func() {}, 0, true
 	}
 	now := l.now()
@@ -186,21 +199,14 @@ func (l *tenantLimiter) Acquire(key string) (release func(), retryAfter time.Dur
 	defer l.mu.Unlock()
 	bucket := l.buckets[key]
 	if bucket == nil {
-		burst := quota.Burst
-		if burst <= 0 && quota.RatePerSecond > 0 {
-			burst = int(quota.RatePerSecond)
-			if burst < 1 {
-				burst = 1
-			}
-		}
 		bucket = &tenantBucket{tokens: float64(burst), last: now}
 		l.buckets[key] = bucket
 	}
-	if quota.RatePerSecond > 0 && quota.Burst > 0 {
+	if quota.RatePerSecond > 0 {
 		elapsed := now.Sub(bucket.last).Seconds()
 		if elapsed > 0 {
 			bucket.tokens += elapsed * quota.RatePerSecond
-			if cap := float64(quota.Burst); bucket.tokens > cap {
+			if cap := float64(burst); bucket.tokens > cap {
 				bucket.tokens = cap
 			}
 			bucket.last = now

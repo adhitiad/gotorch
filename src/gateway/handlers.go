@@ -254,7 +254,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	model, resolveErr := s.resolveModel(req.Model, true)
+	model, resolveErr := s.resolveModel(r.Context(), req.Model, true)
 	if resolveErr != nil {
 		writeResolveError(w, r, resolveErr)
 		return
@@ -289,7 +289,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			if router := s.router.Load(); router != nil {
 				res, err := router.Execute(ctx, RouteRequest{
 					ModelID: model.ID, Task: TaskChat, Prompt: prompt, MaxTokens: maxTokens,
-					Emit: emit, IdempotencyKey: idemKey, SessionID: sessionID,
+					Emit: emit, IdempotencyKey: idemKey, SessionID: sessionID, TenantID: requestTenantID(r),
 					AllowStreamRestart: allowRestart,
 					Quantization:       model.Quantization, Platform: model.Platform,
 				})
@@ -310,7 +310,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		var res RouteResult
 		res, err = router.Execute(ctx, RouteRequest{
 			ModelID: model.ID, Task: TaskChat, Prompt: prompt, MaxTokens: maxTokens,
-			IdempotencyKey: idemKey, SessionID: sessionID, AllowStreamRestart: allowRestart,
+			IdempotencyKey: idemKey, SessionID: sessionID, TenantID: requestTenantID(r), AllowStreamRestart: allowRestart,
 			Quantization: model.Quantization, Platform: model.Platform,
 		})
 		text, usage = res.Text, res.Usage
@@ -415,7 +415,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	model, resolveErr := s.resolveModel(req.Model, false)
+	model, resolveErr := s.resolveModel(r.Context(), req.Model, false)
 	if resolveErr != nil {
 		writeResolveError(w, r, resolveErr)
 		return
@@ -451,7 +451,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		var res RouteResult
 		res, err = router.Execute(ctx, RouteRequest{
 			ModelID: model.ID, Task: TaskEmbeddings, Inputs: inputs,
-			IdempotencyKey: idemKey, SessionID: sessionID,
+			IdempotencyKey: idemKey, SessionID: sessionID, TenantID: requestTenantID(r),
 			Quantization: model.Quantization, Platform: model.Platform,
 		})
 		vectors = res.Vectors

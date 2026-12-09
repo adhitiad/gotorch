@@ -258,7 +258,7 @@ func TestSessionAffinityStickyDrainFailoverAndTTL(t *testing.T) {
 		t.Fatalf("job3 worker=%s want failover worker-2", res.WorkerID)
 	}
 	fx.router.mu.Lock()
-	rec := fx.router.affinity[affinityKey("sess-1", "demo-model")]
+	rec := fx.router.affinity[affinityKey("", "sess-1", "demo-model")]
 	fx.router.mu.Unlock()
 	if rec.workerID != "worker-2" {
 		t.Fatalf("afinita=%+v want worker-2", rec)
@@ -279,7 +279,7 @@ func TestSessionAffinityStickyDrainFailoverAndTTL(t *testing.T) {
 		t.Fatalf("job4 worker=%s", res.WorkerID)
 	}
 	fx.router.mu.Lock()
-	recAfter := fx.router.affinity[affinityKey("sess-1", "demo-model")]
+	recAfter := fx.router.affinity[affinityKey("", "sess-1", "demo-model")]
 	fx.router.mu.Unlock()
 	if !recAfter.expires.After(expiresBefore) {
 		t.Fatalf("afinita tidak diperbarui: sebelum %v sesudah %v", expiresBefore, recAfter.expires)

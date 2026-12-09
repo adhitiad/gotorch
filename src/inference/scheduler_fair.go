@@ -79,7 +79,9 @@ func effectivePriority(meta RequestMeta, enqueued time.Time) int {
 
 func effectivePriorityAt(meta RequestMeta, enqueued, now time.Time, window time.Duration) int {
 	p := int(meta.Priority)
-	if window <= 0 { window = 100 * time.Millisecond }
+	if window <= 0 {
+		window = 100 * time.Millisecond
+	}
 	age := now.Sub(enqueued)
 	if age > 0 {
 		p += int(age / window)

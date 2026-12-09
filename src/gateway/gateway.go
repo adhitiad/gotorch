@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // Usage adalah hitungan token yang dilaporkan backend untuk satu request.
@@ -166,6 +167,18 @@ type Config struct {
 	TenantModels map[string][]string
 	// AuditSink, bila diisi, menerima event audit terstruktur bebas payload.
 	AuditSink AuditSink
+	// Tracer, bila diisi, merekam span model.resolve di handler dan
+	// diteruskan ke Router saat SetRouter dipanggil (sebelum Handler
+	// disajikan). Nil berarti tanpa span yang direkam server.
+	Tracer *observability.Tracer
+	// SLODefinitions, bila diisi, dievaluasi pada setiap panggilan
+	// /diagnostics terhadap snapshot health/memori server dan hasilnya
+	// dilaporkan sebagai "slos". Metrik SLO yang sumbernya tidak
+	// dimiliki server (registry aplikasi) berstatus insufficient_data.
+	SLODefinitions []observability.SLODefinition
+	// AlertRules dievaluasi terhadap SLODefinitions dengan evaluator
+	// yang dipertahankan server; sinyal dilaporkan sebagai "alerts".
+	AlertRules []observability.AlertRule
 }
 
 func (c Config) withDefaults() Config {
@@ -226,6 +239,36 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	return validateSLOConfig(c.SLODefinitions, c.AlertRules)
+}
+
+// validateSLOConfig memeriksa definisi SLO dan aturan alert terhadap
+// jenis SLO yang dirujuknya.
+func validateSLOConfig(defs []observability.SLODefinition, rules []observability.AlertRule) error {
+	byName := make(map[string]observability.SLOKind, len(defs))
+	for _, def := range defs {
+		if err := def.Validate(); err != nil {
+			return err
+		}
+		if _, dup := byName[def.Name]; dup {
+			return fmt.Errorf("%w: duplicate SLO definition %q", errs.ErrInvalidArgument, def.Name)
+		}
+		byName[def.Name] = def.Kind
+	}
+	seenRule := make(map[string]struct{}, len(rules))
+	for _, rule := range rules {
+		kind, ok := byName[rule.SLOName]
+		if !ok {
+			return fmt.Errorf("%w: alert rule %q references unknown SLO", errs.ErrInvalidArgument, rule.Name)
+		}
+		if err := rule.Validate(kind); err != nil {
+			return err
+		}
+		if _, dup := seenRule[rule.Name]; dup {
+			return fmt.Errorf("%w: duplicate alert rule %q", errs.ErrInvalidArgument, rule.Name)
+		}
+		seenRule[rule.Name] = struct{}{}
+	}
 	return nil
 }
 
@@ -242,11 +285,17 @@ type Server struct {
 	httpMu  sync.Mutex
 	httpSrv *http.Server
 
-	nextReqID atomic.Uint64
-	started   atomic.Int64
-	completed atomic.Int64
-	failed    atomic.Int64
-	active    atomic.Int64
+	nextReqID    atomic.Uint64
+	draining     atomic.Bool
+	sloEvaluator *observability.AlertEvaluator
+	fdMu         sync.Mutex
+	fdCache      observability.FDInfo
+	fdCachedAt   time.Time
+	fdCacheSet   bool
+	started      atomic.Int64
+	completed    atomic.Int64
+	failed       atomic.Int64
+	active       atomic.Int64
 }
 
 // NewServer membuat server dari daftar model dan konfigurasi. Daftar
@@ -260,6 +309,9 @@ func NewServer(models []Model, cfg Config) (*Server, error) {
 		models: make(map[string]Model, len(models)),
 		cfg:    cfg,
 		now:    time.Now,
+	}
+	if len(cfg.AlertRules) > 0 {
+		s.sloEvaluator = observability.NewAlertEvaluator(nil)
 	}
 	if len(cfg.TenantQuotas) > 0 || cfg.DefaultTenantQuota != (TenantQuota{}) {
 		s.limiter = newTenantLimiter(cfg.TenantQuotas, cfg.DefaultTenantQuota, func() time.Time { return s.now() })
@@ -298,6 +350,9 @@ func (s *Server) SetRouter(r *Router) {
 			Quantization: m.Quantization, Platform: m.Platform,
 		})
 	}
+	if s.cfg.Tracer != nil {
+		r.tracer = s.cfg.Tracer
+	}
 	s.router.Store(r)
 }
 
@@ -308,6 +363,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/readyz", s.withIdentity(s.handleReadyz))
 	mux.HandleFunc("/diagnostics", s.withIdentity(s.handleDiagnostics))
+	mux.HandleFunc("/diagnostics/profile", s.withIdentity(s.handleProfile))
 	mux.HandleFunc("/v1/models", s.withIdentity(s.handleModels))
 	mux.HandleFunc("/v1/models/", s.withIdentity(s.handleModelByID))
 	mux.HandleFunc("/v1/chat/completions", s.withIdentity(s.handleChat))
@@ -335,6 +391,7 @@ func (s *Server) ListenAndServe(addr string) error {
 // ada) lalu menghentikan router terpasang (bila ada) dengan context yang
 // sama.
 func (s *Server) Shutdown(ctx context.Context) error {
+	s.draining.Store(true)
 	s.httpMu.Lock()
 	srv := s.httpSrv
 	s.httpMu.Unlock()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // Error sentinel routing.
@@ -173,6 +174,10 @@ type RouterConfig struct {
 	AffinityMaxEntries int
 	// Now adalah sumber waktu router (default time.Now).
 	Now func() time.Time
+	// Tracer, bila diisi, merekam span gateway.route per Execute.
+	// Nil berarti tanpa span route (konteks trace yang masuk tetap
+	// diteruskan ke executor).
+	Tracer *observability.Tracer
 }
 
 func (c RouterConfig) withDefaults() RouterConfig {
@@ -283,6 +288,12 @@ type RouteRequest struct {
 	// menjalankannya selama worker itu eligible. Tanpa jaminan migrasi
 	// state bila worker pergi (lihat affinityRecord).
 	SessionID string
+	// TenantID menamespacekan afinita sesi, kunci idempotency, dan
+	// kunci antrean fair per tenant (T22.4). Handler HTTP mengisinya
+	// dari identitas klien terautentikasi; pemanggil library langsung
+	// wajib mengisi dari principal terpercayanya sendiri. Nilai
+	// kosong mempertahankan perilaku lokal tanpa tenant.
+	TenantID string
 	// AllowStreamRestart secara eksplisit mengizinkan stream yang gagal
 	// setelah delta pertama dimulai ulang dari awal pada kandidat lain.
 	// Tanpa ini, kegagalan stream setelah delta tidak pernah di-retry.
@@ -357,10 +368,15 @@ func (req RouteRequest) memoryEstimate() int64 {
 }
 
 func (req RouteRequest) queueKey() string {
-	if strings.TrimSpace(req.QueueKey) == "" {
-		return "default"
+	if strings.TrimSpace(req.QueueKey) != "" {
+		return req.QueueKey
 	}
-	return req.QueueKey
+	if tenant := strings.TrimSpace(req.TenantID); tenant != "" {
+		// Antrean fair dipartisi per tenant agar satu tenant yang
+		// berisik tidak menempati seluruh antrean default.
+		return "tenant:" + tenant
+	}
+	return "default"
 }
 
 // RouteResult adalah hasil eksekusi ter-routing.
@@ -386,7 +402,8 @@ type idemEntry struct {
 // Execute aman dipanggil bersamaan. Stop wajib dipanggil aplikasi saat
 // shutdown (executor lokal/router lain membutuhkan Stop eksplisit).
 type Router struct {
-	cfg RouterConfig
+	cfg    RouterConfig
+	tracer *observability.Tracer
 
 	mu      sync.Mutex
 	notify  chan struct{}
@@ -490,6 +507,7 @@ func NewRouter(cfg RouterConfig) (*Router, error) {
 	}
 	r := &Router{
 		cfg:      cfg,
+		tracer:   cfg.Tracer,
 		notify:   make(chan struct{}),
 		stopCh:   make(chan struct{}),
 		locals:   map[string]*workerState{},
@@ -557,12 +575,35 @@ func (r *Router) Stats() RouterStats {
 	}
 }
 
+// gatewaySpanCategory memetakan sentinel khas gateway ke taksonomi
+// observability tertutup. None berarti turunkan dari Classify inti
+// (misalnya ErrQueueFull yang sudah membungkus ErrResourceExhausted).
+func gatewaySpanCategory(err error) observability.ErrorCategory {
+	switch {
+	case err == nil:
+		return observability.ErrorCategoryNone
+	case errors.Is(err, ErrWorkerUnavailable), errors.Is(err, ErrNoEligibleWorker), errors.Is(err, ErrRouterStopped):
+		return observability.ErrorCategoryUnavailable
+	case errors.Is(err, ErrDuplicateRequest):
+		return observability.ErrorCategoryConflict
+	case errors.Is(err, ErrWorkerUnauthorized), errors.Is(err, ErrClientUnauthorized), errors.Is(err, ErrCapabilityRejected):
+		return observability.ErrorCategoryUnauthorized
+	default:
+		return observability.ErrorCategoryNone
+	}
+}
+
 // Execute menjalankan satu request melalui admission, antrean fair,
 // routing, dan eksekusi dengan retry sesuai kebijakan. ctx pemanggil
 // membatalkan job baik saat menunggu di antrean maupun berjalan.
-func (r *Router) Execute(ctx context.Context, req RouteRequest) (RouteResult, error) {
+func (r *Router) Execute(ctx context.Context, req RouteRequest) (result RouteResult, err error) {
 	if ctx == nil {
 		return RouteResult{}, errs.ErrInvalidArgument
+	}
+	if r.tracer != nil {
+		var span *observability.Span
+		ctx, span = r.tracer.Start(ctx, observability.StageGatewayRoute)
+		defer func() { span.EndWithCategory(err, gatewaySpanCategory(err)) }()
 	}
 	if err := ctx.Err(); err != nil {
 		return RouteResult{}, err
@@ -584,7 +625,7 @@ func idemPayload(req RouteRequest) string {
 }
 
 func (r *Router) executeIdempotent(ctx context.Context, req RouteRequest, stream bool) (RouteResult, error) {
-	key := req.ModelID + "|" + string(req.Task) + "|" + req.IdempotencyKey + "|" + idemPayload(req) + fmt.Sprint(req.MaxTokens)
+	key := req.TenantID + "|" + req.ModelID + "|" + string(req.Task) + "|" + req.IdempotencyKey + "|" + idemPayload(req) + fmt.Sprint(req.MaxTokens)
 
 	r.idemMu.Lock()
 	if entry, ok := r.idem[key]; ok {

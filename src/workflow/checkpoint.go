@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/identity"
 )
 
 // ErrCheckpointNotFound dikembalikan store bila checkpoint run/tenant tidak ada.
@@ -141,6 +143,9 @@ func (s *MemoryCheckpointStore) Save(ctx context.Context, cp *Checkpoint) error 
 	if err := cp.State.Validate(); err != nil {
 		return err
 	}
+	if err := enforceWorkflowTenant(ctx, cp.State.TenantID); err != nil {
+		return err
+	}
 	stored, err := cloneCheckpoint(cp)
 	if err != nil {
 		return err
@@ -171,6 +176,9 @@ func (s *MemoryCheckpointStore) Load(ctx context.Context, tenantID, runID string
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := enforceWorkflowTenant(ctx, tenantID); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	history := s.byKey[checkpointKey(tenantID, runID)]
 	var latest *Checkpoint
@@ -196,8 +204,48 @@ func (s *MemoryCheckpointStore) Delete(ctx context.Context, tenantID, runID stri
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := enforceWorkflowTenant(ctx, tenantID); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.byKey, checkpointKey(tenantID, runID))
 	return nil
+}
+
+// DeleteTenant menghapus semua histori checkpoint satu tenant
+// sebagai bagian offboarding tenant (T22.4) dan mengembalikan
+// jumlah kunci tenant+run yang dihapus. Operasi destruktif ini
+// menuntut principal tenant itu sendiri atau pemegang role admin.
+func (s *MemoryCheckpointStore) DeleteTenant(ctx context.Context, tenant identity.TenantID) (int, error) {
+	if s == nil {
+		return 0, errs.ErrInvalidArgument
+	}
+	if ctx == nil {
+		return 0, errs.ErrInvalidArgument
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if err := tenant.Validate(); err != nil {
+		return 0, err
+	}
+	principal, err := identity.RequirePrincipal(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if principal.TenantID != tenant && !principal.HasRole(identity.RoleAdmin) {
+		return 0, fmt.Errorf("%w: tenant deletion requires the tenant principal or an admin", errs.ErrUnauthorized)
+	}
+	prefix := string(tenant) + "\x00"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for key := range s.byKey {
+		if strings.HasPrefix(key, prefix) {
+			delete(s.byKey, key)
+			removed++
+		}
+	}
+	return removed, nil
 }

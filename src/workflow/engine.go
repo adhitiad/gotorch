@@ -65,6 +65,18 @@ func (e *Engine) execute(ctx context.Context, def *Definition, input any, opts R
 	}
 
 	tenantID := opts.TenantID
+	principalTenant, principalPresent, terr := workflowTenantScope(ctx)
+	if terr != nil {
+		return nil, nil, terr
+	}
+	if principalPresent {
+		if tenantID != "" && tenantID != string(principalTenant) {
+			return nil, nil, fmt.Errorf("%w: run tenant does not match authenticated principal", errs.ErrTenantMismatch)
+		}
+		if !principalTenant.IsZero() {
+			tenantID = string(principalTenant)
+		}
+	}
 	if resume != nil {
 		if err := resume.Validate(); err != nil {
 			return nil, nil, err
@@ -77,7 +89,10 @@ func (e *Engine) execute(ctx context.Context, def *Definition, input any, opts R
 				errs.ErrInvalidState, resume.RunID, resume.DefinitionName, resume.DefinitionVersion, def.Name, def.Version)
 		}
 		if tenantID != "" && resume.TenantID != "" && tenantID != resume.TenantID {
-			return nil, nil, fmt.Errorf("%w: tenant mismatch for run %q", errs.ErrInvalidState, resume.RunID)
+			return nil, nil, fmt.Errorf("%w: %w: tenant mismatch for run %q", errs.ErrTenantMismatch, errs.ErrInvalidState, resume.RunID)
+		}
+		if principalPresent && resume.TenantID != string(principalTenant) {
+			return nil, nil, fmt.Errorf("%w: %w: tenant mismatch for run %q", errs.ErrTenantMismatch, errs.ErrInvalidState, resume.RunID)
 		}
 		if tenantID == "" {
 			tenantID = resume.TenantID

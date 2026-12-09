@@ -39,10 +39,18 @@ func (k PrefixCacheKey) normalized() PrefixCacheKey {
 
 // Proven melaporkan apakah identitas semantik cukup terbukti untuk reuse.
 // Model revision, tokenizer, dan konfigurasi posisi/attention wajib karena
-// memengaruhi makna token dan layout KV state.
+// memengaruhi makna token dan layout KV state. Tenant juga wajib (T22.4):
+// kunci tanpa tenant adalah bucket bersama lintas tenant dan tidak
+// pernah boleh dipakai untuk reuse.
 func (k PrefixCacheKey) Proven() bool {
 	k = k.normalized()
-	return k.ModelRevision != "" && k.Tokenizer != "" && k.PositionConfig != "" && k.AttentionConfig != ""
+	return k.ModelRevision != "" && k.Tokenizer != "" && k.PositionConfig != "" && k.AttentionConfig != "" && k.Tenant != ""
+}
+
+// IsZero melaporkan kunci belum ditetapkan sama sekali (mode lokal
+// legacy tanpa semantic key).
+func (k PrefixCacheKey) IsZero() bool {
+	return k.normalized() == PrefixCacheKey{}
 }
 
 func (k PrefixCacheKey) String() string {
@@ -69,7 +77,7 @@ func (k PrefixCacheKey) hash() string {
 
 func validatePrefixCacheKey(k PrefixCacheKey) error {
 	if !k.Proven() {
-		return fmt.Errorf("%w: prefix cache key is not proven (model revision, tokenizer, position, attention required)", errs.ErrInvalidArgument)
+		return fmt.Errorf("%w: prefix cache key is not proven (model revision, tokenizer, position, attention, tenant required)", errs.ErrInvalidArgument)
 	}
 	return nil
 }

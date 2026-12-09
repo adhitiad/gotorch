@@ -23,6 +23,7 @@ import (
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/generation"
+	"github.com/adhitiad/gotorch/src/observability"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -38,6 +39,7 @@ type GGUFGenerator struct {
 	maxNewTokens int
 	stopTokenIDs []int64
 	stopStrings  []string
+	tracer       *observability.Tracer
 
 	// Keadaan history untuk panggilan ForwardFn publik langsung yang
 	// di-drive secara manual per cache. Jalur Generate/GenerateStream
@@ -67,6 +69,7 @@ func NewGGUFGenerator(model LoadedModel, tokenizer data.Tokenizer, opts GGUFGene
 		maxNewTokens: opts.MaxNewTokens,
 		stopTokenIDs: append([]int64(nil), opts.StopTokenIDs...),
 		stopStrings:  append([]string(nil), opts.StopStrings...),
+		tracer:       opts.Tracer,
 	}, nil
 }
 
@@ -86,6 +89,9 @@ type GGUFGeneratorOptions struct {
 	StopStrings []string
 	// RequireTokenizer bila true menolak konstruksi bila tokenizer nil.
 	RequireTokenizer bool
+	// Tracer, bila diisi, merekam span tokenize pada Encode prompt dan
+	// diteruskan ke generation.Generator untuk span prefill/decode.
+	Tracer *observability.Tracer
 }
 
 // ForwardFn adalah fungsi forward yang kompatibel dengan generation.Generator
@@ -233,7 +239,16 @@ func (g *GGUFGenerator) Generate(ctx context.Context, prompt string) (*TextResul
 	if g.tokenizer == nil {
 		return nil, fmt.Errorf("%w: tokenizer is required for text prompt generation", errs.ErrInvalidArgument)
 	}
-	enc, err := g.tokenizer.Encode(ctx, prompt)
+	var enc *data.Encoding
+	var err error
+	if g.tracer != nil {
+		var span *observability.Span
+		ctx, span = g.tracer.Start(ctx, observability.StageTokenize)
+		enc, err = g.tokenizer.Encode(ctx, prompt)
+		span.End(err)
+	} else {
+		enc, err = g.tokenizer.Encode(ctx, prompt)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("encode prompt: %w", err)
 	}
@@ -282,6 +297,7 @@ func (g *GGUFGenerator) GenerateIDs(ctx context.Context, promptIDs []int64) (*Te
 	}
 
 	gen := generation.NewGenerator(g.newForwardFn(), g.sampling)
+	gen.Tracer = g.tracer
 	gen.MaxNewTokens = maxNew
 	gen.CachePolicy = g.cachePolicy
 	if g.tokenizer != nil {
@@ -332,7 +348,16 @@ func (g *GGUFGenerator) GenerateStream(ctx context.Context, prompt string, emit 
 	if g.tokenizer == nil {
 		return nil, fmt.Errorf("%w: tokenizer is required for text prompt generation", errs.ErrInvalidArgument)
 	}
-	enc, err := g.tokenizer.Encode(ctx, prompt)
+	var enc *data.Encoding
+	var err error
+	if g.tracer != nil {
+		var span *observability.Span
+		ctx, span = g.tracer.Start(ctx, observability.StageTokenize)
+		enc, err = g.tokenizer.Encode(ctx, prompt)
+		span.End(err)
+	} else {
+		enc, err = g.tokenizer.Encode(ctx, prompt)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("encode prompt: %w", err)
 	}
@@ -380,6 +405,7 @@ func (g *GGUFGenerator) GenerateStreamIDs(ctx context.Context, promptIDs []int64
 	}
 
 	gen := generation.NewGenerator(g.newForwardFn(), g.sampling)
+	gen.Tracer = g.tracer
 	gen.MaxNewTokens = maxNew
 	gen.CachePolicy = g.cachePolicy
 	if g.tokenizer != nil {

@@ -2,18 +2,22 @@ package workflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/adhitiad/gotorch/src/authz"
+	"github.com/adhitiad/gotorch/src/credential"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // Invoke menegakkan policy lalu menjalankan handler tool dengan timeout,
 // batas konkurensi, retry sesuai klasifikasi idempotency, dan batas ukuran
 // hasil. Handler berjalan in-process; registry bukan sandbox.
-func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolCall) (any, error) {
+func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolCall) (result any, err error) {
 	if r == nil {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -22,6 +26,11 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if r.Tracer != nil {
+		var span *observability.Span
+		ctx, span = r.Tracer.Start(ctx, observability.StageToolExecution)
+		defer func() { span.EndWithCategory(err, toolSpanCategory(err)) }()
 	}
 	if err := policy.Validate(); err != nil {
 		return nil, err
@@ -58,8 +67,39 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 			return nil, fmt.Errorf("%w: tool %s requires secret scope %q", ErrToolPolicyDenied, toolKey(tool.Name, tool.Version), req)
 		}
 	}
-	if tool.TenantScoped && !nonEmptyTrimmed(policy.TenantID) {
+	effectiveTenant := policy.TenantID
+	if tenant, present, terr := workflowTenantScope(ctx); terr != nil {
+		return nil, terr
+	} else if present {
+		if effectiveTenant == "" {
+			effectiveTenant = string(tenant)
+		} else if effectiveTenant != string(tenant) {
+			return nil, fmt.Errorf("%w: tool policy tenant does not match authenticated principal", errs.ErrTenantMismatch)
+		}
+	}
+	// Tenant efektif boleh berasal dari policy atau dari principal
+	// terautentikasi; keduanya memenuhi syarat tool tenant-scoped.
+	if tool.TenantScoped && !nonEmptyTrimmed(effectiveTenant) {
 		return nil, fmt.Errorf("%w: tool %s requires tenant scope", ErrToolPolicyDenied, toolKey(tool.Name, tool.Version))
+	}
+	if auth, ok := credential.AuthenticatedFromContext(ctx); ok {
+		cred := auth.Credential
+		if effectiveTenant != "" && string(cred.TenantID) != effectiveTenant {
+			return nil, fmt.Errorf("%w: credential tenant does not match tool tenant", errs.ErrTenantMismatch)
+		}
+		if cred.Kind == credential.KindTool {
+			if cred.ToolName != tool.Name {
+				return nil, fmt.Errorf("%w: tool credential is scoped to another tool", ErrToolPolicyDenied)
+			}
+			for _, req := range tool.RequiredSecretScopes {
+				if !cred.HasSecretScope(req) {
+					return nil, fmt.Errorf("%w: tool credential lacks required secret scope", ErrToolPolicyDenied)
+				}
+			}
+		}
+		if cred.Kind == credential.KindService && len(cred.Actions) > 0 && !cred.AllowsAction(authz.ActionToolInvoke) {
+			return nil, fmt.Errorf("%w: service credential lacks tool invocation scope", ErrToolPolicyDenied)
+		}
 	}
 	if tool.ValidateInput != nil {
 		if err := tool.ValidateInput(call.Input); err != nil {
@@ -73,7 +113,7 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 		if !nonEmptyTrimmed(call.IdempotencyKey) {
 			return nil, fmt.Errorf("%w: tool %s requires an idempotency key", errs.ErrInvalidArgument, toolKey(tool.Name, tool.Version))
 		}
-		computedKey = strings.Join([]string{policy.TenantID, tool.Name, tool.Version, call.IdempotencyKey}, "|")
+		computedKey = strings.Join([]string{effectiveTenant, tool.Name, tool.Version, call.IdempotencyKey}, "|")
 		r.mu.Lock()
 		cached, ok := r.results[computedKey]
 		r.mu.Unlock()
@@ -83,7 +123,7 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 	}
 
 	r.mu.Lock()
-	if err := r.checkRateLocked(&tool, time.Now()); err != nil {
+	if err := r.checkRateLocked(&tool, effectiveTenant, time.Now()); err != nil {
 		r.mu.Unlock()
 		return nil, err
 	}
@@ -112,7 +152,7 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 		}
 		attemptCall := call
 		attemptCall.Version = tool.Version
-		attemptCall.TenantID = policy.TenantID
+		attemptCall.TenantID = effectiveTenant
 		attemptCall.Attempt = attempt
 		out, handlerErr := tool.Handler(attemptCtx, attemptCall)
 		if cancel != nil {
@@ -152,6 +192,23 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 		}
 	}
 	return nil, fmt.Errorf("tool %s failed after %d attempt(s): %w", toolKey(tool.Name, tool.Version), attempts, lastErr)
+}
+
+// toolSpanCategory memetakan sentinel khas workflow ke taksonomi
+// observability tertutup. None berarti turunkan dari Classify inti.
+func toolSpanCategory(err error) observability.ErrorCategory {
+	switch {
+	case err == nil:
+		return observability.ErrorCategoryNone
+	case errors.Is(err, ErrToolNotAllowed), errors.Is(err, ErrToolPolicyDenied):
+		return observability.ErrorCategoryUnauthorized
+	case errors.Is(err, ErrToolNotRegistered):
+		return observability.ErrorCategoryNotFound
+	case errors.Is(err, ErrToolRateLimited):
+		return observability.ErrorCategoryResourceExhausted
+	default:
+		return observability.ErrorCategoryNone
+	}
 }
 
 // ToolHandler menyesuaikan registry+policy menjadi NodeFunc untuk node
@@ -203,11 +260,13 @@ func (r *ToolRegistry) Tools() []Tool {
 	return out
 }
 
-func (r *ToolRegistry) checkRateLocked(tool *Tool, now time.Time) error {
+func (r *ToolRegistry) checkRateLocked(tool *Tool, tenantID string, now time.Time) error {
 	if tool.RateLimit == nil || tool.RateLimit.MaxCalls <= 0 {
 		return nil
 	}
-	key := toolKey(tool.Name, tool.Version)
+	// Bucket rate dipartisi per tenant efektif agar satu tenant
+	// yang berisik tidak menghabiskan jatah tenant lain (T22.4).
+	key := tenantID + "\x00" + toolKey(tool.Name, tool.Version)
 	cutoff := now.Add(-tool.RateLimit.Window)
 	log := r.callLog[key]
 	kept := log[:0]

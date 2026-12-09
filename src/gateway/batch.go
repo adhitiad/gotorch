@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -60,6 +61,10 @@ type EmbedBatcher struct {
 	mu      sync.Mutex
 	pending []*batchItem
 	timer   *time.Timer
+
+	batches int64
+	items   int64
+	maxSeen int64
 }
 
 // NewEmbedBatcher membuat batcher untuk satu backend.
@@ -146,9 +151,61 @@ func (b *EmbedBatcher) Embed(ctx context.Context, inputs []string) ([][]float64,
 	return out, nil
 }
 
+// BatcherStats adalah agregat ukuran batch yang pernah dijalankan
+// batcher ini: jumlah batch, total item di dalamnya, ukuran batch
+// terbesar, dan item yang sedang menunggu.
+type BatcherStats struct {
+	Batches  int64 `json:"batches"`
+	Items    int64 `json:"items"`
+	MaxBatch int64 `json:"max_batch"`
+	Pending  int64 `json:"pending"`
+}
+
+// Stats mengembalikan statistik batch saat ini.
+func (b *EmbedBatcher) Stats() BatcherStats {
+	if b == nil {
+		return BatcherStats{}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return BatcherStats{
+		Batches:  b.batches,
+		Items:    b.items,
+		MaxBatch: b.maxSeen,
+		Pending:  int64(len(b.pending)),
+	}
+}
+
+// BatcherStatView memasangkan statistik satu batcher dengan kunci
+// kandidat routernya (workerID@digest descriptor).
+type BatcherStatView struct {
+	CandidateKey string       `json:"candidate_key"`
+	Stats        BatcherStats `json:"stats"`
+}
+
+// BatcherStats mengembalikan statistik semua embed batcher router
+// terurut kunci kandidat.
+func (r *Router) BatcherStats() []BatcherStatView {
+	r.batchMu.Lock()
+	defer r.batchMu.Unlock()
+	views := make([]BatcherStatView, 0, len(r.batchers))
+	for key, batcher := range r.batchers {
+		views = append(views, BatcherStatView{CandidateKey: key, Stats: batcher.Stats()})
+	}
+	sort.Slice(views, func(i, j int) bool { return views[i].CandidateKey < views[j].CandidateKey })
+	return views
+}
+
 func (b *EmbedBatcher) takeLocked() []*batchItem {
 	items := b.pending
 	b.pending = nil
+	if len(items) > 0 {
+		b.batches++
+		b.items += int64(len(items))
+		if int64(len(items)) > b.maxSeen {
+			b.maxSeen = int64(len(items))
+		}
+	}
 	if b.timer != nil {
 		b.timer.Stop()
 		b.timer = nil

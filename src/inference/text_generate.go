@@ -8,6 +8,7 @@ import (
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/generation"
+	"github.com/adhitiad/gotorch/src/observability"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -82,6 +83,10 @@ type TextGenerator struct {
 	// yang memakai state KV cache; jangan aktifkan untuk jalur bundle
 	// full-recompute.
 	PrefixCache *generation.PrefixCache
+	// Tracer, bila diisi, merekam span tokenize pada Encode prompt dan
+	// diteruskan ke generation.Generator untuk span prefill/decode.
+	// Nil berarti tanpa span tracing.
+	Tracer *observability.Tracer
 
 	mu sync.Mutex
 }
@@ -96,30 +101,42 @@ func (g *TextGenerator) validate() error {
 	return g.CachePolicy.Validate()
 }
 
-func (g *TextGenerator) promptIDs(ctx context.Context, req TextRequest, limits TextLimits) ([]int64, error) {
+// promptIDs mengembalikan konteks hasil (termasuk konteks span tokenize
+// bila tracer terpasang) agar span prefill/decode berikutnya tertaut pada
+// trace yang sama dengan span tokenize.
+func (g *TextGenerator) promptIDs(ctx context.Context, req TextRequest, limits TextLimits) ([]int64, context.Context, error) {
 	var ids []int64
 	if len(req.PromptIDs) > 0 {
 		ids = append([]int64(nil), req.PromptIDs...)
 	} else {
 		if g.Tokenizer == nil {
-			return nil, fmt.Errorf("%w: tokenizer is required when PromptIDs is empty", errs.ErrInvalidArgument)
+			return nil, ctx, fmt.Errorf("%w: tokenizer is required when PromptIDs is empty", errs.ErrInvalidArgument)
 		}
-		enc, err := g.Tokenizer.Encode(ctx, req.Prompt)
+		var enc *data.Encoding
+		var err error
+		if g.Tracer != nil {
+			var span *observability.Span
+			ctx, span = g.Tracer.Start(ctx, observability.StageTokenize)
+			enc, err = g.Tokenizer.Encode(ctx, req.Prompt)
+			span.End(err)
+		} else {
+			enc, err = g.Tokenizer.Encode(ctx, req.Prompt)
+		}
 		if err != nil {
-			return nil, fmt.Errorf("encode prompt: %w", err)
+			return nil, ctx, fmt.Errorf("encode prompt: %w", err)
 		}
 		ids = append([]int64(nil), enc.IDs()...)
 	}
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("%w: prompt must not be empty", errs.ErrInvalidArgument)
+		return nil, ctx, fmt.Errorf("%w: prompt must not be empty", errs.ErrInvalidArgument)
 	}
 	if len(ids) > limits.MaxPromptTokens {
-		return nil, fmt.Errorf("%w: prompt tokens %d exceed MaxPromptTokens %d", errs.ErrResourceExhausted, len(ids), limits.MaxPromptTokens)
+		return nil, ctx, fmt.Errorf("%w: prompt tokens %d exceed MaxPromptTokens %d", errs.ErrResourceExhausted, len(ids), limits.MaxPromptTokens)
 	}
 	if len(ids) > limits.MaxTotalTokens {
-		return nil, fmt.Errorf("%w: prompt tokens %d exceed MaxTotalTokens %d", errs.ErrResourceExhausted, len(ids), limits.MaxTotalTokens)
+		return nil, ctx, fmt.Errorf("%w: prompt tokens %d exceed MaxTotalTokens %d", errs.ErrResourceExhausted, len(ids), limits.MaxTotalTokens)
 	}
-	return ids, nil
+	return ids, ctx, nil
 }
 
 func (g *TextGenerator) maxNewTokens(req TextRequest, limits TextLimits, promptLen int) (int, error) {
@@ -177,7 +194,7 @@ func (g *TextGenerator) generateStreamLocked(ctx context.Context, req TextReques
 		return nil, err
 	}
 	limits := g.Limits.withDefaults()
-	promptIDs, err := g.promptIDs(ctx, req, limits)
+	promptIDs, ctx, err := g.promptIDs(ctx, req, limits)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +203,7 @@ func (g *TextGenerator) generateStreamLocked(ctx context.Context, req TextReques
 		return nil, err
 	}
 	gen := generation.NewGenerator(g.ForwardFn, g.Sampling)
+	gen.Tracer = g.Tracer
 	gen.MaxNewTokens = maxNew
 	gen.CachePolicy = g.CachePolicy
 	gen.PrefixCache = g.PrefixCache

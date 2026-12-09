@@ -4,15 +4,24 @@ package errs
 import "errors"
 
 var (
-	ErrInvalidArgument                 = errors.New("gotorch: invalid argument")
-	ErrInvalidShape                    = errors.New("gotorch: invalid shape")
-	ErrShapeOverflow                   = errors.New("gotorch: shape or storage size overflow")
-	ErrUnsupportedDType                = errors.New("gotorch: unsupported dtype")
-	ErrInvalidLayout                   = errors.New("gotorch: invalid layout")
-	ErrOutOfBounds                     = errors.New("gotorch: storage range out of bounds")
-	ErrStorageReleased                 = errors.New("gotorch: storage handle released")
-	ErrInvalidState                    = errors.New("gotorch: invalid lifecycle state")
-	ErrInvalidDistributedID            = errors.New("gotorch: invalid distributed identity")
+	ErrInvalidArgument      = errors.New("gotorch: invalid argument")
+	ErrInvalidShape         = errors.New("gotorch: invalid shape")
+	ErrShapeOverflow        = errors.New("gotorch: shape or storage size overflow")
+	ErrUnsupportedDType     = errors.New("gotorch: unsupported dtype")
+	ErrInvalidLayout        = errors.New("gotorch: invalid layout")
+	ErrOutOfBounds          = errors.New("gotorch: storage range out of bounds")
+	ErrStorageReleased      = errors.New("gotorch: storage handle released")
+	ErrInvalidState         = errors.New("gotorch: invalid lifecycle state")
+	ErrInvalidDistributedID = errors.New("gotorch: invalid distributed identity")
+	// ErrUnauthenticated dikembalikan bila operasi terproteksi dipanggil
+	// tanpa principal terautentikasi yang valid (termasuk yang kedaluwarsa).
+	ErrUnauthenticated = errors.New("gotorch: unauthenticated")
+	// ErrUnauthorized dikembalikan bila principal terautentikasi tidak
+	// diizinkan oleh policy untuk operasi pada resource tertentu.
+	ErrUnauthorized = errors.New("gotorch: unauthorized")
+	// ErrTenantMismatch dikembalikan bila tenant principal tidak sama
+	// dengan tenant resource owner pada operasi yang terikat tenant.
+	ErrTenantMismatch                  = errors.New("gotorch: tenant mismatch")
 	ErrUnsupportedOperation            = errors.New("gotorch: unsupported operation")
 	ErrUnsupportedBackend              = errors.New("gotorch: unsupported backend")
 	ErrOverlappingWrite                = errors.New("gotorch: bulk write to overlapping tensor view")

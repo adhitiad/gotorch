@@ -1,6 +1,6 @@
 ﻿# GoTorch usage guide - Chinese
 
-This guide covers 45 documented packages in `src/`, the root facade and 9 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 52 documented packages in `src/`, the root facade and 9 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -13,11 +13,14 @@ This guide covers 45 documented packages in `src/`, the root facade and 9 execut
 | Topic | Status | Import |
 | --- | --- | --- |
 | [`accelerator`](accelerator.md) | Experimental | `github.com/adhitiad/gotorch/src/accelerator` |
+| [`audit`](audit.md) | Experimental | `github.com/adhitiad/gotorch/src/audit` |
 | [`autograd`](autograd.md) | Implemented | github.com/adhitiad/gotorch/src/autograd |
 | [udio](audio.md) | Implemented | `github.com/adhitiad/gotorch/src/audio` |
+| [`authz`](authz.md) | Experimental | `github.com/adhitiad/gotorch/src/authz` |
 | [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
 | [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
 | [`compute`](compute.md) | Implemented | `github.com/adhitiad/gotorch/src/compute` |
+| [`credential`](credential.md) | Experimental | `github.com/adhitiad/gotorch/src/credential` |
 | [`data`](data.md) | Implemented | `github.com/adhitiad/gotorch/src/data` |
 | [`device`](device.md) | Implemented | `github.com/adhitiad/gotorch/src/device` |
 | [`distributed`](distributed.md) | Implemented | `github.com/adhitiad/gotorch/src/distributed` |
@@ -28,18 +31,22 @@ This guide covers 45 documented packages in `src/`, the root facade and 9 execut
 | [`gateway`](gateway.md) | Implemented | `github.com/adhitiad/gotorch/src/gateway` |
 | [gpu](gpu.md) | Experimental | `github.com/adhitiad/gotorch/src/gpu` |
 | [`hub`](hub.md) | Experimental | `github.com/adhitiad/gotorch/src/hub` |
+| [`identity`](identity.md) | Experimental | `github.com/adhitiad/gotorch/src/identity` |
 | [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
 | [`inspect`](inspect.md) | Implemented | `github.com/adhitiad/gotorch/src/inspect` |
 | [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |
 | [`linalg`](linalg.md) | Implemented | `github.com/adhitiad/gotorch/src/linalg` |
 | [`machine`](machine.md) | Implemented | `github.com/adhitiad/gotorch/src/machine` |
 | [`memory`](memory.md) | Implemented | github.com/adhitiad/gotorch/src/memory |
+| [`metering`](metering.md) | Experimental | `github.com/adhitiad/gotorch/src/metering` |
 | [multimodal](multimodal.md) | Implemented | `github.com/adhitiad/gotorch/src/multimodal` |
 | [`nn`](nn.md) | Implemented | `github.com/adhitiad/gotorch/src/nn` |
+| [`observability`](observability.md) | Implemented | `github.com/adhitiad/gotorch/src/observability` |
 | [`optim`](optim.md) | Implemented | `github.com/adhitiad/gotorch/src/optim` |
 | [`peft`](peft.md) | Implemented | `github.com/adhitiad/gotorch/src/peft` |
 | [`platform`](platform.md) | Implemented | `github.com/adhitiad/gotorch/src/platform` |
 | [`profiler`](profiler.md) | Implemented | `github.com/adhitiad/gotorch/src/profiler` |
+| [`quota`](quota.md) | Experimental | `github.com/adhitiad/gotorch/src/quota` |
 | [`quantization`](quantization.md) | Implemented | `github.com/adhitiad/gotorch/src/quantization` |
 | [`ragged`](ragged.md) | Partial | `github.com/adhitiad/gotorch/src/ragged` |
 | [`registry`](registry.md) | Implemented | `github.com/adhitiad/gotorch/src/registry` |

@@ -223,7 +223,7 @@ func (r *Router) pickLocked(j *job) *candidate {
 	}
 
 	// Afinita: worker sesi terakhir yang masih ada di kandidat ber-slot.
-	if want := r.affinityWorkerLocked(req.SessionID, req.ModelID); want != "" {
+	if want := r.affinityWorkerLocked(req.TenantID, req.SessionID, req.ModelID); want != "" {
 		if localCand != nil && want == localCand.workerID {
 			r.picksAffinity++
 			r.reserveLocked(localCand, req)
@@ -424,7 +424,7 @@ func (r *Router) finishJob(j *job, cand *candidate, result RouteResult, err erro
 		r.mu.Lock()
 		r.recordAttemptLocked(j, cand, dur, ttft, int64(result.Usage.CompletionTokens), true)
 		r.releaseLocked(cand, j.req)
-		r.recordAffinityLocked(j.req.SessionID, j.req.ModelID, cand.workerID)
+		r.recordAffinityLocked(j.req.TenantID, j.req.SessionID, j.req.ModelID, cand.workerID)
 		r.mu.Unlock()
 		result.WorkerID = cand.workerID
 		result.Local = cand.local
@@ -451,7 +451,7 @@ func (r *Router) executeOn(ctx context.Context, cand *candidate, j *job) (RouteR
 		}
 		return RouteResult{Text: text, Usage: usage.normalized()}, nil
 	case TaskEmbeddings:
-		vectors, err := r.embedOnCandidate(ctx, cand, req.Inputs)
+		vectors, err := r.embedOnCandidate(ctx, cand, req.TenantID, req.Inputs)
 		if err != nil {
 			return RouteResult{}, err
 		}
@@ -514,9 +514,9 @@ func (r *Router) executeStream(ctx context.Context, cand *candidate, j *job) (Ro
 	return RouteResult{Usage: usage.normalized()}, nil
 }
 
-func (r *Router) embedOnCandidate(ctx context.Context, cand *candidate, inputs []string) ([][]float64, error) {
+func (r *Router) embedOnCandidate(ctx context.Context, cand *candidate, tenantID string, inputs []string) ([][]float64, error) {
 	if r.cfg.EmbedBatching != nil && len(inputs) == 1 {
-		batcher, err := r.batcherFor(cand)
+		batcher, err := r.batcherFor(cand, tenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -538,8 +538,10 @@ func (a executorEmbedAdapter) Embed(ctx context.Context, inputs []string) ([][]f
 	return a.exec.Embed(ctx, a.desc, inputs)
 }
 
-func (r *Router) batcherFor(cand *candidate) (*EmbedBatcher, error) {
-	key := cand.workerID + "@" + cand.desc.Digest()
+func (r *Router) batcherFor(cand *candidate, tenantID string) (*EmbedBatcher, error) {
+	// Batcher dipartisi per tenant (T22.4) agar request satu tenant
+	// tidak pernah tergabung ke batch eksekusi tenant lain.
+	key := tenantID + "|" + cand.workerID + "@" + cand.desc.Digest()
 	r.batchMu.Lock()
 	defer r.batchMu.Unlock()
 	if b, ok := r.batchers[key]; ok {

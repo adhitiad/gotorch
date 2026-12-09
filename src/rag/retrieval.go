@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // RetrievalBudget membatasi satu operasi retrieval secara eksplisit.
@@ -53,6 +54,12 @@ type Retriever struct {
 	Store    VectorStore
 	Budget   RetrievalBudget
 	Reranker Reranker
+	// Tracer, bila diisi, merekam span retrieval untuk pekerjaan
+	// embed+search+rerank. Untuk pemakaian lewat RAGChain, pasang tracer
+	// pada chain (yang meneruskan konteks span ke pemanggilan model)
+	// atau pada retriever ini — memasang keduanya menghasilkan span
+	// retrieval bersarang.
+	Tracer *observability.Tracer
 }
 
 func checkStoreCompatibility(store VectorStore, meta EmbeddingMetadata) error {
@@ -67,7 +74,7 @@ func checkStoreCompatibility(store VectorStore, meta EmbeddingMetadata) error {
 
 // Retrieve menjalankan satu retrieval teks. Inkompatibilitas embedding
 // (dimensi/metrik indeks) dan dimensi hasil embedder gagal sebelum search.
-func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOptions) ([]SearchHit, error) {
+func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOptions) (hits []SearchHit, err error) {
 	if ctx == nil {
 		return nil, errs.ErrInvalidArgument
 	}
@@ -97,12 +104,21 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOpt
 	if err := checkStoreCompatibility(r.Store, meta); err != nil {
 		return nil, err
 	}
+	filters, tenant, tenantScoped, err := retrieveTenantScope(ctx, opts.Filters)
+	if err != nil {
+		return nil, err
+	}
 
 	runCtx := ctx
 	if r.Budget.MaxElapsed > 0 {
 		var cancel context.CancelFunc
 		runCtx, cancel = context.WithTimeout(ctx, r.Budget.MaxElapsed)
 		defer cancel()
+	}
+	if r.Tracer != nil {
+		var span *observability.Span
+		runCtx, span = r.Tracer.Start(runCtx, observability.StageRetrieval)
+		defer func() { span.End(err) }()
 	}
 	vectors, err := r.Embedder.Embed(runCtx, []string{query})
 	if err != nil {
@@ -114,9 +130,9 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOpt
 	if err := validateVector(vectors[0], meta.Dimension, meta.Metric); err != nil {
 		return nil, err
 	}
-	hits, err := r.Store.Search(runCtx, vectors[0], SearchOptions{
+	hits, err = r.Store.Search(runCtx, vectors[0], SearchOptions{
 		TopK:       topK,
-		Filters:    opts.Filters,
+		Filters:    filters,
 		MaxScanned: r.Budget.MaxScanned,
 	})
 	if err != nil {
@@ -131,6 +147,9 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOpt
 		if len(hits) > topK {
 			hits = hits[:topK]
 		}
+	}
+	if tenantScoped {
+		hits = filterHitsByTenant(hits, tenant)
 	}
 	return hits, nil
 }

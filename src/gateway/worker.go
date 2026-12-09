@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // ErrWorkerUnavailable berarti executor worker tidak dapat dijangkau
@@ -38,6 +39,11 @@ type HTTPWorkerExecutor struct {
 	BaseURL string
 	Token   string
 	Client  *http.Client
+	// Tracer, bila diisi, merekam span worker.rpc per panggilan dan
+	// konteks trace span itu diteruskan sebagai header traceparent.
+	// Nil berarti tanpa span client, tetapi trace context yang sudah
+	// ada di konteks pemanggil tetap diteruskan apa adanya.
+	Tracer *observability.Tracer
 }
 
 // NewHTTPWorkerExecutor membuat executor dengan validasi BaseURL.
@@ -69,6 +75,17 @@ type workerEmbedRequest struct {
 	Inputs []string `json:"inputs"`
 }
 
+// injectPropagationHeaders meneruskan correlation ID, request ID, dan
+// traceparent dari konteks ke request worker. Nilai konteks hanya dapat
+// berasal dari WithCorrelation/WithTraceContext yang tervalidasi, jadi
+// kegagalan di sini tidak pernah diharapkan; bila terjadi, request tetap
+// dikirim tanpa header telemetry itu.
+func injectPropagationHeaders(req *http.Request) {
+	_ = observability.InjectPropagationHeaders(req.Header,
+		observability.CorrelationFromContext(req.Context()),
+		observability.TraceContextFromContext(req.Context()))
+}
+
 func (e *HTTPWorkerExecutor) doJSON(ctx context.Context, path string, payload any, dst any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -82,6 +99,7 @@ func (e *HTTPWorkerExecutor) doJSON(ctx context.Context, path string, payload an
 	if e.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+e.Token)
 	}
+	injectPropagationHeaders(req)
 	resp, err := e.client().Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrWorkerUnavailable, err)
@@ -105,12 +123,17 @@ func (e *HTTPWorkerExecutor) doJSON(ctx context.Context, path string, payload an
 }
 
 // Chat menjalankan satu generation non-stream di worker.
-func (e *HTTPWorkerExecutor) Chat(ctx context.Context, _ CapabilityDescriptor, prompt string, maxTokens int, sessionID string) (string, Usage, error) {
+func (e *HTTPWorkerExecutor) Chat(ctx context.Context, _ CapabilityDescriptor, prompt string, maxTokens int, sessionID string) (text string, usage Usage, err error) {
 	var out struct {
 		Text  string `json:"text"`
 		Usage Usage  `json:"usage"`
 	}
-	err := e.doJSON(ctx, "/worker/chat", workerChatRequest{Prompt: prompt, MaxTokens: maxTokens, SessionID: sessionID}, &out)
+	if e.Tracer != nil {
+		var span *observability.Span
+		ctx, span = e.Tracer.Start(ctx, observability.StageWorkerRPC)
+		defer func() { span.EndWithCategory(err, gatewaySpanCategory(err)) }()
+	}
+	err = e.doJSON(ctx, "/worker/chat", workerChatRequest{Prompt: prompt, MaxTokens: maxTokens, SessionID: sessionID}, &out)
 	if err != nil {
 		return "", Usage{}, err
 	}
@@ -119,7 +142,12 @@ func (e *HTTPWorkerExecutor) Chat(ctx context.Context, _ CapabilityDescriptor, p
 
 // ChatStream menjalankan satu generation streaming di worker. Delta
 // diteruskan apa adanya; event error worker menjadi error executor.
-func (e *HTTPWorkerExecutor) ChatStream(ctx context.Context, _ CapabilityDescriptor, prompt string, maxTokens int, sessionID string, emit func(delta string) error) (Usage, error) {
+func (e *HTTPWorkerExecutor) ChatStream(ctx context.Context, _ CapabilityDescriptor, prompt string, maxTokens int, sessionID string, emit func(delta string) error) (usage Usage, err error) {
+	if e.Tracer != nil {
+		var span *observability.Span
+		ctx, span = e.Tracer.Start(ctx, observability.StageWorkerRPC)
+		defer func() { span.EndWithCategory(err, gatewaySpanCategory(err)) }()
+	}
 	body, err := json.Marshal(workerChatRequest{Prompt: prompt, MaxTokens: maxTokens, SessionID: sessionID})
 	if err != nil {
 		return Usage{}, err
@@ -132,6 +160,7 @@ func (e *HTTPWorkerExecutor) ChatStream(ctx context.Context, _ CapabilityDescrip
 	if e.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+e.Token)
 	}
+	injectPropagationHeaders(req)
 	resp, err := e.client().Do(req)
 	if err != nil {
 		return Usage{}, fmt.Errorf("%w: %w", ErrWorkerUnavailable, err)
@@ -206,11 +235,16 @@ func (e *HTTPWorkerExecutor) parseStreamLine(line string, emit func(string) erro
 }
 
 // Embed menjalankan embedding di worker.
-func (e *HTTPWorkerExecutor) Embed(ctx context.Context, _ CapabilityDescriptor, inputs []string) ([][]float64, error) {
+func (e *HTTPWorkerExecutor) Embed(ctx context.Context, _ CapabilityDescriptor, inputs []string) (vectors [][]float64, err error) {
 	var out struct {
 		Vectors [][]float64 `json:"vectors"`
 	}
-	if err := e.doJSON(ctx, "/worker/embed", workerEmbedRequest{Inputs: inputs}, &out); err != nil {
+	if e.Tracer != nil {
+		var span *observability.Span
+		ctx, span = e.Tracer.Start(ctx, observability.StageWorkerRPC)
+		defer func() { span.EndWithCategory(err, gatewaySpanCategory(err)) }()
+	}
+	if err = e.doJSON(ctx, "/worker/embed", workerEmbedRequest{Inputs: inputs}, &out); err != nil {
 		return nil, err
 	}
 	return out.Vectors, nil
@@ -222,6 +256,10 @@ type WorkerHandlerConfig struct {
 	Embed        EmbedBackend
 	Token        string
 	MaxBodyBytes int64
+	// Tracer, bila diisi, merekam span server worker.rpc per request
+	// setelah autentikasi token lolos. Konteks trace dari header masuk
+	// tetap diteruskan ke backend meski tracer nil.
+	Tracer *observability.Tracer
 }
 
 func (c WorkerHandlerConfig) withDefaults() WorkerHandlerConfig {
@@ -245,9 +283,9 @@ func NewWorkerHandler(cfg WorkerHandlerConfig) (http.Handler, error) {
 	}
 	h := &workerHandler{cfg: cfg}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/worker/chat", h.requireToken(h.handleChat))
-	mux.HandleFunc("/worker/chat/stream", h.requireToken(h.handleChatStream))
-	mux.HandleFunc("/worker/embed", h.requireToken(h.handleEmbed))
+	mux.HandleFunc("/worker/chat", h.requireToken(h.withPropagation(h.handleChat)))
+	mux.HandleFunc("/worker/chat/stream", h.requireToken(h.withPropagation(h.handleChatStream)))
+	mux.HandleFunc("/worker/embed", h.requireToken(h.withPropagation(h.handleEmbed)))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"status":"ok"}`)
@@ -270,6 +308,92 @@ func (h *workerHandler) requireToken(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
+
+// withPropagation mengekstrak header propagasi dari upstream yang
+// terautentikasi (middleware ini berjalan di dalam requireToken) ke
+// konteks request, dan bila tracer terpasang merekam span server
+// worker.rpc dengan status HTTP sebagai hasil akhir. Header yang rusak
+// menjatuhkan telemetry saja; request tetap dilayani dengan konteks asli.
+func (h *workerHandler) withPropagation(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if corr, tc, err := observability.ExtractPropagationHeaders(r.Header); err == nil {
+			if corrCtx, err := observability.WithCorrelation(ctx, corr); err == nil {
+				ctx = corrCtx
+			}
+			if !tc.IsZero() {
+				if traceCtx, err := observability.WithTraceContext(ctx, tc); err == nil {
+					ctx = traceCtx
+				}
+			}
+		}
+		if h.cfg.Tracer == nil {
+			next(w, r.WithContext(ctx))
+			return
+		}
+		var span *observability.Span
+		ctx, span = h.cfg.Tracer.Start(ctx, observability.StageWorkerRPC)
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			spanErr, category := workerStatusSpan(rec.status)
+			span.EndWithCategory(spanErr, category)
+		}()
+		next(rec, r.WithContext(ctx))
+	}
+}
+
+// workerStatusSpan memetakan status HTTP worker ke error dan kategori
+// span. Error ini tidak pernah ditulis ke respons klien.
+func workerStatusSpan(status int) (error, observability.ErrorCategory) {
+	if status < 400 {
+		return nil, observability.ErrorCategoryNone
+	}
+	category := observability.ErrorCategoryInvalidArgument
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		category = observability.ErrorCategoryUnauthorized
+	case status == http.StatusNotFound:
+		category = observability.ErrorCategoryNotFound
+	case status == http.StatusTooManyRequests:
+		category = observability.ErrorCategoryResourceExhausted
+	case status >= 500:
+		category = observability.ErrorCategoryUnavailable
+	}
+	return fmt.Errorf("%w: worker handler status %d", ErrWorkerUnavailable, status), category
+}
+
+// statusRecorder menangkap status HTTP pertama untuk klasifikasi span.
+type statusRecorder struct {
+	http.ResponseWriter
+	status      int
+	wroteHeader bool
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	if !r.wroteHeader {
+		r.status = status
+		r.wroteHeader = true
+	}
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(payload []byte) (int, error) {
+	if !r.wroteHeader {
+		r.wroteHeader = true
+	}
+	return r.ResponseWriter.Write(payload)
+}
+
+// Flush mengimplementasikan http.Flusher agar handler stream tetap dapat
+// melakukan type assertion pada writer pembungkus ini.
+func (r *statusRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap mengembalikan writer asli untuk http.ResponseController.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func writeWorkerError(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/json")

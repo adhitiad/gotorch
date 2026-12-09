@@ -10,6 +10,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/extension"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // Error sentinel khusus tool workflow. Pemanggil dapat membedakan kegagalan
@@ -279,6 +280,10 @@ func compareVersions(a, b extension.Version) int {
 // ToolRegistry menyimpan tool terdaftar dan menegakkan policy, rate limit,
 // konkurensi, timeout, retry, dan batas hasil pada setiap Invoke.
 type ToolRegistry struct {
+	// Tracer, bila diisi sebelum registry dipakai, merekam satu span
+	// tool.execute per Invoke (termasuk penolakan policy/rate-limit).
+	// Jangan ubah field ini setelah registry diterbitkan ke konkurensi.
+	Tracer  *observability.Tracer
 	mu      sync.Mutex
 	tools   map[string][]*Tool // nama -> versi (terurut naik saat Register)
 	sems    map[string]chan struct{}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/quota"
 )
 
 // RequestClass mengelompokkan request untuk fairness/admission.
@@ -98,6 +99,13 @@ type AdmissionConfig struct {
 	Adaptive               bool
 	AdaptiveMinQueue       int
 	AdaptiveMinActive      int
+	// Quota, bila diisi, menegakkan budget per tenant dari
+	// src/quota pada setiap request yang diterima scheduler
+	// (T22.4). Principal terautentikasi wajib ada di konteks
+	// SubmitRequest; biaya request/token/KV/memory dibebankan
+	// atomik saat request diterima dan dilepas saat selesai.
+	// Nil berarti hanya admission global di bawah.
+	Quota *quota.Manager
 }
 
 func (c AdmissionConfig) Validate() error {

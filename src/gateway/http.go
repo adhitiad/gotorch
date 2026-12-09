@@ -13,6 +13,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/memory"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 type requestIDKey struct{}
@@ -27,6 +28,10 @@ func requestID(r *http.Request) string {
 
 // withRequestID menetapkan X-Request-Id: dari klien bila valid (≤128 byte
 // printable tanpa spasi/control), selain itu dibuat urut per server.
+// Konteks request juga membawa observability.Correlation (request ID
+// selalu, correlation ID dan traceparent bila header masuk valid);
+// header propagasi yang rusak hanya menjatuhkan telemetry, tidak pernah
+// menggagalkan request. Tenant/worker tidak pernah diambil dari header.
 func (s *Server) withRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-Id")
@@ -35,6 +40,31 @@ func (s *Server) withRequestID(next http.Handler) http.Handler {
 		}
 		w.Header().Set("X-Request-Id", id)
 		ctx := context.WithValue(r.Context(), requestIDKey{}, id)
+		if corrCtx, err := observability.WithCorrelation(ctx, observability.Correlation{RequestID: id}); err == nil {
+			ctx = corrCtx
+		}
+		if corr, tc, err := observability.ExtractPropagationHeaders(r.Header); err == nil {
+			corr.RequestID = id
+			if corrCtx, err := observability.WithCorrelation(ctx, corr); err == nil {
+				ctx = corrCtx
+			}
+			if !tc.IsZero() {
+				if traceCtx, err := observability.WithTraceContext(ctx, tc); err == nil {
+					ctx = traceCtx
+				}
+			}
+		}
+		// Dengan tracer terpasang dan tanpa traceparent masuk, buat akar
+		// trace ingress sekali di sini: span resolve/route/rpc pada
+		// request yang sama menjadi anak dari akar yang sama, bukan
+		// trace yatim yang terpisah per span.
+		if s.cfg.Tracer != nil && observability.TraceContextFromContext(ctx).IsZero() {
+			if root, err := observability.NewTraceContext(false); err == nil {
+				if traceCtx, err := observability.WithTraceContext(ctx, root); err == nil {
+					ctx = traceCtx
+				}
+			}
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -84,7 +114,7 @@ func (s *Server) withIdentity(next http.HandlerFunc) http.HandlerFunc {
 				writeError(w, r, http.StatusUnauthorized, "authentication_error", "unauthorized", "missing or invalid credentials")
 				return
 			}
-			next(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+			next(w, r.WithContext(withClientIdentity(r.Context(), id)))
 			return
 		}
 		if s.cfg.AuthToken != "" {
@@ -96,7 +126,7 @@ func (s *Server) withIdentity(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			id := ClientIdentity{KeyID: "legacy-token", Scopes: AllScopes()}
-			next(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+			next(w, r.WithContext(withClientIdentity(r.Context(), id)))
 			return
 		}
 		next(w, r)
@@ -290,7 +320,14 @@ func (s *Server) track() func(ok bool) {
 
 // resolveModel memilih model untuk request. id kosong hanya dapat
 // dipenuhi bila tepat satu model terdaftar yang memiliki kapabilitas itu.
-func (s *Server) resolveModel(id string, chat bool) (Model, *errorObject) {
+func (s *Server) resolveModel(ctx context.Context, id string, chat bool) (result Model, eo *errorObject) {
+	if s.cfg.Tracer != nil {
+		var span *observability.Span
+		_, span = s.cfg.Tracer.Start(ctx, observability.StageModelResolve)
+		defer func() {
+			span.EndWithCategory(resolveSpanError(eo), resolveSpanCategory(eo))
+		}()
+	}
 	want := func(m Model) bool {
 		if chat {
 			return m.Chat != nil
@@ -323,6 +360,35 @@ func (s *Server) resolveModel(id string, chat bool) (Model, *errorObject) {
 	return m, nil
 }
 
+// resolveSpanCategory memetakan kode kegagalan resolusi ke kategori
+// taksonomi observability tertutup.
+func resolveSpanCategory(eo *errorObject) observability.ErrorCategory {
+	if eo == nil {
+		return observability.ErrorCategoryNone
+	}
+	switch eo.Code {
+	case "model_not_found":
+		return observability.ErrorCategoryNotFound
+	case "model_not_capable":
+		return observability.ErrorCategoryUnsupported
+	default:
+		return observability.ErrorCategoryInvalidArgument
+	}
+}
+
+// resolveSpanError memetakan kegagalan resolusi model ke error pembawa
+// kategori span. Error ini hanya dipakai untuk klasifikasi span dan
+// tidak pernah ditulis ke respons klien.
+func resolveSpanError(eo *errorObject) error {
+	if eo == nil {
+		return nil
+	}
+	if eo.Code == "model_not_found" {
+		return fmt.Errorf("%w: model not found", errs.ErrNodeNotFound)
+	}
+	return fmt.Errorf("%w: model resolution failed", errs.ErrInvalidArgument)
+}
+
 func writeResolveError(w http.ResponseWriter, r *http.Request, eo *errorObject) {
 	status := http.StatusBadRequest
 	if eo.Code == "model_not_found" {
@@ -336,7 +402,15 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	// Liveness publik minimal: status ok selama proses menjawab,
+	// ditambah state ringkas (healthy/degraded/draining/not_ready)
+	// tanpa hitungan, alasan, atau detail internal.
+	pub := s.healthSnapshot().Public()
+	if pub.Status == "dead" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "dead", "state": "dead", "ready": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "state": pub.Status, "ready": pub.Ready})
 }
 
 func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
@@ -346,11 +420,21 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	if !s.requireScope(w, r, ScopeDiagnosticsRead, "diagnostics.read") {
 		return
 	}
-	if len(s.models) == 0 {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready", "models": 0})
+	snap := s.healthSnapshot()
+	body := map[string]any{
+		"status":   "not_ready",
+		"state":    string(snap.State),
+		"ready":    snap.Ready(),
+		"degraded": snap.Degraded,
+		"draining": snap.Draining,
+		"models":   len(s.models),
+	}
+	if snap.Ready() {
+		body["status"] = "ready"
+		writeJSON(w, http.StatusOK, body)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "models": len(s.models)})
+	writeJSON(w, http.StatusServiceUnavailable, body)
 }
 
 type limitsJSON struct {
@@ -371,8 +455,10 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	if !s.requireScope(w, r, ScopeDiagnosticsRead, "diagnostics.read") {
 		return
 	}
+	healthSnap := s.healthSnapshot()
 	payload := map[string]any{
 		"status": "ok",
+		"health": healthSnap,
 		"models": append([]string(nil), s.order...),
 		"limits": limitsJSON{
 			MaxBodyBytes:       s.cfg.MaxBodyBytes,
@@ -386,8 +472,24 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		},
 		"requests": s.Stats(),
 	}
+	if len(s.cfg.SLODefinitions) > 0 {
+		inputs := observability.SLOInputs{Health: &healthSnap}
+		if memProfile, err := observability.CollectMemoryProfile(observability.MemoryInputs{}); err == nil {
+			inputs.Memory = &memProfile
+		}
+		evals := observability.EvaluateSLOs(s.cfg.SLODefinitions, inputs)
+		payload["slos"] = evals
+		if s.sloEvaluator != nil {
+			if signals, err := s.sloEvaluator.Evaluate(s.cfg.AlertRules, s.cfg.SLODefinitions, evals); err == nil {
+				payload["alerts"] = signals
+			}
+		}
+	}
 	if router := s.router.Load(); router != nil {
 		payload["router"] = router.Metrics()
+		if batchViews := router.BatcherStats(); len(batchViews) > 0 {
+			payload["embed_batchers"] = batchViews
+		}
 		if dir := router.cfg.Directory; dir != nil {
 			views := dir.List()
 			truncated := len(views) > 1000

@@ -1,6 +1,6 @@
 ﻿# Panduan Operasional Scheduler Inference (TASK_20)
 
-Dokumen ini merangkum status nyata scheduler/admission T20 (P24) per 2026-12-08.
+Dokumen ini merangkum status nyata scheduler/admission T20 per 2026-12-08.
 
 ## Status
 - T20.0 baseline parsial: inventaris + baseline awal tercatat (`docs/internal/audit/TASK_20_BASELINE_T20.0.md`).

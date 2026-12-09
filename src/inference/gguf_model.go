@@ -28,6 +28,7 @@ import (
 	"github.com/adhitiad/gotorch/src/interop"
 	"github.com/adhitiad/gotorch/src/memory"
 	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/observability"
 	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
@@ -122,7 +123,15 @@ type GGUFModelLoader struct {
 // LoadGGUFModelReadOnly membuka file GGUF melalui storage read-only (mmap bila
 // diminta/tersedia, fallback ReaderAt file) lalu memuat model. Kepemilikan
 // storage/residency dilekatkan ke LoadedModel dan dilepas saat Close.
-func LoadGGUFModelReadOnly(ctx context.Context, artifact *ModelArtifact, path string, limits interop.GGUFLimits, opts LoadOptions, preferMmap bool) (LoadedModel, error) {
+// Dengan tracer terpasang, span model.load fungsi ini membungkus parse
+// berkas, dan GGUFModelLoader.Load mencatat sub-span model.load untuk
+// pembangunan/bind model di dalamnya.
+func LoadGGUFModelReadOnly(ctx context.Context, artifact *ModelArtifact, path string, limits interop.GGUFLimits, opts LoadOptions, preferMmap bool) (result LoadedModel, err error) {
+	if opts.Tracer != nil {
+		var span *observability.Span
+		ctx, span = opts.Tracer.Start(ctx, observability.StageModelLoad)
+		defer func() { span.End(err) }()
+	}
 	file, residency, err := interop.ParseGGUFFileReadOnly(ctx, path, limits, preferMmap)
 	if err != nil {
 		return nil, err
@@ -169,9 +178,14 @@ func NewGGUFModelLoader(artifact *ModelArtifact, file *interop.GGUFFile, opts Lo
 // transformer.DecoderOnlyModel, mengikat bobot GGUF ke parameter model, dan
 // menghasilkan LoadedModel yang dapat dieksekusi. Model yang dihasilkan
 // menutup sumber daya GGUF melalui Close.
-func (l *GGUFModelLoader) Load(ctx context.Context) (LoadedModel, error) {
+func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	if l.options.Tracer != nil {
+		var span *observability.Span
+		ctx, span = l.options.Tracer.Start(ctx, observability.StageModelLoad)
+		defer func() { span.End(err) }()
 	}
 	mat := l.options.Materialization
 	if mat == "" {

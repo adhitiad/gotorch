@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // PromptTemplate adalah template prompt dua bagian dengan substitusi
@@ -187,6 +188,12 @@ type RAGChain struct {
 	Filters              map[string]string
 	Memory               *ConversationMemory
 	OnEvent              func(ChainEvent)
+	// Tracer, bila diisi, membungkus retrieval dengan span dan
+	// meneruskan konteks span tersebut ke ChunkText dan Model, sehingga
+	// span anak pada pemanggilan model tertaut pada trace yang sama.
+	// Jangan pasang tracer retriever sekaligus bila tidak menginginkan
+	// span retrieval bersarang.
+	Tracer *observability.Tracer
 }
 
 func (c *RAGChain) emit(phase string, hits int, err error) {
@@ -210,7 +217,16 @@ func (c *RAGChain) Run(ctx context.Context, query string) (Answer, error) {
 		return Answer{}, fmt.Errorf("%w: rag chain query is required", errs.ErrInvalidArgument)
 	}
 
-	hits, err := c.Retriever.Retrieve(ctx, query, RetrieveOptions{TopK: c.TopK, Filters: c.Filters})
+	var hits []SearchHit
+	var err error
+	if c.Tracer != nil {
+		var span *observability.Span
+		ctx, span = c.Tracer.Start(ctx, observability.StageRetrieval)
+		hits, err = c.Retriever.Retrieve(ctx, query, RetrieveOptions{TopK: c.TopK, Filters: c.Filters})
+		span.End(err)
+	} else {
+		hits, err = c.Retriever.Retrieve(ctx, query, RetrieveOptions{TopK: c.TopK, Filters: c.Filters})
+	}
 	if err != nil {
 		c.emit(ChainEventError, 0, err)
 		return Answer{}, err

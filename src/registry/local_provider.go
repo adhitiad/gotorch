@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/identity"
 )
 
 // LocalProvider adalah provider registry/artifact lokal berbasis filesystem.
@@ -75,7 +76,8 @@ func (p *LocalProvider) CASDir() string { return p.casDir }
 // Store mengembalikan ArtifactStore yang dibatasi ke CAS lokal.
 func (p *LocalProvider) Store() ArtifactStore { return &localArtifactStore{p: p} }
 
-// Lookup mengembalikan entry berdasarkan nama.
+// Lookup mengembalikan entry berdasarkan nama dengan penegakan
+// tenant owner dari principal di konteks (T22.4).
 func (p *LocalProvider) Lookup(ctx context.Context, name string) (Entry, bool, error) {
 	if err := checkContext(ctx); err != nil {
 		return Entry{}, false, err
@@ -85,11 +87,11 @@ func (p *LocalProvider) Lookup(ctx context.Context, name string) (Entry, bool, e
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	e, ok := p.reg.Lookup(name)
-	return e, ok, nil
+	return p.reg.LookupContext(ctx, name)
 }
 
-// Resolve mengembalikan entry berdasarkan nama/alias/name@revision.
+// Resolve mengembalikan entry berdasarkan nama/alias/name@revision
+// dengan penegakan tenant owner yang sama seperti Lookup.
 func (p *LocalProvider) Resolve(ctx context.Context, ref string) (Entry, bool, error) {
 	if err := checkContext(ctx); err != nil {
 		return Entry{}, false, err
@@ -99,11 +101,12 @@ func (p *LocalProvider) Resolve(ctx context.Context, ref string) (Entry, bool, e
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	e, ok := p.reg.Resolve(ref)
-	return e, ok, nil
+	return p.reg.ResolveContext(ctx, ref)
 }
 
-// List mengembalikan semua entry.
+// List mengembalikan entry yang boleh dilihat principal di
+// konteks: semua entry pada mode lokal tanpa principal, atau
+// entry tanpa owner ditambah milik tenant principal.
 func (p *LocalProvider) List(ctx context.Context) ([]Entry, error) {
 	if err := checkContext(ctx); err != nil {
 		return nil, err
@@ -113,7 +116,7 @@ func (p *LocalProvider) List(ctx context.Context) ([]Entry, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.reg.Entries(), nil
+	return p.reg.EntriesContext(ctx)
 }
 
 // Publish memvalidasi dan mempublikasikan entry secara atomik.
@@ -126,6 +129,20 @@ func (p *LocalProvider) Publish(ctx context.Context, entry Entry) error {
 	}
 	if err := entry.Validate(); err != nil {
 		return err
+	}
+	principal, present, err := principalIfPresent(ctx)
+	if err != nil {
+		return err
+	}
+	if present {
+		if entry.Owner == nil {
+			if !principal.TenantID.IsZero() {
+				owner := identity.ResourceOwner{TenantID: principal.TenantID}
+				entry.Owner = &owner
+			}
+		} else if !entry.Owner.MatchesPrincipal(principal) {
+			return fmt.Errorf("%w: model entry belongs to another tenant", errs.ErrTenantMismatch)
+		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -150,6 +167,43 @@ func (p *LocalProvider) Publish(ctx context.Context, entry Entry) error {
 		return err
 	}
 	return nil
+}
+
+// RemoveTenant menghapus semua entry milik satu tenant sebagai
+// bagian offboarding tenant (T22.4). Operasi destruktif ini selalu
+// menuntut principal: principal tenant itu sendiri atau pemegang
+// role admin. Penghapusan dipersistensikan atomik; kegagalan tulis
+// memuat ulang registry dari disk.
+func (p *LocalProvider) RemoveTenant(ctx context.Context, tenant identity.TenantID) (int, error) {
+	if err := checkContext(ctx); err != nil {
+		return 0, err
+	}
+	if p == nil {
+		return 0, fmt.Errorf("%w: nil local provider", errs.ErrInvalidArgument)
+	}
+	if err := tenant.Validate(); err != nil {
+		return 0, err
+	}
+	principal, err := identity.RequirePrincipal(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if principal.TenantID != tenant && !principal.HasRole(identity.RoleAdmin) {
+		return 0, fmt.Errorf("%w: tenant removal requires the tenant principal or an admin", errs.ErrUnauthorized)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	removed := p.reg.RemoveByTenant(tenant)
+	if removed == 0 {
+		return 0, nil
+	}
+	if err := WriteFile(p.regPath, p.reg, p.limits); err != nil {
+		if disk, rerr := ReadFile(p.regPath, p.limits); rerr == nil {
+			p.reg = disk
+		}
+		return 0, err
+	}
+	return removed, nil
 }
 
 func checkContext(ctx context.Context) error {

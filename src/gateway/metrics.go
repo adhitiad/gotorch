@@ -8,11 +8,16 @@ import (
 // WorkerMetrics adalah agregat eksekusi satu workerState (satu worker
 // untuk satu model; lokal mempunyai satu state per model).
 type WorkerMetrics struct {
-	WorkerID        string  `json:"worker_id"`
-	ModelID         string  `json:"model_id"`
-	Local           bool    `json:"local"`
-	Active          int     `json:"active"`
-	PeakConcurrent  int     `json:"peak_concurrent"`
+	WorkerID       string `json:"worker_id"`
+	ModelID        string `json:"model_id"`
+	Local          bool   `json:"local"`
+	Active         int    `json:"active"`
+	PeakConcurrent int    `json:"peak_concurrent"`
+	MaxConcurrent  int    `json:"max_concurrent"`
+	// Utilization adalah Active/MaxConcurrent pada saat snapshot
+	// (0 bila MaxConcurrent tidak dinyatakan). Ini rasio sesaat,
+	// bukan rata-rata historis.
+	Utilization     float64 `json:"utilization"`
 	ReservedBytes   int64   `json:"reserved_bytes"`
 	MemoryBytes     int64   `json:"memory_bytes"`
 	Completed       int64   `json:"completed"`
@@ -62,11 +67,15 @@ func (r *Router) Metrics() RouterMetrics {
 			Local:          st.local,
 			Active:         st.active,
 			PeakConcurrent: st.peak,
+			MaxConcurrent:  st.desc.MaxConcurrent,
 			ReservedBytes:  st.reserved,
 			MemoryBytes:    st.desc.MemoryBytes,
 			Completed:      st.completed,
 			Failed:         st.failed,
 			Tokens:         st.tokens,
+		}
+		if st.desc.MaxConcurrent > 0 {
+			snapshot.Utilization = float64(st.active) / float64(st.desc.MaxConcurrent)
 		}
 		if totalAttempts > 0 && st.execNanos > 0 {
 			snapshot.AvgExecMillis = float64(st.execNanos) / float64(totalAttempts) / float64(time.Millisecond)
