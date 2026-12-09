@@ -1,6 +1,6 @@
 # TASK 17 — Distributed Inference Gateway & Serving Control Plane
 
-> **Status:** In progress — T17.0–T17.6 are implemented; T17.7 separate-physical-host qualification remains open. Loopback and WSL2 evidence do not qualify a two-host deployment.
+> **Status:** In progress — T17.0–T17.6 are implemented; T17.7 separate-physical-host execution and remote-worker authentication/transport-security qualification remain open. Loopback and WSL2 evidence do not qualify a two-host deployment.
 > **Target branch:** main
 > **Target implementation phase:** P21
 > **Dependencies:** TASK_9 serving lifecycle; TASK_10 CLI/registry; TASK_13 security/operations; TASK_14 model runtime; TASK_15 memory/residency; TASK_16 workflow/RAG; existing distributed identity, transport and worker contracts.
@@ -126,7 +126,7 @@ The local fast path must remain available without a network hop. The reusable in
 - [x] Provide reproducible verification scripts and a two-host runbook with an evidence checklist.
 - [x] Publish the verified topology boundary (what loopback/multi-process evidence proves vs. what remains unproven; P21-008 stays open until the separate-host run passes).
 
-**Acceptance:** P21-008 and the remaining Definition-of-Done item are checked only after a recorded passing separate-host run; until then TASK_17 remains Planned.
+**Acceptance:** P21-008 and the remaining Definition-of-Done item are checked only after a recorded passing separate-host run; until then TASK_17 remains In progress and remote-worker authentication/transport security on a separate host remains unqualified.
 
 **Evidence (2026-12-07, Windows AMD64, satu host):** harness opt-in `TestMultihostWorkerOptIn` diperkuat mencakup chat, stream, dan embeddings dengan timeout terbatas dan konfigurasi platform/token eksplisit via env, tetap skip-by-default dengan instruksi; transport mTLS antar-proses dibuktikan baru (`TestMultiprocessMTLSWorkerProcess`: proses worker anak menyajikan TLS wajib sertifikat klien, HTTPClient polos gagal handshake, gateway dengan `ClientTLSConfig` mTLS melayani chat+stream lintas proses) — bukti ini berlabel loopback/multi-process, bukan multi-host. Skrip reproduksibel `.github/scripts/gateway-multihost-verify.ps1` dan `.sh` menjalankan harness yang sama terhadap URL worker yang diberikan dan mendokumentasikan langkah node-loss manual + pencatatan bukti; runbook halaman usage `gateway` diperbarui menunjuk skrip itu. Environment eksekusi saat ini terbukti tidak memiliki host kedua (tidak ada docker, satu antarmuka jaringan fisik), sehingga item eksekusi host-terpisah **sengaja tetap belum dicentang** dan P21-008/DoD autentikasi tetap terbuka — tidak ada klaim multi-host yang dibuat dari bukti loopback mana pun di subtask ini.
 

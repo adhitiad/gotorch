@@ -84,7 +84,7 @@ Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/plan
 
 ### Rencana stabilisasi rilis
 
-See the canonical [TASK_25 release-stabilization checklist](docs/internal/planning/TASK_25.md). It records every release gate, evidence, and remaining limitation.
+Lihat [checklist stabilisasi rilis kanonis TASK_25](docs/internal/planning/TASK_25.md) untuk setiap gerbang rilis, bukti verifikasi, dan batas kemampuan yang masih terbuka.
 
 ---
 

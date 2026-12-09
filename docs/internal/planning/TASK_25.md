@@ -26,7 +26,7 @@ T25 is a release and repository-consistency workstream, not a new implementation
 | P18 | [TASK_14](TASK_14.md) | 9/9 | GGUF/ONNX are bounded subsets; complete GPTQ/AWQ/EXL2 checkpoint execution is not implemented. |
 | P19 | [TASK_15](TASK_15.md) | 8/8 | Mapped storage and budgets have explicit limits; temporary autograd allocations are not all budgeted. |
 | P20 | [TASK_16](TASK_16.md) | 8/8 | Workflow/RAG is bounded; no built-in general-purpose embedding model is implied. |
-| P21 | [TASK_17](TASK_17.md) | 7/8 | Separate-physical-host gateway qualification remains open. |
+| P21 | [TASK_17](TASK_17.md) | 7/8 | Separate-physical-host gateway and remote-worker authentication/transport-security qualification remain open. |
 | P22 | [TASK_18](TASK_18.md) | 5/8 | Separate-host integration, real quantized GGUF quality, and final owner sign-off remain open. |
 | P23 | [TASK_19](TASK_19.md) | 8/8 | Local filesystem provider is implemented; no hosted registry service is claimed. |
 | P24 | [TASK_20](TASK_20.md) | 7/8 | Comparable benchmark evidence across all supported platforms remains open. |

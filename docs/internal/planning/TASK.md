@@ -150,7 +150,7 @@ Each P-phase below has exactly one detailed workstream. Phase checkboxes and wor
 | P18 | [TASK_14 — Model Runtime](TASK_14.md) | 9/9 | Bounded GGUF and quantized ONNX subsets; complete GPTQ/AWQ/EXL2 checkpoint assembly and forward execution are not claimed. |
 | P19 | [TASK_15 — Memory & Residency](TASK_15.md) | 8/8 | Mapped storage and budgets are implemented with explicit lifecycle and accounting limits; some temporary autograd allocations remain outside budgets. |
 | P20 | [TASK_16 — Workflow & RAG](TASK_16.md) | 8/8 | Bounded workflow/RAG; embedding implementation is application-configured, and in-process tools are not OS sandboxes. |
-| P21 | [TASK_17 — Inference Gateway](TASK_17.md) | 7/8 | Local and process/loopback evidence; separate-physical-host gateway qualification remains open. |
+| P21 | [TASK_17 — Inference Gateway](TASK_17.md) | 7/8 | Local and process/loopback evidence; separate-host gateway and remote-worker authentication/transport-security qualification remain open. |
 | P22 | [TASK_18 — Runtime Qualification](TASK_18.md) | 5/8 | Separate-host behavior, real quantized GGUF quality evidence, and final owner sign-off remain open. |
 | P23 | [TASK_19 — Model Registry](TASK_19.md) | 8/8 | Local filesystem reference provider; not a hosted registry service. |
 | P24 | [TASK_20 — Inference Scheduling](TASK_20.md) | 7/8 | Implementation and local benchmarks exist; comparable benchmark evidence across the supported platform matrix remains open. |
