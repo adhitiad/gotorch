@@ -6,6 +6,21 @@ All notable changes will be documented here.
 
 Work on `main` that is not yet part of an immutable release tag. On the next release-prep commit, the relevant content moves into a dated `[X.Y.Z]` section below (see `.github/scripts/generate-changelog.ps1` and `docs/release/VERSIONING.md`).
 
+## [0.2.7-rc.1] - 2026-12-09
+
+> Release candidate (T25.4.7): a prerelease published solely to prove the hardened release pipeline end-to-end — signed tag, release validation gate, native/SIMD testing, checksummed and attested artifacts, automated GitHub Release, and Go module proxy publication. It is **not** a stable release and must not be pinned as one. The stable line remains `v0.2.6` (pin it explicitly; `@latest` still resolves to the retracted `v1.0.0`).
+
+No exported API changes since `v0.2.6` except the `gotorch.Version` constant itself (verified with `.github/scripts/check-api-compat.ps1` against tag `v0.2.6`).
+
+### Changed
+
+- Release pipeline hardening since `v0.2.6`: the `validate-release` gate in both tag-triggered workflows (tag format, signature/trusted signer, `VERSION`/`gotorch.Version`/module-path consistency, target-commit and branch checks, clean-tree and SHA pinning) before any testing, build, or publication job runs; the artifacts job now checks out the validated commit SHA explicitly.
+- The release publish job stages uniquely named assets (`<command>-<target>`) with a rewritten `SHA256SUMS` so uploads cannot collide across platforms, and marks prerelease tags as GitHub prereleases.
+
+### Fixed
+
+- The polyglot fixture test now compares the fixture's declared minimum runtime against the release core of `gotorch.Version`, so development-form trees (`<core>-dev`) pass consistently. The checked-in polyglot fixture was regenerated with `min_runtime_version` set to the `0.2.7` release core (only that manifest field changed).
+
 ## [0.2.6] - 2026-12-09
 
 > **Pin this version explicitly.** `go get github.com/adhitiad/gotorch@latest` still resolves to the retracted `v1.0.0` (see the `[1.0.0]` notice below and the T25.4.0 audit, anomaly A1). Always select a concrete version such as `v0.2.6`; do not rely on `@latest` or on an unpinned upgrade.
