@@ -2,7 +2,7 @@
 
 > **Status:** Planned — documentation and acceptance specification only; no numerical remediation is claimed.
 > **Priority:** P0
-> **Target branch:** \`main\`
+> **Target branch:** `main`
 > **Related:** [TASK.md](TASK.md) §3.2 · [TASK_4_AUTOGRAD_COMPUTE_AUDIT.md](../audit/TASK_4_AUTOGRAD_COMPUTE_AUDIT.md) · [AUTOGRAD_API.md](../../public/api/AUTOGRAD_API.md) · [CORE_CONTRACTS.md](../../public/guides/CORE_CONTRACTS.md)
 
 ## 1. Problem statement
@@ -16,7 +16,7 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 - Establish one auditable support matrix for forward, VJP/backward, JVP, and higher-order differentiation.
 - Validate gradients against analytic results and finite differences only where the mathematical assumptions permit.
 - Make unsupported operation/dtype combinations fail explicitly and atomically.
-- Clarify boundaries between core \`autograd.Tape\`, compute operations, and \`nn\` layer execution.
+- Clarify boundaries between core `autograd.Tape`, compute operations, and `nn` layer execution.
 - Prevent numerical optimizations from silently changing supported semantics.
 
 ## 3. Checklist
@@ -31,10 +31,10 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.1 — Verify existing first- and higher-order differentiation
 
-- [ ] Verify \`Tape.Backward\`, \`Tape.JVP\`, \`Tape.Hessian\`, and \`Tape.HessianVectorProduct\` against their documented contracts.
+- [ ] Verify `Tape.Backward`, `Tape.JVP`, `Tape.Hessian`, and `Tape.HessianVectorProduct` against their documented contracts.
 - [ ] Check gradient-graph replay and parity with ordinary first-order backward.
 - [ ] Verify checkpoint recomputation and atomic gradient commit on failure.
-- [ ] Verify \`SupportRegistry\` reports the actual per-operation support.
+- [ ] Verify `SupportRegistry` reports the actual per-operation support.
 - [ ] Test custom operations with missing VJP/Forward rules return the documented unsupported error.
 
 ### T27.2 — Audit shape, broadcasting, and indexing gradients
@@ -55,7 +55,7 @@ This task must not repeat the inaccurate blanket claim that higher-order differe
 
 ### T27.4 — Neural-network operation boundary
 
-- [ ] Audit each \`nn\` layer's forward path and the gradient path actually used by training.
+- [ ] Audit each `nn` layer's forward path and the gradient path actually used by training.
 - [ ] Determine whether Conv2D is connected to core Tape differentiation, a separate layer context, or forward-only execution.
 - [ ] Do not advertise Conv2D backward/autograd support until an end-to-end gradient test proves it.
 - [ ] Verify parameter gradients, optimizer consumption, zeroing, and repeated training-step lifecycle.
