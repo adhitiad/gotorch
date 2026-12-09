@@ -11,6 +11,7 @@ permissions:
 jobs:
   verify:
     name: Verify release (${{ matrix.os }}, ${{ matrix.goarch }})
+    needs: validate-release
     strategy:
       fail-fast: false
       matrix:
@@ -45,20 +46,24 @@ jobs:
         shell: pwsh
         run: .github/scripts/verify-release.ps1 -GOOS '${{ matrix.goos }}' -GOARCH '${{ matrix.goarch }}'
 
-  tag-signature:
-    name: Tag signature
+  validate-release:
+    name: Validate release
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.validation.outputs.commit }}
+      version: ${{ steps.validation.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Verify signed annotated tag against trusted signers
+      - name: Validate tag, source version, signature, and target commit
+        id: validation
         shell: pwsh
-        run: .github/scripts/verify-tag-signature.ps1 -Tag "${{ github.ref_name }}"
+        run: .github/scripts/validate-release-tag.ps1 -Tag "${{ github.ref_name }}" -ExpectedSha "${{ github.sha }}" -AllowedBranch main -GitHubOutputFile "$env:GITHUB_OUTPUT"
 
   request-proxy-index:
     name: Request tagged module from Go proxy
-    needs: [verify, tag-signature]
+    needs: [verify, validate-release]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
