@@ -66,6 +66,26 @@ jobs:
         shell: pwsh
         run: .github/scripts/check-version-consistency.ps1
 
+  rust-worker:
+    name: Rust worker (native verification)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Show Rust toolchain
+        run: cargo --version && rustc --version
+      - name: Build Rust worker (release)
+        run: cargo build --release --manifest-path tools/rust-adapter-worker/Cargo.toml
+      - name: Test Rust worker crate
+        run: cargo test --release --manifest-path tools/rust-adapter-worker/Cargo.toml
+      - name: Go-Rust interop, lifecycle, and f64 conformance tests
+        env:
+          GOTORCH_RUST_ADAPTER_BIN: ${{ github.workspace }}/tools/rust-adapter-worker/target/release/gotorch-rust-adapter-worker
+        run: go test ./src/compute/ -run 'RustWorker' -count=1 -v
+
   api-compat:
     name: API compatibility gate
     if: github.event_name == 'pull_request'

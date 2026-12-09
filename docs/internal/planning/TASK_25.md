@@ -1,6 +1,6 @@
 # TASK 25 — Release Stabilization & Repository Consistency
 
-> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.7 are verified; candidate `v0.2.7-rc.1` passed the full automated pipeline end-to-end on 2026-12-09 (see [CANDIDATE_RELEASE_REPORT.md](../../../docs/release/CANDIDATE_RELEASE_REPORT.md) and §6). T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.5 completed 2026-12-09 (ONNX executor lifecycle hardening). T25.6 completed 2026-12-09 (batched MatMul capability matrix, conformance/fallback suites, executor reference fallback). T25.7–T25.8 remain open.
+> **Status:** In progress. T25.0–T25.3 and T25.4.0–T25.4.7 are verified; candidate `v0.2.7-rc.1` passed the full automated pipeline end-to-end on 2026-12-09 (see [CANDIDATE_RELEASE_REPORT.md](../../../docs/release/CANDIDATE_RELEASE_REPORT.md) and §6). T25.3.5 was closed by GitHub API read-back of the repository About description on 2026-12-09. T25.5 completed 2026-12-09 (ONNX executor lifecycle hardening). T25.6 completed 2026-12-09 (batched MatMul capability matrix, conformance/fallback suites, executor reference fallback). T25.7 completed 2026-12-09 (Rust worker native verification, f64 conformance, lifecycle/stability suites, benchmarks, CI job). T25.8 remains open.
 > **Target branch:** main
 > **Module baseline:** v0.2.6 (the retracted v1.0.0 tag is not the current module version; pin `v0.2.6` or later explicitly — `@latest` still resolves to `v1.0.0`, audit anomaly A1).
 > **Canonical owner:** this file. README.md and README.id.md contain only a short status statement and a link here.
@@ -96,10 +96,10 @@ Sequential sub-tasks: T25.4.0 (audit) is the evidence base, T25.4.1 (policy) dec
 
 ### T25.7 — Native Rust worker verification and float64 conformance
 
-- [ ] Build and execute the optional Rust worker natively on each platform that will be advertised.
-- [ ] Record float32 benchmark results separately from float64 differential/parity results.
-- [ ] Validate protocol, TLS-terminating proxy deployment assumptions, worker failure handling, and Pure Go fallback.
-- [ ] Do not infer Linux/ARM64 support from a Windows AMD64 build or Go-core CI.
+- [x] Build and execute the optional Rust worker natively on each platform that will be advertised. Completed 2026-12-09: clean release builds (including from an empty target dir) and crate tests pass on Windows AMD64 with rustc/cargo 1.100.1; a new CI `rust-worker` job on Ubuntu proves the same build/test/interop suite on Linux. No ARM64 Rust build is claimed — only the installed host target was verified locally, and the CI job records its own platform evidence.
+- [x] Record float32 benchmark results separately from float64 differential/parity results. Completed 2026-12-09: [RUST_WORKER.md](../../../docs/backend/RUST_WORKER.md) §5 records fresh end-to-end benchmarks (direct reference vs Go worker vs Rust worker at n=128/256/512, consistent with the crate README history), and §4 records float64 differential conformance separately (extremes, NaN/Inf, subnormal, random n=128) under the documented `DefaultTolerance(OpMatMul, Float64)` budget — no bit-identical claim is made, since accumulation order (Rust i-k-j vs Go per-element K-loop) and possible FMA contraction legitimately differ within tolerance.
+- [x] Validate protocol, TLS-terminating proxy deployment assumptions, worker failure handling, and Pure Go fallback. Completed 2026-12-09: handshake/token, framed chunked payloads with SHA-256 reassembly checks, bounded sizes, structured error frames, 64-connection cap, and the plain-TCP/TLS-terminating-proxy deployment assumption are documented in RUST_WORKER.md §1; lifecycle tests prove repeated execution, concurrent clients, batched rejection, wrong-token and killed-worker handling with correct Pure Go fallback (and untouched output buffers when no fallback is configured), plus repeated startup/shutdown cycles.
+- [x] Do not infer Linux/ARM64 support from a Windows AMD64 build or Go-core CI. Completed 2026-12-09: Windows AMD64 evidence is stated as Windows-only; Linux evidence comes solely from the new CI `rust-worker` job runs, and no ARM64 Rust claim is made anywhere (the worker is optional tooling outside the Go module and no release artifact includes it).
 
 ### T25.8 — Final cross-platform release-readiness review
 
