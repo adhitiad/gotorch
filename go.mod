@@ -1,6 +1,6 @@
 module github.com/adhitiad/gotorch
 
-go 1.27.4
+go 1.27
 
 retract v1.0.0 // dipublikasikan sebelum waktunya; gunakan v0.2.5
 
