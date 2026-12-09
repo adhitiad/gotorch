@@ -4,9 +4,9 @@ This page records limits that apply to the current module and its verification m
 
 ## Release maturity
 
-- The current version is `v1.0.0`. Exported APIs follow the [versioning and public API compatibility](API_STABILITY.md) policy.
+- The current version is `v0.2.5`. Exported APIs follow the [versioning and public API compatibility](API_STABILITY.md) policy.
 - A design note, interface, configuration entry or registered capability name is not evidence of a runtime feature. Use the published compatibility matrices and runnable examples.
-- `v1.0.0` and later follow SemVer with the module path `github.com/adhitiad/gotorch`. See [support policy](SUPPORT_POLICY.md).
+- `v0.2.5` and later follow SemVer with the module path `github.com/adhitiad/gotorch`. See [support policy](SUPPORT_POLICY.md).
 
 ## Compute and numerical behavior
 

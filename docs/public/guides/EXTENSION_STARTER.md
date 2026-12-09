@@ -10,7 +10,7 @@ type demoExtension struct{}
 func (demoExtension) Descriptor() extension.Descriptor {
 	return extension.Descriptor{
 		Name:         "demo",
-		Version:      "1.0.0",
+		Version:      "0.2.5",
 		APIVersion:   extension.APIVersion,
 		Capabilities: []extension.Capability{extension.CapabilityOperator},
 		Description:  "Demo custom operator extension",
@@ -38,7 +38,7 @@ type scaleOperator struct{}
 func (scaleOperator) OperatorDescriptor() extension.OperatorDescriptor {
 	return extension.OperatorDescriptor{
 		Name:     "demo.scale", // must be namespaced under extension name
-		Version:  "1.0.0",
+		Version:  "0.2.5",
 		Description: "Identity-shape scale operator",
 		Inputs:   1,
 		Outputs:  1,

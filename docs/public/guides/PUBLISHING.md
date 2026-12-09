@@ -6,8 +6,8 @@ This document is the release procedure for the public Go module
 ## Release policy
 
 - The Go module root is the repository root; do not create a nested `go.mod`.
-- The current public release is `v1.0.0`.
-- GoTorch is at `v1.0.0`; see [versioning and public API compatibility](API_STABILITY.md) for the applicable compatibility rules.
+- The current public release is `v0.2.5`.
+- GoTorch is at `v0.2.5`; see [versioning and public API compatibility](API_STABILITY.md) for the applicable compatibility rules.
 - Publish only immutable, annotated SemVer tags. Never move, delete, or reuse a tag after publication.
 - A release tag must point at a commit whose native CI passed on Windows AMD64, Linux AMD64, and Linux ARM64.
 - The module's license, `go.mod`, package comments, README, and release notes must be present before tagging.
@@ -31,8 +31,8 @@ pwsh -NoProfile -File .github/scripts/verify-supply-chain.ps1
 pwsh -NoProfile -File .github/scripts/validate-docs.ps1
 
 # Create and push the immutable release tag.
-git tag -a v1.0.0 -m "GoTorch v1.0.0"
-git push origin v1.0.0
+git tag -a v0.2.5 -m "GoTorch v0.2.5"
+git push origin v0.2.5
 ```
 The tag is the publication event. The `Publish Go module` GitHub Actions workflow
 runs the shared release verification on every supported target and then requests
@@ -46,7 +46,7 @@ After the tag is pushed, the following command requests the version through the
 official Go module proxy and verifies that Go can resolve it:
 
 ```bash
-GOPROXY=https://proxy.golang.org go mod download -json github.com/adhitiad/gotorch@v1.0.0
+GOPROXY=https://proxy.golang.org go mod download -json github.com/adhitiad/gotorch@v0.2.5
 GOPROXY=https://proxy.golang.org go list -m -versions github.com/adhitiad/gotorch
 ```
 The Go module proxy can take a short time to index a new version. The publishing

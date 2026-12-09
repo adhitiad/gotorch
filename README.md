@@ -20,7 +20,7 @@
 
 GoTorch brings tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts to Go — all without requiring Python, CGo, CUDA, DirectML, or a vendor accelerator SDK in the core.
 
-> **Status:** v1.0.0. The core is CPU-first. Accelerator packages (GPU, TPU, NPU) are optional and experimental; their presence does **not** mean physical device execution is supported.
+> **Status:** v0.2.5. The core is CPU-first. Accelerator packages (GPU, TPU, NPU) are optional and experimental; their presence does **not** mean physical device execution is supported.
 
 ## Apa yang tersedia (At a glance)
 
@@ -53,7 +53,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 Pasang modul stabil:
 
 ```bash
-go get github.com/adhitiad/gotorch@v1.0.0
+go get github.com/adhitiad/gotorch@v0.2.5
 ```
 
 Jalankan contoh inferensi:
