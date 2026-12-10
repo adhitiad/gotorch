@@ -160,6 +160,14 @@ This file records completed work that does **not** map to a task ID in [`docs/in
 - Verification: test guard baru (`TestT28AuditConvStagedAggregateLimit`, 8 kasus batas termasuk tepat-di-batas, satu-di-atas, agregat-lebih, dan negatif) PASS; test sanity jalur raw PASS; suite diferensial T28.4 PASS ulang; `go test ./... -count=1` PASS tanpa baris FAIL; `go vet ./...` PASS; `validate-docs.ps1` PASS. Angka performa terpublikasi tidak diklaim berubah oleh guard ini (ukuran benchmark berada jauh di bawah ambang).
 - Status: completed
 
+### OFF-20261210-002 — Perburuan bug menyeluruh: overflow panjang-ke-luaran ResampleLinear
+- Date: 2026-12-10
+- Reason off-task: audit codebase menyeluruh atas permintaan pemilik sesudah OFF-20261210-001; tidak ada item TASK_26–TASK_28 yang dibuka kembali.
+- Scope: satu bug nyata ditemukan dan diperbaiki. `ResampleLinear` (`src/audio/audio.go`) menghitung panjang keluaran dengan perkalian int64 polos `(samples*toRate + fromRate/2) / fromRate` tanpa penjaga overflow, lalu mengalokasikan `make([]float64, int(batch*outSamples))`; rate pemanggil yang ekstrem dapat membungkus int64 menjadi nilai negatif/kecil sehingga fungsi mengalokasikan buffer salah lalu menulis di luar batas (panic) alih-alih mengembalikan error — melanggar kontrak \"ordinary invalid input returns an error, never panic\" di NEURAL_NETWORKS.md. Perbaikan: penjaga overflow eksplisit sebelum alokasi (samples*toRate harus muat int64, batch*outSamples harus muat int64 dan int), mengembalikan `ErrInvalidShape` secara eksplisit. Area lain yang diperiksa dan dinyatakan bukan cacat: panic produksi tersisa hanya pada helper konstruktor statis fail-fast (`must*` di tpu/npu/compute/compiler, bukan input pengguna); asersi tipe satu kata di cache data dan heap scheduler adalah invarian internal yang tidak dapat dicapai pemanggil eksternal; parser biner `interop`/`adapterproto`/`audio` wav telah bergerbang batas dengan benar (termasuk header dan panjang payload); `shape.Numel` dan `storage.HeapAllocator.Allocate` sudah berpenjaga overflow; jalur NaN pada `nn.matMulData` memang tidak bit-identical secara payload tetapi sudah tertangani eksplisit di test T28.4.
+- Files: `src/audio/audio.go`, `src/audio/t28_audit_resample_test.go`, `docs/internal/process/off-task.md`.
+- Verification: `go test ./src/audio -run TestResampleLinearOverflowRejected` PASS (penolakan `ErrInvalidShape` sebelum alokasi; rasio wajar tetap menghasilkan [2,2]); `go test ./... -count=1` PASS tanpa baris FAIL; `go vet ./...` PASS; `validate-docs.ps1` PASS.
+- Status: completed
+
 ### OFF-20261209-003 — Perburuan bug codebase: worker DataLoader membaca setelah batal, dan skip kosong yang menelan regresi
 - Date: 2026-12-09
 - Reason off-task: audit codebase menyeluruh atas permintaan pemilik sesudah TASK_27; tidak ada item TASK_27 yang dibuka kembali (perbaikan berada di `src/data` dan di satu penjaga test `src/autograd`).

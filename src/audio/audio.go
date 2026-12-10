@@ -97,11 +97,30 @@ func ResampleLinear(wave *tensor.Tensor, fromRate, toRate int64) (*tensor.Tensor
 	if samples == 0 {
 		return nil, fmt.Errorf("%w: empty waveform cannot be resampled", errs.ErrInvalidShape)
 	}
-	outSamples := (samples*toRate + fromRate/2) / fromRate
+	// Penjaga overflow eksplisit (audit menyeluruh 2026-12-10): perkalian
+	// samples*toRate dan batch*outSamples harus tetap dalam int64 dan
+	// muat dalam int sebelum alokasi, alih-alih membungkus diam-diam.
+	const maxInt64 = int64(^uint64(0) >> 1)
+	if samples > 0 && toRate > maxInt64/samples {
+		return nil, fmt.Errorf("%w: resampled length overflow for %d samples at rate %d", errs.ErrInvalidShape, samples, toRate)
+	}
+	numerator := samples*toRate + fromRate/2
+	if numerator < 0 {
+		return nil, fmt.Errorf("%w: resampled length overflow for %d samples at rate %d", errs.ErrInvalidShape, samples, toRate)
+	}
+	outSamples := numerator / fromRate
 	if outSamples < 1 {
 		outSamples = 1
 	}
-	out := make([]float64, int(batch*outSamples))
+	if batch > 0 && outSamples > maxInt64/batch {
+		return nil, fmt.Errorf("%w: resampled output size overflow", errs.ErrInvalidShape)
+	}
+	maxInt := int64(^uint(0) >> 1)
+	totalOut := batch * outSamples
+	if totalOut > maxInt {
+		return nil, fmt.Errorf("%w: resampled output size %d exceeds addressable memory", errs.ErrInvalidShape, totalOut)
+	}
+	out := make([]float64, int(totalOut))
 	ratio := float64(fromRate) / float64(toRate)
 	for b := int64(0); b < batch; b++ {
 		row := values[b*samples : (b+1)*samples]
