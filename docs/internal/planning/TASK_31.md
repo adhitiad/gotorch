@@ -3,7 +3,7 @@
 > **Status:** Planned — documentation and acceptance specification only; no physical multi-host qualification is claimed.
 > **Priority:** P1
 > **Target branch:** `main`
-> **Related:** [TASK.md](TASK.md) §3.2 · [TASK_17.md](TASK_17.md) · [TASK_18.md](TASK_18.md) · [TASK_23.md](TASK_23.md) · [TASK_25.md](TASK_25.md)
+> **Related:** [TASK.md](TASK.md) · [TASK_17.md](TASK_17.md) · [TASK_18.md](TASK_18.md) · [TASK_23.md](TASK_23.md) · [TASK_25.md](TASK_25.md)
 
 ## 1. Problem statement
 

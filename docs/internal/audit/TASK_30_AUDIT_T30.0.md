@@ -317,3 +317,38 @@ Disposisi gerbang (T30.6):
 - **P24-008 tetap terbuka**: seluruh pengukuran sesi ini adalah host
   tunggal Windows AMD64; tidak ada bukti komparatif Linux
   AMD64/ARM64 yang baru.
+
+## 11. Addendum akselerasi — Packed GGML binding (2026-12-10)
+
+Opt-in `LoadOptions.PackedWeights` (default dense tidak berubah):
+proyeksi rank-2 terkuantisasi (Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1) pada
+attention (q/k/v/output), FFN SwiGLU (gate/up/down), dan LM head untied
+di-bind sebagai `nn.PackedLinear` yang membaca packed bytes GGML
+langsung via `compute.PackedMatVec`, tanpa materialisasi F32.
+Embedding, norma, dan bias tetap dense. Kombinasi dengan
+`MaterializeLazy` ditolak eksplisit. Paritas: token greedy identik
+dense-vs-packed dan logits baris terakhir dekat (tol 1e-4) pada
+fixture sintetis Q4_0 (llama tanpa bias dan qwen2 dengan bias,
+`TestGGUFPacked*`); tensor yang tidak eligible tetap dense.
+
+Timing bertahap checkpoint nyata yang sama (§10), mode packed
+(`GOTORCH_GGUF_PACKED=1`, host §9):
+
+| Fase | Dense (eager) | Packed (opt-in) |
+| --- | --- | --- |
+| Parse | 2.55 s | 2.32 s |
+| Load/bind | 105.7 s | 34.7 s |
+| Tokenize+prefill+1 decode | 63.0 s | 7.9 s |
+| Close | 19.9 s | 0.06 s |
+| Token pertama | 12095 (`ĠParis`) | 12095 (` Paris`) |
+
+Token pertama identik; rendering teks packed sudah memakai Decode
+urutan penuh sehingga spasi tampil benar. Sisa biaya load packed
+didominasi dekuantisasi dense embedding (136M elemen Q4_0 yang tetap
+materialisasi untuk lookup); decode packed masih skalar Pure Go
+(dekuantisasi per baris per token), jadi keuntungan decode terutama
+dari hilangnya konversi bobot F32 per op tape — bukan klaim kecepatan
+produksi. Run kualifikasi penuh multi-prompt (§10) sempat berjalan
+tetapi prosesnya hilang bersama rotasi sesi shell tanpa output
+terselamatkan; verdict paritas penuh tetap pending dan dicatat pada
+commit lanjutan bila run diulang sampai selesai.

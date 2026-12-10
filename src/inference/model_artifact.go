@@ -655,6 +655,14 @@ type LoadOptions struct {
 	Materialization MaterializationPolicy `json:"materialization,omitempty"`
 	// Prefetch mengontrol hint prefetch untuk lazy materialization.
 	Prefetch PrefetchPolicy `json:"prefetch,omitempty"`
+	// PackedWeights, bila true, mengikat proyeksi rank-2 terkuantisasi
+	// (Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1) sebagai PackedLinear packed GGML
+	// alih-alih materialisasi dense F32: load tidak mendekuanti tensor
+	// tersebut dan decode membaca packed bytes langsung. Embedding,
+	// norma, dan bias tetap dense. Hanya untuk materialisasi eager;
+	// kombinasi dengan MaterializeLazy ditolak eksplisit. Default false
+	// berarti jalur dense yang lama persis.
+	PackedWeights bool `json:"packed_weights,omitempty"`
 	// Budget, bila diisi, dipakai untuk admission control saat load:
 	// mapped virtual bytes sebesar ukuran file dan estimasi byte heap
 	// materialisasi direservasi sebelum bobot dimuat, dan dilepas saat

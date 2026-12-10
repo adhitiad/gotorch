@@ -213,7 +213,12 @@ func TestGGUFRealCheckpointStageTiming(t *testing.T) {
 		tensorInfos = append(tensorInfos, TensorInfo{Name: info.Name, DType: "F32", Dimensions: dims, ByteSize: info.ByteSize, QuantType: info.Type.String()})
 	}
 	art := &ModelArtifact{Format: ModelFormatGGUF, Path: path, TensorInfos: tensorInfos}
-	loader, err := NewGGUFModelLoader(art, file, LoadOptions{DType: "F32"})
+	loadOpts := LoadOptions{DType: "F32"}
+	if os.Getenv("GOTORCH_GGUF_PACKED") != "" {
+		loadOpts.PackedWeights = true
+		t.Logf("STAGE packed=true")
+	}
+	loader, err := NewGGUFModelLoader(art, file, loadOpts)
 	if err != nil {
 		t.Fatalf("NewGGUFModelLoader: %v", err)
 	}

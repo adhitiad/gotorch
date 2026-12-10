@@ -14,11 +14,11 @@ import (
 // *nn.Parameter yang sama dengan token embedding (parameter tidak
 // didaftarkan ulang pada modul ini, sehingga muatannya hanya muncul satu
 // kali pada Parameters()/StateDict model sebagai embedding.weight);
-// mode untied memiliki nn.Linear sendiri yang terdaftar sebagai anak
-// "linear".
+// mode untied memiliki satu proyektor (default nn.Linear, dapat diganti
+// PackedLinear lewat ReplaceLinear) yang terdaftar sebagai anak "linear".
 type LMHead struct {
 	*nn.ModuleBase
-	linear *nn.Linear
+	linear Projector
 	weight *nn.Parameter
 	inDim  int64
 	outDim int64
@@ -88,8 +88,40 @@ func (h *LMHead) OutputDim() int64 {
 	return h.outDim
 }
 
+// ReplaceLinear mengganti proyeksi untied dengan projector lain
+// berdimensi sama (mis. PackedLinear dari loader GGUF). Proyektor lama
+// bertipe *nn.Linear ditutup; WeightParameter menjadi nil sesudahnya
+// karena bobot packed bukan Parameter. Head tied tidak dapat diganti.
+func (h *LMHead) ReplaceLinear(p Projector) error {
+	if h == nil || h.tied || h.linear == nil || p == nil {
+		return fmt.Errorf("%w: only an untied LM head with a linear projector can be replaced", errs.ErrInvalidArgument)
+	}
+	if p.InputDim() != h.inDim || p.OutputDim() != h.outDim {
+		return fmt.Errorf("%w: replacement dims in=%d out=%d, want in=%d out=%d", errs.ErrInvalidShape, p.InputDim(), p.OutputDim(), h.inDim, h.outDim)
+	}
+	oldLinear, ok := h.linear.(nn.Module)
+	if !ok {
+		return fmt.Errorf("%w: current LM head projector is not a module", errs.ErrInvalidState)
+	}
+	replacement, ok := p.(nn.Module)
+	if !ok {
+		return fmt.Errorf("%w: replacement projector is not a module", errs.ErrInvalidArgument)
+	}
+	if err := h.ReplaceModule(oldLinear, replacement); err != nil {
+		return err
+	}
+	old := h.linear
+	h.linear = p
+	h.weight = nil
+	if lin, ok := old.(*nn.Linear); ok {
+		_ = lin.Close()
+	}
+	return nil
+}
+
 // WeightParameter mengembalikan parameter weight efektif head. Pada mode
-// tied ini pointer yang sama dengan embedding.Weight.
+// tied ini pointer yang sama dengan embedding.Weight. Setelah
+// ReplaceLinear dengan projector non-Parameter (packed), nil dikembalikan.
 func (h *LMHead) WeightParameter() *nn.Parameter {
 	if h == nil {
 		return nil

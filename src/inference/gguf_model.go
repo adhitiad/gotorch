@@ -200,6 +200,9 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 	default:
 		return nil, fmt.Errorf("%w: unsupported materialization policy %q", errs.ErrInvalidArgument, mat)
 	}
+	if l.options.PackedWeights && mat == MaterializeLazy {
+		return nil, fmt.Errorf("%w: packed GGUF binding requires eager materialization", errs.ErrUnsupportedOperation)
+	}
 	prefetch := l.options.Prefetch
 	if prefetch == "" {
 		prefetch = PrefetchNone
@@ -342,7 +345,16 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 		}
 	} else {
 		// Eager: materialisasi dan bind semua bobot sekarang.
-		state, s, c, loadedKeys, err := l.loadWeights(ctx, model, targetDType)
+		var packedSkip map[string]bool
+		if l.options.PackedWeights {
+			skip, err := l.bindPackedWeights(model, targetDType)
+			if err != nil {
+				_ = model.Close()
+				return nil, err
+			}
+			packedSkip = skip
+		}
+		state, s, c, loadedKeys, err := l.loadWeights(ctx, model, targetDType, packedSkip)
 		if err != nil {
 			_ = model.Close()
 			return nil, err
@@ -847,7 +859,7 @@ func attachLazyWeights(model *transformer.DecoderOnlyModel, sources map[string]T
 
 // loadWeights membangun sumber tensor lazy per parameter, mematerialisasi
 // on-demand saat bind, lalu melepas ref cache setelah parameter dimuat.
-func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.DecoderOnlyModel, targetDType dtype.DType) (*nn.StateDict, map[string]TensorSource, *TensorMaterializationCache, int, error) {
+func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.DecoderOnlyModel, targetDType dtype.DType, skip map[string]bool) (*nn.StateDict, map[string]TensorSource, *TensorMaterializationCache, int, error) {
 	nameMap := model.ParameterNameMap() // logical -> actual
 	paramShapes := paramShapesByName(model)
 	state := nn.NewStateDict()
@@ -855,6 +867,11 @@ func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.De
 	sources := make(map[string]TensorSource)
 	loaded := 0
 	for _, ti := range l.artifact.TensorInfos {
+		if skip[ti.Name] {
+			// Tensor sudah terikat sebagai PackedLinear oleh
+			// bindPackedWeights; tidak ada parameter dense untuknya.
+			continue
+		}
 		logicalName, ok := ggufNameToLogical(ti.Name)
 		if !ok {
 			continue
