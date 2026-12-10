@@ -75,6 +75,19 @@ type SafetensorsWeightMapFunc func(source string) (target string, ok bool)
 // Map memetakan satu nama bobot.
 func (f SafetensorsWeightMapFunc) Map(source string) (string, bool) { return f(source) }
 
+// SafetensorsLoadPhase mengidentifikasi tahap LoadSafetensorsWeights
+// untuk hook observasi OnPhaseStart.
+type SafetensorsLoadPhase string
+
+const (
+	SafetensorsPhaseSelecting SafetensorsLoadPhase = "selecting"
+	SafetensorsPhaseMapping   SafetensorsLoadPhase = "mapping"
+	SafetensorsPhaseReading   SafetensorsLoadPhase = "reading"
+)
+
+// String mengembalikan nama kanonik tahap muat.
+func (p SafetensorsLoadPhase) String() string { return string(p) }
+
 // SafetensorsLoadOptions menentukan kunci yang dimuat dan cara memetakannya.
 type SafetensorsLoadOptions struct {
 	// Expected adalah nama bobot sumber yang diinginkan. Nilai nil memuat
@@ -86,6 +99,16 @@ type SafetensorsLoadOptions struct {
 	Strict bool
 	// ExpectedDType memverifikasi dtype setiap tensor bila tidak Invalid.
 	ExpectedDType dtype.DType
+	// OnPhaseStart dipanggil pada awal setiap tahap muat (selecting,
+	// mapping, reading) bila tidak nil. Hook harus cepat, tidak boleh
+	// memblokir, dan tidak boleh mengubah perilaku muat.
+	OnPhaseStart func(phase SafetensorsLoadPhase)
+}
+
+func callSafetensorsPhaseHook(options SafetensorsLoadOptions, phase SafetensorsLoadPhase) {
+	if options.OnPhaseStart != nil {
+		options.OnPhaseStart(phase)
+	}
 }
 
 // WeightKeyDiagnostics merangkum ketidaksesuaian kunci tanpa membuang data.
@@ -179,10 +202,12 @@ func LoadSafetensorsWeights(ctx context.Context, dir string, index *SafetensorsI
 	}
 
 	diagnostics := &WeightKeyDiagnostics{}
+	callSafetensorsPhaseHook(options, SafetensorsPhaseSelecting)
 	selected, err := selectSafetensorsWeights(index.WeightNames(), options.Expected, limits.MaxStringBytes, diagnostics)
 	if err != nil {
 		return nil, diagnostics, err
 	}
+	callSafetensorsPhaseHook(options, SafetensorsPhaseMapping)
 	mapped, err := mapSafetensorsWeights(selected, options.Mapper, limits.MaxStringBytes, diagnostics)
 	if err != nil {
 		return nil, diagnostics, err
@@ -215,6 +240,7 @@ func LoadSafetensorsWeights(ctx context.Context, dir string, index *SafetensorsI
 		}
 	}()
 
+	callSafetensorsPhaseHook(options, SafetensorsPhaseReading)
 	shardLimits := limits.safetensorsLimits()
 	var shardBytes int64
 	loaded := 0

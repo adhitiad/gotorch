@@ -1,6 +1,6 @@
 # TASK 38 — Universal Model Artifact Contract & Adapter Registry
 
-> **Status:** Planned — architecture and acceptance specification only; no universal adapter implementation or broad format coverage is claimed.
+> **Status:** In progress — T38.0–T38.3 contract implemented in `src/interop` with the SafeTensors adapter as the first built-in consumer (see [T38.0 audit](../audit/TASK_38_AUDIT_T38.0.md) and ADR-0021); T38.4–T38.5 remain open. No universal adapter coverage is claimed: GGUF/ONNX/native migration onto the contract is T38.5 work.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.1.0 (provisional; see RELEASE_CHECKPOINTS.md).
 > **Priority:** P0 — architecture prerequisite for TASK_32 and TASK_39–TASK_43.
@@ -37,41 +37,41 @@ The system must distinguish:
 
 ### T38.0 — Existing artifact and loader audit
 
-- [ ] Inventory current SafeTensors, GGUF, native, ONNX, registry, manifest, mapped-storage and quantization code.
-- [ ] Record duplicate responsibilities, format-specific behavior, size limits, ownership/lifecycle and security assumptions.
-- [ ] Map TASK_14, TASK_19, TASK_24, TASK_32, TASK_36 and public compatibility claims to source/tests.
-- [ ] Identify reusable types without changing existing public semantics.
+- [x] Inventory current SafeTensors, GGUF, native, ONNX, registry, manifest, mapped-storage and quantization code.
+- [x] Record duplicate responsibilities, format-specific behavior, size limits, ownership/lifecycle and security assumptions.
+- [x] Map TASK_14, TASK_19, TASK_24, TASK_32, TASK_36 and public compatibility claims to source/tests.
+- [x] Identify reusable types without changing existing public semantics.
 
-**Acceptance:** source-backed inventory distinguishes parser/read support from model assembly and execution. No support is inferred from file extension or registry presence.
+**Acceptance:** source-backed inventory distinguishes parser/read support from model assembly and execution. No support is inferred from file extension or registry presence. (Evidence: [T38.0 audit](../audit/TASK_38_AUDIT_T38.0.md) §§2–4.)
 
 ### T38.1 — Canonical artifact identity and detection contract
 
-- [ ] Define stable artifact/container/graph/checkpoint/quantization identifiers and version semantics.
-- [ ] Define content-first detection, explicit override policy, ambiguous detection and unsupported-format diagnostics.
-- [ ] Define a typed manifest for artifact kind, producer, format/version, immutable revision, files/shards, sizes, checksums, architecture, tokenizer, dtype, quantization, license and provenance.
-- [ ] Define how quantization is nested inside storage containers without confusing the two layers.
-- [ ] Define deterministic resolution when multiple adapters advertise overlapping format versions.
+- [x] Define stable artifact/container/graph/checkpoint/quantization identifiers and version semantics.
+- [x] Define content-first detection, explicit override policy, ambiguous detection and unsupported-format diagnostics.
+- [x] Define a typed manifest for artifact kind, producer, format/version, immutable revision, files/shards, sizes, checksums, architecture, tokenizer, dtype, quantization, license and provenance.
+- [x] Define how quantization is nested inside storage containers without confusing the two layers.
+- [x] Define deterministic resolution when multiple adapters advertise overlapping format versions.
 
-**Acceptance:** table-driven tests cover valid, malformed, ambiguous, spoofed-extension and unknown-format inputs. Manifest validation rejects invalid bounds and missing mandatory semantics.
+**Acceptance:** table-driven tests cover valid, malformed, ambiguous, spoofed-extension and unknown-format inputs. Manifest validation rejects invalid bounds and missing mandatory semantics. (Evidence: `ArtifactKind`/`ArtifactFormatID`/`ArtifactVersionRange` and `DetectArtifactHeader`/`DetectArtifactFile` in `src/interop/artifact_contract.go`/`artifact_detect.go`; overlapping registrations are rejected atomically so version selection is deterministic. Tests: `TestDetectArtifactHeader`, `TestDetectArtifactFileIgnoresExtension`, `TestArtifactManifestRejections`.)
 
 ### T38.2 — Adapter lifecycle and capability contract
 
-- [ ] Define adapter operations for inspect, validate, open, read tensor/read graph, close and structured diagnostics, appropriate to adapter kind.
-- [ ] Define ownership, close semantics, cancellation, concurrency behavior and partial-failure rollback.
-- [ ] Define lazy/eager loading capabilities and resource declarations.
-- [ ] Define adapter registration, version matching, priority and deterministic selection.
-- [ ] Report artifact-readable, tensor-readable, model-assemblable, executable and trainable states separately.
+- [x] Define adapter operations for inspect, validate, open, read tensor/read graph, close and structured diagnostics, appropriate to adapter kind.
+- [x] Define ownership, close semantics, cancellation, concurrency behavior and partial-failure rollback.
+- [x] Define lazy/eager loading capabilities and resource declarations.
+- [x] Define adapter registration, version matching, priority and deterministic selection.
+- [x] Report artifact-readable, tensor-readable, model-assemblable, executable and trainable states separately.
 
-**Acceptance:** contract tests prove deterministic selection, lifecycle safety, cancellation, resource-limit rejection and atomic registration.
+**Acceptance:** contract tests prove deterministic selection, lifecycle safety, cancellation, resource-limit rejection and atomic registration. (Evidence: `ArtifactAdapter`/`StorageArtifactHandle`/`GraphArtifactHandle`, `OpenArtifact` rollback, and `ArtifactAdapterRegistry` in `src/interop/artifact_adapter.go`; SafeTensors handle in `artifact_safetensors_adapter.go` is eager-copy and reports assemblable/executable/trainable false. Tests: `TestArtifactAdapterRegistrySelectionAndAtomicRegistration`, `TestArtifactAdapterRegistryValidationAndConcurrency`, `TestSafetensorsArtifactAdapterOpenReadAndLifecycle`, `TestOpenArtifactCancellationTruncationAndLimits`.)
 
 ### T38.3 — Canonical model and tensor manifest
 
-- [ ] Define canonical tensor metadata: name, shape, dtype, byte order, layout/strides where meaningful, storage encoding, byte range, quantization metadata and tied/alias identity.
-- [ ] Define model-level architecture/config/tokenizer/generation/adapters and external-data references without framework-specific assumptions in core schema.
-- [ ] Version the schema and define compatibility/migration policy.
-- [ ] Reuse TASK_19 identity/integrity semantics; do not create a second model registry.
+- [x] Define canonical tensor metadata: name, shape, dtype, byte order, layout/strides where meaningful, storage encoding, byte range, quantization metadata and tied/alias identity.
+- [x] Define model-level architecture/config/tokenizer/generation/adapters and external-data references without framework-specific assumptions in core schema.
+- [x] Version the schema and define compatibility/migration policy.
+- [x] Reuse TASK_19 identity/integrity semantics; do not create a second model registry.
 
-**Acceptance:** manifests round-trip deterministically and reject overflow, duplicate IDs, invalid offsets, conflicting aliases and unsupported mandatory fields.
+**Acceptance:** manifests round-trip deterministically and reject overflow, duplicate IDs, invalid offsets, conflicting aliases and unsupported mandatory fields. (Evidence: `CanonicalTensorManifest`/`CanonicalTensor` in `src/interop/artifact_tensor_manifest.go`/`artifact_tensor.go`, schema version 1 strict-parse/deterministic-marshal in `artifact_json.go`; digest and provenance field semantics mirror TASK_19 without a second registry. Tests: `TestCanonicalTensorManifestValidateAndRoundTrip`, `TestCanonicalTensorManifestRejections`, `TestCanonicalTensorManifestParseStrictJSON`.)
 
 ### T38.4 — Security, resource budgets and extension boundary
 
@@ -111,7 +111,7 @@ The system must distinguish:
 
 ## 7. Downstream mapping
 
-- TASK_32 consumes T38.0–T38.3 before T32.1 implementation.
+- TASK_32 consumes T38.0–T38.3 before T32.1 implementation. T38.0–T38.3 are now implemented (SafeTensors adapter first); TASK_32 T32.1 may proceed against this contract, while T38.4–T38.5 security/conformance expansion and adapter migration continue separately.
 - TASK_39 implements storage/container adapters.
 - TASK_40 defines safe checkpoint conversion/import workflows.
 - TASK_41 implements quantized encoding adapters.

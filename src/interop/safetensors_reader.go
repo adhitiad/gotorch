@@ -96,6 +96,75 @@ func ReadSafetensorsNames(path string, limits SafetensorsLimits) ([]string, erro
 	return names, nil
 }
 
+// safetensorsHeaderFile adalah hasil baca header-only satu berkas
+// SafeTensors: entri hasil dekode header yang tervalidasi, panjang
+// header, dan ukuran berkas. Payload tidak dibaca.
+type safetensorsHeaderFile struct {
+	entries   []safetensorsOffset
+	headerLen int64
+	fileSize  int64
+}
+
+// readSafetensorsHeaderFile membaca dan memvalidasi header satu berkas
+// SafeTensors tanpa memuat payload: batas berkas/header diterapkan,
+// entri header didekode dengan batas yang sama seperti parser penuh,
+// dan rentang offset harus menutupi payload secara persis tanpa gap
+// atau overlap. Kepala yang terpotong dan payload yang tidak cocok
+// dilaporkan sebagai ErrInvalidSerialization.
+func readSafetensorsHeaderFile(path string, limits SafetensorsLimits) (safetensorsHeaderFile, error) {
+	if err := limits.Validate(); err != nil {
+		return safetensorsHeaderFile{}, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: stat safetensors file failed", errs.ErrInvalidState)
+	}
+	if info.IsDir() {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors path is a directory", errs.ErrInvalidArgument)
+	}
+	if info.Size() > limits.MaxFileBytes {
+		return safetensorsHeaderFile{}, &ResourceLimitError{Limit: "safetensors_file_bytes", Actual: info.Size(), Allowed: limits.MaxFileBytes}
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: open safetensors file failed", errs.ErrInvalidState)
+	}
+	defer file.Close()
+	var prefix [safetensorsHeaderPrefixBytes]byte
+	if _, err := io.ReadFull(file, prefix[:]); err != nil {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors header prefix is truncated", errs.ErrInvalidSerialization)
+	}
+	headerLength := binary.LittleEndian.Uint64(prefix[:])
+	if headerLength > uint64(limits.MaxHeaderBytes) {
+		return safetensorsHeaderFile{}, &ResourceLimitError{Limit: "safetensors_header_bytes", Actual: saturatingInt64(headerLength), Allowed: limits.MaxHeaderBytes}
+	}
+	if int64(headerLength) > info.Size()-safetensorsHeaderPrefixBytes {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors header is truncated", errs.ErrInvalidSerialization)
+	}
+	header := make([]byte, int(headerLength))
+	if _, err := io.ReadFull(file, header); err != nil {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors header is truncated", errs.ErrInvalidSerialization)
+	}
+	entries, _, err := decodeSafetensorsHeader(header, limits)
+	if err != nil {
+		return safetensorsHeaderFile{}, err
+	}
+	payloadSize := info.Size() - safetensorsHeaderPrefixBytes - int64(headerLength)
+	ordered := append([]safetensorsOffset(nil), entries...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].begin < ordered[j].begin })
+	var cursor int64
+	for _, entry := range ordered {
+		if entry.begin != cursor {
+			return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors data gap or overlap at %q", errs.ErrInvalidSerialization, entry.name)
+		}
+		cursor = entry.end
+	}
+	if cursor != payloadSize {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors data length does not match header offsets", errs.ErrInvalidSerialization)
+	}
+	return safetensorsHeaderFile{entries: entries, headerLen: int64(headerLength), fileSize: info.Size()}, nil
+}
+
 // ParseSafetensors memvalidasi header dan data Safetensors sebelum menerbitkan
 // SafetensorsFile. Buffer input tidak pernah dipertahankan.
 func ParseSafetensors(data []byte, limits SafetensorsLimits) (*SafetensorsFile, error) {
