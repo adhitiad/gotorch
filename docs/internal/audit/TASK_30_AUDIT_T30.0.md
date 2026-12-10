@@ -408,6 +408,14 @@ scheduler/packed/direct dengan `CC=gcc` lulus setelah perbaikan.
 Run kualifikasi penuh §10 yang masih berjalan memakai binary
 sebelum perbaikan ini dan tidak terpengaruh.
 
+Tindak lanjut CI: run Go CI untuk commit bug-hunt di atas
+(`23447eb`) gagal di semua runner pada
+`TestSchedulerBatchExecutionSequentialVsConcurrent` — ekspektasinya
+mengasumsikan pool penuh 4 worker, padahal kebijakan batas membuat
+peak=2 di runner 4-vCPU. Test kini menurunkan ekspektasi dari
+`batchConcurrency` yang sama dan terverifikasi lulus pada
+`GOMAXPROCS=4` (kondisi CI) maupun 12 (lokal).
+
 ## 15. Inventaris status lengkap (2026-12-10)
 
 ### Sudah selesai dan ter-push
