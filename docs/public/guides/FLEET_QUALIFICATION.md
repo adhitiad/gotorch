@@ -46,6 +46,20 @@ This guide states exactly what fleet lifecycle behavior has been verified, at wh
 | Controller restart | Desired state survives when the desired store is durable (application-provided); workers re-enroll and reconcile against it | Enrollment and deployment records are in-memory in the reference services and are lost on restart until re-established; this boundary is covered by an explicit restart test |
 | Quarantined worker return | Explicit operator approval, or policy path (healthy streak + fresh healthy verdict) | Healthy reports alone never clear quarantine |
 
+## Automated versus operator-required recovery
+
+| Behavior | Automated by the code | Operator action required |
+| --- | --- | --- |
+| Duplicate enrollment | Identical replay (`request_id` + payload) is idempotent — `already_enrolled`, no new secret, no second record; a new request for an active instance conflicts. Concurrent duplicates enroll exactly once | Deliver the bootstrap secret out-of-band; on reconnect, retry the *identical* enroll request rather than improvising a new one |
+| Stale desired/report fencing | Stale generations, stale enrollments, and stale reports are rejected by fencing | Re-read current desired state before acting; do not replay captured requests with old generations |
+| Drain timeout | Policy is explicit: `fail_remaining` (recorded + audited) or `abort_drain`; sessions are never terminated silently | Choose the drain-timeout policy before rollout; confirm `drain-progress` reaches zero sessions before release |
+| Rollback | Transactional re-apply of the last known-good revision; partial updates never become ready | Trigger rollback/`fleetctl` explicitly and record the generation before/after |
+| Failure classification | Crash/slow/partition/unhealthy-model are classified from observer evidence; remote silence is `partition`, never `crash` | Supply liveness evidence (supervisor process state); a partitioned worker gets no recovery permit across the partition |
+| Recovery permits | Bounded sliding-window budget with backoff and idempotency keys; operation ledger deduplicates by operation ID + payload digest | Re-register/reconcile the worker; transport stays at-least-once — do not assume exactly-once side effects |
+| Quarantine return | Healthy reports alone never clear quarantine | Explicit operator requalification, or the policy path (healthy streak + fresh verdict) |
+| Credential revoke/rotate | Revocation blocks authentication immediately; rotated-out secrets are rejected | Issue replacement bootstrap/credentials out-of-band; expired credentials re-enroll rather than rotate |
+| Controller restart | Health and worker views answer again as a fresh instance | Re-enroll workers and re-establish deployments: reference records are in-memory; desired state survives only through an application-provided durable store |
+
 ## Security qualification
 
 | Control | Verified by |
@@ -70,7 +84,7 @@ This guide states exactly what fleet lifecycle behavior has been verified, at wh
      go test ./src/fleet/ -run TestQualificationTwoHostOptIn -count=1 -v
    ```
 
-3. Enroll a worker on the remote host (bootstrap secret delivered out-of-band), deploy a signed manifest, report the running revision from the worker credential, then exercise drain, drain-progress to zero, release, a second deployment, and rollback — recording status codes and generation numbers for each step.
+3. Enroll a worker on the remote host (bootstrap secret delivered out-of-band), deploy a signed manifest, report the running revision from the worker credential, then exercise drain, drain-progress to zero, release, a second deployment, and rollback — recording status codes and generation numbers for each step. Retry the identical enroll request (same `request_id` and payload) and confirm `already_enrolled` with no second record; a new enroll request for the same active instance must conflict instead of creating a duplicate.
 4. Simulate partition by blocking traffic to the worker host; confirm classification and placement exclusion on the controller, then heal the partition and confirm bounded recovery without duplicate operation effects.
 5. Restart the controller process and confirm the recovery boundary in the matrix above (desired state intact via the durable store, re-enrollment required).
 6. Record host OS/architecture, Go version, TLS configuration, and the outcome of every step. Only then may the topology matrix row for multi-host be upgraded.

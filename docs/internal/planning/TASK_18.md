@@ -1,6 +1,6 @@
 # TASK 18 — AI Runtime Integration, Evaluation & Production Qualification
 
-> **Status:** In progress (integration tests implemented; benchmarks and release report open)
+> **Status:** In progress — only separate-host verification remains open (T18.3 / P22-005). Real quantized GGUF quality evidence and the final owner sign-off closed 2026-12-10, closing P22-006 and P22-008 (see `TASK.md` P22). The T18.4 long-duration soak bullet below remains separately unchecked.
 > **Target branch:** main
 > **Target implementation phase:** P22
 > **Dependencies:** TASK_12 benchmark methodology; TASK_13 production hardening; TASK_14 model runtime; TASK_15 memory residency; TASK_16 agent/RAG workflows; TASK_17 inference gateway.

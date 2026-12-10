@@ -927,7 +927,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | TASK_28 | Measured CPU profiling and kernel performance optimization — **completed 2026-12-09** (T28.0–T28.5; evidence in TASK_28 §6) | P1 | [TASK_28.md](TASK_28.md) |
 | TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
 | TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
-| TASK_31 | Separate-host distributed runtime, gateway and fleet qualification | P1 | [TASK_31.md](TASK_31.md) |
+| TASK_31 | Separate-host distributed runtime, gateway and fleet qualification — loopback readiness T31.0–T31.6 recorded 2026-12-10; independent-host runs pending (no gate closed) | P1 | [TASK_31.md](TASK_31.md) |
 | TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly — T32.0 audit complete; T32.1+ open | P0 | [TASK_32.md](TASK_32.md) · [T32.0 audit](../audit/TASK_32_AUDIT_T32.0.md) |
 | TASK_33 | Decoder-only Transformer lowering in the existing compiler/runtime | P1 | [TASK_33.md](TASK_33.md) |
 | TASK_34 | Model-backed native causal-language-model SFT using existing training/data components | P0 | [TASK_34.md](TASK_34.md) |
@@ -961,7 +961,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | P21-008 — separate-host gateway/worker security qualification | TASK_31 |
 | P22-005 — separate-host runtime integration | TASK_31 |
 | P22-006 — real quantized GGUF checkpoint quality | TASK_30 (closed 2026-12-10 after evidence review) |
-| P22-008 — final owner sign-off | Owner decision after the relevant technical evidence is complete |
+| P22-008 — final owner sign-off | Closed 2026-12-10 with repo-owner sign-off after TASK_30 evidence review (see P22-008 in the P22 checklist) |
 | P27-008 — separate-host fleet lifecycle qualification | TASK_31 |
 | P24-008 — comparable cross-platform benchmark evidence | Not silently closed by TASK_26–TASK_31; retain its existing owner in TASK_20/TASK_25 until separately resolved |
 

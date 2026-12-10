@@ -17,8 +17,20 @@
 param(
     [Parameter(Mandatory = $true)][string]$WorkerUrl,
     [string]$Token = "",
-    [string]$Platform = ""
+    [string]$Platform = "",
+    [switch]$AllowLoopback
 )
+
+# Guard T31.1: loopback ditolak kecuali -AllowLoopback (rehearsal lokal).
+# Client mTLS harness membaca env GOTORCH_GATEWAY_WORKER_TLS_* bila diisi;
+# identitas model dari GOTORCH_GATEWAY_WORKER_MODEL_ID/_MODEL_REVISION.
+$workerHost = ""
+try { $workerHost = ([Uri]$WorkerUrl).Host } catch { $workerHost = "" }
+if (-not $AllowLoopback -and $workerHost -match '^(127\.|localhost$|::1$)') {
+    Write-Error "URL worker loopback ditolak (guard T31.1): $WorkerUrl. Gunakan -AllowLoopback hanya untuk rehearsal lokal, bukan bukti kualifikasi."
+    exit 2
+}
+if ($AllowLoopback) { $env:GOTORCH_GATEWAY_ALLOW_LOOPBACK = "1" }
 
 $ErrorActionPreference = "Stop"
 

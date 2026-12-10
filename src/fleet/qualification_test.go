@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -225,20 +226,39 @@ func TestQualificationSeparateProcessFlow(t *testing.T) {
 	}
 
 	// Enroll operator-mediated dengan bootstrap secret dari anak.
-	status, raw := child.do(t, "POST", instanceBase+"/enroll", child.operator, map[string]any{
+	enrollPayload := map[string]any{
 		"request_id": "req-1",
 		"config": map[string]any{
 			"schema_version": 1, "cluster_id": "cluster-a", "group_id": "inference",
 			"instance_id": "worker-1", "trust_domain": "prod.example", "expected_generation": 1,
 		},
 		"bootstrap_secret": child.bootstrap,
-	})
+	}
+	status, raw := child.do(t, "POST", instanceBase+"/enroll", child.operator, enrollPayload)
 	if status != 200 {
 		t.Fatalf("enroll lintas proses: %d %s", status, raw)
 	}
 	workerSecret, _ := decodeMap(t, raw)["worker_secret"].(string)
 	if workerSecret == "" {
 		t.Fatalf("worker_secret kosong: %s", raw)
+	}
+
+	// Duplicate enrollment lintas proses (T31.5): replay request yang
+	// persis sama bersifat idempoten — 200 already_enrolled tanpa
+	// secret baru; request baru untuk instance yang sudah aktif
+	// ditolak konflik 409. Keduanya tanpa enrollment kedua.
+	status, raw = child.do(t, "POST", instanceBase+"/enroll", child.operator, enrollPayload)
+	if status != 200 || decodeMap(t, raw)["already_enrolled"] != true || decodeMap(t, raw)["worker_secret"] != nil {
+		t.Fatalf("replay enroll idempoten: %d %s", status, raw)
+	}
+	duplicatePayload := map[string]any{
+		"request_id":       "req-2",
+		"config":           enrollPayload["config"],
+		"bootstrap_secret": child.bootstrap,
+	}
+	status, _ = child.do(t, "POST", instanceBase+"/enroll", child.operator, duplicatePayload)
+	if status != 409 {
+		t.Fatalf("enroll duplikat request baru: %d, want 409", status)
 	}
 
 	// Deploy pertama (unsigned lokal pada anak) lalu report revision
@@ -318,23 +338,82 @@ func TestQualificationTwoHostOptIn(t *testing.T) {
 	if baseURL == "" || token == "" {
 		t.Skip("skip: set FLEET_QUAL_TWOHOST_URL and FLEET_QUAL_TWOHOST_TOKEN to run the two-host smoke check")
 	}
+	// Guard T31.1: URL loopback ditolak fail-closed kecuali rehearsal
+	// lokal dinyatakan eksplisit; hasil rehearsal bukan bukti kualifikasi.
+	if u, err := url.Parse(baseURL); err == nil && os.Getenv("FLEET_QUAL_ALLOW_LOOPBACK") != "1" {
+		host := u.Hostname()
+		if strings.EqualFold(host, "localhost") {
+			t.Fatalf("FLEET_QUAL_TWOHOST_URL %q adalah loopback; run kualifikasi T31 wajib host fisik terpisah (set FLEET_QUAL_ALLOW_LOOPBACK=1 hanya untuk rehearsal lokal, bukan bukti kualifikasi)", baseURL)
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			t.Fatalf("FLEET_QUAL_TWOHOST_URL %q adalah loopback; run kualifikasi T31 wajib host fisik terpisah (set FLEET_QUAL_ALLOW_LOOPBACK=1 hanya untuk rehearsal lokal, bukan bukti kualifikasi)", baseURL)
+		}
+	}
 	client := &http.Client{Timeout: 10 * time.Second}
+	// FLEET_MEASURE (T31.6): durasi round-trip per operasi smoke untuk
+	// dikumpulkan per trial; body dan kredensial tidak dicetak.
+	measureStart := time.Now()
 	resp, err := client.Get(baseURL + "/fleet/v1/healthz")
 	if err != nil {
 		t.Fatalf("two-host healthz: %v", err)
 	}
 	resp.Body.Close()
+	t.Logf("FLEET_MEASURE op=healthz duration_ms=%.3f status=%d", float64(time.Since(measureStart))/float64(time.Millisecond), resp.StatusCode)
 	if resp.StatusCode != 200 {
 		t.Fatalf("two-host healthz status = %d", resp.StatusCode)
 	}
 	req, _ := http.NewRequest("GET", baseURL+"/fleet/v1/clusters/cluster-a/workers", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
+	measureStart = time.Now()
 	resp, err = client.Do(req)
 	if err != nil {
 		t.Fatalf("two-host workers: %v", err)
 	}
 	resp.Body.Close()
+	t.Logf("FLEET_MEASURE op=workers duration_ms=%.3f status=%d", float64(time.Since(measureStart))/float64(time.Millisecond), resp.StatusCode)
 	if resp.StatusCode != 200 {
 		t.Fatalf("two-host workers status = %d (token operator fleet:inspect ditolak?)", resp.StatusCode)
+	}
+
+	// Negatif T31.5 (read-only, aman terhadap controller jauh): tanpa
+	// kredensial dan dengan token salah sama-sama ditolak 401.
+	for _, tc := range []struct {
+		name   string
+		header string
+	}{
+		{"tanpa kredensial", ""},
+		{"token salah", "Bearer token-salah-bukan-secret-nyata"},
+	} {
+		req, _ := http.NewRequest("GET", baseURL+"/fleet/v1/clusters/cluster-a/workers", nil)
+		if tc.header != "" {
+			req.Header.Set("Authorization", tc.header)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("two-host workers %s: %v", tc.name, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 401 {
+			t.Fatalf("two-host workers %s status = %d, want 401 ditolak", tc.name, resp.StatusCode)
+		}
+	}
+
+	// Diagnostics terautentikasi membalas 200 dan tidak memantulkan
+	// token operator ke body (pesan kegagalan sengaja generik).
+	req, _ = http.NewRequest("GET", baseURL+"/fleet/v1/diagnostics", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	measureStart = time.Now()
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("two-host diagnostics: %v", err)
+	}
+	diagBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	t.Logf("FLEET_MEASURE op=diagnostics duration_ms=%.3f status=%d body_bytes=%d", float64(time.Since(measureStart))/float64(time.Millisecond), resp.StatusCode, len(diagBody))
+	if resp.StatusCode != 200 {
+		t.Fatalf("two-host diagnostics status = %d (token operator fleet:inspect ditolak?)", resp.StatusCode)
+	}
+	if strings.Contains(string(diagBody), token) {
+		t.Fatal("diagnostics membocorkan token operator ke body")
 	}
 }
