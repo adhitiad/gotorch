@@ -928,7 +928,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
 | TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
 | TASK_31 | Separate-host distributed runtime, gateway and fleet qualification — loopback readiness T31.0–T31.6 recorded 2026-12-10; independent-host runs pending (no gate closed) | P1 | [TASK_31.md](TASK_31.md) |
-| TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly — T32.0–T32.4 complete; T32.5 pinned real-checkpoint qualification passed locally (env-gated), native CI matrix run pending | P0 | [TASK_32.md](TASK_32.md) · [T32.0 audit](../audit/TASK_32_AUDIT_T32.0.md) |
+| TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly — **completed** (T32.0–T32.5; pinned SmolLM2 qualification locally env-gated, native CI green on `066ef30`) | P0 | [TASK_32.md](TASK_32.md) · [T32.0 audit](../audit/TASK_32_AUDIT_T32.0.md) |
 | TASK_33 | Decoder-only Transformer lowering in the existing compiler/runtime | P1 | [TASK_33.md](TASK_33.md) |
 | TASK_34 | Model-backed native causal-language-model SFT using existing training/data components | P0 | [TASK_34.md](TASK_34.md) |
 | TASK_35 | Model-backed LoRA training, adapter persistence, merge, and inference lifecycle | P1 | [TASK_35.md](TASK_35.md) |
@@ -952,7 +952,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 13. TASK_31 remains the independent physical multi-host qualification workstream. TASK_32–TASK_37 do not close TASK_31 gates by implication.
 14. Keep TASK_20/P24-008 with its existing owner; TASK_37 can contribute evidence but can close the gate only when the full TASK_20 cross-platform comparability criteria are met and TASK_20/TASK_25 are reconciled.
 
-**Agent pickup for TASK_32–TASK_37:** T32.0–T32.4 are complete and T32.5's local env-gated qualification passed (T32.1–T32.5 consumed the TASK_38 T38.0–T38.3 contract); the only remaining TASK_32 item is the native CI matrix run for this change. Read docs/internal/audit/TASK_32_AUDIT_T32.0.md and docs/internal/planning/COMPETITIVE_TARGETS.md first. Continue only with dependency-satisfied items, reuse existing code, and do not claim real checkpoint/tokenizer support before exact token and model-output parity is proven. TASK_34 is independent of TASK_33 after TASK_32/TASK_27; TASK_36 is based on TASK_28/TASK_30; TASK_37 waits for TASK_32–TASK_36. Do not run all workstreams concurrently or mark any checkbox complete because a task document exists.
+**Agent pickup for TASK_32–TASK_37:** TASK_32 (T32.0–T32.5) is complete, including the native CI matrix run green on commit `066ef30`. Read docs/internal/audit/TASK_32_AUDIT_T32.0.md and docs/internal/planning/COMPETITIVE_TARGETS.md first. Continue only with dependency-satisfied items, reuse existing code, and do not claim real checkpoint/tokenizer support before exact token and model-output parity is proven. TASK_34 is independent of TASK_33 after TASK_32/TASK_27; TASK_36 is based on TASK_28/TASK_30; TASK_37 waits for TASK_32–TASK_36. Do not run all workstreams concurrently or mark any checkbox complete because a task document exists.
 
 **Crosswalk to open evidence in TASK_25**
 
