@@ -110,6 +110,26 @@ func TestReferenceFusedElementwiseParity(t *testing.T) {
 			want: []float64{14, 26},
 		},
 		{
+			name: "add_sigmoid",
+			op:   OpFusedAddSigmoid,
+			dt:   dtype.Float32,
+			ins: [][3]interface{}{
+				{[]int64{4}, []float64{-1, 2, -3, 4}},
+				{[]int64{4}, []float64{1, 1, 1, 1}},
+			},
+			want: []float64{0.5, 0.9525741268224334, 0.11920292202211755, 0.9933071490757153},
+		},
+		{
+			name: "add_sigmoid_broadcast_f64",
+			op:   OpFusedAddSigmoid,
+			dt:   dtype.Float64,
+			ins: [][3]interface{}{
+				{[]int64{2, 1}, []float64{0, 1}},
+				{[]int64{3}, []float64{-1, 0, 1}},
+			},
+			want: []float64{0.2689414213699951, 0.5, 0.7310585786300049, 0.5, 0.7310585786300049, 0.8807970779778823},
+		},
+		{
 			name: "mul_add",
 			op:   OpFusedMulAdd,
 			dt:   dtype.Float32,

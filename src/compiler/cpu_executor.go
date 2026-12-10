@@ -122,7 +122,7 @@ func (e *CPUExecutor) Execute(ctx context.Context, step *ExecutionStep, inputs m
 		return e.executePassthrough(step, inputs, outputs)
 	case OpAdd, OpSub, OpMul, OpDiv, OpMatMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt,
 		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
-		"fused_add_relu", "fused_add_add", "fused_mul_add", "fused_mul_mul",
+		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
 		"fused_elementwise_chain", "fused_matmul_relu":
 		// Fused ops dispatch langsung ke kernel reference tereksekusi
 		// (satu dispatch per step, tanpa tensor intermediate).

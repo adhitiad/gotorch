@@ -39,14 +39,15 @@ func buildT54AddRelu(t *testing.T) (*Graph, *Node, *Node) {
 
 func TestDefaultFusionPatternsPreserved(t *testing.T) {
 	patterns := DefaultFusionPatterns()
-	if len(patterns) != 6 {
-		t.Fatalf("default patterns = %d, want 6", len(patterns))
+	if len(patterns) != 7 {
+		t.Fatalf("default patterns = %d, want 7", len(patterns))
 	}
 	cases := []struct {
 		first, second OpType
 		want          string
 	}{
 		{OpAdd, OpRelu, string(FusedAddRelu)},
+		{OpAdd, OpSigmoid, string(FusedAddSigmoid)},
 		{OpAdd, OpAdd, string(FusedAddAdd)},
 		{OpAdd, OpMul, string(FusedElementwiseChain)},
 		{OpMul, OpAdd, string(FusedMulAdd)},

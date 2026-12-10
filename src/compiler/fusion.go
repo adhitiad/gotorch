@@ -18,6 +18,8 @@ type FusedOpType string
 const (
 	// FusedAddRelu fuses Add followed by Relu: relu(a + b)
 	FusedAddRelu FusedOpType = "fused_add_relu"
+	// FusedAddSigmoid fuses Add followed by Sigmoid: sigmoid(a + b)
+	FusedAddSigmoid FusedOpType = "fused_add_sigmoid"
 	// FusedMulAdd fuses Mul followed by Add: (a * b) + c
 	FusedMulAdd FusedOpType = "fused_mul_add"
 	// FusedAddAdd fuses Add followed by Add: (a + b) + c
@@ -64,7 +66,7 @@ func FusionKindOf(op OpType) FusionKind {
 	switch op {
 	case OpAdd, OpMul:
 		return FusionKindElementwise
-	case OpRelu:
+	case OpRelu, OpSigmoid:
 		return FusionKindActivation
 	case OpMatMul:
 		return FusionKindLinear
@@ -91,7 +93,7 @@ func IsFusionBoundary(op OpType) bool {
 		return true
 	}
 	switch op {
-	case OpAdd, OpMul, OpRelu, OpMatMul:
+	case OpAdd, OpMul, OpRelu, OpSigmoid, OpMatMul:
 		return false
 	default:
 		return true

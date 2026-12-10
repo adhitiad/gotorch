@@ -216,24 +216,28 @@ func checkFusionLegality(g *Graph, n1, n2 *Node, reg *FusionPatternRegistry) Fus
 	} else {
 		switch pattern.ShapeRule {
 		case FusionShapeElementwise:
+			// Input eksternal dan internal harus broadcast-compatible
+			// (right-aligned, sama seperti inferensi elementwise dan
+			// kernel fused compute): bentuk identik hanyalah kasus khusus.
+			// Inilah yang membuat bias rank-1 pada hasil matmul dapat
+			// difusi dengan aktivasi berikutnya.
 			var want []int64
+			haveWant := false
 			for _, v := range append(append([]*Value(nil), external...), internal) {
 				if v == nil || v.Shape == nil {
 					continue
 				}
-				if want == nil {
-					want = v.Shape
+				if !haveWant {
+					want = append([]int64{}, v.Shape...)
+					haveWant = true
 					continue
 				}
-				if len(v.Shape) != len(want) {
-					shapePassed, shapeReason = false, "known input ranks differ"
-				} else {
-					for i := range want {
-						if v.Shape[i] != want[i] {
-							shapePassed, shapeReason = false, "known input shapes differ"
-						}
-					}
+				merged, err := broadcastIRShape(want, v.Shape)
+				if err != nil {
+					shapePassed, shapeReason = false, "known input shapes are not broadcast-compatible"
+					break
 				}
+				want = merged
 			}
 		case FusionShapeMatMulRank2:
 			// Matmul batched didukung kernel fused (paritas batched

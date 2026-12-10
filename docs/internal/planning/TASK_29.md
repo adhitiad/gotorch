@@ -55,11 +55,11 @@ This task is not a rewrite of the compiler and does not assume that all eager op
 
 ### T29.4 — Optimization and runtime
 
-- [ ] Add or extend graph fusion only where semantics and numerical parity are preserved.
-- [ ] Evaluate memory planning and buffer reuse with explicit lifetime/aliasing tests.
-- [ ] Verify graph validation rejects unsupported or malformed nodes before execution.
-- [ ] Ensure cancellation and runtime errors do not expose partially committed outputs.
-- [ ] Keep eager/reference fallback explicit; never silently claim a graph ran compiled when it fell back.
+- [x] Add or extend graph fusion only where semantics and numerical parity are preserved.
+- [x] Evaluate memory planning and buffer reuse with explicit lifetime/aliasing tests.
+- [x] Verify graph validation rejects unsupported or malformed nodes before execution.
+- [x] Ensure cancellation and runtime errors do not expose partially committed outputs.
+- [x] Keep eager/reference fallback explicit; never silently claim a graph ran compiled when it fell back.
 
 ### T29.5 — Benchmark and documentation
 
@@ -156,5 +156,21 @@ Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/nncompile/ ./src
 **Parity evidence (`src/nncompile/builder_t293_test.go`, float64 tolerance 1e-9 abs+rel unless noted):** LayerNorm/RMSNorm vs eager on `[2,3,4]` plus feature-mismatch rejection; attention parity for plain, causal, padding, causal+padding, and cross-lengths (`Lq≠Lk`, distinct K/V) shapes; GQA/RoPE/all-padding/bad-mask-length rejections; FeedForward (gelu_tanh) and SwiGLU parity, exact-GELU rejection; **end-to-end fixture**: real `EncoderBlock` instances (LayerNorm+GELU-tanh with padding mask; RMSNorm+SwiGLU with causal attention) lowered whole and executed against eager `Block.Forward`; learned-position parity and over-length rejection; float32 encoder fixture parity within 1e-4 (dtype behavior verified without implicit promotion).
 
 Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/compiler/ ./src/nncompile/ ./src/transformer/ ./src/nn/ ./src/compute/ ./src/inference/ -count=1` PASS; `go test ./...` PASS (no FAIL lines); `go vet` and `gofmt -l` clean on touched packages; `validate-docs.ps1` PASS; `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build` of compiler/nncompile/transformer PASS.
+
+### T29.4 evidence — optimization and runtime hardening (2026-12-10)
+
+**Fusion extension `fused_add_sigmoid` (semantics-preserving).** Added end-to-end mirroring `fused_add_relu`: compute kernel `OpFusedAddSigmoid` (single-pass broadcast elementwise in `fused_reference.go`, sigmoid formula identical to the staged reference), coverage declaration, compiler pattern/schema/`FusionKindOf` classification (sigmoid is no longer a fusion boundary), dispatch in `CPUExecutor` and `RunEager`, COMPILER.md matrix row (now seven fused ops). Parity: `TestReferenceFusedElementwiseParity/add_sigmoid{,_broadcast_f64}` in compute, `TestFusedAddSigmoidPipelineParity` in compiler (pipeline-formed fused node bit-identical to unfused on float64 through both `RunCPU` and `RunEager`), and `TestT294OptimizedLinearSigmoidFusion` in nncompile (lowered Linear+bias→Sigmoid fuses and stays bit-identical). Float32 follows the existing fused convention (register float64 math without intermediate storage rounding; tolerance-based parity in compute tests).
+
+**Fusion legality aligned with broadcast contract.** `FusionShapeElementwise` legality previously required *identical* shapes for all external inputs, rejecting the dominant bias-add pattern (`[2,3] + [3]`) even though inference (`inferElementwise`) and the fused compute kernels both support right-aligned broadcast. Legality now folds known shapes with `broadcastIRShape` and rejects only genuinely incompatible shapes (`TestFusionBroadcastLegality`). This enables existing elementwise patterns as well as the new one on lowered graphs; `TestT294OptimizedEncoderBlockParity` pins the full encoder fixture through the default pipeline (bit-identical to unoptimized compiled execution on float64, parity vs eager).
+
+**Memory planning evaluation.** `MemoryPlan` (live-range slot assignment with alias constraints and optional budgets) is computed by `Session.Compile` and surfaced as `PeakBytes` in run metrics, but the executor currently allocates a fresh tensor per step and does **not** consume slot reuse — a deliberate safe state: wiring storage-level reuse in would need view/offset handling per slot and risks output aliasing for modest memory savings. This stage therefore evaluates rather than rewires: `TestT294MemoryPlanProperties` pins plan invariants on a lowered encoder graph (overlapping live ranges never share a slot, placeholder inputs never share with overlapping values, `AliasViolation()==false`, peak/total accounting sane, `NewMemoryPlanWithBudget(...,1)` rejected explicitly), and `TestT294ExecutorFreshnessAndInputImmutability` pins runtime aliasing behavior (outputs of run 1 unchanged by run 2, distinct tensors per run, caller input tensors never mutated).
+
+**Validation before execution.** `TestT294ValidationBeforeExecution`: unknown-op graph and dtype-mismatched add graph fail `RunCPU` with nil outputs; a built nncompile graph tampered after `Build` (invalid transpose perm) is likewise rejected at lowering with nil outputs — no kernel runs on malformed graphs.
+
+**Cancellation and runtime-error atomicity.** `TestT294CancellationMidRun` (context cancelled after the first step via a wrapping executor) and `TestT294RuntimeErrorAtomicity` (sentinel error injected mid-run) both pin: error propagates (`context.Canceled` / sentinel via `errors.Is`), `ExecutionEngine.Outputs()` is nil (nothing partially committed exposed), produced tensors are closed, and caller-supplied input tensors stay alive and unmutated. `RunCPU`/`Session.Run` additionally return nil outputs on any run error.
+
+**Explicit fallback.** `TestT294FallbackExplicit` pins all three flag paths of `RunCPUWithEagerFallback`/`...WithSelectorAndEagerFallback`: compiled success reports `fellBack=false`; a SIMD-only selector makes sigmoid lowering fail with `ErrUnsupportedBackend`, eager takes over and reports `fellBack=true` with correct values; an unknown-op graph fails with `fellBack=false` and nil outputs (no silent success claim). Note the precise contract: `fellBack=true` means the eager path was taken; if eager also fails, the returned error wraps both failures and outputs are nil.
+
+Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/compiler/ ./src/compute/ ./src/nncompile/ ./src/transformer/ ./src/nn/ -count=1` PASS; `go test ./...` PASS (no FAIL lines); `go vet` and `gofmt -l` clean on touched packages; `validate-docs.ps1` PASS.
 
 Creating this task does not mean the compiler already executes the listed models.

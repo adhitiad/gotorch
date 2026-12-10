@@ -223,6 +223,7 @@ func (r *FusionPatternRegistry) Patterns() []FusionPattern {
 func builtInFusionPatterns() []FusionPattern {
 	return []FusionPattern{
 		{ID: "fused_add_relu", First: OpAdd, Second: OpRelu, FusedOp: OpType(FusedAddRelu), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpAdd, OpRelu}, Priority: FusionPriorityElementwise},
+		{ID: "fused_add_sigmoid", First: OpAdd, Second: OpSigmoid, FusedOp: OpType(FusedAddSigmoid), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpAdd, OpSigmoid}, Priority: FusionPriorityElementwise},
 		{ID: "fused_add_add", First: OpAdd, Second: OpAdd, FusedOp: OpType(FusedAddAdd), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpAdd, OpAdd}, Priority: FusionPriorityElementwise},
 		{ID: "fused_mul_add", First: OpMul, Second: OpAdd, FusedOp: OpType(FusedMulAdd), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpMul, OpAdd}, Priority: FusionPriorityElementwise},
 		{ID: "fused_mul_mul", First: OpMul, Second: OpMul, FusedOp: OpType(FusedMulMul), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpMul, OpMul}, Priority: FusionPriorityElementwise},

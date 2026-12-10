@@ -206,6 +206,13 @@ func init() {
 		Validate: validateElementwiseOp,
 	})
 	register(OpSchema{
+		Op: OpType(FusedAddSigmoid), MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes: floatIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},
+		Infer:    inferElementwise,
+		Validate: validateElementwiseOp,
+	})
+	register(OpSchema{
 		Op: OpType(FusedMatMulRelu), MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
 		SupportedDTypes: realIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
 		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},

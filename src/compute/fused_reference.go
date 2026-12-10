@@ -16,6 +16,12 @@ func reluFloat64(x float64) float64 {
 	return 0
 }
 
+// sigmoidFloat64 menerapkan semantik sigmoid reference yang sama dengan
+// jalur elementwise terstage (1/(1+exp(-x))).
+func sigmoidFloat64(x float64) float64 {
+	return 1 / (1 + math.Exp(-x))
+}
+
 // executeFusedElementwise menjalankan pola fused elementwise dalam satu
 // lintasan atas elemen output: setiap input dibaca sekali melalui broadcast,
 // operasi pertama dan kedua diterapkan pada register, dan hanya hasil akhir
@@ -66,6 +72,8 @@ func (b *ReferenceCPUBackend) executeFusedElementwise(ctx context.Context, spec 
 			switch spec.Operation {
 			case OpFusedAddRelu:
 				y = reluFloat64(vals[0] + vals[1])
+			case OpFusedAddSigmoid:
+				y = sigmoidFloat64(vals[0] + vals[1])
 			case OpFusedAddAdd:
 				y = (vals[0] + vals[1]) + vals[2]
 			case OpFusedMulAdd:

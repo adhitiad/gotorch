@@ -40,6 +40,7 @@ const (
 	// Kernel fused: satu dispatch mengeksekusi pola gabungan tanpa tensor
 	// intermediate. Nama sama dengan op compiler hasil fusion.
 	OpFusedAddRelu          = "fused_add_relu"
+	OpFusedAddSigmoid       = "fused_add_sigmoid"
 	OpFusedAddAdd           = "fused_add_add"
 	OpFusedMulAdd           = "fused_mul_add"
 	OpFusedMulMul           = "fused_mul_mul"
@@ -133,7 +134,7 @@ func (*ReferenceCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 		}
 		outShape, ok := reduceAxesShape(call.Inputs[0].Metadata.Shape().Dims(), spec.Axes, spec.KeepDims)
 		return ok && equalDims(outShape, out.Shape().Dims())
-	case OpFusedAddRelu:
+	case OpFusedAddRelu, OpFusedAddSigmoid:
 		if len(call.Inputs) != 2 {
 			return false
 		}
@@ -211,7 +212,7 @@ func (b *ReferenceCPUBackend) Execute(ctx context.Context, spec KernelSpec, call
 	switch spec.Operation {
 	case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin:
 		return b.executeElementwise(ctx, spec, call, out, count)
-	case OpFusedAddRelu, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+	case OpFusedAddRelu, OpFusedAddSigmoid, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
 		return b.executeFusedElementwise(ctx, spec, call, out, count)
 	case OpSum, OpMean:
 		return b.executeReduction(ctx, spec, call, out)
