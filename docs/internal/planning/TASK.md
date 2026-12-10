@@ -6,7 +6,7 @@
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Authoritative branch:** `main`
 - **Current module version:** `v0.2.7` (canonical release evidence: [TASK_25.md](TASK_25.md) §6). The retracted `v1.0.0` no longer captures `@latest`: retract-only successor `v1.0.1`, published 2026-12-09 under [TASK_26.md](TASK_26.md), retracts `v1.0.0` and itself, so Go `@latest` resolves to `v0.2.7` (verified with a clean external consumer); the pkg.go.dev unversioned display may lag behind that resolution (see TASK_26 §6).
-- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; [`TASK_25.md`](TASK_25.md) is the canonical release-stabilization checklist. Post-T25 engineering and Go-native AI gap-closure workstreams are indexed in §3.2 and detailed in [`TASK_26.md`](TASK_26.md)–[`TASK_37.md`](TASK_37.md). README files link to canonical documents and do not duplicate task status.
+- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; [`TASK_25.md`](TASK_25.md) is the canonical release-stabilization checklist. Post-T25 engineering, Go-native AI, and universal model-interoperability workstreams are indexed in §3.2 and detailed in [`TASK_26.md`](TASK_26.md)–[`TASK_43.md`](TASK_43.md). The proposed version-to-workstream map is [`RELEASE_CHECKPOINTS.md`](RELEASE_CHECKPOINTS.md); it does not override task status. README files link to canonical documents and do not duplicate task status.
 - **Current main baseline:** the core framework and P14 accelerator contracts are present. P15/P16 physical accelerator execution and P17 hardware promotion remain open; the GPU package is a host-memory reference path and TPU/NPU packages are adapter/placement contracts. P18–P28 contain tested implementation subsets at different maturity levels. The current phase/workstream crosswalk is in [§3.1](#31-phase-to-workstream-crosswalk-p18p28); exact scope and remaining gates live in TASK_14–TASK_24. Separate-physical-host gateway/fleet qualification, production multi-node deployment, broad PyTorch compatibility, full GPTQ/AWQ/EXL2 checkpoint execution, and physical GPU/TPU/NPU kernels are not claimed.
 - **Current status:** P12-001/P12-002/P12-003/P12-004/P12-005/P12-006/P12-007/P12-008 are implemented and none remain open. P13-001/P13-002/P13-003/P13-004/P13-005/P13-006/P13-007/P13-008/P13-009/P13-010 are implemented and none remain open. P14-001/P14-002/P14-003/P14-004/P14-005/P14-006/P14-007 are implemented and none remain open. P15-001/P15-002/P15-003/P15-004/P15-005/P15-006 remain open. P16-001/P16-002/P16-003/P16-004/P16-005/P16-006 remain open. P17-002/P17-004/P17-005 are implemented and P17-001/P17-003/P17-006 remain open.
 - **Important:** a release tag, package, interface, mock, reference adapter, capability bit, or passing hardware-free test does not prove production hardware execution. P-phase checkboxes must be backed by source/test evidence and public support documentation.
@@ -182,6 +182,16 @@ GoTorch targets first-party Go implementations of workflows commonly associated 
 **Go-native stack exit gate:** on a clean supported machine, Go tooling alone can build and test GoTorch, load a declared model, tokenize input, run inference and execute each declared Go-native training recipe. CI verifies the required path does not invoke a Python interpreter or foreign-language runtime.
 
 ---
+
+## 3.3 Release checkpoint convergence (TASK_3–TASK_43)
+
+The canonical version-to-workstream map is [RELEASE_CHECKPOINTS.md](RELEASE_CHECKPOINTS.md). It maps every TASK_3–TASK_43 to a proposed release checkpoint, cross-release gate, inherited foundation, or unscheduled optional hardware track. It does not create a second implementation checklist and does not change any task's source-backed status.
+
+Important numbering distinction: TASK_3's internal P0–P9 subphases are not the canonical P0–P28 phases in this file. TASK_4–TASK_24 remain detailed workstreams; TASK_25 remains the release-stabilization owner; TASK_26–TASK_43 are post-T25 workstreams. Completed work is inherited, not reimplemented.
+
+Execution dependency: complete TASK_38 T38.0–T38.1 before implementing TASK_32 T32.1. TASK_32 remains the first real Hugging Face SafeTensors vertical slice. TASK_39–TASK_43 expand format coverage only after the common artifact contract is stable.
+
+All version labels in RELEASE_CHECKPOINTS.md are proposed targets, not published releases. Do not change VERSION, gotorch.Version, Makefile, BASE_REF, go.mod, tags, changelog release identity, or release artifacts from a planning update. Version selection remains governed by VERSIONING.md, TASK_25, and explicit release approval.
 
 ## 4. Detailed phase checklists
 

@@ -2,7 +2,9 @@
 
 > **Status:** Planned
 > **Target branch:** `main`
-> **Baseline:** GoTorch v1.1.3
+> **Stable module baseline:** GoTorch v0.2.7 (latest supported release recorded by TASK_25/TASK_26 as of 2026-12-10).
+> **Development marker:** root VERSION is 1.0.1-dev; it is not a published supported release.
+> **Proposed release checkpoint:** v1.1.0; see [RELEASE_CHECKPOINTS.md](RELEASE_CHECKPOINTS.md).
 > **Related published contracts:** `docs/public/api/TENSOR_API.md`, `AUTOGRAD_API.md`, `COMPUTE_OPS.md`, `docs/public/guides/CORE_CONTRACTS.md`, `CPU_COMPUTE.md`
 > **Related phase areas:** Tensor, autograd, CPU compute, scheduler/memory, quantization.
 

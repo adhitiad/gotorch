@@ -3,7 +3,9 @@
 > **Status:** Planned
 > **Target:** `adhitiad/gotorch`
 > **Execution branch:** `adhitiad_gpt`
-> **Baseline:** `v1.1.2`
+> **Stable module baseline:** `v0.2.7` (latest supported release recorded by TASK_25/TASK_26 as of 2026-12-10).
+> **Development marker:** root VERSION is `1.0.1-dev`; it is not a published supported release.
+> **Checkpoint mapping:** split by scope: P0–P4 and P8–P9 feed proposed v1.1.0; P5 feeds proposed v1.3.0; P6–P7 remain on the unscheduled optional hardware track. See [RELEASE_CHECKPOINTS.md](RELEASE_CHECKPOINTS.md).
 > **Scope:** Menuntaskan seluruh area yang saat ini masih berupa fondasi, eksperimental, reference implementation, opsional, atau belum terbukti. Dokumen ini adalah spesifikasi pekerjaan; status implemented hanya boleh diberikan setelah kode, pengujian, benchmark, dan CI memenuhi kriteria penerimaan.
 > **Purpose:** Checklist engineering kanonik untuk mematangkan subsistem GoTorch yang masih perlu diperluas: Autograd, Compiler, CPU Compute, GPU, TPU/NPU, Distributed Runtime, dan Model Interoperability.
 >

@@ -1,0 +1,89 @@
+# TASK 42 — ONNX & External-Framework Graph/Model Exchange
+
+> **Status:** Planned — graph/model exchange specification only; broad framework compatibility is not claimed.
+> **Target branch:** main
+> **Proposed release checkpoint:** v1.2.0 (provisional).
+> **Priority:** P1.
+> **Dependencies:** TASK_5; TASK_6; TASK_11; TASK_14; TASK_24; TASK_29; TASK_33; TASK_38; TASK_39; TASK_40.
+
+## 1. Objective
+
+Expand graph and model exchange beyond the currently declared ONNX subset while keeping source-framework semantics explicit. Graph import is different from tensor checkpoint reading; graph parsing is different from executable operator support.
+
+## 2. Existing ownership
+
+- TASK_11 owns the current bounded ONNX import/export and operator parity boundary.
+- TASK_5 owns GoTorch graph IR, compiler validation and execution planning.
+- TASK_29/TASK_33 own selected neural-network and decoder lowering.
+- TASK_40 owns external checkpoint conversion; this task owns graph/operator exchange semantics.
+- External runtimes are optional test oracles/conversion tools, never mandatory core execution dependencies.
+
+## 3. Work breakdown
+
+### T42.0 — Graph exchange and operator capability audit
+
+- [ ] Inventory ONNX parser/exporter, opset bounds, shape inference, external tensor data, operator registry and execute-parity tests.
+- [ ] Map source-framework operators to GoTorch IR and compute kernels.
+- [ ] Identify unsupported control flow, dynamic shapes, custom domains, sparse/quantized and stateful operators.
+- [ ] Select exact model fixtures and source-framework/exporter versions.
+
+**Acceptance:** operator/opset gaps map to concrete implementations and tests, not protobuf parsing alone.
+
+### T42.1 — ONNX opset and operator expansion
+
+- [ ] Extend only selected opset versions/operators with defined shape, dtype and layout semantics.
+- [ ] Add import, validation, export, execute and round-trip parity tests for each operator.
+- [ ] Validate graph limits, external-data references, symbolic dimensions and unsupported attributes.
+- [ ] Preserve atomic graph construction and stable unsupported diagnostics.
+
+**Acceptance:** every newly claimed operator/opset has pinned reference fixtures and execute parity; parse-only operators remain non-executable.
+
+### T42.2 — TensorFlow graph export/import boundary
+
+- [ ] Select an exact SavedModel/GraphDef export subset or documented conversion-to-ONNX path.
+- [ ] Define signatures, variables, resources, control-flow and layout semantics.
+- [ ] Keep TensorFlow/Python tooling optional and outside GoTorch core.
+- [ ] Reject unsupported resource/stateful/custom operations.
+
+**Acceptance:** pinned exported graphs map to GoTorch IR with forward parity for the declared subset.
+
+### T42.3 — JAX/Flax and MLX graph/model exchange
+
+- [ ] Select exact serialization/export paths and model families; do not infer support from framework name.
+- [ ] Reuse TASK_40 for parameter/checkpoint conversion and TASK_39 for tensor containers.
+- [ ] Map layout, parameter names, positional encoding, fused operators and dtype semantics explicitly.
+- [ ] Keep platform-specific MLX behavior separate from portable Go core.
+
+**Acceptance:** every declared source has pinned graph/weight fixtures, architecture mapping and independent parity.
+
+### T42.4 — Compiler lowering and execution integration
+
+- [ ] Lower imported graphs into canonical GoTorch IR with deterministic node/parameter mapping.
+- [ ] Reuse compiler passes and compute registry; do not create a second graph executor.
+- [ ] Provide eager/reference fallback only when explicit, semantically valid and reported to callers.
+- [ ] Fail unsupported operators before partial execution/state mutation.
+
+**Acceptance:** supported imported graphs execute end-to-end with deterministic diagnostics and reference parity.
+
+### T42.5 — Compatibility documentation
+
+- [ ] Publish format, opset, operator, dtype, dynamic-shape, architecture and backend matrices.
+- [ ] Add migration/conversion documentation and exact unsupported-case lists.
+- [ ] Link every claim to TASK_43 evidence.
+
+**Acceptance:** parser support, graph mapping, executable operator support and model parity remain separate statuses.
+
+## 4. Non-goals
+
+- Full TensorFlow or JAX runtime embedding.
+- Complete ONNX opset coverage by default.
+- Executing unsupported operators via hidden external processes.
+- Treating weights-only conversion as graph or architecture compatibility.
+
+## 5. Definition of Done
+
+- [ ] Selected graph formats/operators have pinned specs and fixtures.
+- [ ] Graph import/export/execute parity is proven for every claimed subset.
+- [ ] Compiler integration reuses canonical GoTorch IR/runtime.
+- [ ] External runtimes remain optional.
+- [ ] Public claims match TASK_43 evidence.
