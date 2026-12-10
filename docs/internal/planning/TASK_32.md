@@ -7,7 +7,7 @@
 > **Versioning note:** The repository currently records `VERSION=1.0.1-dev`. This backlog does not change `VERSION`, `gotorch.Version`, `Makefile`, `BASE_REF`, tags, or release metadata. If `v1.1.0` is formally selected, perform that version-target transition under `docs/release/VERSIONING.md` as a separate reviewed change.
 
 > **Priority:** P0
-> **Architecture prerequisite:** [TASK_38](TASK_38.md), especially T38.0–T38.1. T32.1 must consume the shared artifact and adapter contract, not create a SafeTensors-only universal abstraction.
+> **Architecture prerequisite:** [TASK_38](TASK_38.md), especially T38.0–T38.3. T32.1 must consume the shared artifact and adapter contract, not create a SafeTensors-only universal abstraction.
 > **Related:** [TASK.md](TASK.md) §3.2; [TASK_6.md](TASK_6.md); [TASK_14.md](TASK_14.md); [TASK_15.md](TASK_15.md); [TASK_19.md](TASK_19.md) (registry); [TASK_30.md](TASK_30.md); [MODEL_INTEROP.md](../../public/guides/MODEL_INTEROP.md); [KNOWN_LIMITATIONS.md](../../public/guides/KNOWN_LIMITATIONS.md)
 
 ## 1. Problem statement
@@ -93,7 +93,7 @@ The current `main` snapshot already contains SafeTensors parsing/index/loader co
 
 ## 5. Dependencies
 
-- TASK_38 T38.0–T38.1: canonical artifact identity, detection, manifest and adapter-selection contract. Complete this contract before implementing T32.1.
+- TASK_38 T38.0–T38.3: canonical artifact identity/detection, adapter lifecycle/capability and model/tensor manifest contracts. Complete this contract before implementing T32.1.
 
 - Existing tensor/storage and memory lifecycle contracts.
 - TASK_6 model/tokenizer design and TASK_14 model runtime work.

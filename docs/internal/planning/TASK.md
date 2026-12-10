@@ -189,7 +189,7 @@ The canonical version-to-workstream map is [RELEASE_CHECKPOINTS.md](RELEASE_CHEC
 
 Important numbering distinction: TASK_3's internal P0–P9 subphases are not the canonical P0–P28 phases in this file. TASK_4–TASK_24 remain detailed workstreams; TASK_25 remains the release-stabilization owner; TASK_26–TASK_43 are post-T25 workstreams. Completed work is inherited, not reimplemented.
 
-Execution dependency: complete TASK_38 T38.0–T38.1 before implementing TASK_32 T32.1. TASK_32 remains the first real Hugging Face SafeTensors vertical slice. TASK_39–TASK_43 expand format coverage only after the common artifact contract is stable.
+Execution dependency: complete TASK_38 T38.0–T38.3 before implementing TASK_32 T32.1. TASK_32 remains the first real Hugging Face SafeTensors vertical slice. TASK_39–TASK_43 expand format coverage only after the common artifact contract is stable.
 
 All version labels in RELEASE_CHECKPOINTS.md are proposed targets, not published releases. Do not change VERSION, gotorch.Version, Makefile, BASE_REF, go.mod, tags, changelog release identity, or release artifacts from a planning update. Version selection remains governed by VERSIONING.md, TASK_25, and explicit release approval.
 
