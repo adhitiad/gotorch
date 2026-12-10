@@ -10,6 +10,32 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
+// parallelWorkers mengembalikan jumlah goroutine worker untuk pekerjaan
+// paralel atas total elemen, dengan menyisakan thread untuk sistem dan
+// aplikasi lain (browser/IDE): cadangan 2–4 thread (sekitar seperempat
+// GOMAXPROCS, minimal setara 1 core pada SMT), dibatasi total elemen.
+func parallelWorkers(total int64) int {
+	procs := runtime.GOMAXPROCS(0)
+	reserve := procs / 4
+	if reserve < 2 {
+		reserve = 2
+	}
+	if reserve > 4 {
+		reserve = 4
+	}
+	if procs <= 2 {
+		reserve = 1
+	}
+	workers := procs - reserve
+	if workers < 1 {
+		workers = 1
+	}
+	if int64(workers) > total {
+		workers = int(total)
+	}
+	return workers
+}
+
 func matMulData(left, right tensorData) (tensorData, error) {
 	if err := requireRank(left, 2); err != nil {
 		return tensorData{}, err
@@ -39,10 +65,7 @@ func matMulData(left, right tensorData) (tensorData, error) {
 		// Paralel atas elemen output: tiap goroutine menulis rentang
 		// disjoin dan menjumlahkan tiap elemen dalam urutan k yang sama
 		// seperti jalur sekuensial, sehingga hasil bit-identik.
-		workers := runtime.GOMAXPROCS(0)
-		if int64(workers) > totalOut {
-			workers = int(totalOut)
-		}
+		workers := parallelWorkers(totalOut)
 		if workers > 1 {
 			chunk := (totalOut + int64(workers) - 1) / int64(workers)
 			var wg sync.WaitGroup

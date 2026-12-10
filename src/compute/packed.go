@@ -117,6 +117,32 @@ func PackedDot(input []float32, typ PackedGGMLType, packedRow []byte) (float64, 
 // PackedMatVec menghitung input @ W^T di mana W adalah packed rows sebanyak
 // outDim, masing-masing inDim elemen dalam format packed yang sama. Panjang
 // packed harus persis PackedRowBytes(typ,inDim)*outDim.
+// parallelWorkers mengembalikan jumlah goroutine worker untuk pekerjaan
+// paralel atas total elemen, dengan menyisakan thread untuk sistem dan
+// aplikasi lain (browser/IDE): cadangan 2–4 thread (sekitar seperempat
+// GOMAXPROCS, minimal setara 1 core pada SMT), dibatasi total elemen.
+func parallelWorkers(total int64) int {
+	procs := runtime.GOMAXPROCS(0)
+	reserve := procs / 4
+	if reserve < 2 {
+		reserve = 2
+	}
+	if reserve > 4 {
+		reserve = 4
+	}
+	if procs <= 2 {
+		reserve = 1
+	}
+	workers := procs - reserve
+	if workers < 1 {
+		workers = 1
+	}
+	if int64(workers) > total {
+		workers = int(total)
+	}
+	return workers
+}
+
 func PackedMatVec(input []float32, packed []byte, typ PackedGGMLType, inDim, outDim int) ([]float32, error) {
 	if inDim <= 0 || outDim <= 0 {
 		return nil, fmt.Errorf("%w: packed matvec dims must be positive", errs.ErrInvalidArgument)
@@ -140,10 +166,7 @@ func PackedMatVec(input []float32, packed []byte, typ PackedGGMLType, inDim, out
 	// dot product independen dengan urutan akumulasi internal yang sama
 	// seperti jalur sekuensial, sehingga hasil bit-identik.
 	if int64(inDim)*int64(outDim) >= 1<<18 && outDim > 1 {
-		workers := runtime.GOMAXPROCS(0)
-		if workers > outDim {
-			workers = outDim
-		}
+		workers := parallelWorkers(int64(outDim))
 		if workers > 1 {
 			chunk := (outDim + workers - 1) / workers
 			var wg sync.WaitGroup

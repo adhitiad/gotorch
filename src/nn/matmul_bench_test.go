@@ -1,10 +1,39 @@
 package nn
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 )
+
+// TestParallelWorkersReserve memastikan worker paralel selalu menyisakan
+// 2–4 thread untuk sistem/aplikasi lain dan tidak pernah memakai semua core.
+func TestParallelWorkersReserve(t *testing.T) {
+	prev := runtime.GOMAXPROCS(0)
+	defer runtime.GOMAXPROCS(prev)
+	cases := []struct {
+		procs int
+		total int64
+		want  int
+	}{
+		{16, 1 << 20, 12},
+		{12, 1 << 20, 9},
+		{8, 1 << 20, 6},
+		{6, 1 << 20, 4},
+		{4, 1 << 20, 2},
+		{2, 1 << 20, 1},
+		{1, 1 << 20, 1},
+		{12, 3, 3},
+		{12, 1, 1},
+	}
+	for _, tc := range cases {
+		runtime.GOMAXPROCS(tc.procs)
+		if got := parallelWorkers(tc.total); got != tc.want {
+			t.Errorf("GOMAXPROCS=%d total=%d: workers=%d, want %d", tc.procs, tc.total, got, tc.want)
+		}
+	}
+}
 
 // BenchmarkMatMulDataLarge mengukur kernel matmul skalar nn pada bentuk
 // representatif beban inference (LM head GEMV-like dan batched kecil).

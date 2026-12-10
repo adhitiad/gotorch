@@ -143,6 +143,32 @@ func GGMLTensorBytes(typ GGMLType, elements int64) (int64, error) {
 // float32 dalam urutan logis elemen. Data harus berukuran tepat seperti yang
 // dihitung GGMLTensorBytes; fungsi ini adalah referensi Pure Go yang menjadi
 // acuan pengujian kernel berpaket lain.
+// parallelWorkers mengembalikan jumlah goroutine worker untuk pekerjaan
+// paralel atas total elemen, dengan menyisakan thread untuk sistem dan
+// aplikasi lain (browser/IDE): cadangan 2–4 thread (sekitar seperempat
+// GOMAXPROCS, minimal setara 1 core pada SMT), dibatasi total elemen.
+func parallelWorkers(total int64) int {
+	procs := runtime.GOMAXPROCS(0)
+	reserve := procs / 4
+	if reserve < 2 {
+		reserve = 2
+	}
+	if reserve > 4 {
+		reserve = 4
+	}
+	if procs <= 2 {
+		reserve = 1
+	}
+	workers := procs - reserve
+	if workers < 1 {
+		workers = 1
+	}
+	if int64(workers) > total {
+		workers = int(total)
+	}
+	return workers
+}
+
 func DequantizeGGMLTensor(typ GGMLType, data []byte, elements int64) ([]float32, error) {
 	wantBytes, err := GGMLTensorBytes(typ, elements)
 	if err != nil {
@@ -177,10 +203,7 @@ func DequantizeGGMLTensor(typ GGMLType, data []byte, elements int64) ([]float32,
 	// loop sekuensial. Blok parsial terakhir tetap diteruskan apa adanya
 	// (decodeGGMLBlock menolak panjang segmen yang salah seperti semula).
 	if blocks >= 64 && elements >= 1<<20 {
-		workers := runtime.GOMAXPROCS(0)
-		if int64(workers) > blocks {
-			workers = int(blocks)
-		}
+		workers := parallelWorkers(blocks)
 		if workers > 1 {
 			chunk := (blocks + int64(workers) - 1) / int64(workers)
 			var wg sync.WaitGroup

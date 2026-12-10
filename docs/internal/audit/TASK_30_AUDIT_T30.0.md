@@ -356,7 +356,12 @@ commit lanjutan bila run diulang sampai selesai.
 ## 12. Addendum paralelisasi CPU (2026-12-10)
 
 Loop terpanas dibuat paralel multi-core dengan partisi yang menjaga
-urutan akumulasi per elemen (hasil bit-identik dengan jalur sekuensial):
+urutan akumulasi per elemen (hasil bit-identik dengan jalur sekuensial).
+Jumlah worker dibatasi `GOMAXPROCS` dikurangi cadangan 2–4 thread
+(≈25%, minimal setara 1 core pada SMT) agar sistem dan aplikasi lain
+(browser/IDE) tetap responsif; di host bukti 12 thread berarti 9 worker
+— kecepatan terukur tetap sama dalam noise (packed 0.349ms, batched
+28.5ms):
 
 - `nn.matMulData`: partisi elemen output antar goroutine (batas
   `GOMAXPROCS`, ambang ≥2M MACs). Benchmark: batched 64×512×2048
