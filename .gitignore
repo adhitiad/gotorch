@@ -54,3 +54,6 @@ Thumbs.db
 
 # Local manual CPU training tests
 /test_cpu/
+
+# Bug Hunter pipeline artifacts
+/.bug-hunter/

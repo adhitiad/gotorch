@@ -275,6 +275,12 @@ func newMemoryPlan(g *Graph, plan *ExecutionPlan, budgetBytes int64) (*MemoryPla
 		if vi.LiveRange[0] == -1 {
 			continue
 		}
+		consumerIdxs := make([]int, 0, len(vi.Consumers))
+		for _, cid := range vi.Consumers {
+			if idx, ok := stepIndexByID[cid]; ok {
+				consumerIdxs = append(consumerIdxs, idx)
+			}
+		}
 		var reused *memSlot
 		if !vi.AliasConstraint && !vi.IsOutput {
 			producerIdx, hasProducer := stepIndexByID[vi.Producer]
@@ -289,9 +295,21 @@ func newMemoryPlan(g *Graph, plan *ExecutionPlan, budgetBytes int64) (*MemoryPla
 					continue
 				}
 				// Reuse wajib aman di bawah urutan dependensi, bukan hanya
-				// urutan indeks plan: consumer terakhir value lama harus
-				// menjadi leluhur producer value baru.
-				if !hasProducer || !stepDependsOn(steps, stepIndexByID, producerIdx, int(slot.lastUse)) {
+				// urutan indeks plan: producer value baru harus bergantung
+				// pada SETIAP consumer value lama. Memeriksa hanya
+				// consumer terakhir menurut indeks tidak cukup karena
+				// penjadwal paralel dapat menjalankan consumer awal
+				// bersamaan dengan producer baru.
+				allConsumed := hasProducer
+				if hasProducer {
+					for _, consumerIdx := range slot.consumers {
+						if !stepDependsOn(steps, stepIndexByID, producerIdx, consumerIdx) {
+							allConsumed = false
+							break
+						}
+					}
+				}
+				if !allConsumed {
 					continue
 				}
 				reused = slot
@@ -303,6 +321,7 @@ func newMemoryPlan(g *Graph, plan *ExecutionPlan, budgetBytes int64) (*MemoryPla
 			vi.AllocatorID = assigned
 			vi.ReuseFrom = reused.lastValue
 			reused.lastUse = vi.LiveRange[1]
+			reused.consumers = consumerIdxs
 			reused.lastValue = vi.ID
 			continue
 		}
@@ -311,6 +330,7 @@ func newMemoryPlan(g *Graph, plan *ExecutionPlan, budgetBytes int64) (*MemoryPla
 			allocatorID: assigned,
 			capacity:    vi.Bytes,
 			lastUse:     vi.LiveRange[1],
+			consumers:   consumerIdxs,
 			reusable:    !vi.AliasConstraint && !vi.IsOutput,
 			lastValue:   vi.ID,
 			dtype:       vi.DType,

@@ -140,6 +140,10 @@ func NewRotaryEmbedding(name string, maxLength, headDim int64, elementType dtype
 	}
 	elementType = resolveDType(elementType)
 	pairs := headDim / 2
+	if maxLength > math.MaxInt64/pairs {
+		_ = baseModule.Close()
+		return nil, fmt.Errorf("%w: RoPE table %d x %d overflows", errs.ErrShapeOverflow, maxLength, pairs)
+	}
 	cosineValues := make([]float64, int(maxLength*pairs))
 	sineValues := make([]float64, len(cosineValues))
 	for position := int64(0); position < maxLength; position++ {

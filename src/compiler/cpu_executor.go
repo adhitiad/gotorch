@@ -163,6 +163,17 @@ func (e *CPUExecutor) executeConstant(step *ExecutionStep, inputs map[ValueID]an
 
 func (e *CPUExecutor) executePassthrough(step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) error {
 	if len(step.Inputs) == 0 {
+		// Step tanpa input (mis. OpPlaceholder eksplisit) membawa nilai
+		// yang di-seed pemanggil dengan kunci output value, sama seperti
+		// jalur konstanta pada executeConstant.
+		if len(step.Outputs) > 0 {
+			if v, ok := inputs[step.Outputs[0]]; ok {
+				for _, outID := range step.Outputs {
+					outputs[outID] = v
+				}
+				return nil
+			}
+		}
 		return fmt.Errorf("%w: step %d (%s) has no inputs", errs.ErrInvalidArgument, step.ID, step.Op)
 	}
 	v, ok := inputs[step.Inputs[0]]

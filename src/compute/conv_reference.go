@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -66,6 +67,12 @@ func convOutputDims(xDims, wDims []int64, params convParams) ([]int64, bool) {
 }
 
 func convOutSize(inSize, kernelSize, stride, padding, dilation int64) int64 {
+	if padding > math.MaxInt64/2 {
+		return 0
+	}
+	if dilation > 0 && kernelSize > 1 && kernelSize-1 > math.MaxInt64/dilation {
+		return 0
+	}
 	effective := inSize + 2*padding - dilation*(kernelSize-1)
 	if effective < 1 {
 		return 0

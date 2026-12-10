@@ -17,13 +17,19 @@ type memSlot struct {
 	allocatorID int64
 	capacity    int64
 	lastUse     int64
-	reusable    bool
-	lastValue   ValueID
-	dtype       dtype.DType
-	layout      tensor.Layout
-	device      accelerator.Device
-	alignment   int64
-	workspace   int64
+	// consumers adalah indeks step semua consumer value terakhir slot
+	// ini. Reuse hanya aman bila producer value baru bergantung pada
+	// SETIAP consumer tersebut (bukan hanya yang terakhir menurut
+	// indeks plan), karena penjadwalan paralel dapat menjalankan
+	// consumer mana pun bersamaan dengan producer baru.
+	consumers []int
+	reusable  bool
+	lastValue ValueID
+	dtype     dtype.DType
+	layout    tensor.Layout
+	device    accelerator.Device
+	alignment int64
+	workspace int64
 }
 
 // stepDependsOn melaporkan apakah step fromIdx secara transitif bergantung

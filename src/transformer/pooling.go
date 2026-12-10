@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -56,7 +57,17 @@ func MeanPoolTime(ctx *nn.Context, input *autograd.Variable) (*autograd.Variable
 }
 
 func makeMeanPoolMatrix(elementType dtype.DType, batch, length int64) (*tensor.Tensor, error) {
-	values := make([]float64, int(batch*length*batch))
+	if batch < 0 || length <= 0 {
+		return nil, fmt.Errorf("%w: mean pool matrix batch=%d length=%d invalid", errs.ErrInvalidShape, batch, length)
+	}
+	if batch > 0 && length > math.MaxInt64/batch {
+		return nil, errs.ErrShapeOverflow
+	}
+	rows := batch * length
+	if batch > 0 && rows > math.MaxInt64/batch {
+		return nil, errs.ErrShapeOverflow
+	}
+	values := make([]float64, int(rows*batch))
 	scale := 1.0 / float64(length)
 	for b := int64(0); b < batch; b++ {
 		for t := int64(0); t < length; t++ {

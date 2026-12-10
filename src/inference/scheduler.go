@@ -16,7 +16,14 @@ type SchedulerConfig struct {
 	Workers   int
 	QueueSize int
 	MaxWait   time.Duration
+	// CompletedCacheSize membatasi jumlah hasil idempotensi yang
+	// disimpan untuk replay. Nol berarti default 1024; entri tertua
+	// (FIFO) tereviktasi setelah batas terlampaui sehingga scheduler
+	// yang hidup lama tidak menahan seluruh hasil selamanya.
+	CompletedCacheSize int
 }
+
+const defaultCompletedCacheSize = 1024
 
 func (c SchedulerConfig) Validate() error {
 	if c.Workers < 1 {
@@ -27,6 +34,9 @@ func (c SchedulerConfig) Validate() error {
 	}
 	if c.MaxWait < 0 {
 		return fmt.Errorf("%w: MaxWait must not be negative", errs.ErrInvalidArgument)
+	}
+	if c.CompletedCacheSize < 0 {
+		return fmt.Errorf("%w: CompletedCacheSize must not be negative", errs.ErrInvalidArgument)
 	}
 	return nil
 }
@@ -61,6 +71,10 @@ type RequestScheduler struct {
 	classActive map[RequestClass]int
 	inflight    map[string][]chan *Result
 	completed   map[string]*Result
+	// completedOrder adalah urutan FIFO penyimpanan completed untuk
+	// eviksi berbatas (lihat storeCompletedLocked).
+	completedOrder []string
+	completedLimit int
 }
 
 func NewRequestScheduler(cfg SchedulerConfig, infer InferFunc) (*RequestScheduler, error) {
@@ -89,7 +103,11 @@ func NewRequestSchedulerFull(cfg SchedulerConfig, adm AdmissionConfig, fair Fair
 		adm.DefaultQueueWait = cfg.MaxWait
 	}
 	_ = fair
-	s := &RequestScheduler{cfg: cfg, admission: adm, fairCfg: fair, infer: infer, fair: NewFairQueue(adm.MaxQueue), status: SessionStatusNew, stopping: make(chan struct{}), done: make(chan struct{}), classActive: map[RequestClass]int{}, inflight: map[string][]chan *Result{}, completed: map[string]*Result{}}
+	completedLimit := cfg.CompletedCacheSize
+	if completedLimit <= 0 {
+		completedLimit = defaultCompletedCacheSize
+	}
+	s := &RequestScheduler{cfg: cfg, admission: adm, fairCfg: fair, infer: infer, fair: NewFairQueue(adm.MaxQueue), status: SessionStatusNew, stopping: make(chan struct{}), done: make(chan struct{}), classActive: map[RequestClass]int{}, inflight: map[string][]chan *Result{}, completed: map[string]*Result{}, completedLimit: completedLimit}
 	s.cond = sync.NewCond(&s.mu)
 	return s, nil
 }
@@ -133,7 +151,8 @@ func (s *RequestScheduler) worker() {
 			s.mu.Unlock()
 			return
 		}
-		req, ok := s.fair.Pop(time.Now())
+		req, dropped, ok := s.fair.PopWithDropped(time.Now())
+		s.dropExpiredLocked(dropped)
 		if !ok {
 			s.mu.Unlock()
 			continue
@@ -145,7 +164,8 @@ func (s *RequestScheduler) worker() {
 				limit = 8
 			}
 			for len(batch) < limit {
-				next, ok2 := s.fair.Pop(time.Now())
+				next, dropped, ok2 := s.fair.PopWithDropped(time.Now())
+				s.dropExpiredLocked(dropped)
 				if !ok2 {
 					break
 				}
@@ -228,6 +248,68 @@ func (s *RequestScheduler) worker() {
 	}
 }
 
+// storeCompletedLocked menyimpan hasil completed dengan eviksi FIFO
+// berbatas. Pemanggil memegang s.mu.
+func (s *RequestScheduler) storeCompletedLocked(key string, res *Result) {
+	if s.completed == nil {
+		s.completed = map[string]*Result{}
+	}
+	if _, exists := s.completed[key]; !exists {
+		s.completedOrder = append(s.completedOrder, key)
+	}
+	s.completed[key] = res
+	for len(s.completed) > s.completedLimit && len(s.completedOrder) > 0 {
+		oldest := s.completedOrder[0]
+		s.completedOrder = s.completedOrder[1:]
+		delete(s.completed, oldest)
+	}
+}
+
+// dropExpiredLocked menyelesaikan request kedaluwarsa yang dibuang
+// FairQueue.PopWithDropped: melepaskan accounting admission yang
+// masih terpegang (request belum masuk batch, jadi queuedTokens
+// belum berpindah ke activeTokens), reservasi kuota, dan waiter
+// duplikat idempotensi, persis jalur finish untuk deadline. Pemanggil
+// memegang s.mu.
+func (s *RequestScheduler) dropExpiredLocked(dropped []scheduledRequest) {
+	for _, req := range dropped {
+		res := &Result{ID: req.id, Err: fmt.Errorf("%w: request deadline expired", errs.ErrInvalidArgument)}
+		if req.quotaRes != nil {
+			req.quotaRes.Release()
+		}
+		s.adm.queuedTokens -= req.meta.Cost.TotalTokens
+		if s.adm.queuedTokens < 0 {
+			s.adm.queuedTokens = 0
+		}
+		s.adm.reservedKV -= req.meta.Cost.KVBytes
+		if s.adm.reservedKV < 0 {
+			s.adm.reservedKV = 0
+		}
+		s.adm.reservedMem -= req.meta.Cost.MemoryBytes
+		if s.adm.reservedMem < 0 {
+			s.adm.reservedMem = 0
+		}
+		s.stats.RequestsFailed++
+		if key := idempotencyScopeKey(req.meta); key != "" {
+			s.storeCompletedLocked(key, res)
+			for _, waiter := range s.inflight[key] {
+				if waiter == req.result {
+					continue
+				}
+				select {
+				case waiter <- res:
+				default:
+				}
+			}
+			delete(s.inflight, key)
+		}
+		select {
+		case req.result <- res:
+		default:
+		}
+	}
+}
+
 func (s *RequestScheduler) run(req scheduledRequest) {
 	finish := func(res *Result) {
 		if req.quotaRes != nil {
@@ -261,10 +343,7 @@ func (s *RequestScheduler) run(req scheduledRequest) {
 			s.stats.RequestsCompleted++
 		}
 		if key := idempotencyScopeKey(req.meta); key != "" {
-			if s.completed == nil {
-				s.completed = map[string]*Result{}
-			}
-			s.completed[key] = res
+			s.storeCompletedLocked(key, res)
 			// Waiter duplikat menerima hasil yang sama; kanal primer
 			// dikirim di bawah dan tidak boleh menerima dua kali.
 			for _, waiter := range s.inflight[key] {

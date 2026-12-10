@@ -291,9 +291,10 @@ func (p *GraphPlacement) ApplyToExecutionPlan(plan *ExecutionPlan) error {
 	if plan == nil {
 		return fmt.Errorf("%w: nil plan", errs.ErrInvalidArgument)
 	}
-	steps := plan.Steps()
-	for i := range steps {
-		step := &steps[i]
+	// Mutasi plan.steps langsung (paket sama): plan.Steps() mengembalikan
+	// salinan defensif sehingga menulis ke sana tidak berpengaruh.
+	for i := range plan.steps {
+		step := &plan.steps[i]
 		d, ok := p.Decision(step.ID)
 		if !ok {
 			continue

@@ -283,6 +283,13 @@ func (c *TensorMaterializationCache) Release(name string) error {
 			// masih refcount nol; bila sudah di-revive sesi lain di
 			// antaranya, biarkan hidup sebagai entry aktif.
 			c.mu.Lock()
+			if c.idle[name] || item.isDestroyed() {
+				// Transisi idle sudah selesai oleh releaser konkuren
+				// lain (atau entry sudah di-evict dan ditutup):
+				// jangan hapus/hancurkan entry yang bukan milik kita.
+				c.mu.Unlock()
+				return nil
+			}
 			if item.Refs() == 0 {
 				item.clearIdlePending()
 				delete(c.items, name)
@@ -300,6 +307,18 @@ func (c *TensorMaterializationCache) Release(name string) error {
 	if item.Refs() > 0 {
 		// Di-revive saat reservasi berlangsung: reservasi percuma dilepas.
 		item.clearIdlePending()
+		c.mu.Unlock()
+		if reservation != nil {
+			_ = reservation.Release()
+		}
+		return nil
+	}
+	if c.idle[name] || item.isDestroyed() {
+		// Releaser konkuren lain sudah menyelesaikan transisi idle
+		// untuk entry ini (dan mungkin sudah meng-evictnya):
+		// menandai lagi akan double-count idleBytes, menduplikasi
+		// idleOrder, dan menimpa reservasi yang masih hidup tanpa
+		// melepasnya (bocor).
 		c.mu.Unlock()
 		if reservation != nil {
 			_ = reservation.Release()

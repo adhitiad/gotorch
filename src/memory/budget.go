@@ -107,8 +107,13 @@ type BudgetStatsCounters struct {
 
 // BudgetConfig mengonfigurasi budget dan policy tekanan memori.
 type BudgetConfig struct {
-	Limits  BudgetLimits
-	Policy  PressurePolicy
+	Limits BudgetLimits
+	Policy PressurePolicy
+	// OnEvict dipanggil hanya pada policy PressureEvict, tanpa mu
+	// Budget terpegang, sehingga callback boleh melepaskan reservasi
+	// atau memanggil metode Budget lain. Callback dapat dipanggil
+	// konkuren dari beberapa Reserve dan harus aman untuk itu. Ia
+	// mengembalikan jumlah byte yang benar-benar dibebaskan.
 	OnEvict func(MemoryCategory, int64) (int64, error)
 	// MaxWaiters membatasi jumlah pemanggil Reserve(policy queue) yang
 	// boleh mengantre bersamaan. Nol berarti tanpa batas (tidak
@@ -309,6 +314,47 @@ func (b *Budget) Reserve(ctx context.Context, category MemoryCategory, bytes int
 		return res, nil
 	}
 
+	// Eviksi dipanggil TANPA mu terpegang: callback boleh melepaskan
+	// reservasi lama atau memanggil metode Budget lain. Sesudah callback
+	// jumlah byte yang dibebaskan diterapkan di bawah mu dan reservasi
+	// dicoba ulang; loop berakhir begitu callback tidak membebaskan apa
+	// pun atau error, lalu ditangani kebijakan di bawah.
+	if b.policy == PressureEvict && b.onEvict != nil {
+		for {
+			need, ok := b.evictionNeedLocked(category, bytes)
+			if !ok || need <= 0 {
+				break
+			}
+			callback := b.onEvict
+			b.mu.Unlock()
+			freed, evErr := callback(category, need)
+			b.mu.Lock()
+			if err := ctx.Err(); err != nil {
+				b.stats.failed++
+				b.mu.Unlock()
+				return nil, err
+			}
+			if evErr != nil || freed <= 0 {
+				break
+			}
+			if err := b.applyEvictionLocked(category, freed); err != nil {
+				b.stats.failed++
+				b.mu.Unlock()
+				return nil, err
+			}
+			res, granted, err = b.tryReserveLocked(category, bytes)
+			if err != nil {
+				b.stats.failed++
+				b.mu.Unlock()
+				return nil, err
+			}
+			if granted {
+				b.mu.Unlock()
+				return res, nil
+			}
+		}
+	}
+
 	switch b.policy {
 	case PressureQueue:
 		return b.reserveQueuedLocked(ctx, category, bytes)
@@ -391,6 +437,39 @@ func (b *Budget) reserveQueuedLocked(ctx context.Context, category MemoryCategor
 	}
 }
 
+// evictionNeedLocked menghitung byte yang harus dibebaskan agar
+// reservasi bytes muat dalam limit kategori; ok=false bila tidak ada
+// limit atau reservasi sudah muat. Dipanggil dengan b.mu terpegang dan
+// hanya membaca state.
+func (b *Budget) evictionNeedLocked(category MemoryCategory, bytes int64) (int64, bool) {
+	used, limit, err := b.categoryPtrs(category)
+	if err != nil || limit <= 0 {
+		return 0, false
+	}
+	if *used > maxInt64-bytes {
+		return 0, false
+	}
+	if *used+bytes <= limit {
+		return 0, false
+	}
+	return *used + bytes - limit, true
+}
+
+// applyEvictionLocked menerapkan jumlah byte hasil eviksi callback ke
+// pemakaian kategori (dibatasi pemakaian saat ini) dan mencatat eviksi.
+func (b *Budget) applyEvictionLocked(category MemoryCategory, freed int64) error {
+	used, _, err := b.categoryPtrs(category)
+	if err != nil {
+		return err
+	}
+	if freed > *used {
+		freed = *used
+	}
+	*used -= freed
+	b.stats.evictions++
+	return nil
+}
+
 // tryReserveLocked mencoba memberikan reservasi penuh (atau grant sebagian
 // pada policy bounded) dengan b.mu terpegang. Mengembalikan granted=false
 // tanpa error bila anggaran belum mengizinkan reservasi penuh.
@@ -404,18 +483,9 @@ func (b *Budget) tryReserveLocked(category MemoryCategory, bytes int64) (*Reserv
 	}
 	newUsed := *used + bytes
 	if limit > 0 && newUsed > limit {
-		if b.policy == PressureEvict && b.onEvict != nil {
-			need := newUsed - limit
-			freed, evErr := b.onEvict(category, need)
-			if evErr == nil && freed > 0 {
-				if freed > *used {
-					freed = *used
-				}
-				*used -= freed
-				b.stats.evictions++
-				newUsed = *used + bytes
-			}
-		}
+		// Eviksi (PressureEvict) ditangani pemanggil Reserve di luar
+		// lock; fungsi ini tidak pernah memanggil callback dengan mu
+		// terpegang.
 		if limit > 0 && newUsed > limit {
 			if b.policy == PressureBound {
 				avail := limit - *used

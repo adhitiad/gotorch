@@ -72,11 +72,19 @@ func (s *DeploymentService) Status(ctx context.Context, clusterID, groupID strin
 }
 
 func (s *DeploymentService) statusLocked(key string, record *DeploymentRecord) DeploymentStatusView {
+	// replicas hanya bermakna bila grup benar-benar ada di desired
+	// state saat ini. Grup yang absen (dihapus generasi desired
+	// berikutnya) tidak boleh disamakan dengan scale-to-zero eksplisit
+	// (grup ada, Replicas=0): tanpa flag found, matched>=0 selalu
+	// lulus dan deployment yang tak pernah tervalidasi ter-latch
+	// KnownGood.
 	var replicas uint32
+	found := false
 	if desired, ok := s.store.Desired(); ok {
 		for _, group := range desired.Groups {
 			if group.GroupID == record.GroupID && desired.ClusterID == record.ClusterID {
 				replicas = group.Replicas
+				found = true
 				break
 			}
 		}
@@ -96,7 +104,7 @@ func (s *DeploymentService) statusLocked(key string, record *DeploymentRecord) D
 	sort.Strings(matched)
 	sort.Strings(lagging)
 	state := DeploymentPending
-	if uint32(len(matched)) >= replicas {
+	if found && uint32(len(matched)) >= replicas {
 		state = DeploymentReady
 		record.KnownGood = true
 	}

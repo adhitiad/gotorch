@@ -54,25 +54,57 @@ func NewTaskQueue(capacity int) *TaskQueue {
 	return q
 }
 
+// watchCtx memulai goroutine penjaga yang membangunkan semua waiter
+// cond saat ctx selesai; stop harus dipanggil sebelum kembali. Tanpa
+// penjaga ini, cond.Wait tidak pernah terbangun oleh cancellation
+// (hanya oleh Signal/Broadcast dari operasi antrian lain).
+func (q *TaskQueue) watchCtx(ctx context.Context) (stop func()) {
+	done := ctx.Done()
+	if done == nil {
+		return func() {}
+	}
+	stopCh := make(chan struct{})
+	go func() {
+		select {
+		case <-done:
+			q.mu.Lock()
+			q.cond.Broadcast()
+			q.mu.Unlock()
+		case <-stopCh:
+		}
+	}()
+	return func() { close(stopCh) }
+}
+
 // Push menambahkan tugas ke antrian. Jika antrian penuh, akan menunggu
 // hingga ada ruang atau konteks dibatalkan.
 func (q *TaskQueue) Push(ctx context.Context, task TaskAssignment) error {
+	_, err := q.pushAssigned(ctx, task)
+	return err
+}
+
+// pushAssigned sama seperti Push tetapi juga mengembalikan TaskID yang
+// ditetapkan antrian, untuk rollback oleh AssignAssignment bila worker
+// dicabut registrasi saat Push terblokir.
+func (q *TaskQueue) pushAssigned(ctx context.Context, task TaskAssignment) (string, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
 	if q.closed {
-		return errors.New("task queue is closed")
+		return "", errors.New("task queue is closed")
 	}
+	stop := q.watchCtx(ctx)
+	defer stop()
 
 	for len(q.tasks) >= q.cap {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "", ctx.Err()
 		default:
 		}
 		q.cond.Wait()
 		if q.closed {
-			return errors.New("task queue is closed")
+			return "", errors.New("task queue is closed")
 		}
 	}
 
@@ -80,7 +112,22 @@ func (q *TaskQueue) Push(ctx context.Context, task TaskAssignment) error {
 	q.nextID++
 	q.tasks = append(q.tasks, task)
 	q.cond.Signal()
-	return nil
+	return task.TaskID, nil
+}
+
+// removeByID menghapus satu tugas berdasarkan TaskID; dipakai rollback
+// AssignAssignment. Mengembalikan false bila tidak ditemukan.
+func (q *TaskQueue) removeByID(id string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := range q.tasks {
+		if q.tasks[i].TaskID == id {
+			q.tasks = append(q.tasks[:i], q.tasks[i+1:]...)
+			q.cond.Signal()
+			return true
+		}
+	}
+	return false
 }
 
 // Pop mengambil tugas dari antrian. Jika antrian kosong, akan menunggu
@@ -88,6 +135,8 @@ func (q *TaskQueue) Push(ctx context.Context, task TaskAssignment) error {
 func (q *TaskQueue) Pop(ctx context.Context) (TaskAssignment, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	stop := q.watchCtx(ctx)
+	defer stop()
 
 	for len(q.tasks) == 0 {
 		if q.closed {
@@ -198,6 +247,26 @@ func (ta *TaskAssigner) AssignAssignment(ctx context.Context, task TaskAssignmen
 		return "", errors.New("no workers available")
 	}
 
+	// pushAndVerify mendorong lalu memverifikasi ulang registrasi di
+	// bawah ta.mu: bila worker dicabut/dijadwal ulang oleh
+	// RescheduleFailedWorker selagi Push terblokir, tugas yang baru
+	// masuk ke antrian yatim itu di-rollback dan error dilaporkan agar
+	// pemanggil dapat mencoba lagi — bukan sukses palsu.
+	pushAndVerify := func(id WorkerID, queue *TaskQueue) (WorkerID, error) {
+		assignedID, err := queue.pushAssigned(ctx, task)
+		if err != nil {
+			return id, err
+		}
+		ta.mu.Lock()
+		current, still := ta.workers[id]
+		ta.mu.Unlock()
+		if !still || current != queue {
+			queue.removeByID(assignedID)
+			return id, fmt.Errorf("%w: worker %q unregistered during assignment", errs.ErrInvalidState, id)
+		}
+		return id, nil
+	}
+
 	switch ta.policy {
 	case RoundRobinTaskAssignment:
 		if len(ta.order) == 0 {
@@ -208,7 +277,7 @@ func (ta *TaskAssigner) AssignAssignment(ctx context.Context, task TaskAssignmen
 		ta.next++
 		queue := ta.workers[id]
 		ta.mu.Unlock()
-		return id, queue.Push(ctx, task)
+		return pushAndVerify(id, queue)
 	case LeastLoadedTaskAssignment:
 		var selected WorkerID
 		var selectedQueue *TaskQueue
@@ -222,7 +291,7 @@ func (ta *TaskAssigner) AssignAssignment(ctx context.Context, task TaskAssignmen
 			}
 		}
 		ta.mu.Unlock()
-		return selected, selectedQueue.Push(ctx, task)
+		return pushAndVerify(selected, selectedQueue)
 	default:
 		ta.mu.Unlock()
 		return "", fmt.Errorf("%w: unknown task assignment policy %d", errs.ErrInvalidArgument, ta.policy)

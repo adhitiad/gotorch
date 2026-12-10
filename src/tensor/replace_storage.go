@@ -9,7 +9,9 @@ import (
 
 // ReplaceStorage menukar backing storage tensor dengan storage baru yang
 // bentuk logisnya sama persis (ukuran storage sekurang-kurangnya
-// offset+packedByteSize tensor). Storage baru di-retain oleh tensor ini;
+// offset+RequiredBytes tensor, yaitu rentang strided penuh — bukan
+// ukuran packed logis, yang lebih kecil untuk tensor non-contiguous).
+// Storage baru di-retain oleh tensor ini;
 // handle lama dilepas setelah penukaran berhasil. Pointer tensor tetap sama,
 // sehingga pemegang pointer lama (mis. parameter modul) melihat storage
 // baru — nilai yang belum termaterialisasi pada storage lazy baru akan
@@ -26,7 +28,7 @@ func (t *Tensor) ReplaceStorage(replacement storage.Storage) error {
 	if t.closed || nilDependency(t.storage) {
 		return errs.ErrInvalidState
 	}
-	total, err := t.metadata.packedByteSize()
+	total, err := t.metadata.RequiredBytes()
 	if err != nil {
 		return err
 	}

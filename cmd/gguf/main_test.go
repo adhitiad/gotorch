@@ -293,6 +293,20 @@ func TestRunBenchmark(t *testing.T) {
 	}
 }
 
+// Bug hunt: --runs=0 harus ditolak sebagai flag error (exit 2), bukan
+// panic integer divide by zero sesudah model berhasil dimuat.
+func TestRunBenchmarkZeroRuns(t *testing.T) {
+	data := buildTestGGUF(t)
+	path := writeTempGGUF(t, data)
+
+	stdout := &bytes.Buffer{}
+	stderr := &bytes.Buffer{}
+	code := run([]string{"benchmark", "--path", path, "--runs", "0"}, stdout, stderr)
+	if code != 2 {
+		t.Fatalf("runs=0: code=%d stderr=%s, want 2", code, stderr.String())
+	}
+}
+
 func TestRunManifest(t *testing.T) {
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}

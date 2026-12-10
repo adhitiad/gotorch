@@ -44,6 +44,12 @@ func (r *RefCountedTensor) clearIdlePending() {
 	r.idlePending = false
 }
 
+func (r *RefCountedTensor) isDestroyed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.destroyed
+}
+
 func (r *RefCountedTensor) setReservation(res *memory.Reservation) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

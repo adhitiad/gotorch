@@ -271,7 +271,10 @@ func decisionKey(version int64, p identity.Principal, a Action, r Resource) stri
 	b.WriteString("\x00tenant=" + string(p.TenantID))
 	b.WriteString("\x00auth=" + string(p.AuthMethod))
 	b.WriteString(fmt.Sprintf("\x00exp=%d", p.ExpiresAt.UnixNano()))
-	b.WriteString("\x00roles=" + strings.Join(sortedRoles(p.Roles), ","))
+	b.WriteString("\x00roles=")
+	for _, role := range sortedRoles(p.Roles) {
+		writeKeyPart(&b, role)
+	}
 	b.WriteString("\x00pattrs=" + canonicalAttributes(p.Attributes))
 	b.WriteString("\x00action=" + string(a))
 	b.WriteString("\x00rkind=" + string(r.Kind))
@@ -293,6 +296,15 @@ func sortedRoles(roles []identity.Role) []string {
 	return out
 }
 
+// writeKeyPart menulis satu komponen key dengan prefix panjang
+// ("<len>:<value>;") sehingga penggabungan daftar/peta yang nilai
+// komponennya mengandung koma atau equals tidak pernah ambigu:
+// ["admin","reader"] dan ["admin,reader"] menghasilkan urutan byte
+// berbeda.
+func writeKeyPart(b *strings.Builder, s string) {
+	fmt.Fprintf(b, "%d:%s;", len(s), s)
+}
+
 func canonicalAttributes(attrs map[string]string) string {
 	if len(attrs) == 0 {
 		return ""
@@ -303,13 +315,9 @@ func canonicalAttributes(attrs map[string]string) string {
 	}
 	sort.Strings(keys)
 	var b strings.Builder
-	for i, k := range keys {
-		if i > 0 {
-			b.WriteString(",")
-		}
-		b.WriteString(k)
-		b.WriteString("=")
-		b.WriteString(attrs[k])
+	for _, k := range keys {
+		writeKeyPart(&b, k)
+		writeKeyPart(&b, attrs[k])
 	}
 	return b.String()
 }

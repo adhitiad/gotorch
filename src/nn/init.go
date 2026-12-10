@@ -1,6 +1,7 @@
 package nn
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 
@@ -84,6 +85,9 @@ func fanInOut(value *tensor.Tensor) (int, int, error) {
 		}
 		return int(dims[1]), int(dims[0]), nil
 	default:
+		if dims[0] <= 0 {
+			return 0, 0, fmt.Errorf("%w: fan-out dimension %d must be positive", errs.ErrInvalidShape, dims[0])
+		}
 		if dims[len(dims)-1] > int64(math.MaxInt) || dims[0] > int64(math.MaxInt) {
 			return 0, 0, errs.ErrShapeOverflow
 		}

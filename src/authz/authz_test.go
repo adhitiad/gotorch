@@ -267,6 +267,49 @@ func TestPolicyUpdateAndTenantInvalidationClearCache(t *testing.T) {
 	}
 }
 
+// Bug hunt: decision cache key tidak boleh bertabrakan antara daftar
+// role ["reader","admin"] dan role tunggal "admin,reader" (keduanya
+// valid menurut Principal.Validate), begitu pula atribut yang
+// mengandung koma/equals. ALLOW principal privileged tidak boleh
+// bocor ke principal lain lewat cache.
+func TestDecisionCacheCollidingRolesAndAttributes(t *testing.T) {
+	rule := authz.Rule{
+		Effect:  authz.EffectAllow,
+		Actions: []authz.Action{authz.ActionDocumentRead},
+		Roles:   []identity.Role{identity.RoleAdmin},
+	}
+	e := mustEngine(t, authz.Policy{Version: 1, Rules: []authz.Rule{rule}})
+	res := documentResource("tenant-a", "key-1")
+
+	privileged := clientPrincipal("tenant-a", identity.RoleReader, identity.RoleAdmin)
+	if d := e.Evaluate(privileged, authz.ActionDocumentRead, res); !d.Allowed {
+		t.Fatalf("privileged harus allow: %+v", d)
+	}
+	impostor := clientPrincipal("tenant-a", identity.Role("admin,reader"))
+	if d := e.Evaluate(impostor, authz.ActionDocumentRead, res); d.Allowed {
+		t.Fatalf("role tunggal %q lolos lewat tabrakan cache key: %+v", "admin,reader", d)
+	}
+
+	// Varian atribut: {"k":"v1,k2=v2"} tidak boleh bertabrakan dengan
+	// {"k":"v1","k2":"v2"}.
+	attrRule := authz.Rule{
+		Effect:              authz.EffectAllow,
+		Actions:             []authz.Action{authz.ActionDocumentRead},
+		PrincipalAttributes: map[string]string{"k": "v1", "k2": "v2"},
+	}
+	e2 := mustEngine(t, authz.Policy{Version: 1, Rules: []authz.Rule{attrRule}})
+	full := clientPrincipal("tenant-a")
+	full.Attributes = map[string]string{"k": "v1", "k2": "v2"}
+	if d := e2.Evaluate(full, authz.ActionDocumentRead, res); !d.Allowed {
+		t.Fatalf("atribut lengkap harus allow: %+v", d)
+	}
+	merged := clientPrincipal("tenant-a")
+	merged.Attributes = map[string]string{"k": "v1,k2=v2"}
+	if d := e2.Evaluate(merged, authz.ActionDocumentRead, res); d.Allowed {
+		t.Fatalf("atribut tergabung lolos lewat tabrakan cache key: %+v", d)
+	}
+}
+
 func TestAuthorizeContext(t *testing.T) {
 	e := mustEngine(t, authz.Policy{Version: 1, Rules: []authz.Rule{allowReadRule()}})
 	res := documentResource("tenant-a", "")

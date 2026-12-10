@@ -4,6 +4,7 @@ package compiler
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -396,6 +397,12 @@ func convParamsFromNode(n *Node) (convNodeParams, error) {
 }
 
 func convOutSizeIR(inSize, kernelSize, stride, padding, dilation int64) int64 {
+	if padding > math.MaxInt64/2 {
+		return 0
+	}
+	if dilation > 0 && kernelSize > 1 && kernelSize-1 > math.MaxInt64/dilation {
+		return 0
+	}
 	effective := inSize + 2*padding - dilation*(kernelSize-1)
 	if effective < 1 {
 		return 0

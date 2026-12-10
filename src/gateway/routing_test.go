@@ -509,6 +509,48 @@ func TestRouterRetryPolicies(t *testing.T) {
 	})
 }
 
+// Bug hunt: error cancellation pemanggil pertama tidak boleh
+// ter-cache permanen di bawah kunci idempotensi — retry dengan kunci
+// dan payload yang sama harus dieksekusi ulang, bukan menerima
+// context.Canceled dari panggilan pertama selamanya.
+func TestRouterIdempotentRetryAfterCallerCancel(t *testing.T) {
+	worker := newFakeWorkerExec()
+	worker.gate = make(chan struct{})
+	fx := newRouterFixture(t, RouterConfig{
+		Policy:    PolicyWorkersOnly,
+		Executors: map[string]WorkerExecutor{"worker-1": worker},
+	})
+	fx.registerWorker(t, "worker-1", nil)
+
+	req := chatReq("x")
+	req.IdempotencyKey = "cancel-retry-key"
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := fx.router.Execute(ctx, req)
+		errCh <- err
+	}()
+	waitStarted(t, worker.started)
+	cancel()
+	if err := <-errCh; !errors.Is(err, context.Canceled) {
+		t.Fatalf("first call err=%v, want context.Canceled", err)
+	}
+
+	worker.gate = nil
+	res, err := fx.router.Execute(context.Background(), req)
+	if err != nil {
+		t.Fatalf("retry after caller cancel must re-execute, got: %v", err)
+	}
+	if res.WorkerID != "worker-1" {
+		t.Fatalf("retry res=%+v", res)
+	}
+	chatCalls, _, _ := worker.counts()
+	if chatCalls != 2 {
+		t.Fatalf("chatCalls=%d, want 2 (cancelled attempt + retry)", chatCalls)
+	}
+}
+
 func TestRouterMemoryAndQuantizationEligibility(t *testing.T) {
 	worker := newFakeWorkerExec()
 	fx := newRouterFixture(t, RouterConfig{

@@ -13,6 +13,9 @@ import (
 func nextPow2(n int64) int64 {
 	p := int64(1)
 	for p < n {
+		if p > math.MaxInt64/2 {
+			return -1
+		}
 		p <<= 1
 	}
 	return p
@@ -99,7 +102,16 @@ func MagnitudeSpectrogram(frames *tensor.Tensor, fftSize int64) (*tensor.Tensor,
 	}
 	resolvedFFT := fftSize
 	if resolvedFFT == 0 {
+		if frameSize > int64(1)<<62 {
+			return nil, fmt.Errorf("%w: frame size %d overflows FFT size computation", errs.ErrShapeOverflow, frameSize)
+		}
 		resolvedFFT = nextPow2(frameSize)
+	}
+	if resolvedFFT > 0 && numFrames > 0 {
+		bins := resolvedFFT/2 + 1
+		if bins > 0 && numFrames > math.MaxInt64/bins {
+			return nil, fmt.Errorf("%w: spectrogram output %d x %d overflows", errs.ErrShapeOverflow, numFrames, bins)
+		}
 	}
 	if !isPow2(resolvedFFT) {
 		return nil, fmt.Errorf("%w: FFT size %d must be a power of two", errs.ErrInvalidArgument, resolvedFFT)

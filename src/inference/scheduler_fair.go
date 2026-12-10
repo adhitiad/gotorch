@@ -115,20 +115,34 @@ func (q *FairQueue) Push(req scheduledRequest, now time.Time) error {
 	return nil
 }
 func (q *FairQueue) Pop(now time.Time) (scheduledRequest, bool) {
+	req, dropped, ok := q.PopWithDropped(now)
+	for _, d := range dropped {
+		select {
+		case d.result <- &Result{ID: d.id, Err: fmt.Errorf("%w: request deadline expired", errs.ErrInvalidArgument)}:
+		default:
+		}
+	}
+	return req, ok
+}
+
+// PopWithDropped sama seperti Pop tetapi request kedaluwarsa yang
+// dibuang dikembalikan sebagai dropped TANPA mengirim hasil apa pun
+// ke channel mereka; pemanggil yang memiliki accounting eksternal
+// (admission, kuota, waiter duplikat) harus menyelesaikan dropped
+// sendiri sebelum membuangnya.
+func (q *FairQueue) PopWithDropped(now time.Time) (scheduledRequest, []scheduledRequest, bool) {
 	if q == nil || len(q.h) == 0 {
-		return scheduledRequest{}, false
+		return scheduledRequest{}, nil, false
 	}
 	// drop expired deadlines
+	var dropped []scheduledRequest
 	for len(q.h) > 0 {
 		item := heap.Pop(&q.h).(*fairItem)
 		if !item.req.meta.Deadline.IsZero() && now.After(item.req.meta.Deadline) {
-			select {
-			case item.req.result <- &Result{ID: item.req.id, Err: fmt.Errorf("%w: request deadline expired", errs.ErrInvalidArgument)}:
-			default:
-			}
+			dropped = append(dropped, item.req)
 			continue
 		}
-		return item.req, true
+		return item.req, dropped, true
 	}
-	return scheduledRequest{}, false
+	return scheduledRequest{}, dropped, false
 }

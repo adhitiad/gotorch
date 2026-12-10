@@ -393,8 +393,16 @@ func (w *WorkerManager) CheckStale(now time.Time) []WorkerID {
 	w.mu.Lock()
 	stale := make([]WorkerID, 0)
 	logger := w.logger
+	if logger == nil {
+		logger = NopLogger{}
+	}
 	metrics := w.metrics
 	worldID := w.worldID
+	// Event dikumpulkan di bawah lock tetapi di-log sesudah unlock:
+	// Logger adalah callback pemakai yang dapat re-enter manager
+	// (mis. memanggil HealthSnapshot yang mengambil RLock), dan mutex
+	// tidak reentrant — memanggilnya di bawah Lock akan deadlock.
+	var events []Event
 	for _, member := range w.members {
 		if member.State == MemberStateFailed || member.State == MemberStateLeft {
 			continue
@@ -406,10 +414,7 @@ func (w *WorkerManager) CheckStale(now time.Time) []WorkerID {
 			if metrics != nil {
 				metrics.staleDetected.Add(1)
 			}
-			if logger == nil {
-				logger = NopLogger{}
-			}
-			logger.LogEvent(Event{
+			events = append(events, Event{
 				Time: now, Level: EventLevelWarn, Component: "worker_manager", Name: "worker_stale",
 				RunID: worldID.RunID, WorkerID: WorkerID(member.WorkerID), Rank: member.Rank, Epoch: member.Epoch,
 				Fields: map[string]any{"last_seen": member.LastSeen, "timeout": w.limits.HeartbeatTimeout.String()},
@@ -417,6 +422,9 @@ func (w *WorkerManager) CheckStale(now time.Time) []WorkerID {
 		}
 	}
 	w.mu.Unlock()
+	for _, event := range events {
+		logger.LogEvent(event)
+	}
 	return stale
 }
 

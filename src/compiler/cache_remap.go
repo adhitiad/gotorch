@@ -41,6 +41,7 @@ func remapPlanToGraph(entry *compileCacheEntry, g *Graph) (*ExecutionPlan, error
 	newSteps := make([]ExecutionStep, 0, len(entry.plan.steps))
 	for _, step := range entry.plan.steps {
 		copied := step
+		copied.Kernel = cloneKernelSpec(step.Kernel)
 		copied.Metadata = cloneKernelMetadata(step.Metadata)
 		copied.Inputs = make([]ValueID, 0, len(step.Inputs))
 		for _, inID := range step.Inputs {

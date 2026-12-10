@@ -307,7 +307,10 @@ func (r *TransformerRecipe) Evaluate(ctx context.Context) (*EvalResult, error) {
 			if err != nil {
 				return 0, 0, err
 			}
-			loss, _, tokens := computeCrossEntropyLoss(values, metadata.Shape().Dims(), targetIDs, mask)
+			loss, _, tokens, lossErr := computeCrossEntropyLoss(values, metadata.Shape().Dims(), targetIDs, mask)
+			if lossErr != nil {
+				return 0, 0, lossErr
+			}
 			weightedLoss += loss * float64(tokens)
 			totalTokens += int64(tokens)
 		}

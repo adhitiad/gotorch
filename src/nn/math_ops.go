@@ -2,6 +2,7 @@ package nn
 
 import (
 	"context"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -21,6 +22,9 @@ func matMulData(left, right tensorData) (tensorData, error) {
 	columns := int(right.dims[1])
 	if rows < 0 || inner < 0 || columns < 0 {
 		return tensorData{}, errs.ErrInvalidShape
+	}
+	if rows > 0 && columns > math.MaxInt/rows {
+		return tensorData{}, errs.ErrShapeOverflow
 	}
 	// Urutan i,k,j (T28.3): setiap baris operand kanan dibaca berurutan
 	// sekali dan terpakai untuk semua baris blok, bukan akses strided per
@@ -50,6 +54,12 @@ func transpose2D(value tensorData) (tensorData, error) {
 		return tensorData{}, err
 	}
 	rows, columns := int(value.dims[0]), int(value.dims[1])
+	if rows < 0 || columns < 0 {
+		return tensorData{}, errs.ErrInvalidShape
+	}
+	if rows > 0 && columns > math.MaxInt/rows {
+		return tensorData{}, errs.ErrShapeOverflow
+	}
 	result := make([]float64, rows*columns)
 	for row := 0; row < rows; row++ {
 		for column := 0; column < columns; column++ {

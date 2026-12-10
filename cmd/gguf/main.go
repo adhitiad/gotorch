@@ -329,6 +329,10 @@ func runBenchmark(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: --path is required")
 		return 2
 	}
+	if *runs <= 0 {
+		fmt.Fprintf(stderr, "error: --runs must be positive, got %d\n", *runs)
+		return 2
+	}
 
 	ctx := context.Background()
 	file, err := interop.ParseGGUFFile(*path, interop.DefaultGGUFLimits())

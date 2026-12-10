@@ -323,7 +323,10 @@ func (t *SFTTrainer) trainStep(ctx context.Context, sample SFTSample) (float64, 
 	logitsDims := logitsMeta.Shape().Dims()
 
 	// Hitung loss dan gradient dengan masking
-	loss, gradLogits, tokenCount := computeCrossEntropyLoss(logitsValues, logitsDims, targetIDs, lossMask)
+	loss, gradLogits, tokenCount, err := computeCrossEntropyLoss(logitsValues, logitsDims, targetIDs, lossMask)
+	if err != nil {
+		return 0, err
+	}
 
 	// Weighting token yang eksak dimulai di sini: seed gradien yang
 	// rata-rata per token diskalakan jumlah token micro-batch ini sebelum
@@ -400,10 +403,16 @@ func (t *SFTTrainer) getParameters() []optim.Param {
 // computeCrossEntropyLoss menghitung cross-entropy loss dengan masking.
 // Mengembalikan loss value (rata-rata per token ter-mask), gradient w.r.t.
 // logits (juga rata-rata per token), dan jumlah token ter-mask yang valid.
-func computeCrossEntropyLoss(logits []float32, logitsDims []int64, targetIDs []int64, lossMask []bool) (float64, []float32, int) {
+func computeCrossEntropyLoss(logits []float32, logitsDims []int64, targetIDs []int64, lossMask []bool) (float64, []float32, int, error) {
+	if len(logitsDims) < 3 {
+		return 0, nil, 0, fmt.Errorf("%w: cross-entropy logits rank %d, want 3 [batch, seq, vocab]", errs.ErrInvalidArgument, len(logitsDims))
+	}
 	batchSize := int(logitsDims[0])
 	seqLen := int(logitsDims[1])
 	vocabSize := int(logitsDims[2])
+	if batchSize < 0 || seqLen < 0 || vocabSize <= 0 {
+		return 0, nil, 0, fmt.Errorf("%w: cross-entropy logits dims %v invalid", errs.ErrInvalidArgument, logitsDims)
+	}
 	totalLoss := 0.0
 	totalMask := 0
 	gradLogits := make([]float32, len(logits))
@@ -466,5 +475,5 @@ func computeCrossEntropyLoss(logits []float32, logitsDims []int64, targetIDs []i
 		}
 		totalLoss /= float64(totalMask)
 	}
-	return totalLoss, gradLogits, totalMask
+	return totalLoss, gradLogits, totalMask, nil
 }

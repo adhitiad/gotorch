@@ -455,13 +455,20 @@ func (t *TCPTransport) readLoop(conn net.Conn) {
 
 		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		var hdr [4]byte
-		if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				select {
-				case <-t.done:
-					return
-				default:
-					continue
+		nRead, err := io.ReadFull(conn, hdr[:])
+		if err != nil {
+			// Timeout hanya aman diulang bila belum ada byte header yang
+			// terkonsumsi; byte parsial yang dibuang akan merusak
+			// sinkronisasi stream length-prefix secara permanen, jadi
+			// koneksi ditutup (return) pada timeout parsial mana pun.
+			if nRead == 0 {
+				if ne, ok := err.(net.Error); ok && ne.Timeout() {
+					select {
+					case <-t.done:
+						return
+					default:
+						continue
+					}
 				}
 			}
 			return

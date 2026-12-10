@@ -549,6 +549,12 @@ func matmulNumberTensors(left, right *tensor.Tensor) (*tensor.Tensor, error) {
 	if k1 != k2 {
 		return nil, fmt.Errorf("%w: matmul inner dimensions mismatch %d and %d", errs.ErrGradientShapeMismatch, k1, k2)
 	}
+	if m < 0 || n < 0 || k1 < 0 {
+		return nil, fmt.Errorf("%w: matmul negative dimension %v x %v", errs.ErrInvalidShape, ls, rs)
+	}
+	if m > 0 && n > math.MaxInt64/m {
+		return nil, errs.ErrShapeOverflow
+	}
 	out := make([]float64, m*n)
 	for i := int64(0); i < m; i++ {
 		for j := int64(0); j < n; j++ {
@@ -571,6 +577,12 @@ func transpose2DNumberTensor(input *tensor.Tensor) (*tensor.Tensor, error) {
 		return nil, fmt.Errorf("%w: transpose2D requires rank-2 tensor, got %v", errs.ErrUnsupportedOperation, s)
 	}
 	m, n := s[0], s[1]
+	if m < 0 || n < 0 {
+		return nil, fmt.Errorf("%w: transpose negative dimension %v", errs.ErrInvalidShape, s)
+	}
+	if m > 0 && n > math.MaxInt64/m {
+		return nil, errs.ErrShapeOverflow
+	}
 	out := make([]float64, m*n)
 	for i := int64(0); i < m; i++ {
 		for j := int64(0); j < n; j++ {
@@ -736,6 +748,21 @@ func splitNumberTensor(input *tensor.Tensor, axis int, sizes []int64) ([]*tensor
 	if ax < 0 || ax >= rank {
 		return nil, fmt.Errorf("%w: split axis", errs.ErrInvalidArgument)
 	}
+	// Validasi ukuran di muka: negatif ditolak, dan jumlah yang melebihi
+	// dimensi sumbu akan membaca di luar tensor masukan.
+	var totalSz int64
+	for _, sz := range sizes {
+		if sz < 0 {
+			return nil, fmt.Errorf("%w: split size %d negative", errs.ErrInvalidArgument, sz)
+		}
+		if totalSz > math.MaxInt64-sz {
+			return nil, errs.ErrShapeOverflow
+		}
+		totalSz += sz
+	}
+	if totalSz > shape[ax] {
+		return nil, fmt.Errorf("%w: split sizes sum %d exceeds axis dimension %d", errs.ErrInvalidArgument, totalSz, shape[ax])
+	}
 	inStrides := rowMajorStrides(shape)
 	var outs []*tensor.Tensor
 	axisOffset := int64(0)
@@ -743,8 +770,19 @@ func splitNumberTensor(input *tensor.Tensor, axis int, sizes []int64) ([]*tensor
 		outShape := append([]int64(nil), shape...)
 		outShape[ax] = sz
 		n := int64(1)
+		overflow := false
 		for _, d := range outShape {
+			if d != 0 && n > math.MaxInt64/d {
+				overflow = true
+				break
+			}
 			n *= d
+		}
+		if overflow {
+			for _, o := range outs {
+				_ = o.Close()
+			}
+			return nil, errs.ErrShapeOverflow
 		}
 		out := make([]float64, n)
 		outStrides := rowMajorStrides(outShape)

@@ -92,6 +92,53 @@ func (f *deploymentFixture) preflightReports() fleet.PreflightInput {
 	return fleet.PreflightInput{Reports: []fleet.CapabilityReport{validReport(f.clock.Now())}}
 }
 
+// Bug hunt: desired state baru yang menghilangkan grup deployment
+// tidak boleh membuat status Ready (dan latch KnownGood) hanya karena
+// replicas default 0. Scale-to-zero yang eksplisit (grup ada,
+// Replicas=0) tetap ready; grup yang absen berarti expected tidak
+// diketahui dan status harus tetap pending.
+func TestDeploymentStatusWithoutDesiredGroupNotReady(t *testing.T) {
+	ctx := context.Background()
+	f := newDeploymentFixture(t, nil)
+	manifest := f.signedManifest(t, nil)
+	if _, err := f.service.Apply(ctx, manifest, f.preflightReports()); err != nil {
+		t.Fatal(err)
+	}
+	view, err := f.service.Status(ctx, "cluster-a", "inference")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.State == fleet.DeploymentReady || view.Record.KnownGood {
+		t.Fatalf("sebelum desired change harus pending: %+v", view)
+	}
+
+	desiredNow, ok := f.store.Desired()
+	if !ok {
+		t.Fatal("desired hilang")
+	}
+	next := fleet.DesiredState{
+		SchemaVersion: fleet.SchemaVersion,
+		ClusterID:     "cluster-a",
+		Generation:    desiredNow.Generation + 1,
+		Groups: []fleet.DesiredGroup{
+			{GroupID: "other", Replicas: 1, Revision: validRevision()},
+		},
+	}
+	if _, err := f.store.PutDesired(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	view, err = f.service.Status(ctx, "cluster-a", "inference")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.State == fleet.DeploymentReady {
+		t.Fatalf("grup absen dari desired dilaporkan Ready: %+v", view)
+	}
+	if view.Record.KnownGood {
+		t.Fatal("KnownGood ter-latch tanpa validasi worker apa pun")
+	}
+}
+
 func TestApplyDeploymentTransactionalSuccess(t *testing.T) {
 	ctx := context.Background()
 	f := newDeploymentFixture(t, nil)

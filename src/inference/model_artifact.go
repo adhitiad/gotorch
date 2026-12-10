@@ -528,13 +528,16 @@ func (s *ModelSession) Close() error {
 		close(s.stopping)
 	}
 	s.wg.Wait()
-	close(s.done)
 	if tracked, ok := s.model.(SessionTrackedModel); ok {
 		// Lepas referensi sesi dan pangkas cache idle yang tidak lagi
-		// dipakai sesi. Tidak menutup entry aktif.
+		// dipakai sesi. Tidak menutup entry aktif. ReleaseSession
+		// harus selesai sebelum done ditutup: Close konkuren kedua
+		// menunggu done dan tidak boleh kembali (lalu meng-unload
+		// model) selagi referensi sesi ini masih terpegang.
 		tracked.TrimIdleCache()
 		_ = tracked.ReleaseSession()
 	}
+	close(s.done)
 	return nil
 }
 

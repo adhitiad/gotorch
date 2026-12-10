@@ -136,7 +136,21 @@ func (s *Session) worker() {
 	for {
 		select {
 		case <-s.stopping:
-			return
+			// Selesaikan pekerjaan yang sudah diterima dan terantre
+			// sebelum keluar: berhenti memilih stopping secara acak
+			// terhadap reqCh yang siap akan menghilangkan pekerjaan
+			// secara senyap dan pemanggilnya menggantung selamanya.
+			for {
+				select {
+				case work, ok := <-s.reqCh:
+					if !ok {
+						return
+					}
+					work()
+				default:
+					return
+				}
+			}
 		case work, ok := <-s.reqCh:
 			if !ok {
 				return

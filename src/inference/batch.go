@@ -168,12 +168,15 @@ func (s *BatchSession) processBatch(batch []BatchRequest) {
 
 	result, err := s.infer(ctx, batch)
 	if err != nil {
-		// Jika batch gagal, semua permintaan gagal
+		// Jika batch gagal, semua permintaan gagal. Pengiriman hasil
+		// tidak boleh memilih cabang stopping yang sudah tertutup:
+		// select Go memilih acak di antara cabang yang siap, sehingga
+		// sebagian pemanggil akan kehilangan hasil selamanya. Selama
+		// drain-on-Stop, ctx sesi masih hidup (hanya Close yang
+		// membatalkannya), jadi hanya ctx.Done yang membatalkan kirim.
 		for _, req := range batch {
 			select {
 			case req.Result <- &Result{ID: req.ID, Err: err}:
-			case <-s.stopping:
-				return
 			case <-ctx.Done():
 				return
 			}
@@ -188,8 +191,6 @@ func (s *BatchSession) processBatch(batch []BatchRequest) {
 		for _, req := range batch {
 			select {
 			case req.Result <- &Result{ID: req.ID, Err: err}:
-			case <-s.stopping:
-				return
 			case <-ctx.Done():
 				return
 			}
@@ -200,8 +201,6 @@ func (s *BatchSession) processBatch(batch []BatchRequest) {
 	for i, req := range batch {
 		select {
 		case req.Result <- &Result{ID: result.IDs[i], Data: result.Data[i], Err: result.Errs[i]}:
-		case <-s.stopping:
-			return
 		case <-ctx.Done():
 			return
 		}

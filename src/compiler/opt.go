@@ -4,6 +4,7 @@ package compiler
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -253,8 +254,10 @@ func foldOperation(op OpType, inputs [][]float64, shapes [][]int64, outShape []i
 		}
 		return foldMatMul(inputs[0], inputs[1], shapes[0], shapes[1], outShape)
 	case OpRelu:
+		// Semantik sama dengan kernel runtime (reluFloat64): NaN
+		// dipertahankan, bukan dipetakan ke 0.
 		return foldElementwise(inputs, shapes, outShape, func(a float64) float64 {
-			if a > 0 {
+			if math.IsNaN(a) || a > 0 {
 				return a
 			}
 			return 0

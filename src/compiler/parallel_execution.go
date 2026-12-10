@@ -139,6 +139,13 @@ func (e *ExecutionEngine) runParallel(ctx context.Context, results chan<- Execut
 					}
 					inputs[inID] = val
 				}
+				if len(steps[idx].Inputs) == 0 {
+					for _, outID := range steps[idx].Outputs {
+						if val, ok := stepResults[outID]; ok {
+							inputs[outID] = val
+						}
+					}
+				}
 				inputsByStep[gi] = inputs
 			}
 

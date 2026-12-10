@@ -652,6 +652,20 @@ func (r *Router) executeIdempotent(ctx context.Context, req RouteRequest, stream
 	result, err := r.executeOnce(ctx, req)
 	entry.result, entry.err = result, err
 	r.idemMu.Lock()
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// Error cancellation/deadline milik pemanggil ini bukan hasil
+		// final request: jangan cache sebagai hasil permanen kunci,
+		// agar retry dengan kunci yang sama mengeksekusi ulang.
+		// Penunggu yang sudah terikat entri ini tetap menerima error
+		// yang sama lewat channel done.
+		delete(r.idem, key)
+		for i, existing := range r.idemOrd {
+			if existing == key {
+				r.idemOrd = append(r.idemOrd[:i], r.idemOrd[i+1:]...)
+				break
+			}
+		}
+	}
 	close(entry.done)
 	r.evictIdemLocked()
 	r.idemMu.Unlock()

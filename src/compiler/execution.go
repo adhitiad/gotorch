@@ -232,6 +232,7 @@ func (p *ExecutionPlan) Steps() []ExecutionStep {
 	out := make([]ExecutionStep, 0, len(p.steps))
 	for _, step := range p.steps {
 		copied := step
+		copied.Kernel = cloneKernelSpec(step.Kernel)
 		copied.Inputs = append([]ValueID(nil), step.Inputs...)
 		copied.Outputs = append([]ValueID(nil), step.Outputs...)
 		copied.Dependencies = append([]NodeID(nil), step.Dependencies...)
@@ -404,6 +405,15 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 				return fail(fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID))
 			}
 			inputs[inID] = val
+		}
+		// Step tanpa input (mis. OpPlaceholder eksplisit) menerima nilai
+		// seeded dengan kunci output value.
+		if len(step.Inputs) == 0 {
+			for _, outID := range step.Outputs {
+				if val, ok := stepResults[outID]; ok {
+					inputs[outID] = val
+				}
+			}
 		}
 
 		outputs := make(map[ValueID]any)

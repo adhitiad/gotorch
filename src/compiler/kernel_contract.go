@@ -53,6 +53,18 @@ type KernelMetadata struct {
 	Coverage string
 }
 
+// cloneKernelSpec menyalin KernelSpec termasuk backing array slice
+// Axes/Stride/Padding/Dilation agar salinan step yang keluar dari plan
+// (atau dari cache) tidak berbagi memori dengan plan aslinya.
+func cloneKernelSpec(spec compute.KernelSpec) compute.KernelSpec {
+	out := spec
+	out.Axes = append([]int(nil), spec.Axes...)
+	out.Stride = append([]int(nil), spec.Stride...)
+	out.Padding = append([]int(nil), spec.Padding...)
+	out.Dilation = append([]int(nil), spec.Dilation...)
+	return out
+}
+
 func cloneKernelMetadata(meta KernelMetadata) KernelMetadata {
 	out := meta
 	out.Shape = append([]int64(nil), meta.Shape...)
