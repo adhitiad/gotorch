@@ -85,6 +85,21 @@ func conv2DShapeOK(spec KernelSpec, call Invocation, outDims []int64) bool {
 	return equalDims(want, outDims)
 }
 
+// convStagedWithinLimit menjaga alokasi agregat jalur terstage conv
+// (input + bobot + output sebagai []float64) tetap di bawah ambang yang
+// sama dengan jalur staged lain. Tanpa guard ini, tiga tensor yang masing-
+// masing tepat di bawah stagedMaxElements dapat mengalokasikan sekitar
+// 1,5 GiB, yang bertentangan dengan tujuan ambang tersebut.
+func convStagedWithinLimit(xCount, wCount, outCount int64) bool {
+	if xCount < 0 || wCount < 0 || outCount < 0 {
+		return false
+	}
+	if xCount > stagedMaxElements || wCount > stagedMaxElements {
+		return false
+	}
+	return outCount <= stagedMaxElements-xCount-wCount
+}
+
 // executeConv2D menjalankan korelasi silang NCHW naive yang deterministik:
 // akumulasi float64 dalam urutan (ic, kh, kw) yang sama untuk setiap elemen
 // output. Bias bukan bagian kernel ini; tambahkan sebagai op add terpisah.
@@ -111,7 +126,14 @@ func (b *ReferenceCPUBackend) executeConv2D(ctx context.Context, spec KernelSpec
 	// Urutan akumulasi per elemen output sama dengan jalur generik
 	// (ic, kh, kw menaik), sehingga hasil bit-sama; kegagalan staging
 	// jatuh kembali ke loop generik per elemen di bawah.
-	if call.Inputs[0].Metadata.Layout() == tensor.LayoutContiguous &&
+	xCount, xErr := call.Inputs[0].Metadata.Numel()
+	wCount, wErr := call.Inputs[1].Metadata.Numel()
+	stagedConvOK := false
+	if xErr == nil && wErr == nil {
+		stagedConvOK = convStagedWithinLimit(xCount, wCount, count)
+	}
+	if stagedConvOK &&
+		call.Inputs[0].Metadata.Layout() == tensor.LayoutContiguous &&
 		call.Inputs[1].Metadata.Layout() == tensor.LayoutContiguous &&
 		out.Metadata.Layout() == tensor.LayoutContiguous {
 		if xVals, okX := readStageFloats(call.Inputs[0], spec.DType); okX {

@@ -158,6 +158,14 @@ func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, 
 	// materialisasi slice []float64 per operand. Aritmetika per elemen dan
 	// decode/encode-nya identik dengan jalur terstage lama, sehingga hasil
 	// bit-sama; kegagalan staging tetap jatuh ke jalur generik.
+	// Buffer output mentah berukuran count elemen; batasi agregatnya pada
+	// ambang staging yang sama agar broadcast dari operand kecil ke output
+	// raksasa tidak mengalokasikan buffer raksasa sebelum fallback. Operand
+	// tetap dibatasi readStageRaw per-operand, dan jalur generik streaming
+	// menangani kasus di luar ambang tanpa materialisasi penuh.
+	if count < 0 || count > stagedMaxElements {
+		return b.executeElementwiseGeneric(ctx, spec, call, out, count)
+	}
 	width := dtBytes(spec.DType)
 	raws := make([][]byte, len(call.Inputs))
 	for i, in := range call.Inputs {
