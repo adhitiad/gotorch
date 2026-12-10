@@ -392,6 +392,14 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 				fastOwnedReg = true
 			}
 			fastRegistry = reg
+			defer func() {
+				// Registry milik loader hanya dialihkan ke LoadedModel
+				// saat budgetCommitted; pada jalur error ia harus ditutup
+				// di sini agar tidak bocor.
+				if fastOwnedReg && !budgetCommitted && fastRegistry != nil {
+					_ = fastRegistry.Close()
+				}
+			}()
 			skip, preBound, err := l.bindPackedWeights(model, targetDType, reg)
 			if err != nil {
 				_ = model.Close()

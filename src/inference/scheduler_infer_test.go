@@ -254,6 +254,50 @@ func TestSchedulerAdapterGGUFEndToEnd(t *testing.T) {
 	}
 }
 
+// TestSchedulerEnableBatchingConcurrentToggle adalah regresi data race:
+// EnableContinuousBatching menulis batchCfg di bawah mu sementara worker
+// lama membaca ExecuteConcurrent setelah Unlock. Dengan -race test ini
+// gagal pada kode lama dan lulus setelah capture di bawah lock.
+func TestSchedulerEnableBatchingConcurrentToggle(t *testing.T) {
+	s, err := NewRequestScheduler(SchedulerConfig{Workers: 2, QueueSize: 64}, func(_ context.Context, input any) (any, error) {
+		return input, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnableContinuousBatching(ContinuousBatchConfig{Enabled: true, MaxBatchSize: 4}, schedulerKeyFn); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = s.EnableContinuousBatching(ContinuousBatchConfig{Enabled: true, MaxBatchSize: 4, ExecuteConcurrent: true}, schedulerKeyFn)
+			}
+		}
+	}()
+	for i := 0; i < 20; i++ {
+		res := submitAndWait(t, s, context.Background(), fmt.Sprintf("a-%d", i), RequestMeta{ModelKey: "a"})
+		if res.Err != nil {
+			close(stop)
+			<-done
+			t.Fatalf("request %d: %v", i, res.Err)
+		}
+	}
+	close(stop)
+	<-done
+}
+
 func TestSchedulerAdapterCancellationIsolation(t *testing.T) {
 	infer := func(ctx context.Context, input any) (any, error) {
 		if input.(string) == "slow" {

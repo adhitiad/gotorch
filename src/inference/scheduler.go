@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -245,18 +246,29 @@ func (s *RequestScheduler) worker() {
 			}
 			s.adm.activeTokens += batch[i].meta.Cost.TotalTokens
 		}
+		executeConcurrent := s.batchCfg.ExecuteConcurrent
 		s.mu.Unlock()
-		if s.batchCfg.ExecuteConcurrent && len(batch) > 1 {
+		if executeConcurrent && len(batch) > 1 {
 			// Anggota batch kompatibel adalah stream independen; jalankan
-			// bersamaan dengan goroutine terbatas ukuran batch. Worker
-			// menunggu seluruh batch selesai sebelum batch berikutnya.
+			// bersamaan dengan pool worker terbatas (bukan goroutine per
+			// request) agar MaxBatchSize besar tidak men-spawn goroutine
+			// tanpa batas. Worker menunggu seluruh batch selesai sebelum
+			// batch berikutnya.
+			workers := batchConcurrency(len(batch))
+			var next atomic.Int64
 			var wg sync.WaitGroup
-			for i := range batch {
+			for w := 0; w < workers; w++ {
 				wg.Add(1)
-				go func(req scheduledRequest) {
+				go func() {
 					defer wg.Done()
-					s.run(req)
-				}(batch[i])
+					for {
+						idx := int(next.Add(1) - 1)
+						if idx >= len(batch) {
+							return
+						}
+						s.run(batch[idx])
+					}
+				}()
 			}
 			wg.Wait()
 		} else {
@@ -265,6 +277,31 @@ func (s *RequestScheduler) worker() {
 			}
 		}
 	}
+}
+
+// batchConcurrency membatasi goroutine eksekusi batch konkuren dengan
+// cadangan thread yang sama seperti loop paralel lain (2–4 thread untuk
+// sistem/aplikasi lain), dan tidak pernah melebihi ukuran batch.
+func batchConcurrency(batchLen int) int {
+	procs := runtime.GOMAXPROCS(0)
+	reserve := procs / 4
+	if reserve < 2 {
+		reserve = 2
+	}
+	if reserve > 4 {
+		reserve = 4
+	}
+	if procs <= 2 {
+		reserve = 1
+	}
+	workers := procs - reserve
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > batchLen {
+		workers = batchLen
+	}
+	return workers
 }
 
 // storeCompletedLocked menyimpan hasil completed dengan eviksi FIFO

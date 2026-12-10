@@ -113,6 +113,9 @@ func NewLinear(name string, config LinearConfig) (*Linear, error) {
 			_ = base.Close()
 			return nil, err
 		}
+		// Tensor sudah me-retain storage; lepas referensi pembuat agar
+		// storage hanya dimiliki parameter (ownership transfer).
+		_ = config.WeightStorage.Release()
 	} else {
 		weight, err = createParameter("weight", elementType, []int64{config.Out, config.In}, rng, weightInit)
 		if err != nil {

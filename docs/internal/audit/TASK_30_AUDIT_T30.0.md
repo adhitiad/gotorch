@@ -368,6 +368,46 @@ tetapi prosesnya hilang bersama rotasi sesi shell tanpa output
 terselamatkan; verdict paritas penuh tetap pending dan dicatat pada
 commit lanjutan bila run diulang sampai selesai.
 
+## 16. Addendum bug-hunt sesi TASK_30 (2026-12-10)
+
+Audit ulang atas kode yang ditulis sesi ini (analisis statis + grep
+pola rawan + race detector), bukan atas seluruh repo historis.
+Bug nyata yang ditemukan dan diperbaiki:
+
+1. **Data race scheduler**: worker membaca `batchCfg.ExecuteConcurrent`
+   setelah melepas `s.mu`, sementara `EnableContinuousBatching`
+   menulis `batchCfg` di bawah lock yang sama. Diperbaiki dengan
+   menangkap nilai di bawah lock; regresi dijaga
+   `TestSchedulerEnableBatchingConcurrentToggle` (race-clean dengan
+   `CC=gcc`).
+2. **Goroutine tak terbatas pada batch konkuren**: eksekusi konkuren
+   lama men-spawn satu goroutine per request — `MaxBatchSize` besar
+   berarti spawn tanpa batas. Diganti pool worker tetap
+   (`batchConcurrency`, tunduk pada cadangan thread §12) yang
+   menarik indeks batch secara atomik.
+3. **Refcount storage bocor di `nn.NewLinear` jalur WeightStorage**:
+   referensi pembuat storage tidak pernah dilepas setelah tensor
+   me-retain handle-nya. Diperbaiki dengan transfer kepemilikan
+   eksplisit setelah parameter dibuat.
+4. **Registry bocor di jalur error loader**: registry milik loader
+   (direct weights) tidak ditutup bila bind/loadWeights gagal
+   sebelum `budgetCommitted`. Diperbaiki dengan defer bersyarat
+   yang sama dengan pola reservasi budget yang sudah ada.
+
+Bukan bug (terverifikasi aman): double-close `DirectLinear`/
+`ModuleBase` (flag closed, bobot di-nil setelah close); error
+swallow `_ =` pada jalur cleanup Close/Release di kode baru
+(idiomatik dan jejak error asli tetap dikembalikan); partisi paralel
+matmul/packed/dequant (rentang disjoin, urutan akumulasi per elemen
+tidak berubah — suite diferensial tetap hijau); `dequantize` blok
+parsial terakhir kini mengembalikan error rapi alih-alih panic
+slicing dari kode lama.
+
+Verifikasi: `go vet ./...`, `go test ./...`, dan race subset
+scheduler/packed/direct dengan `CC=gcc` lulus setelah perbaikan.
+Run kualifikasi penuh §10 yang masih berjalan memakai binary
+sebelum perbaikan ini dan tidak terpengaruh.
+
 ## 15. Inventaris status lengkap (2026-12-10)
 
 ### Sudah selesai dan ter-push
