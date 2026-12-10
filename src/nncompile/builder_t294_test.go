@@ -590,21 +590,24 @@ func TestT294ParallelCancellationAtomicity(t *testing.T) {
 func TestT294EngineRerunFailureKeepsLastSuccess(t *testing.T) {
 	wrap := &t294WrapExecutor{}
 	values := []float64{1, 2}
-	engine, _, xt, _ := t294ManualEngine(t, wrap, values)
+	engine, graph, xt, _ := t294ManualEngine(t, wrap, values)
 	if err := engine.Run(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	outs1 := engine.Outputs()
+	// Pilih deterministik tensor output graph (bukan sembarang entri
+	// map): entri konstanta pada executor yang sama dipakai bersama
+	// antar-run dan memang ditutup oleh jalur gagal, sedangkan tensor
+	// output yang dialokasikan per run adalah kontrak last-success.
 	var keptID compiler.ValueID
-	var kept *tensor.Tensor
-	for id, v := range outs1 {
-		if tv, ok := v.(*tensor.Tensor); ok && tv != xt {
-			keptID, kept = id, tv
-			break
+	for _, n := range graph.Nodes() {
+		if n.Op == compiler.OpOutput && len(n.Inputs) > 0 {
+			keptID = n.Inputs[0].ID
 		}
 	}
-	if kept == nil {
-		t.Fatal("no produced tensor in first run outputs")
+	kept, ok := outs1[keptID].(*tensor.Tensor)
+	if !ok || kept == nil {
+		t.Fatalf("graph output tensor %d missing from first run outputs", keptID)
 	}
 	keptVals := readFloats(t, kept)
 
