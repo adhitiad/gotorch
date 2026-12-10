@@ -15,6 +15,12 @@ var huggingFaceConfigFields = fieldSet(
 	"rms_norm_eps", "rope_theta", "tie_word_embeddings", "torch_dtype",
 	"torchscript", "transformers_version", "use_cache", "vocab_size",
 	"max_position_embeddings",
+	// Field kebijakan T32.1: bias dan varian RoPE adalah semantik dan
+	// divalidasi; sisanya adalah metadata yang terbukti tidak mengubah
+	// graph decoder yang diinstansiasi dan diterima secara eksplisit.
+	"attention_bias", "attention_dropout", "initializer_range", "is_llama_config",
+	"mlp_bias", "pretraining_tp", "rope_interleaved", "rope_scaling",
+	"transformers.js_config",
 )
 
 func fieldSet(names ...string) map[string]struct{} {
@@ -75,6 +81,12 @@ type huggingFaceConfigValues struct {
 	pad                  []int64
 	tieWordEmbeddings    bool
 	hasTieWordEmbeddings bool
+	attentionBias        bool
+	hasAttentionBias     bool
+	mlpBias              bool
+	hasMLPBias           bool
+	attentionDropout     float64
+	ropeInterleaved      bool
 	seen                 map[string]struct{}
 }
 
@@ -139,6 +151,50 @@ func (v *huggingFaceConfigValues) assign(key string, raw json.RawMessage, limits
 			v.tieWordEmbeddings = value
 			v.hasTieWordEmbeddings = true
 		}
+	case "attention_bias", "mlp_bias", "rope_interleaved", "is_llama_config":
+		var value bool
+		value, err = decodeHuggingFaceBool(raw, key)
+		if err == nil {
+			switch key {
+			case "attention_bias":
+				v.attentionBias = value
+				v.hasAttentionBias = true
+			case "mlp_bias":
+				v.mlpBias = value
+				v.hasMLPBias = true
+			case "rope_interleaved":
+				v.ropeInterleaved = value
+			}
+		}
+	case "attention_dropout":
+		var value float64
+		value, err = decodeHuggingFaceFloat64(raw, key)
+		if err == nil && value < 0 {
+			err = fmt.Errorf("%w: Hugging Face %s must not be negative", errs.ErrInvalidArgument, key)
+		}
+		if err == nil {
+			v.attentionDropout = value
+		}
+	case "initializer_range":
+		var value float64
+		value, err = decodeHuggingFaceFloat64(raw, key)
+		if err == nil && value <= 0 {
+			err = fmt.Errorf("%w: Hugging Face %s must be positive", errs.ErrInvalidArgument, key)
+		}
+	case "pretraining_tp":
+		var value int64
+		value, err = decodeHuggingFaceInt64(raw, key)
+		if err == nil && value <= 0 {
+			err = fmt.Errorf("%w: Hugging Face %s must be positive", errs.ErrInvalidArgument, key)
+		}
+	case "rope_scaling":
+		if !isHuggingFaceNull(raw) {
+			err = fmt.Errorf("%w: Hugging Face rope_scaling must be null; scaled RoPE variants are not implemented", errs.ErrUnsupportedOperation)
+		}
+	case "transformers.js_config":
+		// Metadata runtime alternatif produser: nilai JSON telah
+		// divalidasi bentuk dan batasnya oleh decoder objek; ia tidak
+		// mengubah graph decoder GoTorch dan sengaja tidak disimpan.
 	case "torchscript", "use_cache":
 		_, err = decodeHuggingFaceBool(raw, key)
 	case "transformers_version", "_name_or_path":
@@ -230,6 +286,12 @@ func (v *huggingFaceConfigValues) finish(limits HuggingFaceLimits) (*HuggingFace
 		PAD:                   append([]int64(nil), v.pad...),
 		TieWordEmbeddings:     v.tieWordEmbeddings,
 		HasTieWordEmbeddings:  v.hasTieWordEmbeddings,
+		AttentionBias:         v.attentionBias,
+		HasAttentionBias:      v.hasAttentionBias,
+		MLPBias:               v.mlpBias,
+		HasMLPBias:            v.hasMLPBias,
+		AttentionDropout:      v.attentionDropout,
+		RopeInterleaved:       v.ropeInterleaved,
 		Architecture:          architecture,
 	}, nil
 }
@@ -285,6 +347,9 @@ func validateHuggingFaceConfigShape(values *huggingFaceConfigValues, architectur
 	}
 	if architecture.Position == HuggingFacePositionRoPE && values.maxPosition <= 0 {
 		return fmt.Errorf("%w: Hugging Face RoPE config requires max_position_embeddings", errs.ErrInvalidArgument)
+	}
+	if architecture.Position == HuggingFacePositionRoPE && values.ropeInterleaved {
+		return fmt.Errorf("%w: Hugging Face rope_interleaved=true is not implemented", errs.ErrUnsupportedOperation)
 	}
 	if architecture.Norm == HuggingFaceNormRMS && values.rmsNormEps <= 0 {
 		return fmt.Errorf("%w: Hugging Face RMSNorm config requires rms_norm_eps", errs.ErrInvalidArgument)

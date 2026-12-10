@@ -9,9 +9,8 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/memory"
 	"github.com/adhitiad/gotorch/src/nn"
-	"github.com/adhitiad/gotorch/src/quantization"
-	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
 )
 
@@ -29,6 +28,56 @@ type ModelBuildOptions struct {
 	// DescriptorID memilih deskriptor arsitektur; kosong berarti
 	// "decoder-only" bawaan.
 	DescriptorID string
+	// LoadMode adalah kebijakan kelengkapan kunci checkpoint. Nilai
+	// kosong berarti strict. Permissive hanya mengabaikan tensor ekstra
+	// yang tidak dikenal; parameter yang hilang tidak pernah
+	// diinisialisasi diam-diam (lihat CheckpointLoadMode).
+	LoadMode CheckpointLoadMode
+	// LoadLimits membatasi pemuatan shard oleh loader ketat. Struct
+	// nol berarti DefaultSafetensorsLoadLimits.
+	LoadLimits SafetensorsLoadLimits
+	// IndexLimits dan FileLimits hanya dipakai oleh
+	// BuildAndLoadDecoderOnlyModelFromDirectory saat me-resolve layout
+	// berkas. Struct nol berarti default masing-masing.
+	IndexLimits SafetensorsIndexLimits
+	FileLimits  SafetensorsLimits
+	// MaxMaterializedBytes membatasi estimasi payload checkpoint yang
+	// dimaterialisasi pada entry point FromDirectory (byte sumber
+	// tensor + byte hasil konversi dtype). Nol berarti memakai
+	// LoadLimits.MaxTotalBytes yang efektif. Nilai negatif ditolak.
+	// Batas ini tidak termasuk kerangka parameter model yang dialokasikan
+	// builder sebelum pemuatan.
+	MaxMaterializedBytes int64
+	// MemoryBudget, bila tidak nil, dipakai sebagai gerbang admission
+	// kategori heap: builder mereservasi estimasi kerangka model dan
+	// entry FromDirectory mereservasi estimasi materialisasi payload.
+	// Reservasi dilepas saat muat selesai (termasuk gagal); budget ini
+	// mencatat puncak selama muat, bukan retensi model setelahnya.
+	MemoryBudget *memory.Budget
+	// CollectLoadMetrics mengaktifkan pengukuran fase muat pada
+	// ModelLoadReport.Metrics. Nonaktif secara default.
+	CollectLoadMetrics bool
+}
+
+func (o ModelBuildOptions) normalizedLoadLimits() SafetensorsLoadLimits {
+	if o.LoadLimits == (SafetensorsLoadLimits{}) {
+		return DefaultSafetensorsLoadLimits()
+	}
+	return o.LoadLimits
+}
+
+func (o ModelBuildOptions) normalizedIndexLimits() SafetensorsIndexLimits {
+	if o.IndexLimits == (SafetensorsIndexLimits{}) {
+		return DefaultSafetensorsIndexLimits()
+	}
+	return o.IndexLimits
+}
+
+func (o ModelBuildOptions) normalizedFileLimits() SafetensorsLimits {
+	if o.FileLimits == (SafetensorsLimits{}) {
+		return DefaultSafetensorsLimits()
+	}
+	return o.FileLimits
 }
 
 // ModelLoadReport merangkum hasil pemuatan bobot yang berhasil.
@@ -41,108 +90,10 @@ type ModelLoadReport struct {
 	ConvertedKeys     int            `json:"converted_keys"`
 	TargetDType       string         `json:"target_dtype"`
 	SourceDTypes      map[string]int `json:"source_dtypes"`
-}
-
-// ModelLoadManifest adalah manifest muatan model hasil build: arsitektur,
-// revisi, aset tokenizer, shard bobot, dtype sumber dan target, serta mode
-// inferensi yang benar-benar didukung jalur ini. Manifest ini berbeda dari
-// ModelCompatibilityManifest (governance fixture): yang ini mencatat
-// muatan konkret yang baru saja dibangun dan divalidasi.
-type ModelLoadManifest struct {
-	Architecture        string   `json:"architecture"`
-	GoTorchArchitecture string   `json:"gotorch_architecture"`
-	DescriptorID        string   `json:"descriptor_id"`
-	DescriptorVersion   int      `json:"descriptor_version"`
-	Revision            string   `json:"revision,omitempty"`
-	TokenizerAssets     []string `json:"tokenizer_assets,omitempty"`
-	// VocabularyDigest adalah identitas kosakata tokenizer yang terikat
-	// pada muatan ini ("sha256:<hex>", kosong bila tidak dinyatakan).
-	VocabularyDigest string   `json:"vocabulary_digest,omitempty"`
-	WeightShards     []string `json:"weight_shards,omitempty"`
-	SourceDType      string   `json:"source_dtype"`
-	LoadDType        string   `json:"load_dtype"`
-	TiedWeights      bool     `json:"tied_weights"`
-	InferenceModes   []string `json:"inference_modes"`
-	LoadedKeys       int      `json:"loaded_keys"`
-	// Checksums memetakan nama berkas bundle ke digest "sha256:<hex>".
-	// Bila ada, loader memverifikasi isi berkas sebelum memuat bobot.
-	Checksums map[string]string `json:"checksums,omitempty"`
-	// Adapter mencatat adapter LoRA yang disertakan dalam bundle, bila ada.
-	Adapter *AdapterManifestInfo `json:"adapter,omitempty"`
-}
-
-// maxBundleManifestEntries membatasi jumlah entri daftar/map manifest bundle
-// agar direktori bundle buatan tidak memaksa pekerjaan tak terbatas di loader.
-const maxBundleManifestEntries = 4096
-
-// Validate memeriksa kelengkapan dan keunikan mansifest muatan.
-func (m ModelLoadManifest) Validate() error {
-	if strings.TrimSpace(m.Architecture) == "" || strings.TrimSpace(m.DescriptorID) == "" || m.DescriptorVersion < 1 {
-		return fmt.Errorf("%w: manifest needs architecture and descriptor identity", errs.ErrInvalidArgument)
-	}
-	if strings.TrimSpace(m.LoadDType) == "" {
-		return fmt.Errorf("%w: manifest needs load dtype", errs.ErrInvalidArgument)
-	}
-	if len(m.InferenceModes) == 0 {
-		return fmt.Errorf("%w: manifest needs at least one inference mode", errs.ErrInvalidArgument)
-	}
-	for _, field := range []struct {
-		name   string
-		values []string
-	}{
-		{"tokenizer assets", m.TokenizerAssets},
-		{"weight shards", m.WeightShards},
-		{"inference modes", m.InferenceModes},
-	} {
-		if len(field.values) > maxBundleManifestEntries {
-			return fmt.Errorf("%w: manifest %s count %d exceeds limit %d", errs.ErrInvalidArgument, field.name, len(field.values), maxBundleManifestEntries)
-		}
-		seen := make(map[string]struct{}, len(field.values))
-		for _, v := range field.values {
-			if strings.TrimSpace(v) == "" {
-				return fmt.Errorf("%w: manifest %s contains an empty entry", errs.ErrInvalidArgument, field.name)
-			}
-			if _, dup := seen[v]; dup {
-				return fmt.Errorf("%w: manifest %s contains duplicate %q", errs.ErrInvalidArgument, field.name, v)
-			}
-			seen[v] = struct{}{}
-			// Aset tokenizer dan shard bobot adalah nama berkas dalam direktori
-			// bundle; entri dengan separator path ditolak di manifest.
-			if field.name != "inference modes" {
-				if err := validateShardFileName(v); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if m.LoadedKeys < 0 {
-		return fmt.Errorf("%w: manifest loaded keys must not be negative", errs.ErrInvalidArgument)
-	}
-	if m.VocabularyDigest != "" {
-		if err := ValidateVocabularyDigest(m.VocabularyDigest); err != nil {
-			return err
-		}
-	}
-	if len(m.Checksums) > maxBundleManifestEntries {
-		return fmt.Errorf("%w: manifest checksums count %d exceeds limit %d", errs.ErrInvalidArgument, len(m.Checksums), maxBundleManifestEntries)
-	}
-	for name, sum := range m.Checksums {
-		if err := validateShardFileName(name); err != nil {
-			return err
-		}
-		if !strings.HasPrefix(sum, "sha256:") || len(sum) != len("sha256:")+64 {
-			return fmt.Errorf("%w: manifest checksum for %q has invalid format", errs.ErrInvalidArgument, name)
-		}
-	}
-	if m.Adapter != nil {
-		if strings.TrimSpace(m.Adapter.File) == "" || strings.TrimSpace(m.Adapter.RootName) == "" || m.Adapter.Rank <= 0 {
-			return fmt.Errorf("%w: adapter manifest needs file, root name and positive rank", errs.ErrInvalidArgument)
-		}
-		if err := validateShardFileName(m.Adapter.File); err != nil {
-			return err
-		}
-	}
-	return nil
+	// Field berikut ditambahkan di akhir struct demi kompatibilitas
+	// literal posisional pemakai lama.
+	LoadMode string                 `json:"load_mode"`
+	Metrics  *CheckpointLoadMetrics `json:"metrics,omitempty"`
 }
 
 // CheckWeightSourceSupported menolak format bobot di luar Safetensors.
@@ -170,54 +121,6 @@ func hfNormToComponent(norm HuggingFaceNorm) string {
 	}
 }
 
-func convertWeightTensor(value *tensor.Tensor, target dtype.DType) (*tensor.Tensor, bool, error) {
-	meta, err := value.Metadata()
-	if err != nil {
-		return nil, false, err
-	}
-	source := meta.DType()
-	if source == target {
-		return value, false, nil
-	}
-	switch target {
-	case dtype.Float32:
-		switch source {
-		case dtype.Float16, dtype.BFloat16:
-			converted, err := quantization.ConvertTensorToFloat32(value)
-			return converted, err == nil, err
-		case dtype.Float64:
-			values, err := tensor.Read[float64](value)
-			if err != nil {
-				return nil, false, err
-			}
-			converted := make([]float32, len(values))
-			for i, v := range values {
-				converted[i] = float32(v)
-			}
-			out, err := tensor.From(converted, meta.Shape().Dims()...)
-			return out, err == nil, err
-		}
-	case dtype.Float64:
-		switch source {
-		case dtype.Float16, dtype.BFloat16:
-			converted, err := quantization.ConvertTensorToFloat64(value)
-			return converted, err == nil, err
-		case dtype.Float32:
-			values, err := tensor.Read[float32](value)
-			if err != nil {
-				return nil, false, err
-			}
-			converted := make([]float64, len(values))
-			for i, v := range values {
-				converted[i] = float64(v)
-			}
-			out, err := tensor.From(converted, meta.Shape().Dims()...)
-			return out, err == nil, err
-		}
-	}
-	return nil, false, fmt.Errorf("%w: cannot convert weight dtype %s to %s", errs.ErrUnsupportedDType, source, target)
-}
-
 // BuildAndLoadDecoderOnlyModel membangun model decoder-only dari plan
 // HuggingFace yang tervalidasi dan memuat bobot Safetensors dari direktori
 // summary sesuai indeks shard. Pemetaan kunci deterministik, cakupan shard
@@ -234,6 +137,28 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 	}
 	if plan.Architecture.GoTorchArch != GoTorchArchTransformerDecoderBlock {
 		return nil, nil, fmt.Errorf("%w: architecture %q target %q is not an executable decoder-only model", errs.ErrUnsupportedOperation, plan.Architecture.ModelType, plan.Architecture.GoTorchArch)
+	}
+	loadMode, err := opts.LoadMode.Normalized()
+	if err != nil {
+		return nil, nil, err
+	}
+	loadLimits := opts.normalizedLoadLimits()
+	if err := loadLimits.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if opts.MaxMaterializedBytes < 0 {
+		return nil, nil, fmt.Errorf("%w: max materialized bytes must not be negative", errs.ErrInvalidArgument)
+	}
+	metrics := newCheckpointMetricsCollector(opts.CollectLoadMetrics)
+	defer metrics.finish()
+	if plan.AttentionBias {
+		return nil, nil, fmt.Errorf("%w: Hugging Face attention_bias=true is not implemented by the decoder builder", errs.ErrUnsupportedOperation)
+	}
+	if plan.MLPBias {
+		return nil, nil, fmt.Errorf("%w: Hugging Face mlp_bias=true is not implemented by the decoder builder", errs.ErrUnsupportedOperation)
+	}
+	if plan.RopeInterleaved {
+		return nil, nil, fmt.Errorf("%w: Hugging Face rope_interleaved=true is not implemented", errs.ErrUnsupportedOperation)
 	}
 	for _, shard := range index.ShardFiles() {
 		if err := CheckWeightSourceSupported(shard); err != nil {
@@ -266,15 +191,20 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 			break
 		}
 	}
-	tied := !hasLMHead
-	if plan.HasTieWordEmbeddings {
-		tied = plan.TieWordEmbeddings
+	tied, err := ResolveCheckpointTiedWeights(plan.HasTieWordEmbeddings, plan.TieWordEmbeddings, hasLMHead, opts.TieWeights)
+	if err != nil {
+		return nil, nil, err
 	}
-	if opts.TieWeights != nil {
-		tied = *opts.TieWeights
-	}
-	if tied && hasLMHead {
-		return nil, nil, fmt.Errorf("%w: checkpoint contains lm_head.weight but tied weights were resolved; load untied or remove the tie", errs.ErrInvalidArgument)
+	if opts.MemoryBudget != nil {
+		skeletonBytes, err := checkpointSkeletonBytes(plan, targetDType, tied)
+		if err != nil {
+			return nil, nil, err
+		}
+		skeletonReservation, err := reserveCheckpointMemory(ctx, opts.MemoryBudget, skeletonBytes, "checkpoint skeleton")
+		if err != nil {
+			return nil, nil, err
+		}
+		defer releaseCheckpointReservation(skeletonReservation)
 	}
 	tiePtr := tied
 	cfg := transformer.ModelConfig{
@@ -299,34 +229,41 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		return nil, nil, err
 	}
 	nameMap := model.ParameterNameMap()
-	expected := make([]string, 0, len(nameMap))
-	for logical := range nameMap {
-		if tied && logical == "lm_head.weight" {
-			continue
-		}
-		hfName, ok := HFKeyForLogical(logical)
-		if !ok {
-			return fail(fmt.Errorf("%w: no Hugging Face key for logical parameter %q", errs.ErrInvalidState, logical))
-		}
-		expected = append(expected, hfName)
+	expected, err := ExpectedCheckpointKeys(nameMap, tied)
+	if err != nil {
+		return fail(err)
 	}
-	sort.Strings(expected)
-	state, _, err := LoadSafetensorsWeights(ctx, dir, index, SafetensorsLoadOptions{
+	state, diagnostics, err := LoadSafetensorsWeights(ctx, dir, index, SafetensorsLoadOptions{
 		Expected: expected,
 		Mapper:   NewDecoderOnlyWeightMapper(nameMap),
-		Strict:   true,
-	}, DefaultSafetensorsLoadLimits())
+		Strict:   loadMode == CheckpointLoadStrict,
+		OnPhaseStart: func(phase SafetensorsLoadPhase) {
+			switch phase {
+			case SafetensorsPhaseSelecting, SafetensorsPhaseMapping:
+				metrics.begin(CheckpointPhaseTensorMapping)
+			case SafetensorsPhaseReading:
+				metrics.begin(CheckpointPhaseShardReads)
+			}
+		},
+	}, loadLimits)
 	if err != nil {
 		return fail(err)
 	}
 	defer state.Close()
+	metrics.begin(CheckpointPhaseConversion)
+	if loadMode == CheckpointLoadPermissive && diagnostics != nil &&
+		(len(diagnostics.Duplicates) > 0 || len(diagnostics.DuplicateTargets) > 0) {
+		return fail(&WeightKeyError{Diagnostics: *diagnostics})
+	}
 
 	converted := nn.NewStateDict()
-	committed := false
+	// LoadStateDict menyalin setiap entri ke parameter model sebelum
+	// mutasi apa pun, dan Put/Get StateDict juga menyalin. Karena itu
+	// snapshot converted selalu dapat ditutup saat builder selesai,
+	// baik pada kegagalan maupun keberhasilan; menahannya karena
+	// "committed" hanya membocorkan tensor salinan per build.
 	defer func() {
-		if !committed {
-			_ = converted.Close()
-		}
+		_ = converted.Close()
 	}()
 	report := &ModelLoadReport{
 		Architecture:      plan.Architecture.ModelType,
@@ -334,9 +271,40 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		DescriptorVersion: desc.Version,
 		TiedWeights:       tied,
 		TargetDType:       targetDType.String(),
+		LoadMode:          string(loadMode),
 		SourceDTypes:      map[string]int{},
 	}
+	// Peta parameter target dan nama checkpoint untuk verifikasi
+	// pengikatan eksak per tensor di bawah. Logika diurutkan agar nama
+	// checkpoint pada pesan error deterministik; pada mode tied entri
+	// lm_head dilewati sehingga nama checkpoint embedding yang menang
+	// untuk actual parameter bersama.
+	targetParams := make(map[string]*nn.Parameter, len(model.Parameters()))
+	for _, named := range model.Parameters() {
+		targetParams[named.Name] = named.Parameter
+	}
+	logicalNames := make([]string, 0, len(nameMap))
+	for logical := range nameMap {
+		logicalNames = append(logicalNames, logical)
+	}
+	sort.Strings(logicalNames)
+	hfNameByActual := make(map[string]string, len(nameMap))
+	for _, logical := range logicalNames {
+		if tied && logical == "lm_head.weight" {
+			continue
+		}
+		hfName, ok := HFKeyForLogical(logical)
+		if !ok {
+			continue
+		}
+		if actual := nameMap[logical]; hfNameByActual[actual] == "" {
+			hfNameByActual[actual] = hfName
+		}
+	}
 	for _, name := range state.Names() {
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
 		sourceTensor, err := state.Get(name)
 		if err != nil {
 			return fail(err)
@@ -355,11 +323,87 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		if wasConverted {
 			report.ConvertedKeys++
 		}
+		// Verifikasi shape/dtype terhadap parameter target sebelum tensor
+		// masuk snapshot dan sebelum model diterbitkan. LoadStateDict
+		// tetap menjadi otoritas akhir; pemeriksaan ini hanya memberi
+		// konteks nama checkpoint pada kegagalan.
+		hfName := hfNameByActual[name]
+		if hfName == "" {
+			hfName = name
+		}
+		targetParam, knownTarget := targetParams[name]
+		if !knownTarget {
+			_ = convertedTensor.Close()
+			_ = sourceTensor.Close()
+			return fail(fmt.Errorf("%w: checkpoint weight %q maps to unknown model parameter %q", errs.ErrInvalidArgument, hfName, name))
+		}
+		targetMeta, metaErr := targetParam.Value().Metadata()
+		if metaErr != nil {
+			_ = convertedTensor.Close()
+			_ = sourceTensor.Close()
+			return fail(metaErr)
+		}
+		convMeta, metaErr := convertedTensor.Metadata()
+		if metaErr != nil {
+			_ = convertedTensor.Close()
+			_ = sourceTensor.Close()
+			return fail(metaErr)
+		}
+		if convMeta.DType() != targetDType {
+			_ = convertedTensor.Close()
+			_ = sourceTensor.Close()
+			return fail(fmt.Errorf("%w: checkpoint weight %q has dtype %s, want %s", errs.ErrUnsupportedDType, hfName, convMeta.DType(), targetDType))
+		}
+		if !convMeta.Shape().Equal(targetMeta.Shape()) {
+			_ = convertedTensor.Close()
+			_ = sourceTensor.Close()
+			return fail(fmt.Errorf("%w: checkpoint weight %q has shape %v, want %v", errs.ErrGradientShapeMismatch, hfName, convMeta.Shape().Dims(), targetMeta.Shape().Dims()))
+		}
 		putErr := converted.Put(name, convertedTensor)
 		_ = convertedTensor.Close()
 		_ = sourceTensor.Close()
 		if putErr != nil {
 			return fail(putErr)
+		}
+	}
+	metrics.begin(CheckpointPhaseBinding)
+	if err := ctx.Err(); err != nil {
+		return fail(err)
+	}
+	// Pengikatan eksak: himpunan nama aktual yang terkonversi harus
+	// sama persis dengan himpunan actual parameter logis model
+	// (tied/shared dihitung sekali). Loader strict sudah menjamin
+	// sebagian besar ini; pemeriksaan ini adalah gerbang terakhir
+	// sebelum mutasi parameter apa pun.
+	{
+		convertedSet := make(map[string]struct{}, len(converted.Names()))
+		for _, name := range converted.Names() {
+			convertedSet[name] = struct{}{}
+		}
+		var missingActual, unexpectedActual []string
+		for actual := range hfNameByActual {
+			if _, ok := convertedSet[actual]; !ok {
+				missingActual = append(missingActual, actual)
+			}
+		}
+		for _, name := range converted.Names() {
+			if _, ok := hfNameByActual[name]; !ok {
+				unexpectedActual = append(unexpectedActual, name)
+			}
+		}
+		if len(missingActual) > 0 || len(unexpectedActual) > 0 {
+			sort.Strings(missingActual)
+			sort.Strings(unexpectedActual)
+			missingCheckpoint := make([]string, 0, len(missingActual))
+			for _, actual := range missingActual {
+				if hfName := hfNameByActual[actual]; hfName != "" {
+					missingCheckpoint = append(missingCheckpoint, hfName)
+				} else {
+					missingCheckpoint = append(missingCheckpoint, actual)
+				}
+			}
+			sort.Strings(missingCheckpoint)
+			return fail(fmt.Errorf("%w: converted checkpoint parameters do not match model parameters: missing checkpoint keys %s, unexpected %s", errs.ErrInvalidArgument, formatCheckpointNameList(missingCheckpoint), formatCheckpointNameList(unexpectedActual)))
 		}
 	}
 	if err := nn.LoadStateDict(model, converted); err != nil {
@@ -372,39 +416,13 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 	}
 	for _, named := range model.Parameters() {
 		if _, ok := loaded[named.Name]; !ok {
+			if diagnostics != nil && len(diagnostics.Missing) > 0 {
+				return fail(fmt.Errorf("%w: model parameter %q was not loaded; missing checkpoint keys %v", errs.ErrInvalidArgument, named.Name, diagnostics.Missing))
+			}
 			return fail(fmt.Errorf("%w: model parameter %q was not loaded", errs.ErrInvalidArgument, named.Name))
 		}
 	}
 	report.LoadedKeys = len(converted.Names())
-	committed = true
+	report.Metrics = metrics.snapshot()
 	return model, report, nil
-}
-
-// ModelManifestFor membangun manifest muatan untuk model yang baru
-// dibangun dan dimuat. InferenceModes yang diklaim hanya yang benar-benar
-// tersedia pada jalur ini: forward langsung pada model. Daftar shard dan
-// aset tokenizer disalin terurut.
-func ModelManifestFor(plan *HuggingFacePlan, report *ModelLoadReport, revision string, tokenizerAssets, weightShards []string, vocabularyDigest string) ModelLoadManifest {
-	if plan == nil || report == nil {
-		return ModelLoadManifest{}
-	}
-	assets := append([]string(nil), tokenizerAssets...)
-	sort.Strings(assets)
-	shards := append([]string(nil), weightShards...)
-	sort.Strings(shards)
-	return ModelLoadManifest{
-		Architecture:        plan.Architecture.ModelType,
-		GoTorchArchitecture: plan.Architecture.GoTorchArch,
-		DescriptorID:        report.DescriptorID,
-		DescriptorVersion:   report.DescriptorVersion,
-		Revision:            revision,
-		TokenizerAssets:     assets,
-		VocabularyDigest:    vocabularyDigest,
-		WeightShards:        shards,
-		SourceDType:         plan.DType.String(),
-		LoadDType:           report.TargetDType,
-		TiedWeights:         report.TiedWeights,
-		InferenceModes:      []string{"forward"},
-		LoadedKeys:          report.LoadedKeys,
-	}
 }

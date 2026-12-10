@@ -51,7 +51,7 @@ Runtime, scheduler, memory, profiler, and observability packages provide bounded
 
 The repository includes bounded GGUF parsing and decoding, decoder-only model assembly and generation for declared architecture/tensor subsets, and a closed-registry ONNX execution subset. These are implementations of specific subsets, not blanket compatibility with all GGUF or ONNX models.
 
-Hugging Face configuration parsing is metadata support; it does not by itself load weights or execute a model. GPTQ, AWQ, and EXL2 currently have bounded dequantization components, but a complete quantized-checkpoint execution path is not claimed. PyTorch Python API compatibility and Python pickle loading are not provided. See [model interoperability](MODEL_INTEROP.md) and [known limitations](KNOWN_LIMITATIONS.md).
+Hugging Face configuration parsing is metadata support; by itself it does not load weights or execute a model, although the bounded decoder-only Safetensors assembly path and one env-gated pinned real-checkpoint qualification (SmolLM2-135M-Instruct) now exist for the declared subset — see [model interoperability](MODEL_INTEROP.md) for the exact verified scope. GPTQ, AWQ, and EXL2 currently have bounded dequantization components, but a complete quantized-checkpoint execution path is not claimed. PyTorch Python API compatibility and Python pickle loading are not provided. See [model interoperability](MODEL_INTEROP.md) and [known limitations](KNOWN_LIMITATIONS.md).
 
 ### Agent workflows and retrieval
 

@@ -80,6 +80,24 @@ type HuggingFaceConfig struct {
 	TieWordEmbeddings    bool
 	HasTieWordEmbeddings bool
 	Architecture         HuggingFaceArchitecture
+	// AttentionBias dan MLPBias adalah nilai efektif attention_bias /
+	// mlp_bias config (default false bila tidak dinyatakan). Decoder
+	// builder saat ini hanya mewujudkan varian false; nilai true
+	// ditolak pada resolusi plan/builder, bukan diabaikan.
+	// Field-field berikut ditambahkan di akhir struct demi kompatibilitas
+	// literal posisional pemakai lama.
+	AttentionBias    bool
+	HasAttentionBias bool
+	MLPBias          bool
+	HasMLPBias       bool
+	// AttentionDropout dicatat apa adanya; dropout tidak mengubah
+	// graph inferensi, tetapi nilainya dipertahankan untuk jalur
+	// training di masa depan.
+	AttentionDropout float64
+	// RopeInterleaved adalah nilai efektif rope_interleaved (default
+	// false). Variasi RoPE interleaved belum diimplementasikan dan
+	// ditolak untuk arsitektur RoPE.
+	RopeInterleaved bool
 }
 
 // Clone mengembalikan salinan config sehingga pemanggil tidak dapat mengubah
