@@ -82,7 +82,21 @@ func init() {
 		Validate: validateElementwiseOp,
 	})
 	register(OpSchema{
+		Op: OpSub, MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes: numericIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool"},
+		Infer:    inferElementwise,
+		Validate: validateElementwiseOp,
+	})
+	register(OpSchema{
 		Op: OpMul, MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes: numericIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool"},
+		Infer:    inferElementwise,
+		Validate: validateElementwiseOp,
+	})
+	register(OpSchema{
+		Op: OpDiv, MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
 		SupportedDTypes: numericIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
 		Attrs:    map[string]string{AttrSideEffect: "bool"},
 		Infer:    inferElementwise,
@@ -97,6 +111,13 @@ func init() {
 	})
 	register(OpSchema{
 		Op: OpRelu, MinInputs: 1, MaxInputs: 1, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes: realIRDTypes, SameInputDType: false, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool"},
+		Infer:    inferPassThrough,
+		Validate: validateUnaryPassthroughOp,
+	})
+	register(OpSchema{
+		Op: OpSqrt, MinInputs: 1, MaxInputs: 1, MinOutputs: 1, MaxOutputs: 1,
 		SupportedDTypes: realIRDTypes, SameInputDType: false, SameOutputDTypeAs: 0,
 		Attrs:    map[string]string{AttrSideEffect: "bool"},
 		Infer:    inferPassThrough,

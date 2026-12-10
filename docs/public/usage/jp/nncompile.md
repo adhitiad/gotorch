@@ -6,7 +6,7 @@
 
 `nncompile` は、明示的に選択した eager `nn` 演算のサブセットを、既存の compiler 実行パスで実行できる型付き compiler IR グラフへ lowering します。これは forward inference のみです。backward/training グラフはなく、eager 実行の自動キャプチャもなく、宣言されたマトリックス外の演算もありません。
 
-現在サポートされる lowering: `Linear`（transpose + matmul + 任意の bias add 経由）、`Conv2D`（`conv2d` IR op + bias がある場合は reshape 済み bias add 経由）、活性化 `ReLU`/`Sigmoid`/`Tanh`（直接の IR op）、`SiLU`（`x*sigmoid(x)`）、`GELU` tanh 近似（合成式）、eval モードまたは確率 0 の `Dropout`（恒等）、`BiasAdd`、`Softmax`（最終軸）、および elementwise の `Add`/`Mul`、`MatMul`、`Relu`、`Sigmoid`、`Tanh`、`Reshape`、`Transpose`。パラメータはグラフ定数として（lowering 時点のスナップショット）lowering するか、実行ごとにマーク付きパラメータ入力として seed できます。サポート外の演算（erf の完全な `GELU`、確率 > 0 の学習モード `Dropout` など）とテンソルは lowering 時に明示的なエラーで拒否されます。動的形状はサポートされません。
+現在サポートされる lowering: `Linear`（transpose + matmul + 任意の bias add 経由）、`Conv2D`（`conv2d` IR op + bias がある場合は reshape 済み bias add 経由）、活性化 `ReLU`/`Sigmoid`/`Tanh`（直接の IR op）、`SiLU`（`x*sigmoid(x)`）、`GELU` tanh 近似（合成式）、eval モードまたは確率 0 の `Dropout`（恒等）、`BiasAdd`、`Softmax`（最終軸）、および elementwise の `Add`/`Mul`、`MatMul`、`Relu`、`Sigmoid`、`Tanh`、`Reshape`、`Transpose`。パラメータはグラフ定数として（lowering 時点のスナップショット）lowering するか、実行ごとにマーク付きパラメータ入力として seed できます。サポート外の演算（erf の完全な `GELU`、確率 > 0 の学習モード `Dropout` など）とテンソルは lowering 時に明示的なエラーで拒否されます。動的形状はサポートされません。Transformer サポートは multi-head attention（MHA のみ；因果/パディングマスク付き；RoPE/GQA なし）、`LayerNorm`/`RMSNorm`（合成式）、tanh GELU の `FeedForward`、`SwiGLU`、学習済み位置埋め込み（テーブルのスライス + add）、および選択された1つのブロック `EncoderBlock`（attention + 残差 + norm + feed-forward）をカバーします。デコーダブロック、完全なモデル、トークン埋め込み（gather）、RoPE、完全な erf GELU は lowering されません。
 
 ## 使用法
 

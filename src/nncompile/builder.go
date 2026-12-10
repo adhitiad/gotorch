@@ -122,39 +122,38 @@ func (b *Builder) ConstantParameter(parameter *nn.Parameter) *compiler.Value {
 	if parameter == nil {
 		return b.fail(fmt.Errorf("%w: nil nn parameter", errs.ErrInvalidArgument))
 	}
-	snapshot, err := parameter.Snapshot()
-	if err != nil {
-		return b.fail(err)
-	}
-	defer snapshot.Close()
-	meta, err := snapshot.Metadata()
-	if err != nil {
-		return b.fail(err)
-	}
-	dt := meta.DType()
-	if dt != dtype.Float32 && dt != dtype.Float64 {
-		return b.fail(fmt.Errorf("%w: parameter %q dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, parameter.Name(), dt))
-	}
-	values, err := tensorFloatValues(snapshot)
-	if err != nil {
-		return b.fail(err)
-	}
-	shape := meta.Shape().Dims()
-	node, err := b.graph.AddNode(compiler.OpConstant)
+	dt, shape, values, err := snapshotParameterValues(parameter)
 	if err != nil {
 		return b.fail(err)
 	}
 	// Nilai konstanta melekat pada output node konstanta itu sendiri;
 	// tidak ada value buatan tambahan agar graph tidak memuat value
 	// yatim tanpa produser.
-	out := node.Outputs[0]
-	out.DType = dt
-	out.Shape = make([]int64, len(shape))
-	copy(out.Shape, shape)
-	if err := b.graph.SetConstantValue(out.ID, values); err != nil {
-		return b.fail(err)
+	return b.addConstantValues(dt, shape, values)
+}
+
+// snapshotParameterValues menyalin nilai parameter saat ini sebagai
+// []float64 beserta dtype/shape-nya, dengan snapshot tensor defensif
+// yang ditutup sebelum kembali.
+func snapshotParameterValues(parameter *nn.Parameter) (dtype.DType, []int64, []float64, error) {
+	snapshot, err := parameter.Snapshot()
+	if err != nil {
+		return dtype.Invalid, nil, nil, err
 	}
-	return out
+	defer snapshot.Close()
+	meta, err := snapshot.Metadata()
+	if err != nil {
+		return dtype.Invalid, nil, nil, err
+	}
+	dt := meta.DType()
+	if dt != dtype.Float32 && dt != dtype.Float64 {
+		return dtype.Invalid, nil, nil, fmt.Errorf("%w: parameter %q dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, parameter.Name(), dt)
+	}
+	values, err := tensorFloatValues(snapshot)
+	if err != nil {
+		return dtype.Invalid, nil, nil, err
+	}
+	return dt, meta.Shape().Dims(), values, nil
 }
 
 func tensorFloatValues(t *tensor.Tensor) ([]float64, error) {
@@ -249,6 +248,16 @@ func (b *Builder) Mul(a, c *compiler.Value) *compiler.Value {
 	return b.apply(compiler.OpMul, a, c)
 }
 
+// Sub merekam pengurangan element-wise.
+func (b *Builder) Sub(a, c *compiler.Value) *compiler.Value {
+	return b.apply(compiler.OpSub, a, c)
+}
+
+// Div merekam pembagian element-wise.
+func (b *Builder) Div(a, c *compiler.Value) *compiler.Value {
+	return b.apply(compiler.OpDiv, a, c)
+}
+
 // MatMul merekam perkalian matriks rank>=2 dengan broadcast batch.
 func (b *Builder) MatMul(a, c *compiler.Value) *compiler.Value {
 	return b.apply(compiler.OpMatMul, a, c)
@@ -267,6 +276,11 @@ func (b *Builder) Sigmoid(a *compiler.Value) *compiler.Value {
 // Tanh merekam aktivasi tangen hiperbolik.
 func (b *Builder) Tanh(a *compiler.Value) *compiler.Value {
 	return b.apply(compiler.OpTanh, a)
+}
+
+// Sqrt merekam akar kuadrat element-wise.
+func (b *Builder) Sqrt(a *compiler.Value) *compiler.Value {
+	return b.apply(compiler.OpSqrt, a)
 }
 
 // Reshape merekam perubahan bentuk eksplisit dengan target shape statis
@@ -445,9 +459,10 @@ func (b *Builder) Conv2D(layer *nn.Conv2D, input *compiler.Value) *compiler.Valu
 	return b.Add(conv, reshaped)
 }
 
-// scalarConstant membuat konstanta graph rank-1 berisi satu nilai untuk
-// komposisi aktivasi. Konstanta dibroadcast oleh inferensi elementwise IR.
-func (b *Builder) scalarConstant(dt dtype.DType, value float64) *compiler.Value {
+// addConstantValues membuat konstanta graph dari nilai float64 mentah
+// dengan shape eksplisit. Nilai disalin defensif oleh SetConstantValue
+// sesuai kontrak tabel konstanta.
+func (b *Builder) addConstantValues(dt dtype.DType, shape []int64, values []float64) *compiler.Value {
 	if !b.ready() {
 		return nil
 	}
@@ -457,11 +472,18 @@ func (b *Builder) scalarConstant(dt dtype.DType, value float64) *compiler.Value 
 	}
 	out := node.Outputs[0]
 	out.DType = dt
-	out.Shape = []int64{1}
-	if err := b.graph.SetConstantValue(out.ID, []float64{value}); err != nil {
+	out.Shape = make([]int64, len(shape))
+	copy(out.Shape, shape)
+	if err := b.graph.SetConstantValue(out.ID, values); err != nil {
 		return b.fail(err)
 	}
 	return out
+}
+
+// scalarConstant membuat konstanta graph rank-1 berisi satu nilai untuk
+// komposisi aktivasi. Konstanta dibroadcast oleh inferensi elementwise IR.
+func (b *Builder) scalarConstant(dt dtype.DType, value float64) *compiler.Value {
+	return b.addConstantValues(dt, []int64{1}, []float64{value})
 }
 
 const (
@@ -602,6 +624,175 @@ func (b *Builder) Dropout(layer *nn.Dropout, input *compiler.Value) *compiler.Va
 	return input
 }
 
+// meanLast merekam mean atas sumbu terakhir dengan keepDims, dipakai
+// komposisi normalisasi. Rank input harus diketahui (>= 1).
+func (b *Builder) meanLast(a *compiler.Value) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if !b.checkValue(a, "mean input") {
+		return nil
+	}
+	rank := len(a.Shape)
+	if rank == 0 {
+		return b.fail(fmt.Errorf("%w: mean over last axis requires rank >= 1 input", errs.ErrInvalidShape))
+	}
+	return b.applyAttrs(compiler.OpMeanAxes, compiler.NodeAttrs{
+		compiler.AttrAxes:     []int{rank - 1},
+		compiler.AttrKeepDims: true,
+	}, a)
+}
+
+func (b *Builder) normInput(layerName string, input *compiler.Value) bool {
+	if !b.ready() {
+		return false
+	}
+	if !b.checkValue(input, layerName+" input") {
+		return false
+	}
+	if len(input.Shape) == 0 {
+		b.fail(fmt.Errorf("%w: %s requires rank >= 1 input", errs.ErrInvalidShape, layerName))
+		return false
+	}
+	if input.DType != dtype.Float32 && input.DType != dtype.Float64 {
+		b.fail(fmt.Errorf("%w: %s input dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, layerName, input.DType))
+		return false
+	}
+	return true
+}
+
+func (b *Builder) normFeatures(layerName string, param *compiler.Value, input *compiler.Value) bool {
+	if len(param.Shape) != 1 {
+		b.fail(fmt.Errorf("%w: %s parameter rank %d, want rank 1", errs.ErrInvalidShape, layerName, len(param.Shape)))
+		return false
+	}
+	if input.Shape[len(input.Shape)-1] != param.Shape[0] {
+		b.fail(fmt.Errorf("%w: %s last dim %d != features %d", errs.ErrInvalidShape, layerName, input.Shape[len(input.Shape)-1], param.Shape[0]))
+		return false
+	}
+	return true
+}
+
+// LayerNorm menurunkan *nn.LayerNorm secara komposisional mengikuti
+// rumus eager nn.layerNormData: mean/var (biased) atas sumbu terakhir,
+// normalized = (x-mean)/sqrt(var+eps), out = gamma*normalized+beta.
+// Gamma/beta adalah konstanta graph snapshot parameter.
+func (b *Builder) LayerNorm(layer *nn.LayerNorm, input *compiler.Value) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if layer == nil || layer.Gamma == nil || layer.Beta == nil {
+		return b.fail(fmt.Errorf("%w: nil nn.LayerNorm or parameters", errs.ErrInvalidArgument))
+	}
+	if layer.Epsilon <= 0 {
+		return b.fail(fmt.Errorf("%w: nn.LayerNorm epsilon %g must be positive", errs.ErrInvalidArgument, layer.Epsilon))
+	}
+	if !b.normInput("layernorm", input) {
+		return nil
+	}
+	gamma := b.ConstantParameter(layer.Gamma)
+	if gamma == nil {
+		return nil
+	}
+	if !b.normFeatures("layernorm", gamma, input) {
+		return nil
+	}
+	beta := b.ConstantParameter(layer.Beta)
+	if beta == nil {
+		return nil
+	}
+	if !b.normFeatures("layernorm", beta, input) {
+		return nil
+	}
+	mean := b.meanLast(input)
+	if mean == nil {
+		return nil
+	}
+	centered := b.Sub(input, mean)
+	if centered == nil {
+		return nil
+	}
+	squared := b.Mul(centered, centered)
+	if squared == nil {
+		return nil
+	}
+	variance := b.meanLast(squared)
+	if variance == nil {
+		return nil
+	}
+	epsilon := b.scalarConstant(input.DType, layer.Epsilon)
+	if epsilon == nil {
+		return nil
+	}
+	denominator := b.Sqrt(b.Add(variance, epsilon))
+	if denominator == nil {
+		return nil
+	}
+	normalized := b.Div(centered, denominator)
+	if normalized == nil {
+		return nil
+	}
+	scaled := b.Mul(gamma, normalized)
+	if scaled == nil {
+		return nil
+	}
+	return b.Add(scaled, beta)
+}
+
+// RMSNorm menurunkan *nn.RMSNorm secara komposisional mengikuti rumus
+// eager nn.rmsNormData: out = (gamma*x) / sqrt(mean(x^2)+eps), dengan
+// asosiasi yang sama seperti eager.
+func (b *Builder) RMSNorm(layer *nn.RMSNorm, input *compiler.Value) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if layer == nil || layer.Gamma == nil {
+		return b.fail(fmt.Errorf("%w: nil nn.RMSNorm or gamma", errs.ErrInvalidArgument))
+	}
+	if layer.Epsilon <= 0 {
+		return b.fail(fmt.Errorf("%w: nn.RMSNorm epsilon %g must be positive", errs.ErrInvalidArgument, layer.Epsilon))
+	}
+	if !b.normInput("rmsnorm", input) {
+		return nil
+	}
+	gamma := b.ConstantParameter(layer.Gamma)
+	if gamma == nil {
+		return nil
+	}
+	if !b.normFeatures("rmsnorm", gamma, input) {
+		return nil
+	}
+	squared := b.Mul(input, input)
+	if squared == nil {
+		return nil
+	}
+	meanSquare := b.meanLast(squared)
+	if meanSquare == nil {
+		return nil
+	}
+	epsilon := b.scalarConstant(input.DType, layer.Epsilon)
+	if epsilon == nil {
+		return nil
+	}
+	denominator := b.Sqrt(b.Add(meanSquare, epsilon))
+	if denominator == nil {
+		return nil
+	}
+	one := b.scalarConstant(input.DType, 1)
+	if one == nil {
+		return nil
+	}
+	inverse := b.Div(one, denominator)
+	if inverse == nil {
+		return nil
+	}
+	scaled := b.Mul(gamma, input)
+	if scaled == nil {
+		return nil
+	}
+	return b.Mul(scaled, inverse)
+}
+
 // BiasAdd menurunkan penambahan bias rank-1 pada baris terakhir input
 // rank-2, setara nn.BiasAdd.
 func (b *Builder) BiasAdd(input, bias *compiler.Value) *compiler.Value {
@@ -665,8 +856,14 @@ func SupportedOps() []string {
 		"nn.Activation:silu (x*sigmoid(x))",
 		"nn.Activation:gelu_tanh (composed tanh formula)",
 		"nn.Dropout (eval mode or probability 0: identity)",
+		"nn.LayerNorm (composed mean/var/sqrt/div)",
+		"nn.RMSNorm (composed mean-square/sqrt/div)",
+		"transformer.MultiHeadAttention (MHA only, no RoPE, causal/padding mask)",
+		"transformer.FeedForward (gelu_tanh only) / SwiGLU",
+		"transformer.EncoderBlock (selected block; decoder/full model not supported)",
+		"transformer.LearnedPositionEmbedding (table slice + add)",
 		"nn.BiasAdd (via add)",
 		"nn.Softmax",
-		"nn.Reshape/Transpose/MatMul (functional, via IR ops)",
+		"nn.Reshape/Transpose/MatMul/Sub/Div/Sqrt (functional, via IR ops)",
 	}
 }

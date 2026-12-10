@@ -191,6 +191,96 @@ func TestUnaryActivationOpsExecution(t *testing.T) {
 	}
 }
 
+// TestSubDivSqrtExecution membuktikan dispatch compiled dan eager untuk
+// op sub/div/sqrt yang ditambahkan pada T29.3 terhadap rumus langsung.
+func TestSubDivSqrtExecution(t *testing.T) {
+	// sqrt unary (jalur RunCPU melalui helper yang sama dengan op unary lain).
+	g, inID := unaryGraph(t, OpSqrt, nil, []int64{3})
+	got := runUnaryGraph(t, g, inID, []float64{0, 1, 4}, 3)
+	defer got.Close()
+	wantSqrt, err := tensor.From[float32]([]float32{0, 1, 2}, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wantSqrt.Close()
+	assertTensorDims(t, got, []int64{3})
+	assertTensorClose(t, got, wantSqrt, 1e-5)
+
+	binaryCases := []struct {
+		op    OpType
+		a, b  []float64
+		apply func(x, y float64) float64
+	}{
+		{OpSub, []float64{5, -1, 0.5}, []float64{2, 4, 0.25}, func(x, y float64) float64 { return x - y }},
+		{OpDiv, []float64{1, 2, -3}, []float64{2, 0.5, -1.5}, func(x, y float64) float64 { return x / y }},
+	}
+	for _, tc := range binaryCases {
+		wantVals := make([]float64, len(tc.a))
+		for i := range tc.a {
+			wantVals[i] = tc.apply(tc.a[i], tc.b[i])
+		}
+		want, err := tensor.From[float32](f32s(wantVals), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer want.Close()
+
+		build := func() (*Graph, ValueID, ValueID) {
+			bg := NewGraph("t52-binary")
+			x, err := bg.AddValue(dtype.Float32, []int64{3})
+			if err != nil {
+				t.Fatal(err)
+			}
+			y, err := bg.AddValue(dtype.Float32, []int64{3})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err := bg.AddNode(tc.op, x, y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := bg.AddNode(OpOutput, n.Outputs[0]); err != nil {
+				t.Fatal(err)
+			}
+			if err := AssignInferredOutputs(bg); err != nil {
+				t.Fatal(err)
+			}
+			return bg, x.ID, y.ID
+		}
+		// RunCPU dan RunEager sinkron membaca input selama panggilan;
+		// bungkus agar tensor input tetap hidup selama panggilan.
+		runBoth := func(run func(*Graph, map[ValueID]any) (map[ValueID]*tensor.Tensor, error)) *tensor.Tensor {
+			bg, xID, yID := build()
+			ta, err := tensor.From[float32](f32s(tc.a), 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ta.Close()
+			tb, err := tensor.From[float32](f32s(tc.b), 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tb.Close()
+			outs, err := run(bg, map[ValueID]any{xID: ta, yID: tb})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return firstOutputTensor(t, outs)
+		}
+		compiled := runBoth(func(bg *Graph, in map[ValueID]any) (map[ValueID]*tensor.Tensor, error) {
+			return RunCPU(context.Background(), bg, in)
+		})
+		defer compiled.Close()
+		assertTensorClose(t, compiled, want, 1e-5)
+
+		eager := runBoth(func(bg *Graph, in map[ValueID]any) (map[ValueID]*tensor.Tensor, error) {
+			return RunEager(context.Background(), bg, in)
+		})
+		defer eager.Close()
+		assertTensorClose(t, eager, want, 1e-5)
+	}
+}
+
 func TestConvSoftmaxExecution(t *testing.T) {
 	g := NewGraph("t52-conv")
 	x, _ := g.AddValue(dtype.Float32, []int64{1, 1, 3, 3})

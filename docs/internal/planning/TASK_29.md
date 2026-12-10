@@ -47,11 +47,11 @@ This task is not a rewrite of the compiler and does not assume that all eager op
 
 ### T29.3 — Transformer lowering
 
-- [ ] Select a transformer block whose complete operator path is already supported by GoTorch.
-- [ ] Lower attention, normalization, positional encoding, feed-forward, and residual operations only where their underlying kernels exist.
-- [ ] Verify masks, causal semantics, shape variants, and dtype behavior.
-- [ ] Do not claim full transformer/model compilation from a partial block or synthetic graph.
-- [ ] Add an end-to-end compiled model fixture before broadening the support claim.
+- [x] Select a transformer block whose complete operator path is already supported by GoTorch.
+- [x] Lower attention, normalization, positional encoding, feed-forward, and residual operations only where their underlying kernels exist.
+- [x] Verify masks, causal semantics, shape variants, and dtype behavior.
+- [x] Do not claim full transformer/model compilation from a partial block or synthetic graph.
+- [x] Add an end-to-end compiled model fixture before broadening the support claim.
 
 ### T29.4 — Optimization and runtime
 
@@ -142,5 +142,19 @@ Post-implementation audit of commit `e3016cc` found two load-bearing defects, bo
 **Additional audit coverage.** `TestUnaryActivationOpsExecution` pins the new `sigmoid`/`tanh`/`exp`/`log` schemas through both `RunCPU` and `RunEager` against closed-form math (the COMPILER.md matrix rows claim both paths). `TestT292GELUTanhFloat32Parity` pins float32 GELU-tanh parity within 1e-5 (scalar constants materialize as float32, unlike eager float64 math). `TestT292RepeatedRunsBitIdentical` upgrades the repeated-run claim to exact equality (`reflect.DeepEqual`), backing the earlier evidence wording. Residual noted, not changed: `Graph.Fingerprint` explicitly excludes constant payloads by documented design (`fingerprint.go`), so graphs differing only in constant values share a fingerprint; plans do not embed constants (executors load them from the graph), but compile-cache consumers should not treat fingerprint equality as value equality.
 
 Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/nncompile/ ./src/compiler/ ./src/nn/ ./src/compute/ -count=1` PASS; `go test ./...` PASS (all packages, exit 0); `go vet` and `gofmt -l` clean on touched packages; `validate-docs.ps1` PASS. `go test -race` could not link locally (host `zig cc` missing `synchronization` library); race coverage is CI-Linux per repo policy and was not claimed locally.
+
+### T29.3 evidence — transformer lowering for one selected block (2026-12-10)
+
+**Selected block: `transformer.EncoderBlock`** (self-attention → residual add → Norm1 → feed-forward → residual add → Norm2, exactly the eager order in `block.go`). Lowering lives in `src/nncompile/transformer.go` (`EncoderBlock`, `MultiHeadAttention`, `FeedForward`, `SwiGLU`, `Norm`, `LearnedPosition`) on top of T29.1/T29.2 builder methods. One additive accessor was added to `transformer` (`EncoderBlock.FeedForwardModule`, mirroring the T29.1 `Activation.OpName` precedent) because the block stores its feed-forward only as a func value. This is a **partial-block support claim only**: decoder blocks, full models/stacks, LM head, and token embedding are not lowered, and no full transformer/model compilation is claimed.
+
+**New compiler IR ops (needed by normalization composition):** `sub`, `div`, `sqrt` registered in `src/compiler` (constants, schemas mirroring add/mul and relu respectively, dispatch in `CPUExecutor` + `isComputeOp` + `RunEager`) onto the existing reference compute kernels, with `COMPILER.md` matrix rows (sub carries the SIMD coverage claim; div/sqrt reference-only) and the unsupported-surface list updated. `TestSubDivSqrtExecution` pins all three through `RunCPU` and `RunEager`; `TestCompatibilityMatrixMatchesCode` passes over the enlarged registry.
+
+**Lowering semantics (mirroring eager formulas exactly):** LayerNorm/RMSNorm composed from mean-over-last-axis (`mean_axes` keepDims), sub/mul/add, sqrt, div — `gamma*normed+beta` and `(gamma*x)/sqrt(mean(x²)+eps)` with eager association order, gamma/beta/eps as graph constants. Attention: q/k/v/o `nn.Linear` projections (non-`*nn.Linear` projectors rejected), reshape/transpose per head, scores `(Q·Kᵀ)/sqrt(headDim) + mask` with the additive `-Inf` mask built exactly like eager `attentionMask` (causal upper triangle and/or padding), softmax over the last axis, output projection. Learned positional encoding: sliced table constant `[1,L,D]` + add, exactly the gather-per-position eager result at static shapes. EncoderBlock composes the above in eager order.
+
+**Explicit exclusions (rejected at lowering with `ErrUnsupportedOperation`, recorded by test):** RoPE-positioned attention (no slice/rotate IR operation exists to compose the even/odd pair rotation), GQA/MQA (`kvHeads != queryHeads`; no repeat-head IR operation), exact erf GELU feed-forward/blocks (no erf kernel), token embedding (no gather IR operation), decoder blocks and full models (not in this stage's selected set). A padding mask that blocks every key for some batch row is also rejected (`ErrInvalidArgument`): eager attention yields zero probabilities there while the compute softmax kernel yields NaN, so lowering silently would diverge.
+
+**Parity evidence (`src/nncompile/builder_t293_test.go`, float64 tolerance 1e-9 abs+rel unless noted):** LayerNorm/RMSNorm vs eager on `[2,3,4]` plus feature-mismatch rejection; attention parity for plain, causal, padding, causal+padding, and cross-lengths (`Lq≠Lk`, distinct K/V) shapes; GQA/RoPE/all-padding/bad-mask-length rejections; FeedForward (gelu_tanh) and SwiGLU parity, exact-GELU rejection; **end-to-end fixture**: real `EncoderBlock` instances (LayerNorm+GELU-tanh with padding mask; RMSNorm+SwiGLU with causal attention) lowered whole and executed against eager `Block.Forward`; learned-position parity and over-length rejection; float32 encoder fixture parity within 1e-4 (dtype behavior verified without implicit promotion).
+
+Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/compiler/ ./src/nncompile/ ./src/transformer/ ./src/nn/ ./src/compute/ ./src/inference/ -count=1` PASS; `go test ./...` PASS (no FAIL lines); `go vet` and `gofmt -l` clean on touched packages; `validate-docs.ps1` PASS; `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build` of compiler/nncompile/transformer PASS.
 
 Creating this task does not mean the compiler already executes the listed models.

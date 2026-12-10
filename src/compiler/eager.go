@@ -120,7 +120,7 @@ func runEagerNode(ctx context.Context, g *Graph, n *Node, values map[ValueID]*te
 		}
 		values[n.Outputs[0].ID] = inTensors[0]
 		return nil
-	case OpAdd, OpMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpMatMul,
+	case OpAdd, OpSub, OpMul, OpDiv, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt, OpMatMul,
 		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
 		"fused_add_relu", "fused_add_add", "fused_mul_add", "fused_mul_mul",
 		"fused_elementwise_chain", "fused_matmul_relu":

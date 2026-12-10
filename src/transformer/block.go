@@ -86,6 +86,8 @@ type EncoderBlock struct {
 	Norm1       Norm
 	Norm2       Norm
 	FeedForward func(*nn.Context, *autograd.Variable) (*autograd.Variable, error)
+
+	feedForwardModule nn.Module
 }
 
 // NewEncoderBlock membuat blok encoder.
@@ -121,12 +123,24 @@ func NewEncoderBlock(name string, config BlockConfig) (*EncoderBlock, error) {
 		}
 	}
 	return &EncoderBlock{
-		ModuleBase:  base,
-		Attention:   attention,
-		Norm1:       norm1,
-		Norm2:       norm2,
-		FeedForward: forward,
+		ModuleBase:        base,
+		Attention:         attention,
+		Norm1:             norm1,
+		Norm2:             norm2,
+		FeedForward:       forward,
+		feedForwardModule: feedForward,
 	}, nil
+}
+
+// FeedForwardModule mengembalikan modul feed-forward yang dipakai blok
+// ini (*FeedForward atau *SwiGLU), untuk pemetaan lowering di luar
+// paket transformer. Field FeedForward hanya berupa func dan tidak
+// cukup untuk inspeksi struktur.
+func (b *EncoderBlock) FeedForwardModule() nn.Module {
+	if b == nil {
+		return nil
+	}
+	return b.feedForwardModule
 }
 
 // Forward menjalankan blok encoder pada input [batch, time, modelDim].
