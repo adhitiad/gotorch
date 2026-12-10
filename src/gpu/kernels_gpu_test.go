@@ -47,16 +47,6 @@ func float32Tensor(t *testing.T, values []float32, dims ...int64) *tensor.Tensor
 	return tens
 }
 
-// readFloat64 returns a copy of tensor values as float64 slice.
-func readFloat64(t *testing.T, tens *tensor.Tensor) []float64 {
-	t.Helper()
-	values, err := tensor.Read[float64](tens)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return values
-}
-
 // makeCPUArgs creates compute.Arguments from raw float64 values for the reference backend.
 func makeCPUArgs(t *testing.T, dt dtype.DType, values []float64, dims ...int64) compute.Argument {
 	t.Helper()

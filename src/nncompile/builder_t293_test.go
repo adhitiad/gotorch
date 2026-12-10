@@ -156,8 +156,7 @@ func TestT293AttentionParity(t *testing.T) {
 			attn := mustAttention(t, "attn-"+tc.name, baseAttentionConfig(tc.causal))
 			qValues := patternValues(int(tc.qShape[0] * tc.qShape[1] * tc.qShape[2]))
 			kvCount := int(tc.kvShape[0] * tc.kvShape[1] * tc.kvShape[2])
-			kValues := patternValues(kvCount)
-			vValues := kValues
+			var kValues, vValues []float64
 			if !tc.sameInputs {
 				// Nilai K/V berbeda dari Q agar proyeksi benar-benar terpakai.
 				kValues = patternValues(kvCount)

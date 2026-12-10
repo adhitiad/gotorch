@@ -360,6 +360,9 @@ func TestControlQuarantineInspectAndRequalify(t *testing.T) {
 		t.Fatalf("requalify policy: %d %s", status, raw)
 	}
 	status, raw = f.do(t, "GET", "/fleet/v1/clusters/cluster-a/groups/inference/quarantine", f.token("operator"), nil)
+	if status != 200 {
+		t.Fatalf("quarantine sesudah requalify: %d %s", status, raw)
+	}
 	if err := json.Unmarshal(raw, &records); err != nil || len(records) != 0 {
 		t.Fatalf("quarantine sesudah requalify harus kosong: %s", raw)
 	}
