@@ -29,6 +29,12 @@ type ModelConfig struct {
 	// default deskriptor.
 	TieWeights *bool
 	LMHead     *bool
+	// AttentionBias adalah override opsional bias proyeksi q/k/v;
+	// nil berarti ikut default deskriptor.
+	AttentionBias *bool
+	// RMSNormEpsilon menimpa epsilon normalisasi; nol berarti ikut
+	// deskriptor (yang nol berarti default nn 1e-5).
+	RMSNormEpsilon float64
 	// DType harus Float32 atau Float64; Invalid berarti Float64.
 	DType dtype.DType
 	RNG   *rand.Rand
@@ -148,6 +154,8 @@ type resolvedModelConfig struct {
 	Intermediate    int64
 	Tie             bool
 	HasLMHead       bool
+	AttnBias        bool
+	NormEpsilon     float64
 	ElementType     dtype.DType
 }
 
@@ -205,6 +213,17 @@ func resolveModelConfig(desc ArchitectureDescriptor, cfg ModelConfig) (resolvedM
 	if out.LMHead != nil {
 		hasLMHead = *out.LMHead
 	}
+	attnBias := desc.AttentionBias
+	if out.AttentionBias != nil {
+		attnBias = *out.AttentionBias
+	}
+	normEpsilon := desc.NormEpsilon
+	if out.RMSNormEpsilon != 0 {
+		normEpsilon = out.RMSNormEpsilon
+	}
+	if normEpsilon < 0 {
+		return resolvedModelConfig{}, fmt.Errorf("%w: norm epsilon %g must not be negative", errs.ErrInvalidArgument, normEpsilon)
+	}
 	if desc.Kind == ArchitectureKindEncoder && hasLMHead {
 		return resolvedModelConfig{}, fmt.Errorf("%w: encoder architecture %q cannot have an LM head", errs.ErrInvalidArgument, desc.ID)
 	}
@@ -222,6 +241,8 @@ func resolveModelConfig(desc ArchitectureDescriptor, cfg ModelConfig) (resolvedM
 		Intermediate:    intermediate,
 		Tie:             tie,
 		HasLMHead:       hasLMHead,
+		AttnBias:        attnBias,
+		NormEpsilon:     normEpsilon,
 		ElementType:     elementType,
 	}, nil
 }
@@ -229,7 +250,7 @@ func resolveModelConfig(desc ArchitectureDescriptor, cfg ModelConfig) (resolvedM
 // ParameterCount memperkirakan total parameter dari konfigurasi ter-resolve
 // dengan aritmetika overflow-checked. Norm memakai dua vektor per norm
 // (weight+bias) untuk layer norm dan satu untuk RMS norm sebagai estimasi
-// atas; bias proyeksi attention tidak ada (proyeksi bias-free).
+// atas; bias proyeksi attention dihitung hanya bila AttnBias aktif.
 func (r resolvedModelConfig) ParameterCount() (int64, error) {
 	total := int64(0)
 	add := func(v int64) error {
@@ -304,8 +325,14 @@ func (r resolvedModelConfig) ParameterCount() (int64, error) {
 		}
 		ffnPerLayer = sum
 	}
+	perLayerTerms := []int64{q, k, k, q, ffnPerLayer, normParams, normParams}
+	if r.AttnBias {
+		// Bias q/k/v: vektor query selebar hidden (heads*headDim),
+		// vektor key/value selebar kvWidth.
+		perLayerTerms = append(perLayerTerms, r.HiddenDim, kvWidth, kvWidth)
+	}
 	perLayer := int64(0)
-	for _, v := range []int64{q, k, k, q, ffnPerLayer, normParams, normParams} {
+	for _, v := range perLayerTerms {
 		next, ok := checkedAdd(perLayer, v)
 		if !ok {
 			return 0, fmt.Errorf("%w: parameter count overflows int64", errs.ErrShapeOverflow)
@@ -315,7 +342,11 @@ func (r resolvedModelConfig) ParameterCount() (int64, error) {
 	if r.kind == ArchitectureKindEncoderDecoder {
 		// Blok dekoder punya satu norm dan satu set proyeksi ekstra
 		// (cross-attention q/k/v/o) dibanding blok encoder.
-		for _, v := range []int64{q, k, k, q, normParams} {
+		crossTerms := []int64{q, k, k, q, normParams}
+		if r.AttnBias {
+			crossTerms = append(crossTerms, r.HiddenDim, kvWidth, kvWidth)
+		}
+		for _, v := range crossTerms {
 			next, ok := checkedAdd(perLayer, v)
 			if !ok {
 				return 0, fmt.Errorf("%w: parameter count overflows int64", errs.ErrShapeOverflow)

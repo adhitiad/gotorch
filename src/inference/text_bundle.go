@@ -37,28 +37,40 @@ type TextBundleOptions struct {
 	// Tracer, bila diisi, merekam span model.load untuk pemuatan bundle
 	// dan diteruskan ke TextGenerator untuk span tokenize/prefill/decode.
 	Tracer *observability.Tracer
+	// BlockAllocator, bila diisi, diteruskan ke TextGenerator sehingga KV
+	// cache memakai storage blok tensor T30.2 dari allocator bersama.
+	// Nil berarti mode legacy tensor kontinu.
+	BlockAllocator *generation.KVBlockAllocator
 }
 
 // TextModelBundle adalah model teks yang sudah dimuat beserta generator siap
-// pakai. Generator memakai forward penuh atas riwayat token; jalur ini belum
-// memakai KV cache internal transformer, sehingga biaya per langkah tumbuh
-// terhadap panjang sequence. Batas konteks berasal dari
-// max_position_embeddings (dan CachePolicy.Capacity bila lebih kecil).
+// pakai. Generator memakai forward inkremental berstate KV transformer
+// (T30.1): setiap langkah hanya mengonsumsi token baru, dan
+// generation.KVCache dicerminkan dari state yang sama. Batas konteks berasal
+// dari max_position_embeddings (dan CachePolicy.Capacity bila lebih kecil).
 // CachePolicy dengan evict-oldest ditolak karena posisi absolut tidak dapat
-// digeser pada forward penuh.
+// digeser.
 type TextModelBundle struct {
 	Generator    *TextGenerator
 	Plan         interop.HuggingFacePlan
 	Manifest     interop.ModelLoadManifest
 	Quantization *transformer.QuantizationReport
 
-	model *transformer.DecoderOnlyModel
+	model   *transformer.DecoderOnlyModel
+	forward *bundleForward
 }
 
-// Close melepas bobot model. Close berulang aman; bundle tidak boleh dipakai
-// setelah Close.
+// Close melepas state KV stream terakhir dan bobot model. Close berulang
+// aman; bundle tidak boleh dipakai setelah Close.
 func (b *TextModelBundle) Close() error {
-	if b == nil || b.model == nil {
+	if b == nil {
+		return nil
+	}
+	if b.forward != nil {
+		b.forward.close()
+		b.forward = nil
+	}
+	if b.model == nil {
 		return nil
 	}
 	model := b.model
@@ -120,10 +132,12 @@ func LoadTextModelBundle(ctx context.Context, dir string, opts TextBundleOptions
 	}
 	forward := &bundleForward{model: model, maxPositions: plan.MaxPositionEmbeddings}
 	generator := &TextGenerator{
-		Tokenizer: tokenizer,
-		ForwardFn: forward.forward,
-		Limits:    opts.Limits,
-		Tracer:    opts.Tracer,
+		Tokenizer:      tokenizer,
+		ForwardFn:      forward.forward,
+		Limits:         opts.Limits,
+		Tracer:         opts.Tracer,
+		BlockAllocator: opts.BlockAllocator,
+		cacheLayers:    int(model.ResolvedConfig().Layers),
 	}
 	if err := generator.ApplyHuggingFacePlan(plan); err != nil {
 		_ = model.Close()
@@ -146,6 +160,7 @@ func LoadTextModelBundle(ctx context.Context, dir string, opts TextBundleOptions
 		Manifest:     *loadedManifest,
 		Quantization: quantReport,
 		model:        model,
+		forward:      forward,
 	}, nil
 }
 
@@ -158,77 +173,122 @@ func declaresInferenceMode(modes []string, want string) bool {
 	return false
 }
 
-// bundleForward menjalankan forward penuh atas riwayat token. Cache yang
-// diberikan generation.Generator dipakai untuk batas konteks dan deteksi
-// stream baru; tidak ada state KV yang disimpan di sini. Karena posisi
-// absolut selalu dihitung ulang dari awal riwayat, kebijakan evict-oldest
-// ditolak alih-alih menghasilkan posisi yang salah.
+// bundleForward menjalankan forward inkremental atas token baru dengan
+// state KV transformer per stream (T30.1). State direkonstruksi dari
+// generation.KVCache yang diberikan Generator bila stream ter-seed prefix,
+// dan dicerminkan kembali ke cache yang sama setelah setiap langkah.
+// Kebijakan evict-oldest ditolak alih-alih menghasilkan posisi yang salah.
 type bundleForward struct {
 	model        *transformer.DecoderOnlyModel
 	maxPositions int
 	cache        *generation.KVCache
-	history      []int64
+	state        *transformer.KVState
+	mirrored     int64
 }
 
 func (f *bundleForward) forward(ctx context.Context, inputIDs []int64, cache *generation.KVCache) (*tensor.Tensor, *generation.KVCache, error) {
+	if ctx == nil {
+		return nil, nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	if len(inputIDs) == 0 {
+		return nil, nil, fmt.Errorf("%w: empty input token ids", errs.ErrInvalidArgument)
+	}
 	if cache != f.cache {
+		if f.state != nil {
+			_ = f.state.Close()
+			f.state = nil
+		}
+		f.mirrored = 0
 		f.cache = cache
-		f.history = f.history[:0]
 	}
 	if cache != nil {
 		policy := cache.Policy()
 		if policy.Eviction == generation.CacheEvictionOldest {
-			return nil, nil, fmt.Errorf("%w: full-sequence bundle forward cannot honor evict-oldest cache policy", errs.ErrUnsupportedOperation)
+			return nil, nil, fmt.Errorf("%w: incremental bundle forward cannot honor evict-oldest cache policy", errs.ErrUnsupportedOperation)
 		}
 		limit := f.maxPositions
 		if policy.Capacity > 0 && (limit <= 0 || policy.Capacity < int64(limit)) {
 			limit = int(policy.Capacity)
 		}
-		total := int64(len(f.history)) + int64(len(inputIDs))
-		if limit > 0 && total > int64(limit) {
-			return nil, nil, fmt.Errorf("%w: token history %d exceeds context limit %d", errs.ErrResourceExhausted, total, limit)
+		if limit > 0 && f.stateLen()+int64(len(inputIDs)) > int64(limit) {
+			return nil, nil, fmt.Errorf("%w: cached length %d plus input %d exceeds context limit %d", errs.ErrResourceExhausted, f.stateLen(), len(inputIDs), limit)
 		}
 	}
-	f.history = append(f.history, inputIDs...)
-	return forwardBundleModel(ctx, f.model, f.history)
-}
-
-func forwardBundleModel(ctx context.Context, model *transformer.DecoderOnlyModel, history []int64) (*tensor.Tensor, *generation.KVCache, error) {
-	if err := ctx.Err(); err != nil {
+	if f.state == nil {
+		cfg := f.model.ResolvedConfig()
+		kvHeads, headDim := kvGeometryOf(cfg)
+		state, err := stateFromGenerationCache(cache, int(cfg.Layers), kvHeads, headDim)
+		if err != nil {
+			return nil, nil, err
+		}
+		f.state = state
+		f.mirrored = state.Len()
+	}
+	logits, err := forwardBundleModelKV(ctx, f.model, inputIDs, f.state)
+	if err != nil {
 		return nil, nil, err
 	}
-	if len(history) == 0 {
-		return nil, nil, fmt.Errorf("%w: empty token history", errs.ErrInvalidArgument)
+	normalized, err := normalizeGenerationLogits(logits)
+	if err != nil {
+		return nil, nil, err
+	}
+	if cache != nil {
+		mirrored, err := mirrorKVStateToCache(cache, f.state, f.mirrored)
+		if err != nil {
+			_ = normalized.Close()
+			return nil, nil, fmt.Errorf("mirror KV state to generation cache: %w", err)
+		}
+		f.mirrored = mirrored
+	}
+	return normalized, nil, nil
+}
+
+// close melepas state KV stream terakhir (dipanggil bundle.Close).
+func (f *bundleForward) close() {
+	if f == nil {
+		return
+	}
+	if f.state != nil {
+		_ = f.state.Close()
+		f.state = nil
+	}
+	f.cache = nil
+}
+
+func (f *bundleForward) stateLen() int64 {
+	if f == nil || f.state == nil {
+		return 0
+	}
+	return f.state.Len()
+}
+
+// forwardBundleModelKV menjalankan satu langkah inkremental model bundle.
+// Tensor logits yang dikembalikan adalah salinan milik pemanggil.
+func forwardBundleModelKV(ctx context.Context, model *transformer.DecoderOnlyModel, inputIDs []int64, state *transformer.KVState) (*tensor.Tensor, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	tape := autograd.NewTape()
 	defer tape.Close()
 	nnContext, err := nn.NewContext(tape)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := nn.RegisterOperations(tape); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	tokens, err := tensor.From(history, 1, int64(len(history)))
+	tokens, err := tensor.From(inputIDs, 1, int64(len(inputIDs)))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	input, err := tape.NewVariable(tokens, false)
 	_ = tokens.Close()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	out, err := model.Forward(nnContext, input, nil)
+	out, err := model.ForwardWithKV(nnContext, input, state)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	value, err := out.Value()
-	if err != nil {
-		return nil, nil, err
-	}
-	retained, err := value.Retain()
-	if err != nil {
-		return nil, nil, err
-	}
-	return retained, nil, nil
+	return out.Value()
 }

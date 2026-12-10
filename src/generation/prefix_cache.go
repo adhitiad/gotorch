@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/memory"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -316,6 +317,32 @@ func kvCacheBytes(cache *KVCache) (int64, error) {
 	if cache == nil {
 		return 0, nil
 	}
+	if cache.blockAlloc != nil {
+		// Akuntansi per-handle: blok yang dishare antar clone dihitung di
+		// setiap cache (konservatif untuk batas MaxBytes).
+		var total int64
+		for _, layer := range cache.blockLayers {
+			if layer == nil {
+				continue
+			}
+			for _, block := range append(append([]*TensorBlock{}, layer.keys...), layer.values...) {
+				md, err := block.Tensor().Metadata()
+				if err != nil {
+					return 0, err
+				}
+				n, err := md.Numel()
+				if err != nil {
+					return 0, err
+				}
+				sz, err := md.DType().Size()
+				if err != nil {
+					return 0, err
+				}
+				total += n * sz
+			}
+		}
+		return total, nil
+	}
 	var total int64
 	for _, e := range cache.layers {
 		if e == nil {
@@ -346,6 +373,26 @@ func kvCacheBytes(cache *KVCache) (int64, error) {
 func cloneKVCache(src *KVCache) (*KVCache, error) {
 	if src == nil {
 		return nil, fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if src.blockAlloc != nil {
+		// Mode blok: clone berbagi lease blok yang sama (retain), bukan
+		// salinan data. Append berikutnya menulis ulang blok ekor, jadi
+		// snapshot clone tidak pernah terkorupsi.
+		dst := &KVCache{
+			layers:      make([]*KVCacheEntry, len(src.layers)),
+			budgets:     make([]*memory.Reservation, len(src.layers)),
+			maxSeqLen:   src.maxSeqLen,
+			policy:      src.policy,
+			offset:      src.offset,
+			blockAlloc:  src.blockAlloc,
+			blockLayers: make([]*kvBlockLayer, len(src.blockLayers)),
+		}
+		layers, err := cloneBlockLayers(src.blockLayers)
+		if err != nil {
+			return nil, err
+		}
+		dst.blockLayers = layers
+		return dst, nil
 	}
 	dst := &KVCache{layers: make([]*KVCacheEntry, len(src.layers)), maxSeqLen: src.maxSeqLen, policy: src.policy, offset: src.offset}
 	for i, entry := range src.layers {
@@ -389,6 +436,9 @@ func cloneKVEntry(entry *KVCacheEntry) (*KVCacheEntry, error) {
 func closeKVCache(cache *KVCache) error {
 	if cache == nil {
 		return nil
+	}
+	if cache.blockAlloc != nil {
+		return cache.Close()
 	}
 	var firstErr error
 	for i := range cache.layers {

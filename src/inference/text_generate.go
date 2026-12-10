@@ -80,15 +80,31 @@ type TextGenerator struct {
 	// tak terbatas dengan kebijakan reject.
 	CachePolicy generation.CachePolicy
 	// PrefixCache adalah cache prefix/KV opsional. Hanya aman untuk ForwardFn
-	// yang memakai state KV cache; jangan aktifkan untuk jalur bundle
-	// full-recompute.
+	// yang memakai state KV cache; jalur bundle kini inkremental dan
+	// mencerminkan state KV transformer ke generation cache sehingga seed
+	// prefix direkonstruksi dengan benar (T30.1).
 	PrefixCache *generation.PrefixCache
+	// PrefixCacheKey adalah identitas semantik reuse untuk PrefixCache di
+	// atas. Kunci parsial tidak pernah dipakai; kunci terbukti wajib cocok
+	// persis (revisi model, tokenizer, adapter, dtype/kuantisasi,
+	// konfigurasi posisi/attention, tenant).
+	PrefixCacheKey generation.PrefixCacheKey
+	// BlockAllocator, bila diisi, membuat KV cache stream memakai storage
+	// blok tensor T30.2. Nil berarti mode legacy tensor kontinu.
+	BlockAllocator *generation.KVBlockAllocator
+	// PrefillChunkSize membagi prompt menjadi chunk bounded pada prefill
+	// (T30.3). Nol berarti prefill sekaligus.
+	PrefillChunkSize int
 	// Tracer, bila diisi, merekam span tokenize pada Encode prompt dan
 	// diteruskan ke generation.Generator untuk span prefill/decode.
 	// Nil berarti tanpa span tracing.
 	Tracer *observability.Tracer
 
 	mu sync.Mutex
+	// cacheLayers, bila positif, disetel loader bundle agar Generator
+	// mengalokasikan generation.KVCache sejumlah layer model (mirror dan
+	// prefix cache bekerja; lihat NumCacheLayers pada generation.Generator).
+	cacheLayers int
 }
 
 func (g *TextGenerator) validate() error {
@@ -203,10 +219,14 @@ func (g *TextGenerator) generateStreamLocked(ctx context.Context, req TextReques
 		return nil, err
 	}
 	gen := generation.NewGenerator(g.ForwardFn, g.Sampling)
+	gen.NumCacheLayers = g.cacheLayers
+	gen.BlockAllocator = g.BlockAllocator
 	gen.Tracer = g.Tracer
 	gen.MaxNewTokens = maxNew
 	gen.CachePolicy = g.CachePolicy
 	gen.PrefixCache = g.PrefixCache
+	gen.PrefixCacheKey = g.PrefixCacheKey
+	gen.PrefillChunkSize = g.PrefillChunkSize
 	if g.Tokenizer != nil {
 		gen.TokenToString = func(id int64) string { return g.Tokenizer.Token(id) }
 	}

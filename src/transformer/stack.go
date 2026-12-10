@@ -24,6 +24,7 @@ func (r resolvedModelConfig) attentionConfig(causal bool, rng *rand.Rand) Attent
 		Causal:        causal,
 		DType:         r.ElementType,
 		RNG:           rng,
+		Bias:          r.AttnBias,
 		Position:      position,
 		RoPETheta:     r.RoPETheta,
 		MaxSeqLen:     r.MaxSeqLen,
@@ -37,6 +38,7 @@ func (r resolvedModelConfig) blockConfig(causal bool, rng *rand.Rand) BlockConfi
 		HiddenDim:   r.Intermediate,
 		Norm:        r.Norm,
 		FeedForward: r.FeedForward,
+		NormEpsilon: r.NormEpsilon,
 	}
 }
 
@@ -74,12 +76,12 @@ func NewCausalDecoderBlock(name string, config BlockConfig) (*CausalDecoderBlock
 		_ = base.Close()
 		return nil, err
 	}
-	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
@@ -112,30 +114,54 @@ func NewCausalDecoderBlock(name string, config BlockConfig) (*CausalDecoderBlock
 // (input_layernorm adalah norm1, post_attention_layernorm adalah norm2).
 // paddingMask memakai konvensi yang sama dengan MultiHeadAttention.
 func (b *CausalDecoderBlock) Forward(ctx *nn.Context, input *autograd.Variable, paddingMask []int64) (*autograd.Variable, error) {
+	out, _, err := b.forwardWithKV(ctx, input, paddingMask, nil, 0)
+	return out, err
+}
+
+// forwardWithKV adalah implementasi bersama Forward (prev nil) dan jalur
+// inkremental model. Bila prev tidak nil, entri next yang dikembalikan
+// dimiliki pemanggil dan hanya terisi pada sukses; pada error next nil.
+func (b *CausalDecoderBlock) forwardWithKV(ctx *nn.Context, input *autograd.Variable, paddingMask []int64, prev *LayerKVState, startPos int64) (*autograd.Variable, *LayerKVState, error) {
 	if b == nil || ctx == nil || ctx.Tape == nil {
-		return nil, errs.ErrInvalidArgument
+		return nil, nil, errs.ErrInvalidArgument
 	}
 	normalized, err := b.Norm1.Forward(ctx, input)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	attention, err := b.Attention.Forward(ctx, normalized, normalized, normalized, paddingMask)
+	var attention *autograd.Variable
+	var next *LayerKVState
+	if prev != nil {
+		attention, next, err = b.Attention.ForwardWithKV(ctx, normalized, prev)
+	} else {
+		attention, err = b.Attention.Forward(ctx, normalized, normalized, normalized, paddingMask)
+	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	fail := func(err error) (*autograd.Variable, *LayerKVState, error) {
+		if next != nil {
+			_ = next.close()
+		}
+		return nil, nil, err
 	}
 	residual, err := ctx.Tape.Add(input, attention)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	normalized, err = b.Norm2.Forward(ctx, residual)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	projected, err := b.FeedForward(ctx, normalized)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
-	return ctx.Tape.Add(residual, projected)
+	out, err := ctx.Tape.Add(residual, projected)
+	if err != nil {
+		return fail(err)
+	}
+	return out, next, nil
 }
 
 // buildPositionEmbedding membuat embedding posisional terpelajar bila

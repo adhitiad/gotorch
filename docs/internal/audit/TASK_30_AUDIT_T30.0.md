@@ -1,0 +1,319 @@
+# TASK 30 — Audit T30.0: Model & Inference Capability Inventory
+
+> **Date:** 2026-12-10 · **Scope:** T30.0 (capability audit) dan definisi kontrak T30.1.
+> District: `TASK_30` (kanonik) · Gerbang terkait tetap terbuka: **P22-006** (kualitas
+> GGUF terkuantisasi nyata) dan **P24-008** (benchmark komparatif lintas platform).
+> Audit ini tidak menutup keduanya. Semua baris di bawah adalah hasil inspeksi kode
+> per 2026-12-10 (commit `23d9d7f`), bukan klaim dokumen.
+
+## 1. Reader, mapping tensor, tokenizer, model assembly, generation API
+
+| Komponen | Lokasi | Bukti | Batas |
+| --- | --- | --- | --- |
+| GGUF reader (v2..3) | `src/interop/gguf.go` (`ParseGGUF`), `gguf_storage.go` | `gguf_test.go` golden/malformed/fuzz + `FuzzGGUFParse` | Enumerasi metadata/tensor; **bukan** eksekusi |
+| GGML block decoder | `src/interop/ggml.go` (`DequantizeGGMLTensor`, `DotGGMLTensorFloat32`) | Per-type golden block fixtures | Hanya tipe di §2 |
+| ONNX parser/validator | `src/interop/onnx*.go` (`ParseONNX`, `ImportONNX`) | `onnx_execute_test.go`, fuzz seeds | Subset tertutup, bukan ONNX umum |
+| ONNX QDQ/QOperator executor | `onnx_qdq.go`, `onnx_qop.go`, `onnx_registry.go` | Golden round-trip + paritas referensi independen (`onnx_parity_test.go`) | int8/uint8; int4/uint4 belum |
+| GGUF architecture assembly | `src/inference/gguf_model.go` (`ggufArchitectureSet`, `ggufLoadedModel`) | `TestGGUFLoadAndForward` (fixture sintetis) | 3 arsitektur (§2) |
+| Tokenizer GGUF | `src/inference/gguf_tokenizer.go` | `gguf_tokenizer_test.go` | GPT-2 byte-BPE + SPM; validasi ketat duplikat/merge/vocab |
+| Runtime contract | `src/inference/model_artifact.go` (`LoadedModel`, `ModelSession`), `model_runtime.go` | `model_artifact_test.go`, `model_runtime_test.go` | `Forward(cache any)` opak; cache diabaikan implementasi GGUF |
+| Generation GGUF | `src/inference/gguf_generate.go` (`GGUFGenerator`) | `gguf_generate_test.go` | **Full-recompute** (lihat §3) |
+| Generation bundle HF | `src/inference/text_bundle.go` (`bundleForward`), `text_generate.go` | `text_generate_test.go`, golden generation | **Full-recompute** (lihat §3) |
+| Batch GGUF | `src/inference/gguf_batch.go` (`EvaluateBatchCompatibility`, `GenerateBatch`) | `gguf_batch_test.go` | Sekuensial per request; bukan batched forward |
+| Gateway | `src/gateway/adapters.go` (`TextGeneratorBackend`, `GGUFBackend`) | Test gateway T18 | Konsumen `TextGenerator`/`GGUFGenerator`; failover antar model bukan scheduler |
+
+## 2. Matriks dukungan terverifikasi
+
+| Dimensi | Yang benar-benar dieksekusi end-to-end | Bukti |
+| --- | --- | --- |
+| Arsitektur GGUF | `llama`, `mistral`, `qwen2` (decoder-only: RMSNorm, SwiGLU, RoPE, LM head) | `ggufArchitectureSet` di `gguf_model.go`; fixture `buildMinimalGGUF` (llama) |
+| Tipe tensor GGML terdekode | F32, F16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q8_1 | Registry `ggml.go`; golden per-tipe |
+| Tokenizer | GPT-2 byte-BPE; SPM (`llama`) | `gguf_tokenizer.go` + test |
+| Operator model | Embedding, RoPE/learned position, MHA/GQA/MQA, RMS/LayerNorm, SwiGLU FFN, LM head (tied/untied) | `src/transformer`, golden model tests |
+| ONNX | Subset registry tertutup: elementwise/reduce/matmul float + QDQ (`QuantizeLinear`/`DequantizeLinear`) + `DynamicQuantizeLinear`/`MatMulInteger`/`QLinearAdd` | `onnx_registry.go`, `onnx_parity_test.go` |
+| GPTQ/AWQ/EXL2 | Hanya dequantizer komponen Pure Go per-linear (`src/quantization`, `src/interop/gptq.go`, `quantized_linear.go`) | **Bukan** jalur checkpoint executable; strict loader menolak key terkuantisasi |
+
+## 3. Parser/dequantizer ≠ eksekusi end-to-end (temuan kunci T30.1)
+
+- `src/transformer` **tidak memiliki state KV sama sekali** pada kode non-test:
+  `DecoderOnlyModel.Forward(ctx, tokens, paddingMask)` selalu menghitung posisi
+  dari 0 (tabel RoPE penuh, baris learned-position 0..seq-1), dan causal mask
+  `keyIndex > queryIndex` (`attention.go`) tidak mengenal offset.
+- Kedua `ForwardFn` produksi mengabaikan `generation.KVCache` dan menjalankan
+  ulang seluruh history tiap langkah (O(n²) compute):
+  `gguf_generate.go:8-10,106-108` (`forwardWithHistory`, mengembalikan cache `nil`;
+  `_ = cache` di `gguf_model.go:987`) dan `text_bundle.go:161-193`.
+- Akibatnya komponen murni-generasi berikut **benar secara bentuk loop tetapi tidak
+  terpakai oleh model nyata**: loop decode 1-token `generation.Generator`
+  (`generate.go:233`), chunked prefill (`generate.go:143-178`,
+  `PrefillChunkSize` hanya di-set di test), prefix cache (`generate.go:127-135`;
+  hanya diteruskan opsional oleh `TextGenerator`).
+- `generation.KVCache` adalah storage tensor K/V per-layer yang asli
+  (capacity/budget/eviction/offset; `kv_cache.go`), tetapi **tidak ada penulisnya**
+  di jalur produksi mana pun. Sebaliknya `KVBlockAllocator`
+  (`kv_block_allocator.go:33-35`) dan `PagedKVBlockTable`
+  (`kv_paged_block_table.go:8-9`) secara eksplisit hanya metadata/reservasi —
+  "layout tensor paged-attention penuh belum diimplementasikan".
+- Scheduler: `CollectBatch` + `RunBatchSequential` (`scheduler_batch.go`) —
+  komentar kode sendiri menyatakan ini bukan continuous batching pada kernel;
+  `ChunkPrefill` helper belum ter-wire ke eksekutor GGUF/bundle. `TextGenerator`
+  dan `GenerateBatch` menjalankan request secara sekuensial di bawah satu lock.
+
+## 4. Inventaris komponen stateful
+
+| Komponen | Jenis | Dipakai jalur produksi? |
+| --- | --- | --- |
+| `generation.KVCache` (tensor K/V, budget, eviction) | Storage asli | Tidak — tanpa penulis |
+| `generation.PrefixCache` (clone per semantic key) | Storage asli | Tidak — hanya bila pemanggil mengaktifkan |
+| `generation.KVBlockAllocator` | Metadata reservasi TASK_15 | Hanya test/audit internal |
+| `generation.PagedKVBlockTable` | Metadata logical→physical + COW tabel | Tidak terhubung ke tensor |
+| `inference.RequestScheduler` + `FairQueue` + admission/adaptive/quota | Scheduler metadata | Ya (antrean), eksekusi sekuensial |
+| `generation.Generator` chunked-prefill/prefix | Loop pembungkus ForwardFn | Aktif bentuknya; ForwardFn produksi tak menghonori cache |
+
+## 5. Tidak didukung (eksplisit)
+
+- Tipe GGML K-quant (`Q2_K`…`Q8_K`) dan IQ-family: size-registered untuk parsing,
+  **tanpa decoder** (`ggml.go:150,205` menolak saat decode).
+- Arsitektur GGUF selain `llama`/`mistral`/`qwen2`; model vision/multimodal.
+- Checkpoint GPTQ/AWQ/EXL2 end-to-end; ONNX int4/uint4; domain/operator di luar
+  registry tertutup; dynamic shape di executor.
+- Paged KV tensor layout; batched/padded forward; continuous batching kernel;
+  chunked-prefill di jalur GGUF (sampai T30.3).
+- Checkpoint GGUF terkuantisasi nyata end-to-end: bukti nyata satu-satunya adalah
+  parse-only env-gated `TestGGUFRealFileSmoke` (`GOTORCH_GGUF_SMOKE_PATH`),
+  dilewati di CI. Inilah isi P22-006 yang tetap terbuka (T30.4).
+
+## 6. Kontrak prefill/decode inkremental (definisi T30.1)
+
+Definisi normatif yang diimplementasikan T30.1:
+
+1. **Prefill** — panggilan pertama satu stream: menerima `inputIDs` prompt
+   (panjang ≥ 1, boleh banyak), memproses seluruh token dengan posisi absolut
+   `0..n-1`, mengisi state KV per layer, mengembalikan logits semua posisi.
+2. **Decode** — panggilan berikut: menerima tepat token baru (jalur
+   `generation.Generator` mengirim 1 token), posisi absolut = `Len(state)`
+   sebelum panggilan, hanya proyeksi+attention token itu yang dihitung melawan
+   K/V tercache (K/V lama tidak diproyeksikan ulang).
+3. **Chunked prefill** adalah panggilan berpanjang > 1 saat state tidak kosong;
+   posisi absolut dan causal mask memperhitungkan offset state (kontrak umum
+   mencakupnya; pengaktifan di jalur GGUF adalah T30.3).
+4. **Transaksional** — state hanya berubah bila forward satu langkah berhasil
+   penuh; error tidak mengubah state dan tidak membocorkan state antar stream.
+5. **Isolasi** — state milik satu stream + satu revisi model; stream baru selalu
+   mulai dari posisi 0. Cache `generation.KVCache` yang ter-seed (prefix) hanya
+   boleh dipakai bila dapat direkonstruksi jadi state yang ekuivalen; selain itu
+   ditolak eksplisit. Kebijakan evict-oldest ditolak (posisi absolut RoPE sudah
+   ter-bake ke K tercache, tetapi learned-position dan mirror cache akan bergeser;
+   lihat T30.2).
+6. **Fallback eksplisit** — `LoadedModel` yang tidak mengimplementasikan forward
+   berstate memakai full-recompute lama (hasil token identik, biaya O(n²));
+   model GGUF hasil loader selalu berstate. Tidak ada fallback diam-diam.
+
+Pelaksanaan dan verification dicatat di checklist T30.1 pada `TASK_30.md`.
+Benchmark latency/throughput adalah T30.5; P24-008 tidak ditutup oleh pekerjaan ini.
+
+## 7. Addendum T30.2 — KV block lifecycle (2026-12-10)
+
+Implementasi lanjutan atas §3–§4 di atas; kegagalan yang dicatat §3 untuk
+jalur metadata kini ditutup untuk storage, bukan untuk kernel:
+
+- `KVBlockAllocator` kini juga meminjamkan blok tensor aktual
+  (`AcquireTensorBlock`/`TensorBlock`): pool dengan reuse dtype/dimensi
+  persis (hanya bila `MaxBlocks > 0`), refcount lease via
+  `Retain`/`Release`, budget direservasi sebelum alokasi tensor, dan
+  `Close` yang menghancurkan blok pooled sambil membiarkan lease aktif
+  pemiliknya sampai `Release`.
+- `generation.KVCache` mode blok (`NewKVCacheWithBlockAllocator`,
+  opt-in): per-layer daftar `TensorBlock`; `Append` menulis ulang blok
+  ekor (copy-on-write sehingga snapshot prefix yang berbagi lease tidak
+  pernah terkorupsi), `TrySet`/`EvictOldest` transaksional
+  (acquire-semua-baru-baru-commit), `Get` mematerialisasi salinan milik
+  pemanggil. Mode legacy kontinu tidak berubah.
+- `generation.Generator.BlockAllocator` membuat cache stream mode blok;
+  mirror inference menulis delta saja (`Append`) menggantikan `TrySet`
+  penuh per langkah. `PrefixCache` clone pada mode blok berbagi lease.
+- Wiring opsi: `GGUFGeneratorOptions.{BlockAllocator,PrefixCache,PrefixCacheKey}`,
+  `TextGenerator.{BlockAllocator,PrefixCacheKey}`,
+  `TextBundleOptions.BlockAllocator`. Tanpa allocator, perilaku T30.1
+  tidak berubah.
+
+Sisa celah yang **tidak** diklaim tertutup oleh T30.2: kernel attention
+paged per blok (compute masih mematerialisasi K/V kontinu dari state
+transformer, dengan concat O(seq) per langkah), preallocated buffer
+(state transformer masih concat penuh per langkah), dan perapihan
+`PagedKVBlockTable` sebagai metadata independen (daftar blok pada
+`KVCache` adalah realisasi fisiknya). Benchmark adalah T30.5.
+
+## 8. Addendum T30.3 — Batching & prefill integration (2026-12-10)
+
+Keadaan awal (terverifikasi saat audit): `RequestScheduler` tidak punya
+producer eksekusi nyata di repo; `CollectBatch`/`RunBatchSequential`/
+`ChunkPrefill` helper tanpa pemakai produksi; worker menjalankan anggota
+batch sekuensial; `ChunkPrefillTokens` tidak berpengaruh.
+
+Yang dihubungkan pada T30.3:
+
+- Adapter `InferFunc` (`GGUFGenerator.InferFunc()` untuk input `[]int64`,
+  `TextGenerator.InferFunc()` untuk `TextRequest`): admission, fair
+  queue, grouping kompatibilitas, kuota, dan deadline scheduler kini
+  terhubung ke generation nyata. Input salah tipe ditolak eksplisit.
+- Eksekusi batch worker: sekuensial secara default;
+  `ContinuousBatchConfig.ExecuteConcurrent` menjalankan anggota batch
+  kompatibel sebagai stream independen bersamaan (goroutine terbatas
+  ukuran batch, worker menunggu batch selesai). Bukan kernel padded —
+  setiap request tetap forward batch-efektif-1.
+- Chunked prefill terhubung di jalur nyata: opsi `PrefillChunkSize` pada
+  `GGUFGeneratorOptions` dan `TextGenerator` diteruskan ke
+  `generation.Generator` (divalidasi non-negatif). Token hasil identik
+  dengan prefill sekaligus pada chunk 1/2/3/100, termasuk mode blok.
+  `ChunkPrefillTokens` scheduler kini ditegakkan sebagai cap token
+  tambahan pada grouping batch (bukan interleaving token).
+- Padding/masking terverifikasi di level model untuk jalur referensi
+  full-forward (batched padded == single per posisi nyata); jalur
+  serving tetap batch-1 sehingga tidak memakai padded forward.
+- Streaming/backpressure: emit sinkron yang gagal menghentikan
+  generation dan melepas lease blok stream; cancellation satu request
+  tidak memengaruhi sibling.
+
+Pengukuran fallback sekuensial (host lokal: Windows AMD64, Ryzen 5 5600G,
+go1.27.4 windows/amd64; fixture GGUF sintetis hidden 32/2 layer, prompt
+16 + 8 token baru, batch 16, `BenchmarkScheduledBatchGGUF`, 3 iterasi):
+
+- Sekuensial: 102.7 ms/op (≈114.7 MB/op, overhead tape eager dominan).
+- Concurrent: 34.7 ms/op (≈3×) — murni konkurensi goroutine antar stream
+  independen, bukan kernel batch; kontensi CPU tetap ada.
+- Chunked prefill single-stream: unchunked 8.3 ms/req vs chunk8
+  11.4 ms/req (`BenchmarkChunkedPrefillGGUF`, prompt 64+8) — chunking
+  adalah alat fairness/memori, bukan akselerasi satu stream.
+
+Fallback sekuensial yang tersisa dan dinyatakan eksplisit: (1) default
+eksekusi batch scheduler, (2) serialisasi internal `TextGenerator`
+(mutex generation) pada jalur bundle, (3) tidak adanya kernel batched
+padded. Angka di atas adalah sampel host tunggal, bukan klaim lintas
+platform (itu P24-008/T30.5).
+
+## 9. Addendum T30.5 — Runtime reliability & performance (2026-12-10)
+
+Host bukti: Windows AMD64, Ryzen 5 5600G (12 logical CPU, GOMAXPROCS=12),
+go1.27.4 windows/amd64. Fixture ukur: GGUF sintetis bench (llama,
+vocab 64, hidden 32, 2 layer, konteks 128, F32) lewat
+`GOTORCH_T30_PERF=1 go test ./src/inference/ -run TestT30RuntimePerfEvidence -v -count=1 -timeout 20m` (prompt 32 token, 16 token baru,
+12 run terukur setelah warm-up). Checkpoint nyata pada bagian terpisah
+di bawah. VRAM tidak berlaku: jalur CPU-only, tidak ada device GPU.
+
+Fase terpisah (fixture menengah; dua run konsisten dalam rentang):
+
+- Parse GGUF: 10.1 ms (21 tensor).
+- Load+bind (eager F32): 4.14 ms; tracer `model.load` cocok (1 span).
+  Delta heap load: Alloc +3.25 MB, Sys +5.3 MB.
+- Prefill (stage tracer, 13 span termasuk warm-up): avg 5.6–7.9 ms.
+- Decode (stage tracer): avg 1.7–2.1 ms/token; inter-token wall-clock
+  avg 2.22 ms (≈451 tok/s inter-token; total throughput ≈443 tok/s).
+- TTFT wall-clock per run: p50 5.0 ms, p95 6.5–8.8 ms. (Tracer TTFT
+  agregat lintas-run bukan metrik per-run; angka wall-clock yang dipakai.)
+- Total per request (prompt 32, 16 baru): mean 34–38 ms, p50 ≈32–33 ms,
+  p95 ≈38–47 ms.
+- Queue wait scheduler (1 worker, 8 request): mean 126 ms, max 217–233 ms
+  (didominasi waktu eksekusi request di depannya — memang itu antrean).
+- Serialisasi hasil (JSON marshal `TextResult`, 200 rep): 5.04 µs/op,
+  235 byte/op.
+- Cache: prefix hit terbukti di T30.2 (prefill sufiks saja via counting
+  model); pada pengukuran ini prompt panjang 29.1 ms cold vs 28.1 ms warm
+  (decode mendominasi, selisih kecil); `PrefixCache` MaxEntries=1
+  mengeviktasi entri lama (stats tetap 1 entri/16 token). Lease blok
+  setelah run hangat: leased=8 (snapshot prefix yang ditahan cache),
+  pooled=60 dari 4096 maks.
+- Memori proses (delta selama pengukuran, termasuk runtime Go):
+  RSS +53 MB, mapped-private +12 MB, heap Alloc +3.8–6.5 MB;
+  storage mapped delta 0 untuk fixture ini karena dimuat via
+  `ParseGGUFFile` (bukan jalur residency mmap).
+
+Benchmark pendukung sesi ini (`-benchtime=3x`, host sama):
+`BenchmarkScheduledBatchGGUF` sequential 96.3 ms/op vs concurrent
+30.8 ms/op; `BenchmarkChunkedPrefillGGUF` unchunked 7.6 ms vs chunk8
+11.7 ms; `BenchmarkT20GenerateInterTokenLatency` (bundle) inter-token
+p50 ≈2.0 ms pada semua kasus prompt/token. Angka fixture-skala, bukan
+klaim produksi; P24-008 tetap terbuka (bukan bukti lintas platform).
+
+Reliabilitas (test selalu-aktif baru `src/inference/t30_reliability_test.go`
+ditambah suite yang sudah ada): checkpoint terpotong/bad-magic/dimensi
+raksasa/ukuran tensor melampaui file/berkas kosong ditolak parser tanpa
+panic; budget mapped loader kecil menggagalkan load dengan
+`ErrMemoryLimit` dan nol residu reservasi; siklus berulang
+load/generate/cancel/close 12× tanpa sisa goroutine/lease; empat model
+dimuat-dijalankan-ditutup bersamaan tanpa error (race dijalankan pada
+subset terkait). Fuzz parser yang sudah ada tidak diubah.
+
+Checkpoint nyata (Qwen2.5-0.5B-Instruct Q4_0, lihat §10): parse 2.3–2.6 s
+untuk berkas 428.730.208 byte; load+bind eager 106–140 s — biaya
+didominasi dekuantisasi/materialisasi F32 eager (≈0.5B elemen) pada
+jalur Pure Go. Ini temuan kinerja T30.5, bukan klaim kecepatan.
+
+## 10. Addendum T30.4/T30.6 — Real checkpoint qualification & gate reconciliation (2026-12-10)
+
+Checkpoint terpin (bukan dibundel ke repo; test env-gated membacanya dari
+`GOTORCH_GGUF_QUAL_PATH` dan memverifikasi hash):
+
+- Sumber: `Qwen/Qwen2.5-0.5B-Instruct-GGUF` @
+  `9217f5db79a29953eb74d5343926648285ec7e67`, berkas
+  `qwen2.5-0.5b-instruct-q4_0.gguf`, lisensi Apache-2.0.
+- Ukuran 428.730.208 byte; SHA-256
+  `7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`
+  (terpin di `src/inference/gguf_qual_test.go`; digest layer Ollama untuk
+  berkas yang sama identik).
+- Arsitektur `qwen2`, tokenizer `gpt2` (byte-BPE), konteks 32768,
+  vocab 151936, hidden 896, 24 layer, q14/kv2.
+- Tipe tensor tereksekusi (291 tensor): Q4_0×169, F32×121 (norm + bias
+  q/k/v), Q8_0×1 (lm_head). Tidak ada K-quant/IQ pada fixture ini;
+  GPTQ/AWQ/EXL2 tetap di luar matriks dukungan.
+
+Gap loader yang ditemukan kualifikasi nyata dan diperbaiki: batas
+elemen parser (1<<26 → 1<<31, byte-range file tetap membatasi);
+metadata berprefix-arsitektur `qwen2.*` (+fallback `llama.*`);
+`rope.freq_base`; vocab_size absen (fallback dimensi embedding);
+`feed_forward_length` untuk intermediate; bias proyeksi q/k/v Qwen2
+(model + mapping loader); epsilon RMSNorm dari metadata (1e-6);
+resolusi urutan dimensi GGUF terhadap shape parameter saat bind.
+Test regresi sintetis bergaya-Qwen2:
+`TestGGUFLoaderQwen2StyleFile`.
+
+Timing bertahap checkpoint nyata (`TestGGUFRealCheckpointStageTiming`,
+prompt "The capital of France is", greedy): parse 2.55 s; load/bind
+105.7 s; tokenize+prefill+1 decode token 63.0 s dengan output token
+12095 (`ĠParis`, benar); close 19.9 s. Angka ini adalah biaya eager
+Pure Go pada host §9 — load adalah dekuantisasi penuh ke F32, bukan
+kecepatan serving.
+
+Referensi terpin: Ollama 0.40.15 (runner llamacpp), model dibuat dari
+berkas yang sama (`ollama create` memakai ulang layer dengan digest
+identik), template raw-completion `{{ .Prompt }}`, temperature 0,
+seed 42, num_predict 12. Continuasi greedy referensi:
+
+- `The capital of France is` → ` Paris.` (berhenti di EOS)
+- `Water is made of hydrogen and` → ` oxygen. This is a fundamental`
+- `2 + 2 =` → ` 4` (berhenti di EOS)
+- `The first president of the United States was` → ` George Washington.`
+
+Kualifikasi penuh (`TestGGUFRealCheckpointQualification`, legacy +
+mode blok, assertion contains + awalan golden): run sedang berjalan
+saat commit dibuat; bukti yang sudah terverifikasi pada commit ini
+adalah timing bertahap di atas (load/tokenize/prefill/1 decode/close
+end-to-end dengan token pertama benar) dan golden referensi Ollama
+tercatat. Verdict run penuh dicatat pada commit lanjutan — jangan
+perlakukan addendum ini sebagai paritas penuh sebelum catatan itu ada.
+
+Disposisi gerbang (T30.6):
+
+- Dokumentasi publik diperbarui mengikuti bukti di atas
+  (`MODEL_INTEROP.md`, `KNOWN_LIMITATIONS.md`, `MIGRATION.md`,
+  `CORE_CONTRACTS.md`, `NEURAL_NETWORKS.md`,
+  `SCHEDULER_OPERATIONS.md`); klaim paritas manifest tidak diubah
+  (`parity_verified` tetap false untuk kombinasi GGUF — bukti token
+  satu checkpoint bukan paritas logit per-kombinasi).
+- **P22-006 tetap terbuka**: bukti kualitas checkpoint nyata kini
+  tercatat di sini dan di test kualifikasi, tetapi penutupan gerbang
+  menunggu review pemilik atas bukti tersebut sesuai T30.6; checkbox
+  P22-006 di `TASK.md` tidak diubah oleh pekerjaan ini.
+- **P24-008 tetap terbuka**: seluruh pengukuran sesi ini adalah host
+  tunggal Windows AMD64; tidak ada bukti komparatif Linux
+  AMD64/ARM64 yang baru.

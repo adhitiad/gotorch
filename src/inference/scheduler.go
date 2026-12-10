@@ -163,6 +163,10 @@ func (s *RequestScheduler) worker() {
 			if limit <= 0 {
 				limit = 8
 			}
+			tokenLimit := s.batchCfg.MaxBatchTokens
+			if s.batchCfg.ChunkPrefillTokens > 0 && (tokenLimit <= 0 || s.batchCfg.ChunkPrefillTokens < tokenLimit) {
+				tokenLimit = s.batchCfg.ChunkPrefillTokens
+			}
 			for len(batch) < limit {
 				next, dropped, ok2 := s.fair.PopWithDropped(time.Now())
 				s.dropExpiredLocked(dropped)
@@ -174,7 +178,7 @@ func (s *RequestScheduler) worker() {
 					for _, b := range batch {
 						tok += b.meta.Cost.TotalTokens
 					}
-					if s.batchCfg.MaxBatchTokens > 0 && tok+next.meta.Cost.TotalTokens > s.batchCfg.MaxBatchTokens {
+					if tokenLimit > 0 && tok+next.meta.Cost.TotalTokens > tokenLimit {
 						if err := s.fair.Push(next, time.Now()); err != nil {
 							// gagal kembalikan ke antrean: selesaikan sebagai error agar tidak bocor.
 							s.adm.queuedTokens -= next.meta.Cost.TotalTokens
@@ -242,8 +246,23 @@ func (s *RequestScheduler) worker() {
 			s.adm.activeTokens += batch[i].meta.Cost.TotalTokens
 		}
 		s.mu.Unlock()
-		for i := range batch {
-			s.run(batch[i])
+		if s.batchCfg.ExecuteConcurrent && len(batch) > 1 {
+			// Anggota batch kompatibel adalah stream independen; jalankan
+			// bersamaan dengan goroutine terbatas ukuran batch. Worker
+			// menunggu seluruh batch selesai sebelum batch berikutnya.
+			var wg sync.WaitGroup
+			for i := range batch {
+				wg.Add(1)
+				go func(req scheduledRequest) {
+					defer wg.Done()
+					s.run(req)
+				}(batch[i])
+			}
+			wg.Wait()
+		} else {
+			for i := range batch {
+				s.run(batch[i])
+			}
 		}
 	}
 }

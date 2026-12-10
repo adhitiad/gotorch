@@ -34,6 +34,8 @@ type BlockConfig struct {
 	HiddenDim   int64
 	Norm        string
 	FeedForward string
+	// NormEpsilon adalah epsilon normalisasi; nol berarti default nn.
+	NormEpsilon float64
 }
 
 func normalized(mode string) string {
@@ -43,12 +45,12 @@ func normalized(mode string) string {
 	return mode
 }
 
-func newNorm(name, mode string, features int64, elementType dtype.DType) (Norm, error) {
+func newNorm(name, mode string, features int64, elementType dtype.DType, epsilon float64) (Norm, error) {
 	switch normalized(mode) {
 	case NormLayer:
-		return nn.NewLayerNorm(name, nn.LayerNormConfig{Features: features, DType: elementType})
+		return nn.NewLayerNorm(name, nn.LayerNormConfig{Features: features, DType: elementType, Epsilon: epsilon})
 	case NormRMS:
-		return nn.NewRMSNorm(name, nn.RMSNormConfig{Features: features, DType: elementType})
+		return nn.NewRMSNorm(name, nn.RMSNormConfig{Features: features, DType: elementType, Epsilon: epsilon})
 	default:
 		return nil, fmt.Errorf("%w: unsupported norm %q", errs.ErrInvalidArgument, mode)
 	}
@@ -101,12 +103,12 @@ func NewEncoderBlock(name string, config BlockConfig) (*EncoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
-	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
@@ -202,17 +204,17 @@ func NewDecoderBlock(name string, config BlockConfig) (*DecoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
-	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	norm3, err := newNorm("norm3", config.Norm, config.Attention.ModelDim, config.Attention.DType)
+	norm3, err := newNorm("norm3", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
 		_ = base.Close()
 		return nil, err

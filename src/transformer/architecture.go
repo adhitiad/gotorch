@@ -50,6 +50,13 @@ type ArchitectureDescriptor struct {
 	// TiedWeights menyatakan default LM head berbagi parameter dengan
 	// token embedding bila LMHead true.
 	TiedWeights bool
+	// AttentionBias menyatakan proyeksi query/key/value attention memakai
+	// bias (mis. Qwen2). Default false (Llama/Mistral style bias-free).
+	AttentionBias bool
+	// NormEpsilon adalah epsilon normalisasi; nol berarti default nn
+	// (1e-5). Arsitektur dengan epsilon metadata eksplisit (mis. Qwen2
+	// 1e-6) mengisinya untuk paritas numerik.
+	NormEpsilon float64
 	Description string
 }
 
@@ -82,6 +89,9 @@ func (d ArchitectureDescriptor) Validate() error {
 	}
 	if d.TiedWeights && !d.LMHead {
 		return fmt.Errorf("%w: architecture %q ties weights without an LM head", errs.ErrInvalidArgument, d.ID)
+	}
+	if d.NormEpsilon < 0 {
+		return fmt.Errorf("%w: architecture %q has negative norm epsilon %g", errs.ErrInvalidArgument, d.ID, d.NormEpsilon)
 	}
 	return nil
 }

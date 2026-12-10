@@ -68,7 +68,7 @@ func NewDecoderOnlyModel(name string, desc ArchitectureDescriptor, cfg ModelConf
 		}
 		model.Blocks = append(model.Blocks, block)
 	}
-	finalNorm, err := newNorm("final_norm", resolved.Norm, resolved.HiddenDim, resolved.ElementType)
+	finalNorm, err := newNorm("final_norm", resolved.Norm, resolved.HiddenDim, resolved.ElementType, resolved.NormEpsilon)
 	if err != nil {
 		return fail(err)
 	}

@@ -56,7 +56,7 @@ func benchPercentileNs(durations []time.Duration, percentile float64) float64 {
 
 // benchBundleDims adalah konfigurasi model bundle benchmark: cukup besar
 // untuk membuat biaya forward terukur, cukup kecil agar generasi
-// full-recompute selesai dalam waktu wajar.
+// selesai dalam waktu wajar.
 type benchBundleDims struct {
 	modelDim      int64
 	intermediate  int64
@@ -172,10 +172,9 @@ func BenchmarkTextBundleLoad(b *testing.B) {
 // per-request: total waktu GenerateStream dan time-to-first-token (emit
 // pertama), dilaporkan sebagai persentil p50/p95/p99 atas sampel generasi
 // nyata. Satu operasi benchmark adalah K generasi agar distribusi sampel
-// selalu tersedia walau Go calibration memilih N=1. Jalur bundle adalah
-// full-recompute (forward atas seluruh riwayat per token); tidak ada
-// jalur KV-cache incremental untuk model ini, jadi angka decode di sini
-// adalah biaya langkah full-recompute, bukan cached decode.
+// selalu tersedia walau Go calibration memilih N=1. Jalur bundle kini
+// inkremental berstate KV (T30.1): angka decode di sini adalah biaya
+// langkah cached decode tambah mirror state ke generation cache.
 func BenchmarkTextGenerateLatency(b *testing.B) {
 	dir := benchWriteTextBundle(b, benchDimsT12_4)
 	bundle, err := LoadTextModelBundle(context.Background(), dir, TextBundleOptions{

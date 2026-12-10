@@ -42,6 +42,18 @@ type Generator struct {
 	// CachePolicy membatasi KV cache satu stream generation. Zero value
 	// berarti cache tak terbatas dengan kebijakan reject.
 	CachePolicy CachePolicy
+	// NumCacheLayers adalah jumlah layer cache yang dialokasikan Generator
+	// untuk satu stream. Nol berarti perilaku lama: cache tanpa layer
+	// (ForwardFn boleh mengembalikan cache pengganti miliknya lewat nilai
+	// newCache). ForwardFn yang menulis K/V ke cache milik Generator harus
+	// disetel dengan jumlah layer modelnya agar mirror/prefix bekerja.
+	NumCacheLayers int
+	// BlockAllocator, bila diisi, membuat cache stream memakai storage blok
+	// tensor (T30.2) dari allocator bersama: blok di-lease sebelum ditulis,
+	// batas MaxBlocks/budget allocator ditegakkan sebelum alokasi, dan
+	// snapshot prefix berbagi lease. Tidak boleh digabung dengan
+	// CachePolicy.Budget (budget sepenuhnya milik allocator).
+	BlockAllocator *KVBlockAllocator
 	// PrefixCache adalah cache prefix/KV opsional. Hanya aman bila ForwardFn
 	// benar-benar memakai dan memperbarui state KV cache; jangan aktifkan
 	// untuk ForwardFn full-recompute yang mengabaikan cache.
@@ -99,6 +111,15 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 	if g.MaxNewTokens < 0 {
 		return nil, fmt.Errorf("%w: MaxNewTokens %d must not be negative", errs.ErrInvalidArgument, g.MaxNewTokens)
 	}
+	if g.NumCacheLayers < 0 {
+		return nil, fmt.Errorf("%w: NumCacheLayers %d must not be negative", errs.ErrInvalidArgument, g.NumCacheLayers)
+	}
+	if g.PrefillChunkSize < 0 {
+		return nil, fmt.Errorf("%w: PrefillChunkSize %d must not be negative", errs.ErrInvalidArgument, g.PrefillChunkSize)
+	}
+	if g.BlockAllocator != nil && g.CachePolicy.Budget != nil {
+		return nil, fmt.Errorf("%w: BlockAllocator cannot be combined with CachePolicy.Budget", errs.ErrInvalidArgument)
+	}
 	if err := g.Config.Validate(); err != nil {
 		return nil, err
 	}
@@ -113,7 +134,13 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 		return nil, err
 	}
 
-	cache, err := NewKVCacheWithPolicy(0, policy)
+	var cache *KVCache
+	var err error
+	if g.BlockAllocator != nil {
+		cache, err = NewKVCacheWithBlockAllocator(g.NumCacheLayers, policy, g.BlockAllocator)
+	} else {
+		cache, err = NewKVCacheWithPolicy(g.NumCacheLayers, policy)
+	}
 	if err != nil {
 		return nil, err
 	}

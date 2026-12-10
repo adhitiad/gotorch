@@ -25,6 +25,9 @@ type AttentionConfig struct {
 	// proyeksi query/key: "" atau "none" berarti tidak ada, "rope"
 	// menerapkan RotaryEmbedding yang dibuat internal. Nilai lain ditolak.
 	Position string
+	// Bias menyatakan proyeksi query/key/value memakai bias (proyeksi
+	// output tidak pernah berbias). Default false.
+	Bias bool
 	// RoPETheta adalah basis RoPE; nol berarti default RotaryEmbedding (10000).
 	RoPETheta float64
 	// MaxSeqLen adalah panjang maksimum yang didukung RoPE; wajib positif
@@ -79,27 +82,27 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		_ = base.Close()
 		return nil, fmt.Errorf("%w: unsupported attention position %q", errs.ErrInvalidArgument, config.Position)
 	}
-	makeLinear := func(suffix string, in, out int64) (Projector, error) {
+	makeLinear := func(suffix string, in, out int64, bias bool) (Projector, error) {
 		return nn.NewLinear(suffix, nn.LinearConfig{
-			In: in, Out: out, DType: elementType, Bias: false, RNG: rng,
+			In: in, Out: out, DType: elementType, Bias: bias, RNG: rng,
 		})
 	}
-	queryProjection, err := makeLinear("query", config.ModelDim, queryHeads*config.HeadDim)
+	queryProjection, err := makeLinear("query", config.ModelDim, queryHeads*config.HeadDim, config.Bias)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	keyProjection, err := makeLinear("key", config.ModelDim, kvHeads*config.HeadDim)
+	keyProjection, err := makeLinear("key", config.ModelDim, kvHeads*config.HeadDim, config.Bias)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	valueProjection, err := makeLinear("value", config.ModelDim, kvHeads*config.HeadDim)
+	valueProjection, err := makeLinear("value", config.ModelDim, kvHeads*config.HeadDim, config.Bias)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
-	outputProjection, err := makeLinear("output", queryHeads*config.HeadDim, config.ModelDim)
+	outputProjection, err := makeLinear("output", queryHeads*config.HeadDim, config.ModelDim, false)
 	if err != nil {
 		_ = base.Close()
 		return nil, err
@@ -141,91 +144,11 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 // Forward menjalankan attention pada input [batch, time, modelDim].
 // paddingMask berisi 1 untuk token aktif dan 0 untuk padding; nil berarti tanpa mask.
 func (a *MultiHeadAttention) Forward(ctx *nn.Context, query, key, value *autograd.Variable, paddingMask []int64) (*autograd.Variable, error) {
-	if a == nil || a.ModuleBase == nil || ctx == nil {
-		return nil, errs.ErrInvalidArgument
-	}
-	queryShape, queryType, err := sequenceShape(query, a.ModelDim())
-	if err != nil {
-		return nil, err
-	}
-	keyShape, _, err := sequenceShape(key, a.ModelDim())
-	if err != nil {
-		return nil, err
-	}
-	valueShape, _, err := sequenceShape(value, a.ModelDim())
-	if err != nil {
-		return nil, err
-	}
-	if keyShape[0] != queryShape[0] || valueShape[0] != queryShape[0] ||
-		valueShape[1] != keyShape[1] {
-		return nil, errs.ErrGradientShapeMismatch
-	}
-	if len(paddingMask) > 0 && int64(len(paddingMask)) != queryShape[0]*keyShape[1] {
-		return nil, fmt.Errorf("%w: padding mask has %d values, want %d", errs.ErrInvalidShape, len(paddingMask), queryShape[0]*keyShape[1])
-	}
-	batch, queryLength := queryShape[0], queryShape[1]
-	queryHeads, kvHeads, headDim := a.QueryHeads, a.KVHeads, a.HeadDim
-	project := func(layer Projector, input *autograd.Variable, length int64, heads int64) (*autograd.Variable, error) {
-		flat, err := nn.Reshape(ctx, input, batch*length, a.ModelDim())
-		if err != nil {
-			return nil, err
-		}
-		projected, err := layer.Forward(ctx, flat)
-		if err != nil {
-			return nil, err
-		}
-		shaped, err := nn.Reshape(ctx, projected, batch, length, heads, headDim)
-		if err != nil {
-			return nil, err
-		}
-		return nn.Transpose(ctx, shaped, 0, 2, 1, 3)
-	}
-	queryHeadsVar, err := project(a.Query, query, queryLength, queryHeads)
-	if err != nil {
-		return nil, err
-	}
-	keyHeadsVar, err := project(a.Key, key, keyShape[1], kvHeads)
-	if err != nil {
-		return nil, err
-	}
-	valueHeadsVar, err := project(a.Value, value, keyShape[1], kvHeads)
-	if err != nil {
-		return nil, err
-	}
-	if a.Rotary != nil {
-		queryHeadsVar, err = a.Rotary.Forward(ctx, queryHeadsVar)
-		if err != nil {
-			return nil, err
-		}
-		keyHeadsVar, err = a.Rotary.Forward(ctx, keyHeadsVar)
-		if err != nil {
-			return nil, err
-		}
-	}
-	mask, err := a.attentionMask(ctx, batch, queryLength, keyShape[1], paddingMask, queryType)
-	if err != nil {
-		return nil, err
-	}
-	attended, err := nn.Attention(ctx, queryHeadsVar, keyHeadsVar, valueHeadsVar, mask)
-	if err != nil {
-		return nil, err
-	}
-	restored, err := nn.Transpose(ctx, attended, 0, 2, 1, 3)
-	if err != nil {
-		return nil, err
-	}
-	flat, err := nn.Reshape(ctx, restored, batch*queryLength, queryHeads*headDim)
-	if err != nil {
-		return nil, err
-	}
-	output, err := a.Output.Forward(ctx, flat)
-	if err != nil {
-		return nil, err
-	}
-	return nn.Reshape(ctx, output, batch, queryLength, a.ModelDim())
+	out, _, err := a.forwardCore(ctx, query, key, value, paddingMask, nil, 0)
+	return out, err
 }
 
-func (a *MultiHeadAttention) attentionMask(ctx *nn.Context, batch, queryLength, keyLength int64, padding []int64, elementType dtype.DType) (*autograd.Variable, error) {
+func (a *MultiHeadAttention) attentionMask(ctx *nn.Context, batch, queryLength, keyLength int64, padding []int64, elementType dtype.DType, startPos int64) (*autograd.Variable, error) {
 	if !a.Causal && len(padding) == 0 {
 		return nil, nil
 	}
@@ -238,7 +161,7 @@ func (a *MultiHeadAttention) attentionMask(ctx *nn.Context, batch, queryLength, 
 				if len(padding) > 0 && padding[row*int(keyLength)+keyIndex] == 0 {
 					allowed = false
 				}
-				if a.Causal && keyIndex > queryIndex {
+				if a.Causal && int64(keyIndex) > startPos+int64(queryIndex) {
 					allowed = false
 				}
 				if !allowed {

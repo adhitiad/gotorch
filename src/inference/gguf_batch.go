@@ -5,9 +5,10 @@
 // dan layout cache sebelum satu batch diterima.
 //
 // Batching yang didukung adalah eksekusi sekuensial satu sequence per
-// langkah dengan forward full-recompute. Ini bukan tensor batching
-// terpadu (tanpa padding batched forward), dan dinyatakan apa adanya
-// dalam laporan kompatibilitas.
+// stream dengan forward inkremental berstate KV (T30.1; model
+// non-inkremental memakai fallback full-recompute eksplisit). Ini bukan
+// tensor batching terpadu (tanpa padding batched forward), dan dinyatakan
+// apa adanya dalam laporan kompatibilitas.
 package inference
 
 import (
@@ -25,12 +26,11 @@ type CacheLayout string
 
 const (
 	// CacheLayoutFullRecompute menjalankan ulang seluruh history token
-	// pada setiap langkah decode. Ini satu-satunya layout yang didukung
-	// jalur GGUF saat ini.
+	// pada setiap langkah decode. Layout referensi ini dipakai jalur
+	// fallback untuk LoadedModel non-inkremental.
 	CacheLayoutFullRecompute CacheLayout = "full-recompute"
-	// CacheLayoutKVCache adalah layout KV cache inkremental. Belum
-	// didukung jalur GGUF (dinyatakan tidak kompatibel, bukan diam-diam
-	// difallback).
+	// CacheLayoutKVCache adalah layout KV cache inkremental (T30.1):
+	// setiap langkah hanya mengonsumsi token baru melawan state KV.
 	CacheLayoutKVCache CacheLayout = "kv-cache"
 )
 
@@ -49,7 +49,7 @@ type BatchCompatibilityInput struct {
 	// CachePolicy adalah kebijakan KV cache yang diminta.
 	CachePolicy generation.CachePolicy
 	// CacheLayout adalah layout cache yang diminta; kosong berarti
-	// CacheLayoutFullRecompute.
+	// CacheLayoutKVCache.
 	CacheLayout CacheLayout
 }
 
@@ -147,7 +147,7 @@ func EvaluateBatchCompatibility(desc *ModelDescriptor, in BatchCompatibilityInpu
 	}
 	layout := in.CacheLayout
 	if layout == "" {
-		layout = CacheLayoutFullRecompute
+		layout = CacheLayoutKVCache
 	}
 	report.CacheLayout = string(layout)
 	report.MaxSequence = maxPrompt + int64(in.MaxNewTokens)
@@ -178,12 +178,11 @@ func EvaluateBatchCompatibility(desc *ModelDescriptor, in BatchCompatibilityInpu
 	switch layout {
 	case CacheLayoutFullRecompute:
 	case CacheLayoutKVCache:
-		reasons = append(reasons, "kv-cache layout is not supported by the GGUF forward path yet (full-recompute only)")
 	default:
 		reasons = append(reasons, fmt.Sprintf("unknown cache layout %q", string(layout)))
 	}
 	if in.CachePolicy.Eviction == generation.CacheEvictionOldest {
-		reasons = append(reasons, "evict-oldest cache policy cannot be honored by full-recompute forward (absolute positions would shift)")
+		reasons = append(reasons, "evict-oldest cache policy cannot be honored by incremental KV forward (absolute positions and cache mirror would shift)")
 	}
 	if in.CachePolicy.Capacity > 0 && report.MaxSequence > in.CachePolicy.Capacity {
 		reasons = append(reasons, fmt.Sprintf("sequence length %d exceeds cache capacity %d", report.MaxSequence, in.CachePolicy.Capacity))
@@ -192,7 +191,11 @@ func EvaluateBatchCompatibility(desc *ModelDescriptor, in BatchCompatibilityInpu
 	report.Reasons = reasons
 	report.Compatible = len(reasons) == 0
 	if report.Compatible {
-		report.ExecutionMode = "sequential-full-recompute"
+		if layout == CacheLayoutKVCache {
+			report.ExecutionMode = "sequential-incremental"
+		} else {
+			report.ExecutionMode = "sequential-full-recompute"
+		}
 	} else {
 		report.ExecutionMode = "rejected"
 	}
@@ -235,13 +238,15 @@ func (g *GGUFGenerator) BatchCompatibility(batchSize int, promptLengths []int64,
 		PromptLengths: promptLengths,
 		MaxNewTokens:  effectiveMaxNew,
 		CachePolicy:   g.cachePolicy,
-		CacheLayout:   CacheLayoutFullRecompute,
+		CacheLayout:   CacheLayoutKVCache,
 	})
 }
 
 // GenerateBatch menghasilkan teks untuk beberapa prompt secara sekuensial
 // setelah kompatibilitas batch diverifikasi. Setiap prompt dijalankan
-// sebagai stream independen (full-recompute); tidak ada forward batched.
+// sebagai stream independen (inkremental per stream untuk model loader;
+// fallback full-recompute untuk model non-inkremental); tidak ada forward
+// batched.
 func (g *GGUFGenerator) GenerateBatch(ctx context.Context, prompts []string) ([]*TextResult, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)

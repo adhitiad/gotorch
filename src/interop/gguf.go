@@ -26,6 +26,13 @@ type GGUFLimits struct {
 }
 
 // DefaultGGUFLimits mengembalikan batas konservatif untuk file lokal.
+//
+// MaxTensorElements sengaja besar (1<<31): batas parser ini hanya
+// memeriksa metadata, sedangkan payload tensor selalu divalidasi terhadap
+// rentang byte file (MaxFileBytes) dengan aritmetika bebas overflow.
+// Embedding checkpoint nyata melampaui 1<<26 (mis. vocab 151936 x hidden
+// 896 = 136M elemen pada Qwen2.5-0.5B), dan alokasi materialisasi nyata
+// dibatasi budget loader, bukan batas parser ini.
 func DefaultGGUFLimits() GGUFLimits {
 	return GGUFLimits{
 		MaxFileBytes:      1 << 30,
@@ -34,7 +41,7 @@ func DefaultGGUFLimits() GGUFLimits {
 		MaxStringBytes:    1 << 16,
 		MaxArrayElements:  1 << 20,
 		MaxDims:           4,
-		MaxTensorElements: 1 << 26,
+		MaxTensorElements: 1 << 31,
 		MaxAlignment:      4096,
 	}
 }

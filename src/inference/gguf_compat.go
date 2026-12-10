@@ -165,7 +165,7 @@ func BuildQuantizedCompatibilityManifest(platform string) (QuantizedCompatibilit
 	// Entri GGUF per arsitektur dan tipe yang dapat didekode. Parity
 	// terhadap framework eksternal tidak diklaim: evidence yang ada adalah
 	// golden sintetis self-consistency.
-	ggufEvidence := []string{"TestGGUFLoadAndForward", "TestGGUFLoadRejectsMissingTensor", "TestGGUFGeneratorForwardUsesFullHistory"}
+	ggufEvidence := []string{"TestGGUFLoadAndForward", "TestGGUFLoadRejectsMissingTensor", "TestGGUFGeneratorForwardUsesFullHistory", "TestGGUFIncrementalMatchesFullRecomputeGreedy", "TestGGUFIncrementalManualForwardMatchesFullHistory", "TestGGUFIncrementalPrefixSeedReconstruction"}
 	for _, arch := range SupportedGGUFArchitectures() {
 		for _, ggmlType := range interop.GGMLTypes() {
 			manifest.Entries = append(manifest.Entries, QuantizedCompatibilityEntry{
@@ -182,7 +182,7 @@ func BuildQuantizedCompatibilityManifest(platform string) (QuantizedCompatibilit
 				},
 				Evidence:  ggufEvidence,
 				Reference: "synthetic-golden self-consistency only; no external-framework parity claimed",
-				Notes:     "weights dequantize to the compute dtype at load; generation is full-recompute",
+				Notes:     "weights dequantize to the compute dtype at load; generation is incremental KV-state (T30.1)",
 			})
 		}
 	}

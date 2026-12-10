@@ -45,7 +45,7 @@ func TestEvaluateBatchCompatibilityCompatible(t *testing.T) {
 	if !report.Compatible {
 		t.Fatalf("expected compatible, reasons=%v", report.Reasons)
 	}
-	if report.ExecutionMode != "sequential-full-recompute" {
+	if report.ExecutionMode != "sequential-incremental" {
 		t.Fatalf("execution mode = %q", report.ExecutionMode)
 	}
 	if report.MaxSequence != 7 {
@@ -54,7 +54,7 @@ func TestEvaluateBatchCompatibilityCompatible(t *testing.T) {
 	if report.DType != "F32" || report.QuantType != "Q4_0" {
 		t.Fatalf("report dtype/quant = %s/%s", report.DType, report.QuantType)
 	}
-	if report.CacheLayout != string(CacheLayoutFullRecompute) {
+	if report.CacheLayout != string(CacheLayoutKVCache) {
 		t.Fatalf("cache layout = %q", report.CacheLayout)
 	}
 }
@@ -91,9 +91,9 @@ func TestEvaluateBatchCompatibilityRejects(t *testing.T) {
 			in.PromptLengths = []int64{7, 2}
 			in.MaxNewTokens = 2
 		}, "context limit"},
-		{"kv-cache layout", func(d *ModelDescriptor, in *BatchCompatibilityInput) {
-			in.CacheLayout = CacheLayoutKVCache
-		}, "kv-cache layout"},
+		{"unknown layout", func(d *ModelDescriptor, in *BatchCompatibilityInput) {
+			in.CacheLayout = CacheLayout("bogus")
+		}, "unknown cache layout"},
 		{"evict-oldest policy", func(d *ModelDescriptor, in *BatchCompatibilityInput) {
 			in.CachePolicy = generation.CachePolicy{Capacity: 16, Eviction: generation.CacheEvictionOldest}
 		}, "evict-oldest"},

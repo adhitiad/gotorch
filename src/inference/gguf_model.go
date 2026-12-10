@@ -95,6 +95,7 @@ var ggufArchitectureSet = map[string]ggufArchInfo{
 		tokenizer:         "bpe",
 		lmHead:            true,
 		tiedWeights:       false,
+		attentionBias:     true,
 	},
 }
 
@@ -110,6 +111,9 @@ type ggufArchInfo struct {
 	tokenizer         string
 	lmHead            bool
 	tiedWeights       bool
+	// attentionBias menyatakan file arsitektur ini membawa bias q/k/v
+	// (Qwen2); arsitektur lain bias-free.
+	attentionBias bool
 }
 
 // GGUFModelLoader membangun LoadedModel dari ModelArtifact GGUF. Loader
@@ -252,13 +256,21 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 	}
 
 	tied := false
+	// Konfigurasi turunan arsitektur dari metadata file: intermediate
+	// FFN bervariasi per model (bukan selalu 4*hidden), Qwen2 membawa
+	// bias q/k/v dan epsilon RMS eksplisit.
+	archName, _ := l.metadataString(ggufKeyArchitecture)
+	attnBias := false
+	if info, ok := ggufArchitectureSet[strings.ToLower(strings.TrimSpace(archName))]; ok {
+		attnBias = info.attentionBias
+	}
 	cfg := transformer.ModelConfig{
 		VocabularySize:  desc.VocabularySize,
 		HiddenDim:       desc.HiddenSize,
 		Layers:          desc.Layers,
 		QueryHeads:      desc.QueryHeads,
 		KeyValueHeads:   desc.KeyValueHeads,
-		IntermediateDim: 0, // 4*HiddenDim oleh default
+		IntermediateDim: l.metadataInt64Arch(archName, "feed_forward_length"),
 		MaxSeqLen:       desc.MaxPositionEmbeddings,
 		RoPETheta:       desc.RoPETheta,
 		Norm:            archDesc.Norm,
@@ -266,6 +278,8 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 		Position:        archDesc.Position,
 		TieWeights:      &tied,
 		LMHead:          &archDesc.LMHead,
+		AttentionBias:   &attnBias,
+		RMSNormEpsilon:  l.metadataFloat64Arch(archName, "attention.layer_norm_rms_epsilon"),
 		DType:           targetDType,
 		RNG:             nn.NewRNG(1),
 	}
@@ -391,16 +405,25 @@ func (l *GGUFModelLoader) buildDescriptor() (*ModelDescriptor, error) {
 	if !supported {
 		return nil, fmt.Errorf("%w: GGUF architecture %q is not in the supported initial subset", errs.ErrUnsupportedArchitecture, archName)
 	}
-	vocabSize := l.metadataInt64(ggufKeyVocabSize)
-	hiddenSize := l.metadataInt64(ggufKeyEmbeddingLength)
-	layers := l.metadataInt64(ggufKeyBlockCount)
-	queryHeads := l.metadataInt64(ggufKeyHeadCount)
-	kvHeads := l.metadataInt64(ggufKeyHeadCountKV)
-	contextLen := l.metadataInt64(ggufKeyContextLength)
-	ropeTheta := l.metadataFloat64(ggufKeyRopeTheta)
+	// Kunci metadata GGUF memakai prefix arsitektur file itu sendiri
+	// (mis. qwen2.block_count pada file Qwen2 nyata); fallback ke prefix
+	// llama mempertahankan file llama/mistral lama yang memakai llama.*.
+	vocabSize := l.metadataInt64Arch(archName, "vocab_size")
+	if vocabSize <= 0 {
+		vocabSize = l.vocabSizeFromEmbedding()
+	}
+	hiddenSize := l.metadataInt64Arch(archName, "embedding_length")
+	layers := l.metadataInt64Arch(archName, "block_count")
+	queryHeads := l.metadataInt64Arch(archName, "attention.head_count")
+	kvHeads := l.metadataInt64Arch(archName, "attention.head_count_kv")
+	contextLen := l.metadataInt64Arch(archName, "context_length")
+	ropeTheta := l.metadataFloat64Arch(archName, "rope.theta")
+	if ropeTheta <= 0 {
+		ropeTheta = l.metadataFloat64Arch(archName, "rope.freq_base")
+	}
 
 	if vocabSize <= 0 {
-		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyVocabSize)
+		return nil, fmt.Errorf("%w: GGUF metadata vocab_size (or token_embd shape) must be positive", errs.ErrUnsupportedArchitecture)
 	}
 	if hiddenSize <= 0 {
 		return nil, fmt.Errorf("%w: GGUF metadata %q must be positive", errs.ErrUnsupportedArchitecture, ggufKeyEmbeddingLength)
@@ -581,6 +604,44 @@ func (l *GGUFModelLoader) metadataFloat64(key string) float64 {
 	}
 }
 
+// metadataInt64Arch membaca kunci "<arch>.<suffix>" dan jatuh ke
+// "llama.<suffix>" bila kunci arsitektur tidak ada (file llama/mistral
+// lama memakai prefix llama untuk semua arsitektur).
+func (l *GGUFModelLoader) metadataInt64Arch(archName, suffix string) int64 {
+	prefix := strings.ToLower(strings.TrimSpace(archName))
+	if prefix != "" {
+		if v, ok := l.metadataInt64Present(prefix + "." + suffix); ok {
+			return v
+		}
+	}
+	return l.metadataInt64("llama." + suffix)
+}
+
+// metadataFloat64Arch adalah pasangan metadataInt64Arch untuk float.
+func (l *GGUFModelLoader) metadataFloat64Arch(archName, suffix string) float64 {
+	prefix := strings.ToLower(strings.TrimSpace(archName))
+	if prefix != "" {
+		if v := l.metadataFloat64(prefix + "." + suffix); v != 0 {
+			return v
+		}
+	}
+	return l.metadataFloat64("llama." + suffix)
+}
+
+// vocabSizeFromEmbedding menurunkan ukuran vocabulary dari dimensi tensor
+// token_embd.weight berbentuk GGUF [hidden, vocab] bila metadata
+// vocab_size absen (file Qwen2 nyata tidak selalu membawanya).
+func (l *GGUFModelLoader) vocabSizeFromEmbedding() int64 {
+	if l.file == nil {
+		return 0
+	}
+	info, ok := l.file.Tensor("token_embd.weight")
+	if !ok || len(info.Dimensions) != 2 {
+		return 0
+	}
+	return int64(info.Dimensions[1])
+}
+
 // materializeForBind mematerialisasi satu sumber lewat cache, mengonversi
 // ke dtype target bila perlu, dan mengembalikan tensor yang dimiliki caller
 // (siap dimasukkan ke StateDict). Ref cache dilepas sebelum kembali.
@@ -711,6 +772,7 @@ func (l *GGUFModelLoader) newMaterializationCache() *TensorMaterializationCache 
 // nilai apa pun. Validasi hanya pada pemetaan nama parameter.
 func (l *GGUFModelLoader) buildLazySources(model *transformer.DecoderOnlyModel) (map[string]TensorSource, *TensorMaterializationCache, error) {
 	nameMap := model.ParameterNameMap() // logical -> actual
+	paramShapes := paramShapesByName(model)
 	sources := make(map[string]TensorSource)
 	for _, ti := range l.artifact.TensorInfos {
 		logicalName, ok := ggufNameToLogical(ti.Name)
@@ -721,6 +783,7 @@ func (l *GGUFModelLoader) buildLazySources(model *transformer.DecoderOnlyModel) 
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
 		}
+		ti.Dimensions = bindDimsForParam(ti.Dimensions, paramShapes[actualName])
 		src, err := NewGGUFTensorSource(l.file, ti)
 		if err != nil {
 			return nil, nil, fmt.Errorf("tensor %q: %w", ti.Name, err)
@@ -786,6 +849,7 @@ func attachLazyWeights(model *transformer.DecoderOnlyModel, sources map[string]T
 // on-demand saat bind, lalu melepas ref cache setelah parameter dimuat.
 func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.DecoderOnlyModel, targetDType dtype.DType) (*nn.StateDict, map[string]TensorSource, *TensorMaterializationCache, int, error) {
 	nameMap := model.ParameterNameMap() // logical -> actual
+	paramShapes := paramShapesByName(model)
 	state := nn.NewStateDict()
 	cache := l.newMaterializationCache()
 	sources := make(map[string]TensorSource)
@@ -800,6 +864,7 @@ func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.De
 			_ = state.Close()
 			return nil, nil, nil, 0, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
 		}
+		ti.Dimensions = bindDimsForParam(ti.Dimensions, paramShapes[actualName])
 		src, err := NewGGUFTensorSource(l.file, ti)
 		if err != nil {
 			_ = state.Close()
@@ -819,6 +884,55 @@ func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.De
 		loaded++
 	}
 	return state, sources, cache, loaded, nil
+}
+
+// bindDimsForParam menyelesaikan urutan dimensi tensor file terhadap
+// shape parameter model. File GGUF nyata menyimpan dimensi terbalik
+// urutan logis ([hidden, vocab] untuk embedding [vocab, hidden]) dengan
+// tata letak flat yang sama dengan row-major logis; fixture sintetis lama
+// menulis dimensi dalam urutan logis. Resolusi: pakai dimensi file apa
+// adanya bila sudah cocok dengan parameter, dimensi terbalik bila itu
+// yang cocok, selain itu kembalikan dimensi file (error shape muncul di
+// titik bind berikutnya dengan konteks lengkap).
+func bindDimsForParam(fileDims []int64, paramShape []int64) []int64 {
+	if dimsMatch(fileDims, paramShape) {
+		return append([]int64(nil), fileDims...)
+	}
+	reversed := make([]int64, len(fileDims))
+	for i, d := range fileDims {
+		reversed[len(fileDims)-1-i] = d
+	}
+	if dimsMatch(reversed, paramShape) {
+		return reversed
+	}
+	return append([]int64(nil), fileDims...)
+}
+
+func dimsMatch(a, b []int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// paramShapesByName memetakan nama parameter aktual model ke shape-nya.
+func paramShapesByName(model *transformer.DecoderOnlyModel) map[string][]int64 {
+	shapes := make(map[string][]int64)
+	for _, named := range model.Parameters() {
+		value := named.Parameter.Value()
+		if value == nil {
+			continue
+		}
+		if meta, err := value.Metadata(); err == nil {
+			shapes[named.Name] = append([]int64(nil), meta.Shape().Dims()...)
+		}
+	}
+	return shapes
 }
 
 // ggufNameToLogical memetakan nama tensor GGUF ke nama parameter logis
@@ -864,6 +978,12 @@ func ggufComponentToLogical(component string) (string, bool) {
 		return "attention.key.weight", true
 	case "attn_v.weight":
 		return "attention.value.weight", true
+	case "attn_q.bias":
+		return "attention.query.bias", true
+	case "attn_k.bias":
+		return "attention.key.bias", true
+	case "attn_v.bias":
+		return "attention.value.bias", true
 	case "attn_output.weight":
 		return "attention.output.weight", true
 	case "ffn_norm.weight":

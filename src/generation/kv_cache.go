@@ -36,6 +36,10 @@ type KVCache struct {
 	layers    []*KVCacheEntry
 	maxSeqLen int64 // 0 = tidak terbatas
 	policy    CachePolicy
+	// blockAlloc/blockLayers aktif hanya pada mode blok (T30.2, lihat
+	// NewKVCacheWithBlockAllocator); mode legacy memakai layers kontinu.
+	blockAlloc  *KVBlockAllocator
+	blockLayers []*kvBlockLayer
 	// budget, bila diisi, direservasi per layer sebesar byte tensor
 	// key+value yang tersimpan; dilepas saat entry diganti/di-evict/direset/
 	// ditutup. budgets paralel dengan layers (nil bila tidak ada reservasi).
@@ -261,6 +265,9 @@ func (c *KVCache) Len() int {
 // entri menghasilkan 0 tanpa error; entri tanpa dimensi sequence yang
 // valid menghasilkan error.
 func (c *KVCache) LenAt(layer int) (int64, error) {
+	if c != nil && c.blockAlloc != nil {
+		return c.blockLenAt(layer), nil
+	}
 	if c == nil || layer < 0 || layer >= len(c.layers) || c.layers[layer] == nil || c.layers[layer].Key == nil {
 		return 0, nil
 	}
@@ -284,6 +291,10 @@ func (c *KVCache) Reset() {
 	if c == nil {
 		return
 	}
+	if c.blockAlloc != nil {
+		c.resetBlockMode()
+		return
+	}
 	for i := range c.layers {
 		c.releaseLayerBudget(i)
 	}
@@ -301,8 +312,14 @@ func (c *KVCache) Reset() {
 	c.offset = 0
 }
 
-// Get mengembalikan entry cache untuk layer tertentu.
+// Get mengembalikan entry cache untuk layer tertentu. Pada mode blok
+// (T30.2) entry yang dikembalikan adalah salinan materialisasi dari
+// blok-bloknya dan dimiliki pemanggil (wajib ditutup); pada mode legacy
+// entry internal dikembalikan apa adanya.
 func (c *KVCache) Get(layer int) *KVCacheEntry {
+	if c != nil && c.blockAlloc != nil {
+		return c.getBlockMode(layer)
+	}
 	if c == nil || layer < 0 || layer >= len(c.layers) {
 		return nil
 	}
@@ -322,6 +339,9 @@ func (c *KVCache) Set(layer int, key, value *tensor.Tensor) {
 func (c *KVCache) TrySet(layer int, key, value *tensor.Tensor) error {
 	if c == nil {
 		return fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if c.blockAlloc != nil {
+		return c.trySetBlockMode(layer, key, value)
 	}
 	if layer < 0 || layer >= len(c.layers) {
 		return fmt.Errorf("%w: cache layer %d out of range [0,%d)", errs.ErrInvalidArgument, layer, len(c.layers))
@@ -378,6 +398,9 @@ func (c *KVCache) TrySet(layer int, key, value *tensor.Tensor) error {
 func (c *KVCache) Append(layer int, key, value *tensor.Tensor) error {
 	if c == nil {
 		return fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
+	}
+	if c.blockAlloc != nil {
+		return c.appendBlockMode(layer, key, value)
 	}
 	if layer < 0 || layer >= len(c.layers) {
 		return fmt.Errorf("%w: cache layer %d out of range [0,%d)", errs.ErrInvalidArgument, layer, len(c.layers))
@@ -493,6 +516,9 @@ func (c *KVCache) SliceRange(layer int, start, end int64) (*KVCacheEntry, error)
 	if c == nil {
 		return nil, fmt.Errorf("%w: nil KV cache", errs.ErrInvalidArgument)
 	}
+	if c.blockAlloc != nil {
+		return c.sliceRangeBlockMode(layer, start, end)
+	}
 	entry := c.Get(layer)
 	if entry == nil || entry.Key == nil || entry.Value == nil {
 		return nil, fmt.Errorf("%w: cache layer %d is empty", errs.ErrInvalidArgument, layer)
@@ -530,6 +556,9 @@ func (c *KVCache) EvictOldest(n int64) error {
 	}
 	if n == 0 {
 		return nil
+	}
+	if c.blockAlloc != nil {
+		return c.evictBlockMode(n)
 	}
 	type pendingEviction struct {
 		layer    int
@@ -638,6 +667,10 @@ func (c *KVCache) EvictOldest(n int64) error {
 // Close menutup semua tensor dalam cache. Close berulang aman.
 func (c *KVCache) Close() error {
 	if c == nil {
+		return nil
+	}
+	if c.blockAlloc != nil {
+		c.resetBlockMode()
 		return nil
 	}
 	var firstErr error

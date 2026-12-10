@@ -31,14 +31,20 @@ func (c KVBlockConfig) normalized() KVBlockConfig {
 }
 
 // KVBlockAllocator adalah allocator blok bounded yang memetakan blok KV ke
-// reservasi budget TASK_15. Ini adalah accounting/reservation allocator;
-// layout tensor paged-attention penuh belum diimplementasikan.
+// reservasi budget TASK_15. Selain reservasi metadata, allocator ini juga
+// meminjamkan blok tensor aktual lewat AcquireTensorBlock (T30.2) dari pool
+// yang dibatasi MaxBlocks yang sama; kernel attention paged per blok belum
+// ada (compute tetap memakai tensor kontinu hasil materialisasi blok).
 type KVBlockAllocator struct {
-	mu       sync.Mutex
-	cfg      KVBlockConfig
-	budget   *memory.Budget
-	used     int
-	reserved map[*KVBlockReservation]struct{}
+	mu           sync.Mutex
+	cfg          KVBlockConfig
+	budget       *memory.Budget
+	used         int
+	reserved     map[*KVBlockReservation]struct{}
+	pool         []*TensorBlock
+	tensorLeased int
+	tensorPooled int
+	closed       bool
 }
 
 // KVBlockReservation mewakili kepemilikan blok KV.
@@ -74,9 +80,13 @@ func (a *KVBlockAllocator) Reserve(ctx context.Context, tokens int64, bytesPerTo
 	}
 	bytes := pairBytes * bytesPerToken
 	a.mu.Lock()
-	if a.cfg.MaxBlocks > 0 && a.used+blocks > a.cfg.MaxBlocks {
+	if a.closed {
 		a.mu.Unlock()
-		return nil, fmt.Errorf("%w: KV block limit exceeded (%d/%d)", errs.ErrResourceExhausted, a.used+blocks, a.cfg.MaxBlocks)
+		return nil, fmt.Errorf("%w: KV block allocator is closed", errs.ErrInvalidState)
+	}
+	if a.cfg.MaxBlocks > 0 && a.used+a.tensorLeased+a.tensorPooled+blocks > a.cfg.MaxBlocks {
+		a.mu.Unlock()
+		return nil, fmt.Errorf("%w: KV block limit exceeded (%d/%d)", errs.ErrResourceExhausted, a.used+a.tensorLeased+a.tensorPooled+blocks, a.cfg.MaxBlocks)
 	}
 	a.mu.Unlock()
 	// Budget.Reserve dapat memblokir (policy queue) dan tidak boleh
@@ -96,12 +106,19 @@ func (a *KVBlockAllocator) Reserve(ctx context.Context, tokens int64, bytesPerTo
 		res = granted
 	}
 	a.mu.Lock()
-	if a.cfg.MaxBlocks > 0 && a.used+blocks > a.cfg.MaxBlocks {
+	if a.closed {
 		a.mu.Unlock()
 		if res != nil {
 			_ = res.Release()
 		}
-		return nil, fmt.Errorf("%w: KV block limit exceeded (%d/%d)", errs.ErrResourceExhausted, a.used+blocks, a.cfg.MaxBlocks)
+		return nil, fmt.Errorf("%w: KV block allocator is closed", errs.ErrInvalidState)
+	}
+	if a.cfg.MaxBlocks > 0 && a.used+a.tensorLeased+a.tensorPooled+blocks > a.cfg.MaxBlocks {
+		a.mu.Unlock()
+		if res != nil {
+			_ = res.Release()
+		}
+		return nil, fmt.Errorf("%w: KV block limit exceeded (%d/%d)", errs.ErrResourceExhausted, a.used+a.tensorLeased+a.tensorPooled+blocks, a.cfg.MaxBlocks)
 	}
 	r := &KVBlockReservation{alloc: a, blocks: blocks, bytes: bytes, res: res, refs: 1}
 	a.used += blocks
@@ -110,13 +127,15 @@ func (a *KVBlockAllocator) Reserve(ctx context.Context, tokens int64, bytesPerTo
 	return r, nil
 }
 
+// Stats mengembalikan total blok terpakai dari kedua mekanisme:
+// reservasi metadata (Reserve) ditambah blok tensor (leased+pooled).
 func (a *KVBlockAllocator) Stats() (usedBlocks, maxBlocks int) {
 	if a == nil {
 		return 0, 0
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.used, a.cfg.MaxBlocks
+	return a.used + a.tensorLeased + a.tensorPooled, a.cfg.MaxBlocks
 }
 
 func (r *KVBlockReservation) Blocks() int {
