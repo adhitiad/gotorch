@@ -240,6 +240,19 @@ Pattern selection is priority-ordered: elementwise and activation chains (`Fusio
 
 All seven registered fused ops execute as single reference kernels in `compute` (`fused_add_relu`, `fused_add_sigmoid`, `fused_add_add`, `fused_mul_add`, `fused_mul_mul`, `fused_elementwise_chain`, `fused_matmul_relu`): elementwise patterns read each input once through broadcast and write only the final result (no intermediate tensor), and matmul+relu applies ReLU as an epilogue inside the matmul kernel. Measured on one Windows AMD64 host (AMD Ryzen 5 5600G, Go 1.27.4, `-benchtime=200ms`, median of 5, `CGO_ENABLED=0`): add+relu on 16384 float32 elements fused 2.06 ms/op with 196608 bytes-moved, 0 workspace-bytes, 68816 B/op and 74 allocs/op, versus unfused 3.35 ms/op with 327680 bytes-moved, 65536 workspace-bytes, 136160 B/op and 110 allocs/op; matmul+relu on 64x64 float32 fused 9.85 ms/op versus unfused 10.22 ms/op (matmul dominates, so the saving is small there). Register pressure is not measurable from portable Go benchmarks and is not claimed. Reproduce with `go test -run '^$' -bench 'Benchmark(Fused|Unfused)(AddRelu|MatMulRelu)Execution' -benchmem -benchtime=200ms -count=5 ./src/compiler/`.
 
+### Eager vs compiled nn benchmarks (T29.5)
+
+The `src/nncompile` benchmarks compare eager `nn` tape execution against compiled execution of the lowered graphs on identical inputs, shapes, dtype (float64), and host (AMD Ryzen 5 5600G, Go 1.27.4, windows/amd64). "Steady-state" compiled execution uses `Session` (compile once, run repeatedly; each run still materializes graph constants); "RunCPU" lowers and runs per call. Compile time is measured separately (builder lowering + `Build` + `LowerGraph` per iteration, no execution). Allocation figures are Go `-benchmem` B/op and allocs/op per operation; `peak-heap-bytes` in raw output is a process-global sample and only comparable within one run. Plan peak bytes are the static `MemoryPlan.PeakBytes` of the compiled graph. Medians of 5 runs (`-benchtime=200ms`):
+
+| Workload | Eager | Compiled steady (Session) | Compiled RunCPU (lower+run) | Compile only | Plan peak bytes |
+|---|---|---|---|---|---|
+| Linear+Sigmoid `[64,128]→256` | 3.27 ms/op, 4544656 B/op, 263 allocs | 7.78 ms/op, 4828141 B/op, 429 allocs | 8.55 ms/op, 5111193 B/op, 729 allocs | 2.91 ms/op, 2146655 B/op, 646 allocs | 524288 |
+| Conv2D+ReLU `[2,16,28,28]→32ch` | 5.77 ms/op, 8872415 B/op, 323 allocs | 23.38 ms/op, 4541916 B/op, 434 allocs | 23.87 ms/op, 4603992 B/op, 763 allocs | — | 803072 |
+| EncoderBlock `[2,16,64]` dim64 | 3.34 ms/op, 7356953 B/op, 3480 allocs | 12.87 ms/op, 6422196 B/op, 5291 allocs | 13.29 ms/op, 6938836 B/op, 8721 allocs | 1.32 ms/op, 2531800 B/op, 6873 allocs | 180224 |
+| Linear+Sigmoid large `[256,1024]→1024` | 208.07 ms/op, 119602592 B/op, 317 allocs | 257.29 ms/op, 132494288 B/op, 430 allocs | — | — | 16777216 |
+
+The pipeline-optimized encoder steady-state measured 14.39 ms/op with 5575000 B/op and 4891 allocs/op (plan peak 213000 bytes): fewer allocations than plain steady-state but slower on this host and shape, so no fusion latency benefit is claimed there. Overall on this host and build (reference backends, no BLAS tag) the compiled path is slower than eager tape execution at every measured size — by 2.4x–4.1x on the small workloads and 1.24x on the large matmul — because per-step dispatch/validation, generic staging, and per-run constant materialization dominate while eager `nn` calls optimized kernels directly. Compile time (1.3–2.9 ms for these graphs) is separate from steady-state execution and pays off only when a compiled graph is reused many times or fused/optimized. Reproduce with `go test -run '^$' -bench 'Benchmark(Eager|Compiled|Compile)' -benchmem -benchtime=200ms -count=5 ./src/nncompile/`.
+
 ### Placement policy
 
 `Place` maps each graph node to a backend using `PlacementPolicy`:

@@ -1,6 +1,6 @@
 # TASK 29 — Neural Network & Transformer Compiler Integration
 
-> **Status:** Planned — documentation and acceptance specification only; no compiler integration is claimed.
+> **Status:** Completed 2026-12-10 — T29.0–T29.5 verified; evidence in §6. Lowering contract realized in `src/nncompile` (Linear, Conv2D, activations, Dropout-eval, composed LayerNorm/RMSNorm, MHA attention, FeedForward/SwiGLU, learned position, and one selected `EncoderBlock` fixture) with eager parity, fused-op extension, runtime atomicity/fallback pins, and measured eager-vs-compiled benchmarks. Decoder blocks, full models, RoPE, GQA/MQA, token embedding, and exact erf GELU remain explicitly unsupported.
 > **Priority:** P1
 > **Target branch:** `main`
 > **Related:** [TASK.md](TASK.md) §3.2 · [ARCHITECTURE.md](../../public/guides/ARCHITECTURE.md) · [CORE_CONTRACTS.md](../../public/guides/CORE_CONTRACTS.md) · [TASK_7.md](TASK_7.md)
@@ -63,11 +63,11 @@ This task is not a rewrite of the compiler and does not assume that all eager op
 
 ### T29.5 — Benchmark and documentation
 
-- [ ] Compare eager and compiled execution on identical inputs, shapes, dtype, and hardware.
-- [ ] Separate compile/setup time from steady-state execution.
-- [ ] Report allocations and memory in addition to latency.
-- [ ] Document the exact compiled subset, unsupported nodes, and fallback behavior.
-- [ ] Run compiler, NN, model, and documentation test suites.
+- [x] Compare eager and compiled execution on identical inputs, shapes, dtype, and hardware.
+- [x] Separate compile/setup time from steady-state execution.
+- [x] Report allocations and memory in addition to latency.
+- [x] Document the exact compiled subset, unsupported nodes, and fallback behavior.
+- [x] Run compiler, NN, model, and documentation test suites.
 
 ## 4. Non-goals
 
@@ -174,5 +174,15 @@ Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/compiler/ ./src/
 Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/compiler/ ./src/compute/ ./src/nncompile/ ./src/transformer/ ./src/nn/ -count=1` PASS; `go test ./...` PASS (no FAIL lines); `go vet` and `gofmt -l` clean on touched packages; `validate-docs.ps1` PASS.
 
 **T29.4 follow-up audit (cancellation/error atomicity and fallback honesty, 2026-12-10).** The two runtime checklist items above were re-audited end-to-end (serial and parallel engines, `Session.Run`, `RunCPU`, `RunEager`, fallback API). Serial/parallel engines and all `RunCPU`/`Session` entry points already returned nil outputs with produced tensors closed on failure (pinned in the first T29.4 pass; parallel cancellation now also pinned by `TestT294ParallelCancellationAtomicity`, and engine reuse semantics — a failed rerun leaves the last successful `Outputs()` map intact while closing the failed run's tensors — by `TestT294EngineRerunFailureKeepsLastSuccess`). One real defect was found and fixed in `RunEager`: tensors created by the call itself (seeded constants and node intermediates) were never closed on error paths, and intermediates were not released on success, unlike `RunCPU`'s seeded cleanup. `RunEager` now tracks caller-owned inputs and closes exactly the tensors it created — all of them on error (outputs nil), all but the returned outputs on success, never caller inputs (`TestRunEagerFailureKeepsCallerInputs`, `TestRunEagerPassthroughKeepsOutputOpen`). Fallback flag semantics were clarified in code docs and pinned for the remaining path: when compiled lowering fails with a backend error and eager *also* fails, the API returns `fellBack=true` (the eager path was taken) with both errors wrapped and nil outputs (`TestT294FallbackEagerFailureReportsAttempt`); no path returns outputs without the flag. The stale `RunEager` supported-ops doc list was also corrected. One reuse caveat is now pinned explicitly: when a single engine+executor pair is reused across runs, a failed rerun closes that run's produced tensors including executor-loaded constants shared with the previous run (so intermediate map entries aliasing constants may be closed); graph *output* tensors are freshly allocated per run and remain intact, and the supported `RunCPU`/`Session.Run` paths create a fresh executor per run so this reuse corner does not arise there.
+
+### T29.5 evidence — benchmarks and documentation (2026-12-10)
+
+**Benchmarks (`src/nncompile/builder_bench_test.go`, new).** Eager-vs-compiled comparisons on identical inputs/shapes/dtype (float64) and hardware (AMD Ryzen 5 5600G, Go 1.27.4, windows/amd64), medians of 5 runs (`-benchtime=200ms`, `-benchmem`): Linear+Sigmoid `[64,128]→256` — eager 3.27 ms/op (4544656 B/op, 263 allocs), compiled steady Session 7.78 ms/op (4828141 B/op, 429 allocs), RunCPU 8.55 ms/op (5111193 B/op, 729 allocs), compile-only 2.91 ms/op (2146655 B/op, 646 allocs), plan peak 524288 bytes. Conv2D+ReLU `[2,16,28,28]→32ch` — eager 5.77 ms/op (8872415 B/op, 323 allocs), steady 23.38 ms/op (4541916 B/op, 434 allocs), RunCPU 23.87 ms/op (4603992 B/op, 763 allocs), plan peak 803072 bytes. EncoderBlock `[2,16,64]` dim64 — eager 3.34 ms/op (7356953 B/op, 3480 allocs), steady 12.87 ms/op (6422196 B/op, 5291 allocs), optimized steady 14.39 ms/op (5575000 B/op, 4891 allocs), RunCPU 13.29 ms/op (6938836 B/op, 8721 allocs), compile-only 1.32 ms/op (2531800 B/op, 6873 allocs), plan peaks 180224 (plain) / 213000 (optimized) bytes. Large Linear+Sigmoid `[256,1024]→1024` — eager 208.07 ms/op (119602592 B/op, 317 allocs), steady 257.29 ms/op (132494288 B/op, 430 allocs), plan peak 16777216 bytes. Honest reading: on this host/build (reference backends, no BLAS tag) compiled execution is slower than eager at every measured size (2.4x–4.1x small, 1.24x large) due to per-step dispatch/validation, generic staging, and per-run constant materialization; pipeline optimization lowered allocations on the encoder but not latency. Compile time is reported separately from steady-state throughout, and no latency benefit is claimed where none was measured.
+
+**Documentation.** The new `COMPILER.md` subsection "Eager vs compiled nn benchmarks (T29.5)" records methodology, the table above, plan peaks, and the reproduce command. The exact compiled subset, unsupported operations (decoder/full models, RoPE, GQA/MQA, token embedding/gather, exact erf GELU, training Dropout, fully-masked padding rows), and fallback behavior (explicit `fellBack` flag, backend-selection fallback reasons in plan explanations) were already documented per stage in the COMPILER.md compatibility matrix and the four `nncompile` usage pages; T29.5 re-verified them against code and corrected stale fused-op lists/counts in COMPILER.md prose (seven fused ops; supported core op list now includes sub/div/sigmoid/tanh/exp/log/sqrt).
+
+**Suites.** Compiler, NN, transformer/model, and documentation suites were run for this stage (commands below). With T29.5 complete, TASK_29 §5 exit criteria are met for the declared subset: supported `nn` paths lower and execute through the compiler with eager parity, parameter/tensor/executor lifetimes are pinned across repeated runs, unsupported operations fail explicitly, and documentation/benchmarks distinguish compilation, execution, and fallback. The task header status is updated to Completed accordingly; the exit criteria do **not** extend the claim to decoder/full-model compilation.
+
+Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test -run '^$' -bench 'Benchmark(Eager|Compiled|Compile)' -benchmem -benchtime=200ms -count=5 ./src/nncompile/` measured as above; `go test ./src/compiler/ ./src/nn/ ./src/transformer/ ./src/nncompile/ ./src/compute/ -count=1` PASS; `validate-docs.ps1` PASS.
 
 Creating this task does not mean the compiler already executes the listed models.
