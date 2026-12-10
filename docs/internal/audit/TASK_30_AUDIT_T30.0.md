@@ -353,6 +353,90 @@ tetapi prosesnya hilang bersama rotasi sesi shell tanpa output
 terselamatkan; verdict paritas penuh tetap pending dan dicatat pada
 commit lanjutan bila run diulang sampai selesai.
 
+## 15. Inventaris status lengkap (2026-12-10)
+
+### Sudah selesai dan ter-push
+
+Semua commit berikut sudah berada di `origin/main` (HEAD saat
+addendum ini ditulis: tiga commit teratas di bawah):
+
+- `cc1c8a0` feat(inference) TASK_30: T30.0 audit; T30.1 incremental
+  (`KVState`/`ForwardWithKV`, mirror `KVCache`, fallback eksplisit);
+  T30.2 lifecycle blok KV (`TensorBlock` lease dari
+  `KVBlockAllocator`, mode blok `KVCache`, clone prefix berbagi
+  lease, budget sebelum alokasi); T30.3 batching/prefill (adapter
+  `InferFunc` scheduler→generation, `ExecuteConcurrent` opt-in,
+  `ChunkPrefillTokens` sebagai cap grouping, `PrefillChunkSize`
+  terhubung, padding/masking terverifikasi di level model);
+  T30.5 reliabilitas+performa (test bukti performa terpisah fase,
+  test malformed/budget/lifecycle, benchmark pendukung); perbaikan
+  loader dari kualifikasi nyata (batas elemen parser, metadata
+  `qwen2.*`, vocab fallback, `rope.freq_base`, `feed_forward_length`,
+  bias q/k/v, epsilon RMSNorm, urutan dimensi GGUF); pemecahan
+  `gguf_generate.go` (541→318 baris, API teks/streaming ke file baru).
+- `9a0a0ba` docs(policy): `/docs/internal/` tidak lagi diabaikan;
+  34 berkas internal yang sebelumnya hanya lokal ikut terverersi
+  (pindai kredensial bersih). Alasan di
+  `docs/internal/process/documentation-policy.md`.
+- `0e578b0` feat(inference): packed GGML binding opt-in
+  (`LoadOptions.PackedWeights`) dengan paritas token greedy terhadap
+  jalur dense pada fixture sintetis (llama + qwen2 berbias).
+- `fc68ede` perf(cpu): paralelisasi `matMulData`, `PackedMatVec`,
+  dan `DequantizeGGMLTensor` (partisi hasil, bit-identik).
+- `04b6e82` perf(cpu): cadangan 2–4 thread untuk sistem/aplikasi
+  lain pada semua loop paralel di atas (`GOMAXPROCS` − cadangan,
+  minimal setara 1 core pada SMT).
+- `d4efcf4` perf(inference): zero-RNG konstruksi loader,
+  fast-path typed `decodeElements`/`encodeElements`, embedding
+  packed per baris, dan `DirectLinear` registry-backed opt-in.
+- `c3c0db3` perf(loader): skeleton weights (storage malas tanpa
+  alokasi/RNG untuk parameter yang dibuang loader), RNG splitmix,
+  tabel RoPE iteratif.
+
+### Profil CPU (bukti dasar keputusan §12–§14)
+
+Run timing packed checkpoint nyata, profil pertama (53.9s sampel,
+sebelum paralelisasi): `memclrNoHeapPointers` 10.50s (17.6%),
+`memmove` 7.93s (13.3%), `cgocall` cum 4.09s,
+`compute.decodePackedBlock` cum 5.57s, `compute.PackedDot` cum
+8.55s, `encoding/binary` decoder cum 7.15s, `nn.readValues` cum
+10.88s, `nn.Uniform` cum 2.34s, `nn.Fill` cum 7.37s,
+`transformer.NewTokenEmbedding` cum 5.28s,
+`transformer.NewRotaryEmbedding` cum 2.45s.
+
+Profil packed setelah paralelisasi (§12, sebelum skeleton; 29.8s
+sampel): `memclr` 3.54s, `cgocall` 2.99s, `decodePackedBlock` cum
+3.91s, `memmove` 2.65s, `PackedDot` cum 6.51s, `archLog` 1.95s,
+`NormFloat64` cum 3.52s, `nn.readValues` cum 3.40s, `Uniform` cum
+1.57s, `tensor.decodeElements[float32]` cum 1.18s, `nn.writeValues`
+cum 2.09s, `NewTokenEmbedding` cum 5.28s, `Fill` cum 7.37s,
+`NewRotaryEmbedding` cum 2.45s. Kesimpulan yang diambil: setelah
+paralelisasi, sisa biaya didominasi alokasi/zeroing/konversi
+konstruksi — yang diserang §13–§14 — bukan loop matmulnya.
+
+### Belum selesai / tetap terbuka
+
+- **Verdict kualifikasi penuh T30.4** (paritas multi-prompt vs
+  golden Ollama + kualitas eval set): run-nya masih berjalan saat
+  addendum ini ditulis memakai binary sebelum packed binding;
+  butir checklist T30.4 nomor 3–4 sengaja belum dicentang.
+- **P22-006**: tetap terbuka di `TASK.md`; penutupan menunggu
+  verdict di atas + review pemilik (disposisi T30.6).
+- **P24-008**: tetap terbuka; seluruh pengukuran sesi ini host
+  tunggal Windows AMD64, tidak ada bukti komparatif Linux yang baru.
+- **Gerbang TASK.md lain yang tidak disentuh sesi ini**:
+  P21-008 (gateway separate-host), P22-005 (separate-host),
+  P22-008 (sign-off final pemilik), P27-008 (fleet separate-host).
+- **Performa lanjutan**: pengukuran load packed bersih pasca-skeleton
+  (angka 24.8s di §14 terkontensi run kualifikasi yang berjalan
+  bersamaan); dispatch SIMD/BLAS untuk jalur dense (build host ini
+  skalar; OpenBLAS belum terpasang); embedding packed untuk mode
+  tied (saat ini hanya untied); kernel attention paged per blok
+  (compute masih materialisasi kontinu dari state transformer);
+  default worker pool scheduler/compute-backend tetap dari
+  konfigurasi pemanggil (cadangan thread §12 hanya berlaku pada
+  tiga loop paralel baru).
+
 ## 12. Addendum paralelisasi CPU (2026-12-10)
 
 Loop terpanas dibuat paralel multi-core dengan partisi yang menjaga
