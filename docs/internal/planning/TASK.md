@@ -6,7 +6,7 @@
 - **Repository:** `github.com/adhitiad/gotorch`
 - **Authoritative branch:** `main`
 - **Current module version:** `v0.2.7` (canonical release evidence: [TASK_25.md](TASK_25.md) §6). The retracted `v1.0.0` no longer captures `@latest`: retract-only successor `v1.0.1`, published 2026-12-09 under [TASK_26.md](TASK_26.md), retracts `v1.0.0` and itself, so Go `@latest` resolves to `v0.2.7` (verified with a clean external consumer); the pkg.go.dev unversioned display may lag behind that resolution (see TASK_26 §6).
-- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; [`TASK_25.md`](TASK_25.md) is the canonical release-stabilization checklist. Post-T25 engineering gap-closure workstreams are indexed in §3.2 and detailed in [`TASK_26.md`](TASK_26.md)–[`TASK_31.md`](TASK_31.md). README files link to canonical documents and do not duplicate task status.
+- **Planning model:** P0–P28 are the canonical implementation phases. TASK_4–TASK_24 are detailed engineering workstreams mapped to those phases; [`TASK_25.md`](TASK_25.md) is the canonical release-stabilization checklist. Post-T25 engineering and Go-native AI gap-closure workstreams are indexed in §3.2 and detailed in [`TASK_26.md`](TASK_26.md)–[`TASK_37.md`](TASK_37.md). README files link to canonical documents and do not duplicate task status.
 - **Current main baseline:** the core framework and P14 accelerator contracts are present. P15/P16 physical accelerator execution and P17 hardware promotion remain open; the GPU package is a host-memory reference path and TPU/NPU packages are adapter/placement contracts. P18–P28 contain tested implementation subsets at different maturity levels. The current phase/workstream crosswalk is in [§3.1](#31-phase-to-workstream-crosswalk-p18p28); exact scope and remaining gates live in TASK_14–TASK_24. Separate-physical-host gateway/fleet qualification, production multi-node deployment, broad PyTorch compatibility, full GPTQ/AWQ/EXL2 checkpoint execution, and physical GPU/TPU/NPU kernels are not claimed.
 - **Current status:** P12-001/P12-002/P12-003/P12-004/P12-005/P12-006/P12-007/P12-008 are implemented and none remain open. P13-001/P13-002/P13-003/P13-004/P13-005/P13-006/P13-007/P13-008/P13-009/P13-010 are implemented and none remain open. P14-001/P14-002/P14-003/P14-004/P14-005/P14-006/P14-007 are implemented and none remain open. P15-001/P15-002/P15-003/P15-004/P15-005/P15-006 remain open. P16-001/P16-002/P16-003/P16-004/P16-005/P16-006 remain open. P17-002/P17-004/P17-005 are implemented and P17-001/P17-003/P17-006 remain open.
 - **Important:** a release tag, package, interface, mock, reference adapter, capability bit, or passing hardware-free test does not prove production hardware execution. P-phase checkboxes must be backed by source/test evidence and public support documentation.
@@ -906,7 +906,7 @@ These workstreams may proceed in parallel only when their dependency contracts a
 If another document conflicts with this checklist, update that document or record an ADR. Do not maintain competing task status tables.
 
 
-### 3.2 Post-T25 engineering gap-closure workstreams
+### 3.2 Post-T25 engineering and Go-Native AI gap-closure workstreams
 
 These are detailed workstreams beyond the P0–P28 phase map. They do not create new P-phase IDs or change the completion status of P0–P28. Each workstream starts **Planned**; implementation status changes only after its source, tests, documentation, and exit evidence are reviewed.
 
@@ -918,6 +918,12 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
 | TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
 | TASK_31 | Separate-host distributed runtime, gateway and fleet qualification | P1 | [TASK_31.md](TASK_31.md) |
+| TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly for one declared executable architecture | P0 | [TASK_32.md](TASK_32.md) |
+| TASK_33 | Decoder-only Transformer lowering in the existing compiler/runtime | P1 | [TASK_33.md](TASK_33.md) |
+| TASK_34 | Model-backed native causal-language-model SFT using existing training/data components | P0 | [TASK_34.md](TASK_34.md) |
+| TASK_35 | Model-backed LoRA training, adapter persistence, merge, and inference lifecycle | P1 | [TASK_35.md](TASK_35.md) |
+| TASK_36 | One justified GGUF K-quant extension beyond existing direct packed formats | P1 | [TASK_36.md](TASK_36.md) |
+| TASK_37 | End-to-end integration, comparable benchmarking, and release-readiness assessment | P0 | [TASK_37.md](TASK_37.md) |
 
 **Ordering and boundaries**
 
@@ -926,7 +932,17 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 3. Optimize CPU only against clean, reproducible baselines and the Pure Go reference.
 4. Integrate compiler and LLM runtime paths only for explicitly supported operators and model architectures.
 5. Qualify distributed execution on independent physical hosts; loopback, WSL2, and multiple local processes are not multi-host proof.
-6. Keep physical GPU/TPU/NPU execution outside TASK_26–TASK_31. The existing accelerator contracts/reference paths are not physical acceleration; accelerator execution remains a later, separately approved workstream.
+6. Keep physical GPU/TPU/NPU execution outside TASK_26–TASK_31 and TASK_32–TASK_37. The existing accelerator contracts/reference paths are not physical acceleration; accelerator execution remains a later, separately approved workstream.
+7. TASK_32 extends TASK_6/TASK_14 only after auditing existing SafeTensors, Hugging Face mapping/build, registry, and model-runtime code; strict checkpoint assembly must be proven with a pinned real checkpoint.
+8. TASK_33 extends TASK_29's existing compiler path for one decoder architecture; it must not create a parallel compiler and must keep unsupported operations and eager fallbacks observable.
+9. TASK_34 reuses TASK_7/TASK_8 training and data foundations to prove model-backed causal-language-model SFT. It uses the eager training path; TASK_33 inference compilation is not evidence of compiled backward/training support.
+10. TASK_35 qualifies model-backed LoRA through the existing `src/peft` package; do not add a parallel PEFT implementation.
+11. TASK_36 must not duplicate the existing Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1 packed execution path from `src/inference/gguf_packed.go` and TASK_30. Select one additional K-quant type only after a real-checkpoint GO decision.
+12. TASK_37 reuses TASK_12 benchmark collectors and schema; workload-specific comparisons do not establish a universal framework ranking.
+13. TASK_31 remains the independent physical multi-host qualification workstream. TASK_32–TASK_37 do not close TASK_31 gates by implication.
+14. Keep TASK_20/P24-008 with its existing owner; TASK_37 can contribute evidence but can close the gate only when the full TASK_20 cross-platform comparability criteria are met and TASK_20/TASK_25 are reconciled.
+
+**Agent pickup for TASK_32–TASK_37:** When asked to continue this series without a narrower task ID, start with TASK_32/T32.0. Audit existing source and tests before implementation, then advance only to dependency-satisfied tasks. TASK_34 is independent of TASK_33 after TASK_32/TASK_27; TASK_36 is based on TASK_28/TASK_30; TASK_37 waits for TASK_32–TASK_36. Do not run all six workstreams concurrently or mark any checkbox complete because a task document exists.
 
 **Crosswalk to open evidence in TASK_25**
 
@@ -939,4 +955,4 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | P27-008 — separate-host fleet lifecycle qualification | TASK_31 |
 | P24-008 — comparable cross-platform benchmark evidence | Not silently closed by TASK_26–TASK_31; retain its existing owner in TASK_20/TASK_25 until separately resolved |
 
-The TASK_30–TASK_31 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed. TASK_26, TASK_27, TASK_28, and TASK_29 are the exceptions: each is complete on the strength of its §6 evidence (TASK_26: reproduction, audit, isolated and public-proxy resolver proofs, signed-tag publication, clean-consumer verification; TASK_27: source-backed capability matrix, contract/shape/MatMul/`nn`-boundary/dtype/lifecycle verification suites; TASK_28: clean baselines, profiles, prioritization thresholds, measured optimizations with bit-identical differential conformance; TASK_29: compiler/model audit, explicit lowering contract in `src/nncompile`, eager parity for the declared subset including one selected EncoderBlock fixture, runtime atomicity/fallback pins, and measured eager-vs-compiled benchmarks with compile time separated), not merely because its document was committed.
+The TASK_30–TASK_31 and TASK_32–TASK_37 documents are planning and acceptance specifications, not claims that the listed work has been implemented. Do not mark their checklists complete merely because the documents are committed. TASK_26, TASK_27, TASK_28, and TASK_29 are the exceptions: each is complete on the strength of its §6 evidence (TASK_26: reproduction, audit, isolated and public-proxy resolver proofs, signed-tag publication, clean-consumer verification; TASK_27: source-backed capability matrix, contract/shape/MatMul/`nn`-boundary/dtype/lifecycle verification suites; TASK_28: clean baselines, profiles, prioritization thresholds, measured optimizations with bit-identical differential conformance; TASK_29: compiler/model audit, explicit lowering contract in `src/nncompile`, eager parity for the declared subset including one selected EncoderBlock fixture, runtime atomicity/fallback pins, and measured eager-vs-compiled benchmarks with compile time separated), not merely because its document was committed.
