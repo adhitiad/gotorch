@@ -139,7 +139,7 @@ func (t *Tape) gradientGraph(ctx context.Context, target *Variable) (g *Tape, gr
 // gradien yang dibangun sekali. Operasi primal yang tidak punya GraphBackward
 // ditolak dengan errs.ErrUnsupportedOperation.
 func (t *Tape) Hessian(ctx context.Context, target, wrt *Variable) (*tensor.Tensor, error) {
-	if wrt == nil {
+	if target == nil || wrt == nil || target.tape != t || wrt.tape != t {
 		return nil, errs.ErrInvalidArgument
 	}
 	targetValue, err := target.Value()
@@ -222,7 +222,7 @@ func (t *Tape) Hessian(ctx context.Context, target, wrt *Variable) (*tensor.Tens
 
 // HessianVectorProduct menghitung H*v tanpa membentuk Hessian penuh.
 func (t *Tape) HessianVectorProduct(ctx context.Context, target, wrt *Variable, vector *tensor.Tensor) (*tensor.Tensor, error) {
-	if wrt == nil || vector == nil {
+	if target == nil || wrt == nil || vector == nil || target.tape != t || wrt.tape != t {
 		return nil, errs.ErrInvalidArgument
 	}
 	g, gradients, leaves, err := t.gradientGraph(ctx, target)
@@ -248,7 +248,11 @@ func (t *Tape) HessianVectorProduct(ctx context.Context, target, wrt *Variable, 
 			return nil, err
 		}
 		dims := meta.Shape().Dims()
-		return numberTensor(meta.DType(), make([]float64, numel(dims)), dims...)
+		n, err := checkedNumel(dims)
+		if err != nil {
+			return nil, err
+		}
+		return numberTensor(meta.DType(), make([]float64, n), dims...)
 	}
 	seed, err := vector.Copy()
 	if err != nil {

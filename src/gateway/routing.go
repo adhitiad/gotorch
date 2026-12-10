@@ -3,9 +3,11 @@ package gateway
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"strings"
 	"sync"
@@ -619,8 +621,20 @@ func (r *Router) Execute(ctx context.Context, req RouteRequest) (result RouteRes
 }
 
 func idemPayload(req RouteRequest) string {
-	h := sha256.Sum256([]byte(strings.Join(req.Inputs, "\x00") + "\x01" + req.Prompt))
-	return hex.EncodeToString(h[:])
+	// Setiap field diberi prefix panjang agar daftar input dan prompt
+	// tidak dapat bertabrakan lintas batas (input boleh memuat NUL).
+	h := sha256.New()
+	var lenBuf [8]byte
+	writeField := func(field string) {
+		binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(field)))
+		_, _ = h.Write(lenBuf[:])
+		_, _ = io.WriteString(h, field)
+	}
+	for _, input := range req.Inputs {
+		writeField(input)
+	}
+	writeField(req.Prompt)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (r *Router) executeIdempotent(ctx context.Context, req RouteRequest, stream bool) (RouteResult, error) {

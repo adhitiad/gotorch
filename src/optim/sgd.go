@@ -1,6 +1,7 @@
 package optim
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -95,6 +96,10 @@ func (o *SGD) SetLearningRate(rate float64) error {
 }
 
 // Step memperbarui semua parameter yang memiliki gradien pada Context.
+// Seperti Adam.Step, kegagalan tidak boleh meninggalkan commit parsial:
+// komputasi dilakukan pada salinan velocity lebih dulu, state disimpan
+// hanya setelah Update berhasil, dan kegagalan commit memulihkan
+// parameter serta velocity yang sudah ter-commit pada panggilan ini.
 func (o *SGD) Step(ctx *nn.Context, parameters []Param) error {
 	ordered, err := validateParameters(parameters)
 	if err != nil {
@@ -105,6 +110,16 @@ func (o *SGD) Step(ctx *nn.Context, parameters []Param) error {
 	if o.closed {
 		return errs.ErrInvalidState
 	}
+	type preparedSGD struct {
+		item        Param
+		hasGradient bool
+		newVelocity []float64
+		oldVelocity []float64
+		hadVelocity bool
+		applied     []float64
+		current     []float64
+	}
+	prepared := make([]preparedSGD, 0, len(ordered))
 	for _, item := range ordered {
 		count, err := paramCount(item.Parameter)
 		if err != nil {
@@ -114,12 +129,17 @@ func (o *SGD) Step(ctx *nn.Context, parameters []Param) error {
 		if err != nil {
 			return err
 		}
-		velocity := o.velocities[item.Name]
+		oldVelocity, hadVelocity := o.velocities[item.Name]
+		velocity := append([]float64(nil), oldVelocity...)
 		if len(velocity) != count {
 			velocity = make([]float64, count)
 		}
+		p := preparedSGD{
+			item: item, hasGradient: hasGradient, newVelocity: velocity,
+			oldVelocity: append([]float64(nil), oldVelocity...), hadVelocity: hadVelocity,
+		}
 		if !hasGradient {
-			o.velocities[item.Name] = velocity
+			prepared = append(prepared, p)
 			continue
 		}
 		if len(gradient) != count {
@@ -145,15 +165,45 @@ func (o *SGD) Step(ctx *nn.Context, parameters []Param) error {
 				applied[index] += o.momentum * velocity[index]
 			}
 		}
-		o.velocities[item.Name] = velocity
-		if err := item.Parameter.Update(func(values []float64) ([]float64, error) {
-			for index := range values {
-				values[index] -= o.rate * applied[index]
+		p.applied = applied
+		p.current = current
+		prepared = append(prepared, p)
+	}
+
+	rollback := func(upto int, cause error) error {
+		joined := cause
+		for j := upto; j >= 0; j-- {
+			p := &prepared[j]
+			if p.hasGradient {
+				snapshot := p.current
+				if err := p.item.Parameter.Update(func(values []float64) ([]float64, error) {
+					copy(values, snapshot)
+					return values, nil
+				}); err != nil {
+					joined = errors.Join(joined, err)
+				}
 			}
-			return values, nil
-		}); err != nil {
-			return err
+			if p.hadVelocity {
+				o.velocities[p.item.Name] = p.oldVelocity
+			} else {
+				delete(o.velocities, p.item.Name)
+			}
 		}
+		return joined
+	}
+	for i := range prepared {
+		p := &prepared[i]
+		if p.hasGradient {
+			if err := p.item.Parameter.Update(func(values []float64) ([]float64, error) {
+				for index := range values {
+					values[index] -= o.rate * p.applied[index]
+				}
+				return values, nil
+			}); err != nil {
+				return rollback(i, err)
+			}
+		}
+		o.velocities[p.item.Name] = p.newVelocity
 	}
 	return nil
 }

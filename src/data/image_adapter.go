@@ -66,19 +66,26 @@ func DecodeImage(r io.Reader, opts ImageDecodeOptions) (image.Image, error) {
 		return nil, fmt.Errorf("%w: nil image reader", errs.ErrInvalidArgument)
 	}
 	maxBytes := opts.maxBytes()
-	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	readLimit := maxBytes
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	data, err := io.ReadAll(io.LimitReader(r, readLimit))
 	if err != nil {
 		return nil, fmt.Errorf("read image: %w", err)
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, fmt.Errorf("%w: image exceeds %d bytes", errs.ErrInvalidArgument, maxBytes)
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	// Batas piksel/Dimensi ditegakkan dari header (DecodeConfig)
+	// sebelum decode penuh mengalokasikan pixmap: header bom
+	// dekode yang sangat kecil dalam byte dapat mengklaim dimensi
+	// raksasa.
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("%w: decode image: %w", errs.ErrInvalidArgument, err)
 	}
-	bounds := img.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
+	width, height := config.Width, config.Height
 	maxPixels := opts.maxPixels()
 	if width > 0 && int64(height) > maxPixels/int64(width) {
 		return nil, fmt.Errorf("%w: image %dx%d exceeds pixel limit %d", errs.ErrInvalidArgument, width, height, maxPixels)
@@ -88,6 +95,10 @@ func DecodeImage(r io.Reader, opts ImageDecodeOptions) (image.Image, error) {
 	}
 	if opts.MaxHeight > 0 && height > opts.MaxHeight {
 		return nil, fmt.Errorf("%w: image height %d exceeds limit %d", errs.ErrInvalidArgument, height, opts.MaxHeight)
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode image: %w", errs.ErrInvalidArgument, err)
 	}
 	return img, nil
 }

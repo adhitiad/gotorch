@@ -46,11 +46,17 @@ func DefaultSamplingConfig() SamplingConfig {
 
 // Validate memeriksa konfigurasi sampling.
 func (c SamplingConfig) Validate() error {
+	if math.IsNaN(c.Temperature) || math.IsInf(c.Temperature, 0) {
+		return fmt.Errorf("%w: temperature %v is not finite", errs.ErrInvalidArgument, c.Temperature)
+	}
 	if c.Temperature < 0 {
 		return fmt.Errorf("%w: temperature harus non-negatif (0 berarti greedy)", errs.ErrInvalidArgument)
 	}
-	if c.TopP < 0 || c.TopP > 1 {
+	if math.IsNaN(c.TopP) || math.IsInf(c.TopP, 0) || c.TopP < 0 || c.TopP > 1 {
 		return fmt.Errorf("%w: topP harus dalam rentang [0,1]", errs.ErrInvalidArgument)
+	}
+	if math.IsNaN(c.RepetitionPenalty) || math.IsInf(c.RepetitionPenalty, 0) {
+		return fmt.Errorf("%w: repetitionPenalty %v is not finite", errs.ErrInvalidArgument, c.RepetitionPenalty)
 	}
 	if c.RepetitionPenalty <= 0 {
 		return fmt.Errorf("%w: repetitionPenalty harus positif", errs.ErrInvalidArgument)
@@ -113,6 +119,21 @@ func sampleLogits(values []float64, cfg SamplingConfig, rng *rand.Rand) (int64, 
 	}
 	if len(values) == 0 {
 		return 0, 0, fmt.Errorf("%w: sampling requires at least one logit", errs.ErrInvalidArgument)
+	}
+	// NaN/+Inf pada logit membuat perbandingan dan softmax degenerat
+	// secara diam-diam (token arbitrer); -Inf tetap sah sebagai mask
+	// selama ada nilai finite.
+	hasFinite := false
+	for _, v := range values {
+		if math.IsNaN(v) || math.IsInf(v, 1) {
+			return 0, 0, fmt.Errorf("%w: sampling logit %v is not finite", errs.ErrInvalidArgument, v)
+		}
+		if !math.IsInf(v, -1) {
+			hasFinite = true
+		}
+	}
+	if !hasFinite {
+		return 0, 0, fmt.Errorf("%w: sampling requires at least one finite logit", errs.ErrInvalidArgument)
 	}
 	var probs, logProbs []float64
 	_, logProbs = softmaxLogProbs(values)

@@ -13,6 +13,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -88,7 +89,13 @@ func DecodeImage(r io.Reader, limits Limits) (*tensor.Tensor, ImageInfo, error) 
 		return nil, ImageInfo{}, err
 	}
 	lim := limits.withDefaults()
-	data, err := io.ReadAll(io.LimitReader(r, lim.MaxBytes+1))
+	// +1 dihindari overflow pada MaxBytes=math.MaxInt64 (LimitReader
+	// dengan batas negatif membaca nol byte).
+	readLimit := lim.MaxBytes
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	data, err := io.ReadAll(io.LimitReader(r, readLimit))
 	if err != nil {
 		return nil, ImageInfo{}, err
 	}

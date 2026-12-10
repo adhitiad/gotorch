@@ -167,6 +167,17 @@ func HannWindow(n int64, periodic bool) ([]float64, error) {
 	return out, nil
 }
 
+// checkedMulInt64 mengalikan dua int64 positif dengan deteksi overflow.
+func checkedMulInt64(a, b int64) (int64, bool) {
+	if a < 0 || b < 0 {
+		return 0, false
+	}
+	if a != 0 && b > math.MaxInt64/a {
+		return 0, false
+	}
+	return a * b, true
+}
+
 // FrameWaveform memotong waveform menjadi frame [batch, frames, frameSize]
 // dengan hopSize dan padding nol di kanan bila pad=true. Tanpa padding,
 // frame terakhir yang tidak lengkap dibuang. FrameSize dan hop wajib positif.
@@ -206,7 +217,17 @@ func FrameWaveform(wave *tensor.Tensor, frameSize, hopSize int64, pad bool) (*te
 	if frames == 0 {
 		return nil, fmt.Errorf("%w: waveform of %d samples yields no frames of %d", errs.ErrInvalidShape, samples, frameSize)
 	}
-	out := make([]float64, int(batch*frames*frameSize))
+
+	// Produk ukuran output harus diperiksa sebelum alokasi (overflow
+	// int64 membungkus menjadi panjang negatif dan panic makeslice).
+	total, ok := checkedMulInt64(batch, frames)
+	if ok {
+		total, ok = checkedMulInt64(total, frameSize)
+	}
+	if !ok || total > (1<<48)/8 {
+		return nil, fmt.Errorf("%w: framed output %dx%dx%d overflows allocation", errs.ErrShapeOverflow, batch, frames, frameSize)
+	}
+	out := make([]float64, int(total))
 	for b := int64(0); b < batch; b++ {
 		row := values[b*samples : (b+1)*samples]
 		for f := int64(0); f < frames; f++ {

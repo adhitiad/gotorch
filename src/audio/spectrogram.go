@@ -119,6 +119,11 @@ func MagnitudeSpectrogram(frames *tensor.Tensor, fftSize int64) (*tensor.Tensor,
 	if frameSize > resolvedFFT {
 		return nil, fmt.Errorf("%w: frame size %d exceeds FFT size %d", errs.ErrInvalidArgument, frameSize, resolvedFFT)
 	}
+	// Buffer FFT complex128 tidak boleh melampaui batas alokasi
+	// runtime (makeslice panic untuk fftSize absurd).
+	if resolvedFFT > (1<<48)/16 {
+		return nil, fmt.Errorf("%w: FFT size %d exceeds allocation limit", errs.ErrShapeOverflow, resolvedFFT)
+	}
 	elementType := meta.DType()
 	if elementType != dtype.Float32 && elementType != dtype.Float64 {
 		return nil, fmt.Errorf("%w: frames dtype %s (float32/float64 only)", errs.ErrUnsupportedDType, elementType)
@@ -155,6 +160,9 @@ func MelFilterbank(sampleRate, fftSize, numMels int64, fmin, fmax float64) (*ten
 		return nil, fmt.Errorf("%w: invalid mel range [%v,%v] for sample rate %d", errs.ErrInvalidArgument, fmin, fmax, sampleRate)
 	}
 	bins := fftSize/2 + 1
+	if total, ok := checkedMulInt64(numMels, bins); !ok || total > (1<<48)/8 {
+		return nil, fmt.Errorf("%w: mel filterbank %d x %d overflows allocation", errs.ErrShapeOverflow, numMels, bins)
+	}
 	points := make([]float64, numMels+2)
 	melMin, melMax := hzToMel(fmin), hzToMel(fmax)
 	for i := range points {
@@ -268,6 +276,9 @@ func MelSpectrogram(wave *tensor.Tensor, sampleRate int64, opts MelOptions) (*te
 	if fftSize == 0 {
 		fftSize = nextPow2(frameSize)
 	}
+	if fftSize > (1<<48)/16 {
+		return nil, fmt.Errorf("%w: FFT size %d exceeds allocation limit", errs.ErrShapeOverflow, fftSize)
+	}
 	values, err := readFlatFloats(framed)
 	if err != nil {
 		return nil, err
@@ -283,7 +294,14 @@ func MelSpectrogram(wave *tensor.Tensor, sampleRate int64, opts MelOptions) (*te
 		return nil, err
 	}
 	bins := fftSize/2 + 1
-	out := make([]float64, int(batch*numFrames*opts.NumMels))
+	total, ok := checkedMulInt64(batch, numFrames)
+	if ok {
+		total, ok = checkedMulInt64(total, opts.NumMels)
+	}
+	if !ok || total > (1<<48)/8 {
+		return nil, fmt.Errorf("%w: mel spectrogram %dx%dx%d overflows allocation", errs.ErrShapeOverflow, batch, numFrames, opts.NumMels)
+	}
+	out := make([]float64, int(total))
 	for b := int64(0); b < batch; b++ {
 		for f := int64(0); f < numFrames; f++ {
 			magBase := (b*numFrames + f) * bins

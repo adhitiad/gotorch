@@ -40,7 +40,10 @@ func hessianOf(t *testing.T, leaf *Variable, dims []int64, build func(*Tape, *Va
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := numel(dims)
+	n, err := checkedNumel(dims)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(hdims) != 2 || hdims[0] != n || hdims[1] != n {
 		t.Fatalf("hessian dims = %v, want [%d %d]", hdims, n, n)
 	}
@@ -82,7 +85,11 @@ func firstOrderGradient(t *testing.T, values []float64, dims []int64, build func
 // finiteDifferenceHessian membentuk Hessian dari beda hingga gradien orde satu.
 func finiteDifferenceHessian(t *testing.T, values []float64, dims []int64, build func(*Tape, *Variable) (*Variable, error)) []float64 {
 	t.Helper()
-	n := int(numel(dims))
+	total, err := checkedNumel(dims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := int(total)
 	out := make([]float64, n*n)
 	const step = 1e-6
 	for j := 0; j < n; j++ {

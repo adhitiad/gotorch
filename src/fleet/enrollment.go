@@ -276,6 +276,8 @@ func (s *EnrollmentService) Enroll(ctx context.Context, config BootstrapConfig, 
 	}
 	if old, replaced := s.byInstance[key]; replaced && old.CredentialID != record.CredentialID {
 		delete(s.byCredential, old.CredentialID)
+		// Request episode lama tidak boleh replay ke record baru.
+		s.deleteRequestsForInstanceLocked(key)
 	}
 	s.byInstance[key] = record
 	s.byCredential[record.CredentialID] = key
@@ -288,6 +290,19 @@ func (s *EnrollmentService) Enroll(ctx context.Context, config BootstrapConfig, 
 		Outcome: "ok",
 	})
 	return EnrollmentResult{Record: *record, Issued: issued}, nil
+}
+
+// deleteRequestsForInstanceLocked menghapus semua jejak idempotency
+// satu instance. Dipanggil dengan s.mu terpegang saat record-nya
+// dicabut atau diganti, agar replay request lama tidak dapat
+// mengembalikan record episode lain dan map requests terbatas pada
+// enrollment yang masih hidup. Pemanggil memegang s.mu.
+func (s *EnrollmentService) deleteRequestsForInstanceLocked(key string) {
+	for requestID, recorded := range s.requests {
+		if recorded.instanceKey == key {
+			delete(s.requests, requestID)
+		}
+	}
 }
 
 // Enrollment mengembalikan salinan record satu instance.

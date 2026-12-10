@@ -34,6 +34,12 @@ func (r *Router) affinityWorkerLocked(tenantID, sessionID, modelID string) strin
 	}
 	if !r.now().Before(rec.expires) {
 		delete(r.affinity, key)
+		for i, queued := range r.affinityOrder {
+			if queued == key {
+				r.affinityOrder = append(r.affinityOrder[:i], r.affinityOrder[i+1:]...)
+				break
+			}
+		}
 		return ""
 	}
 	return rec.workerID
@@ -54,6 +60,8 @@ func (r *Router) recordAffinityLocked(tenantID, sessionID, modelID, workerID str
 	for len(r.affinity) > r.cfg.AffinityMaxEntries && len(r.affinityOrder) > 0 {
 		oldest := r.affinityOrder[0]
 		r.affinityOrder = r.affinityOrder[1:]
-		delete(r.affinity, oldest)
+		if _, live := r.affinity[oldest]; live {
+			delete(r.affinity, oldest)
+		}
 	}
 }

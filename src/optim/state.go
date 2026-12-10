@@ -197,6 +197,19 @@ func validateStateEntry(name string, entry stateEntry, scalarCount int, vectorSi
 	return nil
 }
 
+// cloneStateEntry menduplikasi slices state agar komputasi Step tidak
+// memutasi state tersimpan sebelum commit berhasil.
+func cloneStateEntry(entry stateEntry) stateEntry {
+	out := stateEntry{scalars: append([]float64(nil), entry.scalars...)}
+	if entry.vectors != nil {
+		out.vectors = make([][]float64, len(entry.vectors))
+		for i, v := range entry.vectors {
+			out.vectors[i] = append([]float64(nil), v...)
+		}
+	}
+	return out
+}
+
 func zeroVectors(sizes ...int) [][]float64 {
 	result := make([][]float64, len(sizes))
 	for index, size := range sizes {

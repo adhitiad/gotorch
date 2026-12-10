@@ -66,23 +66,42 @@ func (c *GradientClipper) Config() GradientClipConfig {
 // sebelum clipping (0 bila pemeriksaan finite gagal) dan faktor skala norma
 // yang diterapkan (1 bila clipping norma tidak aktif atau tidak diperlukan).
 func (c *GradientClipper) Clip(ctx *nn.Context, parameters []optim.Param) (globalNorm float64, scale float64, err error) {
-	if c == nil || (c.maxNorm <= 0 && c.maxValue <= 0) {
+	if c == nil {
+		return 0, 1, nil
+	}
+	// Konfigurasi non-finite ditolak di sini: konstruktor tidak
+	// mengembalikan error, dan perbandingan <=0 pada NaN akan
+	// melewatkan deteksi lalu menonaktifkan clipping diam-diam.
+	if err := c.Config().Validate(); err != nil {
+		return 0, 0, err
+	}
+	if c.maxNorm <= 0 && c.maxValue <= 0 {
 		return 0, 1, nil
 	}
 	if ctx == nil {
 		return 0, 0, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
 
-	var sumSq float64
+	// Norma L2 berskala (gaya BLAS dnrm2) agar gradien finite sangat
+	// besar tidak overflow menjadi +Inf pada kuadrat antara.
+	scaleMax := 0.0
+	ssq := 1.0
 	var maxAbs float64
 	scanErr := forEachGradient(ctx, parameters, func(values []float64) error {
 		for _, v := range values {
 			if math.IsNaN(v) || math.IsInf(v, 0) {
 				return fmt.Errorf("%w: value %g", errs.ErrNonFiniteGradient, v)
 			}
-			sumSq += v * v
 			if a := math.Abs(v); a > maxAbs {
 				maxAbs = a
+			}
+			if ax := math.Abs(v); ax != 0 {
+				if scaleMax < ax {
+					ssq = 1 + ssq*(scaleMax/ax)*(scaleMax/ax)
+					scaleMax = ax
+				} else {
+					ssq += (ax / scaleMax) * (ax / scaleMax)
+				}
 			}
 		}
 		return nil
@@ -91,7 +110,11 @@ func (c *GradientClipper) Clip(ctx *nn.Context, parameters []optim.Param) (globa
 		return 0, 0, scanErr
 	}
 
-	globalNorm = math.Sqrt(sumSq)
+	if scaleMax == 0 {
+		globalNorm = 0
+	} else {
+		globalNorm = scaleMax * math.Sqrt(ssq)
+	}
 	scale = 1.0
 	needNorm := c.maxNorm > 0 && globalNorm > c.maxNorm
 	if needNorm {

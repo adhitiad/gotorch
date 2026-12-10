@@ -16,6 +16,11 @@ import (
 type BatcherConfig struct {
 	MaxBatchSize int
 	Window       time.Duration
+	// MaxPending membatasi item yang menunggu dalam satu batcher.
+	// Nol berarti default 4096. Item yang melebihi batas ditolak
+	// ErrResourceExhausted segera, bukan menumpuk tanpa batas saat
+	// backend macet.
+	MaxPending int
 }
 
 func (c BatcherConfig) withDefaults() BatcherConfig {
@@ -24,6 +29,9 @@ func (c BatcherConfig) withDefaults() BatcherConfig {
 	}
 	if c.Window == 0 {
 		c.Window = 10 * time.Millisecond
+	}
+	if c.MaxPending == 0 {
+		c.MaxPending = 4096
 	}
 	return c
 }
@@ -35,6 +43,9 @@ func (c BatcherConfig) Validate() error {
 	}
 	if c.Window < 0 {
 		return fmt.Errorf("%w: embed batcher window must be non-negative", errs.ErrInvalidArgument)
+	}
+	if c.MaxPending < 1 {
+		return fmt.Errorf("%w: embed batcher max pending must be positive", errs.ErrInvalidArgument)
 	}
 	return nil
 }
@@ -59,6 +70,7 @@ type EmbedBatcher struct {
 	cfg     BatcherConfig
 
 	mu      sync.Mutex
+	runMu   sync.Mutex // menserialkan panggilan backend antar-batch
 	pending []*batchItem
 	timer   *time.Timer
 
@@ -91,6 +103,10 @@ func (b *EmbedBatcher) EmbedOne(ctx context.Context, input string) ([]float64, e
 	item := &batchItem{input: input, done: make(chan batchResult, 1)}
 
 	b.mu.Lock()
+	if len(b.pending) >= b.cfg.MaxPending {
+		b.mu.Unlock()
+		return nil, fmt.Errorf("%w: embed batch pending full (%d)", errs.ErrResourceExhausted, b.cfg.MaxPending)
+	}
 	b.pending = append(b.pending, item)
 	if len(b.pending) == 1 && b.cfg.Window > 0 {
 		b.timer = time.AfterFunc(b.cfg.Window, b.flush)
@@ -223,6 +239,11 @@ func (b *EmbedBatcher) flush() {
 }
 
 func (b *EmbedBatcher) runBatch(items []*batchItem) {
+	// Satu panggilan backend dalam satu waktu per batcher: batch
+	// penuh yang men-spawn goroutine tidak menumpuk panggilan
+	// konkuren tak terbatas ke backend yang sama.
+	b.runMu.Lock()
+	defer b.runMu.Unlock()
 	inputs := make([]string, len(items))
 	for i, item := range items {
 		inputs[i] = item.input

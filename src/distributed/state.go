@@ -271,8 +271,12 @@ func (m *Membership) SetState(workerID WorkerID, state MemberState) bool {
 	return true
 }
 
-// SetWorldEpoch advances the epoch and resets all members to ready state.
-// All existing members are kept but their epoch is updated.
+// SetWorldEpoch advances the epoch and resets live members to ready
+// state. All existing members are kept but their epoch is updated.
+// Terminal or leaving members (Failed/Terminated/Left/ShuttingDown)
+// keep their state: advancing the epoch must not resurrect a dead
+// worker into Ready (which would make IsComplete report a full
+// world with a dead member).
 func (m *Membership) SetWorldEpoch(epoch uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -280,7 +284,12 @@ func (m *Membership) SetWorldEpoch(epoch uint64) {
 	m.worldID.Epoch = epoch
 	for _, member := range m.members {
 		member.Identity.Epoch = epoch
-		member.State = MemberStateReady
+		switch member.State {
+		case MemberStateFailed, MemberStateTerminated, MemberStateLeft, MemberStateShuttingDown:
+			// Keadaan terminal/meninggalkan: tidak dihidupkan kembali.
+		default:
+			member.State = MemberStateReady
+		}
 	}
 	m.version++
 }

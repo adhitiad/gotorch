@@ -288,7 +288,11 @@ func (c COO) ToCSR() (CSR, error) {
 		return CSR{}, err
 	}
 	rows, cols := co.Shape[0], co.Shape[1]
-	if rows == math.MaxInt64 {
+	// rowPtr dan fill masing-masing membutuhkan rows+1 int64; batasi
+	// jauh di bawah batas alokasi runtime (2^48 byte) agar baris
+	// raksasa ditolak sebagai overflow, bukan panic makeslice.
+	// Penjaga lama hanya menangani rows == MaxInt64.
+	if rows < 0 || rows >= (1<<44) {
 		return CSR{}, errs.ErrShapeOverflow
 	}
 	rowPtr := make([]int64, rows+1)

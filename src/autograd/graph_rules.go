@@ -62,7 +62,11 @@ func graphBroadcastLike(g *Tape, value, reference *Variable) (*Variable, error) 
 	if sameDims(valueDims, refDims) {
 		return value, nil
 	}
-	zeros := make([]float64, numel(refDims))
+	refNumel, err := checkedNumel(refDims)
+	if err != nil {
+		return nil, err
+	}
+	zeros := make([]float64, refNumel)
 	zeroVar, err := graphConstant(g, dt, zeros, refDims...)
 	if err != nil {
 		return nil, err
@@ -281,7 +285,10 @@ func graphMeanRule(g *Tape, grad *Variable, inputs []*Variable) ([]*Variable, er
 	if err != nil {
 		return nil, err
 	}
-	total := numel(dims)
+	total, err := checkedNumel(dims)
+	if err != nil {
+		return nil, err
+	}
 	if total == 0 {
 		return nil, errs.ErrInvalidArgument
 	}

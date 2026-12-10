@@ -1247,14 +1247,14 @@ func (t *Tape) Where(cond, x, y *Variable) (*Variable, error) {
 			ty := tangents[2]
 			var err error
 			if tx == nil {
-				tx, err = fillLike(ins[0], 0)
+				tx, err = fillLike(ins[1], 0)
 				if err != nil {
 					return nil, err
 				}
 				defer tx.Close()
 			}
 			if ty == nil {
-				ty, err = fillLike(ins[0], 0)
+				ty, err = fillLike(ins[2], 0)
 				if err != nil {
 					return nil, err
 				}

@@ -326,6 +326,13 @@ func (b *Budget) Reserve(ctx context.Context, category MemoryCategory, bytes int
 				break
 			}
 			callback := b.onEvict
+			usedPtr, _, catErr := b.categoryPtrs(category)
+			if catErr != nil {
+				b.stats.failed++
+				b.mu.Unlock()
+				return nil, catErr
+			}
+			usedBefore := *usedPtr
 			b.mu.Unlock()
 			freed, evErr := callback(category, need)
 			b.mu.Lock()
@@ -337,7 +344,26 @@ func (b *Budget) Reserve(ctx context.Context, category MemoryCategory, bytes int
 			if evErr != nil || freed <= 0 {
 				break
 			}
-			if err := b.applyEvictionLocked(category, freed); err != nil {
+			// Callback boleh melepaskan reservasi, yang sudah
+			// mengurangi usage lewat Release. Hanya selisih yang
+			// belum tercatat (freed dikurangi penurunan usage nyata
+			// selama callback) yang diterapkan di sini; sisanya
+			// adalah accounting ganda.
+			usedNow, _, catErr := b.categoryPtrs(category)
+			if catErr != nil {
+				b.stats.failed++
+				b.mu.Unlock()
+				return nil, catErr
+			}
+			alreadyFreed := usedBefore - *usedNow
+			if alreadyFreed < 0 {
+				alreadyFreed = 0
+			}
+			remaining := freed - alreadyFreed
+			if remaining < 0 {
+				remaining = 0
+			}
+			if err := b.applyEvictionLocked(category, remaining); err != nil {
 				b.stats.failed++
 				b.mu.Unlock()
 				return nil, err

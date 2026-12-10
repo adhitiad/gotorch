@@ -251,11 +251,15 @@ func (v *Variable) Grad() (*tensor.Tensor, error) {
 	return gradient.Copy()
 }
 
-// SetGrad replaces the accumulated gradient for this Variable. It takes
-// ownership of grad and closes any previously stored gradient. This is used
-// by gradient clipping and other post-backward gradient modifications.
+// SetGrad replaces the accumulated gradient for this Variable. On
+// success it takes ownership of grad and closes any previously stored
+// gradient, reporting that close error if any. It rejects a gradient
+// whose shape/dtype signature differs from the variable value and
+// cannot run while the Tape is busy (Backward/JVP in flight). On
+// rejection the caller retains ownership of grad. This is used by
+// gradient clipping and other post-backward gradient modifications.
 func (v *Variable) SetGrad(grad *tensor.Tensor) error {
-	if v == nil || v.tape == nil {
+	if v == nil || v.tape == nil || grad == nil {
 		return errs.ErrInvalidArgument
 	}
 	v.tape.mu.Lock()
@@ -263,11 +267,19 @@ func (v *Variable) SetGrad(grad *tensor.Tensor) error {
 	if err := v.tape.validateVariableLocked(v); err != nil {
 		return err
 	}
-	if v.tape.nodes[v.id].grad != nil {
-		v.tape.nodes[v.id].grad.Close()
+	if err := v.tape.mutableLocked(); err != nil {
+		return err
 	}
-	v.tape.nodes[v.id].grad = grad
-	return nil
+	node := v.tape.nodes[v.id]
+	if !sameSignature(grad, node.value) {
+		return errs.ErrGradientShapeMismatch
+	}
+	var closeErr error
+	if node.grad != nil {
+		closeErr = node.grad.Close()
+	}
+	node.grad = grad
+	return closeErr
 }
 
 // RequiresGrad reports whether this Variable participates in reverse-mode AD.

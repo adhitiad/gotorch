@@ -55,11 +55,40 @@ func Norm(x *tensor.Tensor, kind VectorNormKind) (*tensor.Tensor, error) {
 			out += math.Abs(x)
 		}
 	case NormL2:
-		var s float64
+		// Algoritma berskala (gaya BLAS dnrm2): hindari overflow/
+		// underflow kuadrat antara untuk nilai finite ekstrem.
+		scale := 0.0
+		ssq := 1.0
+		hasNaN, hasInf := false, false
 		for _, x := range v {
-			s += x * x
+			if math.IsNaN(x) {
+				hasNaN = true
+				continue
+			}
+			ax := math.Abs(x)
+			if math.IsInf(ax, 0) {
+				hasInf = true
+				continue
+			}
+			if ax != 0 {
+				if scale < ax {
+					ssq = 1 + ssq*(scale/ax)*(scale/ax)
+					scale = ax
+				} else {
+					ssq += (ax / scale) * (ax / scale)
+				}
+			}
 		}
-		out = math.Sqrt(s)
+		switch {
+		case hasNaN:
+			out = math.NaN()
+		case hasInf:
+			out = math.Inf(1)
+		case scale == 0:
+			out = 0
+		default:
+			out = scale * math.Sqrt(ssq)
+		}
 	case NormInf:
 		for _, x := range v {
 			ax := math.Abs(x)

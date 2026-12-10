@@ -226,11 +226,12 @@ func (s *AsyncSink) Stats() LogSinkStats {
 }
 
 // Close menghentikan penerimaan record baru lalu menguras antrean sampai
-// kosong atau ctx selesai. Bila ctx selesai lebih dulu, record yang
+// kosong atau ctx pemanggil selesai. Setiap pemanggil konkuren
+// menghormati ctx-nya sendiri; bila ctx selesai lebih dulu, record yang
 // tersisa tetap dikirimkan oleh worker di latar belakang sampai antrean
-// habis (Close kedua mengembalikan error yang sama). Close idempoten dan
-// aman dipanggil konkuren. Pada mode sinkron (Capacity==0) Close hanya
-// menandai tertutup.
+// habis, dan error ctx pertama dicatat untuk pemanggil berikutnya yang
+// mengamati penyelesaian. Close idempoten dan aman dipanggil konkuren.
+// Pada mode sinkron (Capacity==0) Close hanya menandai tertutup.
 func (s *AsyncSink) Close(ctx context.Context) error {
 	if s == nil {
 		return nil
@@ -238,6 +239,10 @@ func (s *AsyncSink) Close(ctx context.Context) error {
 	if ctx == nil {
 		return fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
+	// Inisiasi penutupan (tandai tertutup + tutup antrean) hanya
+	// sekali; penungguan penyelesaian dilakukan di luar Once agar
+	// setiap pemanggil Close menghormati ctx-nya sendiri dan tidak
+	// terblokir mengikuti pemanggil pertama tanpa batas.
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		s.closed = true
@@ -245,16 +250,23 @@ func (s *AsyncSink) Close(ctx context.Context) error {
 			close(s.queue)
 		}
 		s.mu.Unlock()
-		if s.workerDone == nil {
-			return
-		}
-		select {
-		case <-s.workerDone:
-		case <-ctx.Done():
+	})
+	if s.workerDone == nil {
+		return s.closeErr
+	}
+	select {
+	case <-s.workerDone:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.closeErr
+	case <-ctx.Done():
+		s.mu.Lock()
+		if s.closeErr == nil {
 			s.closeErr = ctx.Err()
 		}
-	})
-	return s.closeErr
+		s.mu.Unlock()
+		return ctx.Err()
+	}
 }
 
 var _ LogSink = (*AsyncSink)(nil)

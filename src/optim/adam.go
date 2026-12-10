@@ -1,6 +1,7 @@
 package optim
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -151,6 +152,11 @@ func (o *Adam) SetLearningRate(rate float64) error {
 }
 
 // Step memperbarui semua parameter yang memiliki gradien pada Context.
+// Step bersifat atomik terhadap kegagalan yang terdeteksi: semua
+// validasi dan komputasi dilakukan pada salinan state lebih dulu
+// (fase prepare); fase commit menyimpan state hanya setelah Update
+// parameter berhasil, dan kegagalan commit memulihkan parameter dan
+// state yang sudah ter-commit pada panggilan ini (rollback).
 func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 	ordered, err := validateParameters(parameters)
 	if err != nil {
@@ -161,6 +167,19 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 	if o.closed {
 		return errs.ErrInvalidState
 	}
+	type preparedAdam struct {
+		item        Param
+		hasGradient bool
+		newEntry    stateEntry
+		oldEntry    stateEntry
+		hadEntry    bool
+		newStep     int64
+		oldStep     int64
+		hadStep     bool
+		applied     []float64
+		current     []float64
+	}
+	prepared := make([]preparedAdam, 0, len(ordered))
 	for _, item := range ordered {
 		count, err := paramCount(item.Parameter)
 		if err != nil {
@@ -170,12 +189,19 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 		if err != nil {
 			return err
 		}
-		entry := o.moments[item.Name]
-		if len(entry.vectors) != 2 || len(entry.vectors[0]) != count || len(entry.vectors[1]) != count {
-			entry = stateEntry{vectors: zeroVectors(count, count)}
+		entry, hadEntry := o.moments[item.Name]
+		work := cloneStateEntry(entry)
+		if len(work.vectors) != 2 || len(work.vectors[0]) != count || len(work.vectors[1]) != count {
+			work = stateEntry{vectors: zeroVectors(count, count)}
 		}
+		p := preparedAdam{
+			item: item, hasGradient: hasGradient, newEntry: work,
+			oldEntry: cloneStateEntry(entry), hadEntry: hadEntry,
+			oldStep: o.steps[item.Name],
+		}
+		_, p.hadStep = o.steps[item.Name]
 		if !hasGradient {
-			o.moments[item.Name] = entry
+			prepared = append(prepared, p)
 			continue
 		}
 		if len(gradient) != count {
@@ -197,25 +223,62 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 			if o.decay != 0 && !o.adamW {
 				value += o.decay * current[index]
 			}
-			entry.vectors[0][index] = o.beta1*entry.vectors[0][index] + (1-o.beta1)*value
-			entry.vectors[1][index] = o.beta2*entry.vectors[1][index] + (1-o.beta2)*value*value
-			correctedFirst := entry.vectors[0][index] / biasCorrection1
-			correctedSecond := entry.vectors[1][index] / biasCorrection2
+			work.vectors[0][index] = o.beta1*work.vectors[0][index] + (1-o.beta1)*value
+			work.vectors[1][index] = o.beta2*work.vectors[1][index] + (1-o.beta2)*value*value
+			correctedFirst := work.vectors[0][index] / biasCorrection1
+			correctedSecond := work.vectors[1][index] / biasCorrection2
 			applied[index] = correctedFirst / (math.Sqrt(correctedSecond) + o.epsilon)
 			if o.adamW && o.decay != 0 {
 				applied[index] += o.decay * current[index]
 			}
 		}
-		o.steps[item.Name] = step
-		o.moments[item.Name] = entry
-		if err := item.Parameter.Update(func(values []float64) ([]float64, error) {
-			for index := range values {
-				values[index] -= o.rate * applied[index]
+		p.newEntry = work
+		p.newStep = step
+		p.applied = applied
+		p.current = current
+		prepared = append(prepared, p)
+	}
+
+	rollback := func(upto int, cause error) error {
+		joined := cause
+		for j := upto; j >= 0; j-- {
+			p := &prepared[j]
+			if p.hasGradient {
+				snapshot := p.current
+				if err := p.item.Parameter.Update(func(values []float64) ([]float64, error) {
+					copy(values, snapshot)
+					return values, nil
+				}); err != nil {
+					joined = errors.Join(joined, err)
+				}
+				if p.hadStep {
+					o.steps[p.item.Name] = p.oldStep
+				} else {
+					delete(o.steps, p.item.Name)
+				}
 			}
-			return values, nil
-		}); err != nil {
-			return err
+			if p.hadEntry {
+				o.moments[p.item.Name] = p.oldEntry
+			} else {
+				delete(o.moments, p.item.Name)
+			}
 		}
+		return joined
+	}
+	for i := range prepared {
+		p := &prepared[i]
+		if p.hasGradient {
+			if err := p.item.Parameter.Update(func(values []float64) ([]float64, error) {
+				for index := range values {
+					values[index] -= o.rate * p.applied[index]
+				}
+				return values, nil
+			}); err != nil {
+				return rollback(i, err)
+			}
+			o.steps[p.item.Name] = p.newStep
+		}
+		o.moments[p.item.Name] = p.newEntry
 	}
 	return nil
 }

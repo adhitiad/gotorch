@@ -23,6 +23,12 @@ type lazyAllocation struct {
 	materialized bool
 	refs         int64
 	released     bool
+	// pendingData dan completed hanya ditulis di dalam once.Do dan
+	// dibaca sesudah Do kembali (sinkronisasi Once memberikan
+	// happens-before); publikasi ke data/materialized dilakukan
+	// di bawah mu agar pembaca di bawah RLock tidak berlomba.
+	pendingData []byte
+	completed   bool
 }
 
 func (a *lazyAllocation) ensure() error {
@@ -36,10 +42,22 @@ func (a *lazyAllocation) ensure() error {
 			a.matErr = fmt.Errorf("%w: lazy storage materialized %d bytes, want %d", errs.ErrInvalidState, len(data), a.size)
 			return
 		}
-		a.data = data
-		a.materialized = true
+		a.pendingData = data
+		a.completed = true
 	})
-	return a.matErr
+	if a.matErr != nil {
+		return a.matErr
+	}
+	if !a.completed {
+		return fmt.Errorf("%w: lazy storage materialize did not complete", errs.ErrInvalidState)
+	}
+	a.mu.Lock()
+	if !a.materialized {
+		a.data = a.pendingData
+		a.materialized = true
+	}
+	a.mu.Unlock()
+	return nil
 }
 
 type lazyStorage struct {

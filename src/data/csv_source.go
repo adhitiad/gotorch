@@ -21,6 +21,72 @@ const (
 	maxCSVRecordBytes = 4 * 1024 * 1024
 )
 
+var errCSVRecordTooLarge = fmt.Errorf("%w: csv record limit %d bytes exceeded", errs.ErrInvalidArgument, maxCSVRecordBytes)
+
+// csvLimitedReader membatasi jumlah byte yang dapat diserap csv.Reader
+// untuk satu rekaman logis (di luar quote) sebelum pemeriksaan
+// pasca-baca sempat materialisasi field raksasa. State quote dilacak
+// dari byte yang dialirkan: quote membuka hanya di awal field, dan
+// "" di dalam quote adalah escape. Byte sesudah limit disampaikan
+// pada panggilan ini (terbatas satu chunk bufio), panggilan berikut
+// mengembalikan errCSVRecordTooLarge.
+type csvLimitedReader struct {
+	r          io.Reader
+	lineBytes  int64
+	inQuotes   bool
+	fieldStart bool
+	exceeded   bool
+}
+
+func (l *csvLimitedReader) Read(p []byte) (int, error) {
+	if l.exceeded {
+		return 0, errCSVRecordTooLarge
+	}
+	// Batasi satu panggilan bacaan agar tidak melampaui limit lebih
+	// dari satu byte yang diizinkan untuk deteksi.
+	allowance := maxCSVRecordBytes - l.lineBytes + 1
+	if allowance < 1 {
+		l.exceeded = true
+		return 0, errCSVRecordTooLarge
+	}
+	if int64(len(p)) > allowance {
+		p = p[:allowance]
+	}
+	n, err := l.r.Read(p)
+	for i := 0; i < n; i++ {
+		b := p[i]
+		if l.inQuotes {
+			if b == '"' {
+				if i+1 < n && p[i+1] == '"' {
+					i++
+				} else {
+					l.inQuotes = false
+				}
+			}
+			l.lineBytes++
+			l.fieldStart = false
+			continue
+		}
+		if b == '"' && l.fieldStart {
+			l.inQuotes = true
+			l.lineBytes++
+			l.fieldStart = false
+			continue
+		}
+		if b == '\n' {
+			l.lineBytes = 0
+			l.fieldStart = true
+			continue
+		}
+		l.lineBytes++
+		l.fieldStart = b == ','
+	}
+	if l.lineBytes > maxCSVRecordBytes {
+		l.exceeded = true
+	}
+	return n, err
+}
+
 // CSVSource membaca berkas CSV dari baris pertama sebagai header (nama field)
 // dan baris berikutnya sebagai nilai field Sample. Sumber ini milik satu
 // konsumen dan tidak aman untuk pemakaian bersamaan tanpa kunci eksternal.
@@ -66,7 +132,7 @@ func (s *CSVSource) closeOwned() {
 }
 
 func newCSVSourceFromReader(r io.Reader, closer io.Closer, file *os.File) (*CSVSource, error) {
-	reader := csv.NewReader(r)
+	reader := csv.NewReader(&csvLimitedReader{r: r, fieldStart: true})
 	reader.FieldsPerRecord = -1 // izinkan jumlah bervariasi per baris
 	reader.LazyQuotes = true    // terima tanda petik longgar
 

@@ -68,8 +68,13 @@ func (s *Scheduler) ParallelFor(ctx context.Context, total, chunk int, fn ChunkF
 		}
 		futures = append(futures, future)
 	}
+	// ParallelFor bersifat sinkron: tunggu semua chunk yang sudah
+	// disubmit sampai selesai bahkan bila ctx pemanggil batal.
+	// Chunk menerima ctx yang sama (batal), sehingga chunk kooperatif
+	// berhenti segera; chunk yang mengabaikan ctx tetap ditunggu agar
+	// pemanggil tidak menyentuh buffer hasil selagi chunk menulis.
 	for _, future := range futures {
-		if err := future.Wait(ctx); err != nil {
+		if err := future.Wait(context.Background()); err != nil {
 			result = append(result, err)
 		}
 	}

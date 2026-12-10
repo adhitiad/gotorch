@@ -156,6 +156,13 @@ func NewRotaryEmbedding(name string, maxLength, headDim int64, elementType dtype
 		_ = baseModule.Close()
 		return nil, fmt.Errorf("%w: RoPE table %d x %d overflows", errs.ErrShapeOverflow, maxLength, pairs)
 	}
+	// Dua tabel float64 (cosine+sine) tidak boleh melampaui batas
+	// alokasi runtime Go (2^48 byte); di atas itu makeslice panic
+	// alih-alih mengembalikan error.
+	if maxLength > ((1<<48)/16)/pairs {
+		_ = baseModule.Close()
+		return nil, fmt.Errorf("%w: RoPE table %d x %d exceeds allocation limit", errs.ErrShapeOverflow, maxLength, pairs)
+	}
 	cosineValues := make([]float64, int(maxLength*pairs))
 	sineValues := make([]float64, len(cosineValues))
 	// Rotasi berulang per pasangan frekuensi: satu trig per pasangan

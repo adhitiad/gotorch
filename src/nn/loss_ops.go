@@ -151,11 +151,32 @@ func crossEntropyData(logits tensorData, targets []int64) (tensorData, tensorDat
 		if target < 0 || target >= int64(classes) {
 			return tensorData{}, tensorData{}, fmtErrorInvalidTarget(target)
 		}
-		probability := probabilities.values[row*classes+int(target)]
-		if probability <= 0 {
+		// Log-loss stabil via log-sum-exp: -log(softmax) biasa
+		// menghasilkan +Inf ketika probabilitas target underflow ke
+		// nol (logit sangat negatif), padahal loss sebenarnya finite.
+		rowValues := logits.values[row*classes : (row+1)*classes]
+		maxLogit := rowValues[0]
+		for _, v := range rowValues[1:] {
+			if v > maxLogit {
+				maxLogit = v
+			}
+		}
+		targetLogit := rowValues[int(target)]
+		switch {
+		case math.IsInf(maxLogit, -1):
 			values[row] = float64(math.Inf(1))
-		} else {
-			values[row] = -math.Log(probability)
+		case math.IsInf(maxLogit, 1):
+			if math.IsInf(targetLogit, 1) {
+				values[row] = 0
+			} else {
+				values[row] = float64(math.Inf(1))
+			}
+		default:
+			sumExp := 0.0
+			for _, v := range rowValues {
+				sumExp += math.Exp(v - maxLogit)
+			}
+			values[row] = maxLogit + math.Log(sumExp) - targetLogit
 		}
 	}
 	loss := tensorData{values: []float64{average(values)}, dtype: logits.dtype, dims: nil}

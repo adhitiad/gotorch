@@ -81,7 +81,17 @@ func ResizeBilinear(img *tensor.Tensor, outHeight, outWidth int64) (*tensor.Tens
 	if height <= 0 || width <= 0 || channels <= 0 {
 		return nil, fmt.Errorf("%w: image dims %v must be positive", errs.ErrInvalidShape, dims)
 	}
-	out := make([]float64, int(outHeight*outWidth*channels))
+	// Produk ukuran output harus diperiksa sebelum alokasi: tanpa
+	// penjaga ini dimensi raksasa membungkus int64 dan loop menulis
+	// ke slice kosong (panic), bukan error.
+	total, ok := checkedMulInt64(outHeight, outWidth)
+	if ok {
+		total, ok = checkedMulInt64(total, channels)
+	}
+	if !ok || total > (1<<48)/8 {
+		return nil, fmt.Errorf("%w: resize output %dx%dx%d overflows allocation", errs.ErrShapeOverflow, outHeight, outWidth, channels)
+	}
+	out := make([]float64, int(total))
 	scaleY := float64(height) / float64(outHeight)
 	scaleX := float64(width) / float64(outWidth)
 	at := func(y, x, c int64) float64 {
@@ -109,6 +119,17 @@ func ResizeBilinear(img *tensor.Tensor, outHeight, outWidth int64) (*tensor.Tens
 		}
 	}
 	return writeImageValues(elementType, []int64{outHeight, outWidth, channels}, out)
+}
+
+// checkedMulInt64 mengalikan dua int64 positif dengan deteksi overflow.
+func checkedMulInt64(a, b int64) (int64, bool) {
+	if a < 0 || b < 0 {
+		return 0, false
+	}
+	if a != 0 && b > math.MaxInt64/a {
+		return 0, false
+	}
+	return a * b, true
 }
 
 func clampIndex(v, size int64) int64 {

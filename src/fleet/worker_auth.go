@@ -174,6 +174,9 @@ func (s *EnrollmentService) RevokeEnrollment(ctx context.Context, clusterID, gro
 		return EnrollmentRecord{}, err
 	}
 	record.Revoked = true
+	// Jejak idempotency episode ini dibersihkan: replay request lama
+	// sesudah re-enroll tidak boleh mengembalikan record baru.
+	s.deleteRequestsForInstanceLocked(key)
 	s.emit(EnrollmentAuditEvent{
 		Time: now, Action: "fleet.revoke",
 		ClusterID: record.ClusterID, GroupID: record.GroupID, InstanceID: record.InstanceID,

@@ -358,6 +358,12 @@ func Float16BitsToFloat32(b Float16Bits) float32 {
 // NaN tetap NaN dan overflow menjadi +/-Inf.
 func Float32ToBFloat16Bits(v float32) BFloat16Bits {
 	bits := math.Float32bits(v)
+	// NaN dipertahankan sebagai NaN: pembulatan ke bit teratas dapat
+	// membawa payload besar melintasi batas exponent menjadi Inf
+	// (0x7FFF -> 0x8000) atau meluap keluar 32 bit menjadi nol.
+	if bits&0x7F800000 == 0x7F800000 && bits&0x007FFFFF != 0 {
+		return BFloat16Bits((bits >> 16) | 0x0040)
+	}
 	rounded := bits >> 16
 	remainder := bits & 0xFFFF
 	if remainder > 0x8000 || (remainder == 0x8000 && rounded&1 == 1) {

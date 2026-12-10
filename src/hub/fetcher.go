@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"time"
 
@@ -262,7 +263,13 @@ func (f *Fetcher) download(ctx context.Context, body io.Reader, partialPath stri
 		return fmt.Errorf("seek hub cache partial: %w", err)
 	}
 	remaining := maxBytes - offset
-	written, copyErr := io.Copy(file, io.LimitReader(body, remaining+1))
+	// +1 menghindari overflow saat remaining == math.MaxInt64
+	// (LimitReader negatif membaca nol byte).
+	readLimit := remaining
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	written, copyErr := io.Copy(file, io.LimitReader(body, readLimit))
 	if written > remaining {
 		_ = os.Remove(partialPath)
 		return fmt.Errorf("%w: artifact exceeds the %d byte limit", errs.ErrResourceExhausted, maxBytes)
@@ -321,7 +328,11 @@ func hashFile(path string, maxBytes int64) (Checksum, int64, error) {
 	}
 	defer file.Close()
 	hasher := sha256.New()
-	written, err := io.Copy(hasher, io.LimitReader(file, maxBytes+1))
+	readLimit := maxBytes
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	written, err := io.Copy(hasher, io.LimitReader(file, readLimit))
 	if err != nil {
 		return "", 0, fmt.Errorf("hash hub cache file: %w", err)
 	}

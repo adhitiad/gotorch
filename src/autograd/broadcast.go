@@ -2,6 +2,7 @@ package autograd
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -42,13 +43,21 @@ func broadcastShape(left, right []int64) ([]int64, error) {
 	return out, nil
 }
 
-// numel returns the total number of elements for a shape. Empty shape = 1.
-func numel(shape []int64) int64 {
+// checkedNumel returns the total number of elements for a shape,
+// rejecting int64 multiplication overflow instead of wrapping.
+// Empty shape = 1.
+func checkedNumel(shape []int64) (int64, error) {
 	n := int64(1)
 	for _, d := range shape {
+		if d < 0 {
+			return 0, fmt.Errorf("%w: negative dimension %d in shape %v", errs.ErrShapeOverflow, d, shape)
+		}
+		if d != 0 && n > math.MaxInt64/d {
+			return 0, fmt.Errorf("%w: element count of shape %v overflows int64", errs.ErrShapeOverflow, shape)
+		}
 		n *= d
 	}
-	return n
+	return n, nil
 }
 
 // rowMajorStrides returns row-major strides for a shape.
@@ -146,7 +155,16 @@ func broadcastBinary(left, right *tensor.Tensor, op func(float64, float64) (floa
 	if err != nil {
 		return nil, err
 	}
-	total := numel(outShape)
+	total, err := checkedNumel(outShape)
+	if err != nil {
+		return nil, err
+	}
+	// Hasil broadcast adalah alokasi baru yang dapat jauh lebih besar
+	// dari kedua input (amplifikasi); tolak yang melampaui batas
+	// alokasi runtime Go alih-alih panic makeslice/OOM fatal.
+	if total > (1<<48)/8 {
+		return nil, fmt.Errorf("%w: broadcast element count %d of shape %v exceeds allocation limit", errs.ErrShapeOverflow, total, outShape)
+	}
 	result := make([]float64, total)
 	outStrides := rowMajorStrides(outShape)
 	lStrides := rowMajorStrides(ls)
@@ -203,11 +221,17 @@ func reduceGradientTo(grad, target *tensor.Tensor) (*tensor.Tensor, error) {
 	if err != nil {
 		return nil, err
 	}
-	outNumel := numel(tShape)
+	outNumel, err := checkedNumel(tShape)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]float64, outNumel)
 	tStrides := rowMajorStrides(tShape)
 	gStrides := rowMajorStrides(gShape)
-	gNumel := numel(gShape)
+	gNumel, err := checkedNumel(gShape)
+	if err != nil {
+		return nil, err
+	}
 	// Iterate over grad positions and accumulate into matching output positions.
 	for gFlat := int64(0); gFlat < gNumel; gFlat++ {
 		gCoords := coordsFromFlat(gFlat, gShape, gStrides)

@@ -126,6 +126,9 @@ func (c *RolloutCoordinator) startDrainLocked(clusterID, groupID, instanceID str
 		CurrentSessions: load.Active, CurrentStreaming: load.Streaming,
 	}
 	c.drains[key] = record
+	// Episode baru menginvalidasi record release episode sebelumnya:
+	// release lama tidak boleh disajikan untuk episode ini.
+	delete(c.releases, key)
 	c.emit(RolloutAuditEvent{
 		Time: now, Action: "fleet.drain.start",
 		ClusterID: clusterID, GroupID: groupID, InstanceID: instanceID, Outcome: "ok",
@@ -289,6 +292,20 @@ func (c *RolloutCoordinator) ReleaseResources(ctx context.Context, clusterID, gr
 	defer c.mu.Unlock()
 	key := enrollmentKey(clusterID, groupID, instanceID)
 	if existing, ok := c.releases[key]; ok {
+		// Replay idempoten hanya untuk payload yang sama persis;
+		// payload berbeda bukan release yang tercatat ini.
+		sorted := append([]ModelRef(nil), models...)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i].ModelID < sorted[j].ModelID })
+		same := existing.KVBytes == kvBytes && len(existing.Models) == len(sorted)
+		for i := range sorted {
+			if !same || existing.Models[i] != sorted[i] {
+				same = false
+				break
+			}
+		}
+		if !same {
+			return ResourceReleaseRecord{}, fmt.Errorf("%w: instance %q already released with different payload", ErrResourceReleaseBlocked, instanceID)
+		}
 		return cloneRelease(existing), nil
 	}
 	record, ok := c.drains[key]

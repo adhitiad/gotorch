@@ -116,22 +116,22 @@ func (s *TextImageScorer) Score(ctx *nn.Context, images, tokens *autograd.Variab
 	if len(imageDims) != 2 || len(textDims) != 2 || imageDims[1] != textDims[1] {
 		return nil, fmt.Errorf("%w: projected dims %v and %v must share the embedding dim", errs.ErrInvalidShape, imageDims, textDims)
 	}
-	return cosineMatrix(textValues, textDims[0], textDims[1], imageValues, imageDims[0]), nil
+	return cosineMatrix(textValues, textDims[0], textDims[1], imageValues, imageDims[0])
 }
 
-func cosineMatrix(textValues []float64, numText, dim int64, imageValues []float64, numImages int64) [][]float64 {
+func cosineMatrix(textValues []float64, numText, dim int64, imageValues []float64, numImages int64) ([][]float64, error) {
 	scores := make([][]float64, numText)
 	for i := int64(0); i < numText; i++ {
 		scores[i] = make([]float64, numImages)
 		for j := int64(0); j < numImages; j++ {
 			score, err := cosineWithZeroCheck(textValues[i*dim:(i+1)*dim], imageValues[j*dim:(j+1)*dim])
 			if err != nil {
-				score = 0
+				return nil, err
 			}
 			scores[i][j] = score
 		}
 	}
-	return scores
+	return scores, nil
 }
 
 // TextAudioScorer menilai kemiripan teks terhadap audio melalui encoder
@@ -176,7 +176,7 @@ func (s *TextAudioScorer) Score(ctx *nn.Context, audios, tokens *autograd.Variab
 	if len(audioDims) != 2 || len(textDims) != 2 || audioDims[1] != textDims[1] {
 		return nil, fmt.Errorf("%w: projected dims %v and %v must share the embedding dim", errs.ErrInvalidShape, audioDims, textDims)
 	}
-	return cosineMatrix(textValues, textDims[0], textDims[1], audioValues, audioDims[0]), nil
+	return cosineMatrix(textValues, textDims[0], textDims[1], audioValues, audioDims[0])
 }
 
 // SampleVideoFrames memilih frame dari tensor video [frames, H, W, C]

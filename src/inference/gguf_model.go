@@ -536,6 +536,15 @@ func (l *GGUFModelLoader) buildDescriptor() (*ModelDescriptor, error) {
 	if maxContext <= 0 {
 		maxContext = contextLen
 	}
+	// Tabel RoPE yang dibangun hilir mengalokasikan
+	// maxContext*pairs elemen; metadata context_length yang tidak
+	// masuk akal harus ditolak dari budget elemen tensor parser
+	// sebelum konstruksi model apa pun terjadi.
+	if pairs := (hiddenSize / queryHeads) / 2; pairs > 0 &&
+		maxContext > interop.DefaultGGUFLimits().MaxTensorElements/pairs {
+		return nil, fmt.Errorf("%w: GGUF context %d with rope pairs %d exceeds element budget %d",
+			errs.ErrResourceExhausted, maxContext, pairs, interop.DefaultGGUFLimits().MaxTensorElements)
+	}
 
 	return &ModelDescriptor{
 		ID:                    info.descriptorID,
@@ -560,6 +569,15 @@ func (l *GGUFModelLoader) buildDescriptor() (*ModelDescriptor, error) {
 // validateTensors memeriksa bahwa tensor yang diharapkan oleh deskriptor
 // tersedia dalam artefak.
 func (l *GGUFModelLoader) validateTensors(desc *ModelDescriptor) error {
+	// Jumlah tensor yang diharapkan adalah 3 global + 9 per layer;
+	// bandingkan tanpa membangun daftar nama sejumlah itu (klaim
+	// block_count raksasa dari file kecil tidak boleh mengalokasikan
+	// ratusan juta string sebelum kegagalan dilaporkan).
+	available := len(l.artifact.TensorInfos)
+	if available < 3 || desc.Layers > int64(available-3)/9 {
+		return fmt.Errorf("%w: GGUF artifact has %d tensors but descriptor layers=%d requires at least 9 tensors per layer plus 3 global tensors",
+			errs.ErrMissingWeights, available, desc.Layers)
+	}
 	names := make(map[string]struct{}, len(l.artifact.TensorInfos))
 	for _, ti := range l.artifact.TensorInfos {
 		names[ti.Name] = struct{}{}
@@ -1349,6 +1367,9 @@ func GGUFTensorNamesForArch(arch string, layers int64) ([]string, error) {
 	}
 	if layers < 1 {
 		return nil, fmt.Errorf("%w: layers must be positive, got %d", errs.ErrInvalidArgument, layers)
+	}
+	if maxTensors := interop.DefaultGGUFLimits().MaxTensors; layers > int64(maxTensors-3)/9 {
+		return nil, fmt.Errorf("%w: layers %d exceeds tensor budget %d", errs.ErrResourceExhausted, layers, maxTensors)
 	}
 	loader := &GGUFModelLoader{}
 	tmpDesc := &ModelDescriptor{Layers: layers}

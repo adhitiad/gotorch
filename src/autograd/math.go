@@ -409,7 +409,10 @@ func reduceAxesNumberTensor(input *tensor.Tensor, axes []int, keepDims bool, mea
 		return nil, err
 	}
 	outShape := reduceAxesShape(shape, normAxes, keepDims)
-	outNumel := numel(outShape)
+	outNumel, err := checkedNumel(outShape)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]float64, outNumel)
 	counts := make([]int64, outNumel)
 	inStrides := rowMajorStrides(shape)

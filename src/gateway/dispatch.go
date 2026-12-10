@@ -562,8 +562,14 @@ func (r *Router) Stop(ctx context.Context) error {
 	r.mu.Lock()
 	if r.stopped {
 		r.mu.Unlock()
-		<-r.dispDone
-		return nil
+		// Stop konkuren/kedua menghormati ctx pemanggilnya sendiri,
+		// bukan memblokir mengikuti Stop pertama tanpa batas.
+		select {
+		case <-r.dispDone:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	r.stopped = true
 	queued := r.pending
@@ -590,14 +596,20 @@ func (r *Router) Stop(ctx context.Context) error {
 	}()
 	select {
 	case <-waitDone:
-		<-r.dispDone
-		return nil
+		select {
+		case <-r.dispDone:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	case <-ctx.Done():
 		for _, cancel := range runningCancels {
 			cancel()
 		}
-		<-waitDone
-		<-r.dispDone
+		// Executor yang mengabaikan cancellation tidak boleh membuat
+		// Stop hang tanpa batas: kembalikan error ctx; goroutine
+		// penunggu penyelesaian tetap berjalan di latar belakang
+		// sampai job yang macet itu benar-benar selesai.
 		return ctx.Err()
 	}
 }
