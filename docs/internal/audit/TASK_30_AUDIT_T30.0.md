@@ -416,6 +416,42 @@ peak=2 di runner 4-vCPU. Test kini menurunkan ekspektasi dari
 `batchConcurrency` yang sama dan terverifikasi lulus pada
 `GOMAXPROCS=4` (kondisi CI) maupun 12 (lokal).
 
+## 17. Addendum gerbang tersisa — kelayakan eksekusi (2026-12-10)
+
+Inventaris lingkungan sesi ini (bukti, bukan asumsi):
+
+- Satu host fisik Windows AMD64 (Ryzen 5 5600G, 12 thread) + guest
+  WSL2 Ubuntu (kernel `microsoft-standard-WSL2`, x86_64, 12 CPU)
+  di mesin yang sama. Tidak ada target SSH/host kedua yang
+  terkonfigurasi (`~/.ssh/config` tidak ada). Karena itu
+  **P21-008 / P22-005 / P27-008 tidak dapat dieksekusi dari
+  lingkungan ini**: WSL2 adalah guest hypervisor di host yang sama,
+  dan bukti lintas-OS Windows↔WSL2 yang sudah ada (§P21) secara
+  eksplisit bukan separate-physical-host.
+- **P24-008 sebagian terpenuhi**: set benchmark yang sama dijalankan
+  di Linux AMD64 (WSL2, Go 1.27.4 linux/amd64, CPU fisik sama)
+  dengan hasil: PackedMatVec Q4_0 470µs/op (Windows: 349µs),
+  MatMulDataLarge batched 42.0ms (Windows 28.5ms) dan gemv-head
+  25.3ms (Windows 21.5ms), ScheduledBatch sequential 59.5ms /
+  concurrent 31.1ms (Windows: 96.3ms / 30.8ms), ChunkedPrefill
+  unchunked 6.24ms / chunk8 10.2ms (Windows: 7.6ms / 11.7ms).
+  Run Linux AWS WSL2 membawa overhead hypervisor dan kontensi
+  dengan run kualifikasi yang berjalan bersamaan, jadi angka ini
+  bukti komparabilitas arah, bukan klaim paritas OS. CI GitHub
+  menyediakan job native Linux AMD64 + ARM64 (run untuk `23447eb`
+  awalnya gagal pada test scheduler §16 dan diperbaiki di
+  `4fa0775`); benchmark smoke CI bukan set yang sebanding dengan
+  set di atas. **ARM64 native tetap tidak tersedia**: tidak ada
+  perangkat ARM64 di lingkungan ini; `qemu-aarch64` ada di WSL
+  tetapi angka emulasi bukan bukti kinerja native dan tidak
+  dipakai. P24-008 karena itu **tetap terbuka**.
+- **P22-008**: seluruh artefak selain keputusan sign-off sudah ada
+  (laporan kualifikasi P22 + postskrip §10, matriks kompatibilitas
+  publik, contoh runnable, catatan migrasi/SemVer). Item ini secara
+  definisi adalah keputusan pemilik; agen tidak menandatanganinya
+  sendiri. Keputusan diminta pada sesi ini dan dicatat apa adanya
+  di `TASK.md`.
+
 ## 15. Inventaris status lengkap (2026-12-10)
 
 ### Sudah selesai dan ter-push
