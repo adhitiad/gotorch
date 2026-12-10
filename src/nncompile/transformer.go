@@ -98,6 +98,13 @@ func (b *Builder) FeedForward(f *transformer.FeedForward, input *compiler.Value)
 	if !b.sequenceValue("feed-forward input", input, first.InputDim()) {
 		return nil
 	}
+	// Kontrak eager FeedForward mengembalikan bentuk input
+	// [batch, time, modelDim]; proyeksi kedua yang keluarannya bukan
+	// modelDim akan gagal reshape pada eager, bukan mengubah bentuk
+	// keluaran diam-diam.
+	if second.OutputDim() != input.Shape[2] {
+		return b.fail(fmt.Errorf("%w: feed-forward second output dim %d != input model dim %d", errs.ErrInvalidShape, second.OutputDim(), input.Shape[2]))
+	}
 	batch, length, modelDim := input.Shape[0], input.Shape[1], input.Shape[2]
 	flat := b.Reshape(input, []int64{batch * length, modelDim})
 	if flat == nil {
@@ -140,6 +147,9 @@ func (b *Builder) SwiGLU(s *transformer.SwiGLU, input *compiler.Value) *compiler
 	}
 	if !b.sequenceValue("swiglu input", input, gate.InputDim()) {
 		return nil
+	}
+	if down.OutputDim() != input.Shape[2] {
+		return b.fail(fmt.Errorf("%w: swiglu down output dim %d != input model dim %d", errs.ErrInvalidShape, down.OutputDim(), input.Shape[2]))
 	}
 	batch, length, modelDim := input.Shape[0], input.Shape[1], input.Shape[2]
 	flat := b.Reshape(input, []int64{batch * length, modelDim})
@@ -222,19 +232,29 @@ func (b *Builder) MultiHeadAttention(attn *transformer.MultiHeadAttention, query
 		if int64(len(paddingMask)) != batch*keyLength {
 			return b.fail(fmt.Errorf("%w: padding mask has %d values, want %d", errs.ErrInvalidShape, len(paddingMask), batch*keyLength))
 		}
-		// Baris yang seluruh kuncinya ter-padding menghasilkan probabilitas
-		// nol pada eager tetapi NaN pada softmax kernel compute; tolak
-		// eksplisit daripada berbeda diam-diam.
-		for batchIndex := int64(0); batchIndex < batch; batchIndex++ {
-			allPadding := true
+	}
+	// Baris (batch, query) yang seluruh kunci yang diizinkan ter-mask
+	// menghasilkan probabilitas nol pada eager tetapi NaN pada softmax
+	// kernel compute; tolak eksplisit daripada berbeda diam-diam.
+	// Pemeriksaan ini wajib memperhitungkan causal: dengan causal,
+	// baris query ke-0 hanya mengizinkan kunci ke-0, sehingga masker
+	// padding yang memblokir kunci awal membuat baris awalnya fully
+	// masked meskipun batch memiliki kunci aktif di posisi lebih akhir.
+	for batchIndex := int64(0); batchIndex < batch; batchIndex++ {
+		for queryIndex := int64(0); queryIndex < queryLength; queryIndex++ {
+			anyAllowed := false
 			for keyIndex := int64(0); keyIndex < keyLength; keyIndex++ {
-				if paddingMask[batchIndex*keyLength+keyIndex] != 0 {
-					allPadding = false
-					break
+				if len(paddingMask) > 0 && paddingMask[batchIndex*keyLength+keyIndex] == 0 {
+					continue
 				}
+				if attn.Causal && keyIndex > queryIndex {
+					continue
+				}
+				anyAllowed = true
+				break
 			}
-			if allPadding {
-				return b.fail(fmt.Errorf("%w: padding mask blocks every key for batch %d (no compiled softmax semantics)", errs.ErrInvalidArgument, batchIndex))
+			if !anyAllowed {
+				return b.fail(fmt.Errorf("%w: attention row batch %d query %d has every allowed key masked (no compiled softmax semantics)", errs.ErrInvalidArgument, batchIndex, queryIndex))
 			}
 		}
 	}

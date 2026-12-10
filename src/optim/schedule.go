@@ -25,7 +25,7 @@ type baseScheduler struct {
 }
 
 func newBaseScheduler(base float64, evaluate func(int64) float64) (*baseScheduler, error) {
-	if base <= 0 || evaluate == nil {
+	if !(base > 0) || math.IsInf(base, 0) || evaluate == nil {
 		return nil, errs.ErrInvalidArgument
 	}
 	return &baseScheduler{base: base, current: base, evaluate: evaluate}, nil
@@ -64,7 +64,7 @@ func ConstantSchedule(base float64) (Scheduler, error) {
 
 // ExponentialSchedule mengalikan learning rate dengan gamma setiap langkah.
 func ExponentialSchedule(base, gamma float64) (Scheduler, error) {
-	if gamma <= 0 || gamma >= 1 {
+	if !(gamma > 0) || gamma >= 1 || math.IsInf(gamma, 0) {
 		return nil, fmt.Errorf("%w: exponential gamma %g outside (0,1)", errs.ErrInvalidArgument, gamma)
 	}
 	return newBaseScheduler(base, func(step int64) float64 {
@@ -74,7 +74,7 @@ func ExponentialSchedule(base, gamma float64) (Scheduler, error) {
 
 // StepLR menurunkan learning rate dengan faktor gamma setiap stepSize langkah.
 func StepLR(base float64, stepSize int64, gamma float64) (Scheduler, error) {
-	if stepSize <= 0 || gamma <= 0 || gamma >= 1 {
+	if stepSize <= 0 || !(gamma > 0) || gamma >= 1 || math.IsInf(gamma, 0) {
 		return nil, fmt.Errorf("%w: invalid step schedule", errs.ErrInvalidArgument)
 	}
 	return newBaseScheduler(base, func(step int64) float64 {
@@ -84,7 +84,7 @@ func StepLR(base float64, stepSize int64, gamma float64) (Scheduler, error) {
 
 // LinearSchedule berubah linier dari base ke end selama totalSteps langkah.
 func LinearSchedule(base, end float64, totalSteps int64) (Scheduler, error) {
-	if totalSteps <= 0 || end < 0 || end > base {
+	if totalSteps <= 0 || !(end >= 0) || end > base || math.IsInf(end, 0) {
 		return nil, fmt.Errorf("%w: invalid linear schedule", errs.ErrInvalidArgument)
 	}
 	return newBaseScheduler(base, func(step int64) float64 {
@@ -98,7 +98,7 @@ func LinearSchedule(base, end float64, totalSteps int64) (Scheduler, error) {
 
 // CosineSchedule mengikuti annealing kosinus hingga minimum yang ditentukan.
 func CosineSchedule(base, minimum float64, totalSteps int64) (Scheduler, error) {
-	if totalSteps <= 0 || minimum < 0 || minimum > base {
+	if totalSteps <= 0 || !(minimum >= 0) || minimum > base || math.IsInf(minimum, 0) {
 		return nil, fmt.Errorf("%w: invalid cosine schedule", errs.ErrInvalidArgument)
 	}
 	return newBaseScheduler(base, func(step int64) float64 {
@@ -112,7 +112,7 @@ func CosineSchedule(base, minimum float64, totalSteps int64) (Scheduler, error) 
 
 // WarmupSchedule menaikkan learning rate linier dari start ke base selama warmupSteps.
 func WarmupSchedule(start, base float64, warmupSteps int64) (Scheduler, error) {
-	if warmupSteps <= 0 || start < 0 || start > base {
+	if warmupSteps <= 0 || !(start >= 0) || start > base || math.IsInf(start, 0) {
 		return nil, fmt.Errorf("%w: invalid warmup schedule", errs.ErrInvalidArgument)
 	}
 	return newBaseScheduler(base, func(step int64) float64 {

@@ -41,11 +41,32 @@ func (p *LocalProvider) SetAlias(ctx context.Context, alias, targetName string) 
 	if err := validateName(targetName); err != nil {
 		return err
 	}
+	principal, present, err := principalIfPresent(ctx)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	target, ok := p.reg.Lookup(targetName)
 	if !ok {
 		return fmt.Errorf("%w: unknown model %q", errs.ErrInvalidArgument, targetName)
+	}
+	if err := authorizeEntryAccess(target, principal, present); err != nil {
+		return err
+	}
+	// Setiap entri lain yang saat ini memegang alias ini akan kehilangan
+	// aliasnya oleh operasi ini dan juga harus terotorisasi.
+	for _, e := range p.reg.Entries() {
+		if e.Name == target.Name {
+			continue
+		}
+		for _, a := range e.Aliases {
+			if a == alias {
+				if err := authorizeEntryAccess(e, principal, present); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if alias == target.Name {
 		return fmt.Errorf("%w: alias conflicts with model name", errs.ErrInvalidArgument)
@@ -119,8 +140,17 @@ func (p *LocalProvider) PinRevision(ctx context.Context, name, revision string) 
 	if err := validateSlug(revision, MaxRevisionBytes, "revision"); err != nil {
 		return err
 	}
+	principal, present, err := principalIfPresent(ctx)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if entry, ok := p.reg.Lookup(name); ok {
+		if err := authorizeEntryAccess(entry, principal, present); err != nil {
+			return err
+		}
+	}
 	pins, err := p.loadPinsLocked()
 	if err != nil {
 		return err
@@ -253,6 +283,12 @@ func (p *LocalProvider) GarbageCollect(ctx context.Context, activeRevisions []st
 			}
 			rev := revDir.Name()
 			full := filepath.Join("models", nameDir.Name(), rev)
+			if _, pending := p.pendingImports[filepath.ToSlash(full)]; pending {
+				// Import yang sudah di-rename tetapi Publish-nya belum
+				// selesai tidak boleh di-GC sebagai yatim.
+				res.Kept = append(res.Kept, full)
+				continue
+			}
 			if _, ok := keep[rev]; ok || isReferencedByEntries(p.reg.Entries(), nameDir.Name(), rev) {
 				res.Kept = append(res.Kept, full)
 				continue

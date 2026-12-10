@@ -61,6 +61,13 @@ func (r Ragged) Validate() error {
 	if nrows < 0 {
 		return fmt.Errorf("%w: negative nrows", errs.ErrInvalidArgument)
 	}
+	if in == 0 && nrows != 0 {
+		// Dengan dimensi dalam kosong setiap baris memiliki nol elemen,
+		// sehingga offset mana pun selain nol tidak bermakna; payload
+		// semacam itu akan mengalokasikan mask rapat raksasa dari
+		// offset yang dideklarasikan penyerang.
+		return fmt.Errorf("%w: offsets must be zero when inner dims are empty", errs.ErrInvalidArgument)
+	}
 	want := nrows * in
 	if in != 0 && nrows > int64(math.MaxInt)/in {
 		return fmt.Errorf("%w: values size overflow", errs.ErrInvalidArgument)

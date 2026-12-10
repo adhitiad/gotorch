@@ -288,6 +288,9 @@ func (c COO) ToCSR() (CSR, error) {
 		return CSR{}, err
 	}
 	rows, cols := co.Shape[0], co.Shape[1]
+	if rows == math.MaxInt64 {
+		return CSR{}, errs.ErrShapeOverflow
+	}
 	rowPtr := make([]int64, rows+1)
 	for i := 0; i < len(co.Values); i++ {
 		r := co.Indices[i*2]
@@ -590,7 +593,16 @@ func (c CSR) MatMulDense(dense []float64, k, n int64) ([]float64, [2]int64, erro
 	if cols != k {
 		return nil, [2]int64{}, fmt.Errorf("%w: CSR/dense inner dim mismatch", errs.ErrInvalidShape)
 	}
-	if k < 0 || n < 0 || int64(len(dense)) != k*n {
+	if k < 0 || n < 0 {
+		return nil, [2]int64{}, fmt.Errorf("%w: dense shape mismatch", errs.ErrInvalidShape)
+	}
+	if k > 0 && n > math.MaxInt64/k {
+		return nil, [2]int64{}, errs.ErrShapeOverflow
+	}
+	if rows > 0 && n > math.MaxInt64/rows {
+		return nil, [2]int64{}, errs.ErrShapeOverflow
+	}
+	if int64(len(dense)) != k*n {
 		return nil, [2]int64{}, fmt.Errorf("%w: dense shape mismatch", errs.ErrInvalidShape)
 	}
 	out := make([]float64, rows*n)
@@ -613,6 +625,12 @@ func (c CSR) MatMulDenseBackward(dense []float64, k, n int64, gradOut []float64)
 		return nil, nil, err
 	}
 	rows, cols := c.Shape[0], c.Shape[1]
+	if k < 0 || n < 0 || rows < 0 {
+		return nil, nil, fmt.Errorf("%w: shape mismatch", errs.ErrInvalidShape)
+	}
+	if (k > 0 && n > math.MaxInt64/k) || (rows > 0 && n > math.MaxInt64/rows) {
+		return nil, nil, errs.ErrShapeOverflow
+	}
 	if cols != k || int64(len(dense)) != k*n || int64(len(gradOut)) != rows*n {
 		return nil, nil, fmt.Errorf("%w: shape mismatch", errs.ErrInvalidShape)
 	}

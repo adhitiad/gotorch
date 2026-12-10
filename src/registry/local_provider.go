@@ -26,6 +26,25 @@ type LocalProvider struct {
 	reg     *Registry
 	cas     *CAS
 	limits  Limits
+	// pendingImports menandai direktori final import yang sudah
+	// di-rename tetapi Publish-nya belum selesai, agar GC tidak
+	// menghapusnya sebagai direktori tak tereferensi.
+	pendingImports map[string]struct{}
+}
+
+func (p *LocalProvider) markPendingImport(rel string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pendingImports == nil {
+		p.pendingImports = map[string]struct{}{}
+	}
+	p.pendingImports[rel] = struct{}{}
+}
+
+func (p *LocalProvider) clearPendingImport(rel string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.pendingImports, rel)
 }
 
 // NewLocalProvider membuat provider lokal pada root. Direktori root dan CAS
@@ -219,6 +238,21 @@ func errorsIsNotExist(err error) bool {
 
 type localArtifactStore struct{ p *LocalProvider }
 
+// ctxReader membungkus reader dengan pemeriksaan ctx di setiap Read
+// agar copy CAS yang terblokir pada reader yang lambat dapat dibatalkan
+// lewat ctx (io.Copy di CAS tidak mengenal konteks).
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
 func (s *localArtifactStore) Put(ctx context.Context, r io.Reader) (ContentAddress, int64, error) {
 	if err := checkContext(ctx); err != nil {
 		return "", 0, err
@@ -229,9 +263,16 @@ func (s *localArtifactStore) Put(ctx context.Context, r io.Reader) (ContentAddre
 	if r == nil {
 		return "", 0, fmt.Errorf("%w: nil reader", errs.ErrInvalidArgument)
 	}
+	// CAS copy dapat memblokir selama reader mengalir; jangan pegang
+	// p.mu selama itu, atau semua operasi provider lain ikut terhenti
+	// dan cancellation tidak dapat membebaskannya.
 	s.p.mu.Lock()
-	defer s.p.mu.Unlock()
-	return s.p.cas.Put(r)
+	cas := s.p.cas
+	s.p.mu.Unlock()
+	if cas == nil {
+		return "", 0, fmt.Errorf("%w: nil content store", errs.ErrInvalidState)
+	}
+	return cas.Put(&ctxReader{ctx: ctx, r: r})
 }
 
 func (s *localArtifactStore) Open(ctx context.Context, addr ContentAddress) (io.ReadCloser, error) {

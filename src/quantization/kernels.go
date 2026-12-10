@@ -60,8 +60,14 @@ func QuantizedMatMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor
 	N := dimsB[1]
 
 	// Dapatkan skala per channel untuk A (axis=0) dan B (axis=1) jika per_channel.
-	scalesA, zpsA := perChannelParams(paramsA, int64(M))
-	scalesB, zpsB := perChannelParams(paramsB, int64(N))
+	scalesA, zpsA, err := kernelChannelParams(paramsA, M, "A")
+	if err != nil {
+		return nil, err
+	}
+	scalesB, zpsB, err := kernelChannelParams(paramsB, N, "B")
+	if err != nil {
+		return nil, err
+	}
 
 	outputDims := []int64{M, N}
 	out := make([]float32, M*N)
@@ -93,11 +99,14 @@ func QuantizedMatMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor
 	return outTensor, nil
 }
 
-// perChannelParams mengembalikan skala dan titik-nol per saluran untuk
-// parameter kuantisasi. Untuk per_tensor, mengembalikan slice yang diisi
-// dengan satu nilai yang sama. Untuk per_channel, mengembalikan nilai
-// asli. Untuk per_block, mengembalikan error (tidak didukung di sini).
-func perChannelParams(params QuantParams, numChannels int64) ([]float64, []int64) {
+// kernelChannelParams mengembalikan skala dan titik-nol per saluran untuk
+// kernel matmul. Untuk per_tensor, mengembalikan slice yang diisi dengan
+// satu nilai yang sama. Untuk per_channel, panjang Scales/ZeroPoints
+// wajib sama dengan numChannels (Validate generik hanya memeriksa
+// non-kosong dan selaras, bukan kesesuaian terhadap bentuk tensor).
+// Skema none/per_block ditolak eksplisit alih-alih diam-diam memakai
+// skala 1.0 atau mem-panic pada indeks di luar rentang.
+func kernelChannelParams(params QuantParams, numChannels int64, what string) ([]float64, []int64, error) {
 	switch params.Scheme {
 	case SchemePerTensor:
 		scales := make([]float64, numChannels)
@@ -106,22 +115,16 @@ func perChannelParams(params QuantParams, numChannels int64) ([]float64, []int64
 			scales[i] = params.Scales[0]
 			zps[i] = params.ZeroPoints[0]
 		}
-		return scales, zps
+		return scales, zps, nil
 	case SchemePerChannel:
-		return params.Scales, params.ZeroPoints
-	default:
-		scales := make([]float64, numChannels)
-		zps := make([]int64, numChannels)
-		for i := int64(0); i < numChannels; i++ {
-			if int(i) < len(params.Scales) {
-				scales[i] = params.Scales[i]
-				zps[i] = params.ZeroPoints[i]
-			} else {
-				scales[i] = 1.0
-				zps[i] = 0
-			}
+		if int64(len(params.Scales)) != numChannels || int64(len(params.ZeroPoints)) != numChannels {
+			return nil, nil, fmt.Errorf("%w: quantized matmul operand %s per_channel scales/zero points %d/%d != channels %d",
+				errs.ErrInvalidArgument, what, len(params.Scales), len(params.ZeroPoints), numChannels)
 		}
-		return scales, zps
+		return params.Scales, params.ZeroPoints, nil
+	default:
+		return nil, nil, fmt.Errorf("%w: quantized matmul operand %s scheme %q is not supported (want per_tensor or per_channel)",
+			errs.ErrUnsupportedOperation, what, params.Scheme)
 	}
 }
 
@@ -171,6 +174,11 @@ func QuantizedAdd(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor.Te
 	valuesB, err := tensor.Read[int8](b)
 	if err != nil {
 		return nil, err
+	}
+
+	if paramsA.Scheme != SchemePerTensor || paramsB.Scheme != SchemePerTensor {
+		return nil, fmt.Errorf("%w: quantized add requires per_tensor parameters, got %q and %q",
+			errs.ErrUnsupportedOperation, paramsA.Scheme, paramsB.Scheme)
 	}
 
 	// Skala output: gunakan skala A (asumsi skala sama atau A adalah dominan).
@@ -255,6 +263,10 @@ func QuantizedMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor.Te
 		return nil, err
 	}
 
+	if paramsA.Scheme != SchemePerTensor || paramsB.Scheme != SchemePerTensor {
+		return nil, fmt.Errorf("%w: quantized mul requires per_tensor parameters, got %q and %q",
+			errs.ErrUnsupportedOperation, paramsA.Scheme, paramsB.Scheme)
+	}
 	scaleA := paramsA.Scales[0]
 	zpA := paramsA.ZeroPoints[0]
 	scaleB := paramsB.Scales[0]

@@ -140,15 +140,16 @@ func (s *CalibrationStats) Percentile(p float64) float64 {
 	if s.Count == 0 || len(s.AbsValues) == 0 {
 		return 0
 	}
-	if p <= 0 {
-		return s.AbsValues[0]
-	}
-	if p >= 100 {
-		return s.AbsValues[len(s.AbsValues)-1]
-	}
 	sorted := make([]float64, len(s.AbsValues))
 	copy(sorted, s.AbsValues)
 	sort.Float64s(sorted)
+	if !(p > 0) {
+		// p<=0 dan NaN keduanya jatuh di sini; endpoint bawah adalah min.
+		return sorted[0]
+	}
+	if p >= 100 {
+		return sorted[len(sorted)-1]
+	}
 	rank := p / 100.0 * float64(len(sorted)-1)
 	lower := int(math.Floor(rank))
 	upper := int(math.Ceil(rank))
@@ -288,7 +289,7 @@ func (o *CalibrationObserver) ScaleZeroPoint() (float64, int64, error) {
 	}
 	// Skala untuk int8 simetris: absMax / 127.
 	scale := absMax / 127.0
-	if scale <= 0 {
+	if !(scale > 0) || math.IsInf(scale, 0) {
 		return 0, 0, errs.ErrInvalidState
 	}
 	return scale, 0, nil

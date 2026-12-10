@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -62,23 +63,50 @@ func (a *KVBlockAllocator) Reserve(ctx context.Context, tokens int64, bytesPerTo
 		return nil, fmt.Errorf("%w: negative KV reservation", errs.ErrInvalidArgument)
 	}
 	blocks := blocksForTokens(tokens, a.cfg.BlockTokens)
-	bytes := int64(blocks) * a.cfg.BlockTokens * bytesPerToken
+	// bytes dihitung dengan penjaga overflow sebelum reservasi apa pun:
+	// produk yang wrap ke nol/negatif tidak boleh melewati budget.
+	if a.cfg.BlockTokens > 0 && int64(blocks) > math.MaxInt64/a.cfg.BlockTokens {
+		return nil, errs.ErrShapeOverflow
+	}
+	pairBytes := int64(blocks) * a.cfg.BlockTokens
+	if bytesPerToken > 0 && pairBytes > math.MaxInt64/bytesPerToken {
+		return nil, errs.ErrShapeOverflow
+	}
+	bytes := pairBytes * bytesPerToken
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if a.cfg.MaxBlocks > 0 && a.used+blocks > a.cfg.MaxBlocks {
+		a.mu.Unlock()
 		return nil, fmt.Errorf("%w: KV block limit exceeded (%d/%d)", errs.ErrResourceExhausted, a.used+blocks, a.cfg.MaxBlocks)
 	}
+	a.mu.Unlock()
+	// Budget.Reserve dapat memblokir (policy queue) dan tidak boleh
+	// dipanggil dengan a.mu terpegang: Release membutuhkan a.mu untuk
+	// membebaskan reservasi yang ditunggu Reserve tersebut.
 	var res *memory.Reservation
-	var err error
 	if a.budget != nil && bytes > 0 {
-		res, err = a.budget.Reserve(ctx, a.cfg.Category, bytes)
+		granted, err := a.budget.Reserve(ctx, a.cfg.Category, bytes)
 		if err != nil {
 			return nil, err
 		}
+		if !granted.Satisfied() || granted.Bytes() != bytes {
+			grantBytes, requested := granted.Bytes(), granted.Requested()
+			_ = granted.Release()
+			return nil, fmt.Errorf("%w: KV block budget grant %d of %d bytes", memory.ErrMemoryLimit, grantBytes, requested)
+		}
+		res = granted
+	}
+	a.mu.Lock()
+	if a.cfg.MaxBlocks > 0 && a.used+blocks > a.cfg.MaxBlocks {
+		a.mu.Unlock()
+		if res != nil {
+			_ = res.Release()
+		}
+		return nil, fmt.Errorf("%w: KV block limit exceeded (%d/%d)", errs.ErrResourceExhausted, a.used+blocks, a.cfg.MaxBlocks)
 	}
 	r := &KVBlockReservation{alloc: a, blocks: blocks, bytes: bytes, res: res, refs: 1}
 	a.used += blocks
 	a.reserved[r] = struct{}{}
+	a.mu.Unlock()
 	return r, nil
 }
 

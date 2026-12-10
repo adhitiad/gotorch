@@ -174,9 +174,16 @@ func (s *RunState) Redacted() *RunState {
 // EffectRegistry mencatat kunci efek berside-effect yang sudah commit.
 // Registry dapat dipulihkan dari EffectRecord pada checkpoint sehingga
 // resume tidak mengulang efek yang sama.
+// maxCommittedEffects membatasi jumlah key committed yang ditahan;
+// entri tertua (FIFO) tereviktasi setelah batas ini agar registry efek
+// yang hidup lama tidak tumbuh tanpa batas.
+const maxCommittedEffects = 1024
+
 type EffectRegistry struct {
-	mu        sync.Mutex
-	committed map[string]bool
+	mu             sync.Mutex
+	committed      map[string]bool
+	committedOrder []string
+	inflight       map[string]chan struct{}
 }
 
 // NewEffectRegistry membuat registry efek kosong.
@@ -194,6 +201,25 @@ func (r *EffectRegistry) Has(key string) bool {
 	return r.committed[key]
 }
 
+// commitLocked mencatat key sebagai committed dengan eviksi FIFO
+// berbatas. Pemanggil memegang r.mu. Mengembalikan true bila key baru.
+func (r *EffectRegistry) commitLocked(key string) bool {
+	if r.committed == nil {
+		r.committed = map[string]bool{}
+	}
+	if r.committed[key] {
+		return false
+	}
+	r.committed[key] = true
+	r.committedOrder = append(r.committedOrder, key)
+	for len(r.committed) > maxCommittedEffects && len(r.committedOrder) > 0 {
+		oldest := r.committedOrder[0]
+		r.committedOrder = r.committedOrder[1:]
+		delete(r.committed, oldest)
+	}
+	return true
+}
+
 // Commit menandai key sebagai sudah commit. Mengembalikan true bila key
 // baru dicatat pada panggilan ini.
 func (r *EffectRegistry) Commit(key string) bool {
@@ -202,14 +228,7 @@ func (r *EffectRegistry) Commit(key string) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.committed == nil {
-		r.committed = map[string]bool{}
-	}
-	if r.committed[key] {
-		return false
-	}
-	r.committed[key] = true
-	return true
+	return r.commitLocked(key)
 }
 
 // Restore menandai semua key dari record checkpoint sebagai sudah commit.
@@ -224,7 +243,7 @@ func (r *EffectRegistry) Restore(records []EffectRecord) {
 	}
 	for _, rec := range records {
 		if rec.Key != "" {
-			r.committed[rec.Key] = true
+			r.commitLocked(rec.Key)
 		}
 	}
 }
@@ -248,12 +267,45 @@ func (r *EffectRegistry) Do(ctx context.Context, key string, fn func() error) (e
 	if fn == nil {
 		return false, fmt.Errorf("%w: effect function is nil", errs.ErrInvalidArgument)
 	}
-	if r.Has(key) {
-		return false, nil
+	// Reservasi in-flight per key: pemanggil konkuren dengan key yang
+	// sama menunggu pemimpin selesai, lalu mengevaluasi ulang dari
+	// Has (menjadi pemimpin sendiri bila pemimpin gagal). Tanpa ini
+	// dua goroutine dapat sama-sama mengeksekusi fn yang seharusnya
+	// once-only.
+	for {
+		r.mu.Lock()
+		if r.committed[key] {
+			r.mu.Unlock()
+			return false, nil
+		}
+		if r.inflight == nil {
+			r.inflight = map[string]chan struct{}{}
+		}
+		if done, ok := r.inflight[key]; ok {
+			r.mu.Unlock()
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}
+		done := make(chan struct{})
+		r.inflight[key] = done
+		r.mu.Unlock()
+
+		err := fn()
+
+		r.mu.Lock()
+		delete(r.inflight, key)
+		if err == nil {
+			r.commitLocked(key)
+		}
+		close(done)
+		r.mu.Unlock()
+		if err != nil {
+			return false, err
+		}
+		return true, nil
 	}
-	if err := fn(); err != nil {
-		return false, err
-	}
-	r.Commit(key)
-	return true, nil
 }

@@ -49,7 +49,9 @@ func NewAdam(config AdamConfig) (*Adam, error) {
 	if epsilon == 0 {
 		epsilon = 1e-8
 	}
-	if beta1 <= 0 || beta1 >= 1 || beta2 <= 0 || beta2 >= 1 || epsilon <= 0 || config.WeightDecay < 0 {
+	if beta1 <= 0 || beta1 >= 1 || beta2 <= 0 || beta2 >= 1 || epsilon <= 0 || config.WeightDecay < 0 ||
+		math.IsNaN(beta1) || math.IsNaN(beta2) || math.IsNaN(epsilon) || math.IsNaN(config.WeightDecay) ||
+		math.IsInf(beta1, 0) || math.IsInf(beta2, 0) || math.IsInf(epsilon, 0) || math.IsInf(config.WeightDecay, 0) {
 		return nil, fmt.Errorf("%w: invalid Adam configuration", errs.ErrInvalidArgument)
 	}
 	return &Adam{

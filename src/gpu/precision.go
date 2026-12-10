@@ -101,6 +101,9 @@ func (p *PrecisionPolicy) SupportedComputeDTypes() []dtype.DType {
 // precision is requested but not permitted.
 func (p *PrecisionPolicy) Resolve(computeDType dtype.DType, mixed bool) (PrecisionDecision, error) {
 	decision := PrecisionDecision{MixedPrecision: mixed}
+	if p == nil {
+		return decision, fmt.Errorf("%w: nil precision policy", errs.ErrInvalidArgument)
+	}
 	spec, ok := p.specs[computeDType]
 	if !ok || !spec.ComputeDType.Valid() {
 		return decision, fmt.Errorf("%w: compute dtype %s", errs.ErrUnsupportedDType, computeDType)

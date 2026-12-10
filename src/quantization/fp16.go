@@ -12,6 +12,19 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
+// roundFP16Mantissa menggabungkan field eksponen FP16 dengan mantissa
+// float32 23-bit yang dipotong ke 10 bit dengan round-to-nearest-even.
+// Kenaikan akibat pembulatan dapat membawa ke field eksponen
+// (termasuk ke Inf 0x7C00), persis seperti referensi tensor.
+func roundFP16Mantissa(expField uint16, mant uint32) uint16 {
+	kept := mant >> 13
+	discarded := mant & 0x1FFF
+	if discarded > 0x1000 || (discarded == 0x1000 && kept&1 == 1) {
+		return expField + uint16(kept) + 1
+	}
+	return expField + uint16(kept)
+}
+
 // Float32ToFloat16 mengonversi float32 ke bit pattern Float16 (IEEE 754
 // binary16: 1 sign bit, 5 exponent bits, 10 mantissa bits, bias 15).
 func Float32ToFloat16(v float32) tensor.Float16Bits {
@@ -24,18 +37,35 @@ func Float32ToFloat16(v float32) tensor.Float16Bits {
 	h |= sign << 15
 
 	switch {
+	case exp == 128 && mant != 0:
+		// NaN dipertahankan sebagai quiet NaN, bukan infinity.
+		h |= 0x7E00
 	case exp > 15:
 		// Overflow ke infinity.
 		h |= 0x7C00
 	case exp < -14:
-		// Underflow ke zero / denormal (diset pendek ke zero untuk konsistensi).
-		h |= 0
+		// Subnormal dengan round-to-nearest-even (sama seperti referensi
+		// tensor.Float32ToFloat16Bits), bukan flush ke nol: nilai di
+		// bawah 2^-14 masih terwakili sebagai subnormal hingga 2^-24.
+		m := uint32(mant) | 0x800000
+		shift := uint(13 + (-14 - exp))
+		if shift < 32 {
+			kept := m >> shift
+			discarded := m & ((uint32(1) << shift) - 1)
+			halfway := uint32(1) << (shift - 1)
+			if discarded > halfway || (discarded == halfway && kept&1 == 1) {
+				kept++
+			}
+			// kept dapat menjadi 0x400 (normal terkecil) setelah
+			// pembulatan; bit-pattern-nya otomatis benar.
+			h |= uint16(kept)
+		}
 	case exp == -14:
-		// Denormal: mantissa >> 13 (implisit bit hilang).
-		h |= uint16(mant >> 13)
+		// Binade normal terkecil: field eksponen = 1, mantissa
+		// dibulatkan round-to-nearest-even (bukan truncasi).
+		h |= roundFP16Mantissa(uint16(1)<<10, mant)
 	default:
-		h |= uint16(exp+15) << 10
-		h |= uint16(mant >> 13)
+		h |= roundFP16Mantissa(uint16(exp+15)<<10, mant)
 	}
 	return tensor.Float16Bits(h)
 }
@@ -58,7 +88,16 @@ func Float16ToFloat32(b tensor.Float16Bits) float32 {
 	case exp == -15 && mant == 0:
 		f |= 0 // zero
 	case exp == -15 && mant != 0:
-		// Denormal.
+		// Subnormal: normalisasi mantissa ke [1,2) dengan eksponen
+		// menyesuaikan (nilai = mant * 2^-24), sama seperti dekoder
+		// referensi di tensor.Float16BitsToFloat32.
+		for mant&0x400 == 0 {
+			mant <<= 1
+			exp--
+		}
+		exp++
+		mant &= 0x3FF
+		f |= uint32(exp+127) << 23
 		f |= uint32(mant) << 13
 	default:
 		f |= uint32(exp+127) << 23
@@ -68,26 +107,22 @@ func Float16ToFloat32(b tensor.Float16Bits) float32 {
 }
 
 // Float32ToBFloat16 mengonversi float32 ke bit pattern BFloat16 (1 sign bit,
-// 8 exponent bits, 7 mantissa bits, bias 127). Truncates mantissa.
+// 8 exponent bits, 7 mantissa bits, bias 127) dengan round-to-nearest-even
+// pada 16 bit rendah, sama seperti referensi tensor.Float32ToBFloat16Bits.
+// Sebelumnya mantissa dipotong (truncation) sehingga nilai seperti 65504
+// dan MaxFloat32 terbuang ke bawah secara sistematis.
 func Float32ToBFloat16(v float32) tensor.BFloat16Bits {
 	bits := math.Float32bits(v)
-	sign := uint16(bits>>31) & 0x1
-	exp := int((bits>>23)&0xFF) - 127
-	mant := bits & 0x007FFFFF
-
-	var h uint16
-	h |= sign << 15
-
-	switch {
-	case exp > 127:
-		h |= 0x7C00 // infinity
-	case exp < -126:
-		h |= 0 // zero / denormal (diset pendek)
-	default:
-		h |= uint16(exp+127) << 7
-		h |= uint16(mant >> 16)
+	if bits&0x7F800000 == 0x7F800000 && bits&0x007FFFFF != 0 {
+		// NaN dipertahankan sebagai quiet NaN (dengan bit tanda asli).
+		return tensor.BFloat16Bits(uint16(bits>>16) | 0x0040)
 	}
-	return tensor.BFloat16Bits(h)
+	rounded := bits >> 16
+	remainder := bits & 0xFFFF
+	if remainder > 0x8000 || (remainder == 0x8000 && rounded&1 == 1) {
+		rounded++
+	}
+	return tensor.BFloat16Bits(rounded)
 }
 
 // BFloat16ToFloat32 mengonversi bit pattern BFloat16 ke float32.

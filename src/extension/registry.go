@@ -41,7 +41,10 @@ func (r *Registry) RegisterWithPolicy(ext Extension, policy LoadPolicy) error {
 	if ext == nil {
 		return fmt.Errorf("%w: nil extension", errs.ErrInvalidArgument)
 	}
-	descriptor := ext.Descriptor().Clone()
+	descriptor, err := safeDescriptor(ext)
+	if err != nil {
+		return err
+	}
 	if err := descriptor.Validate(); err != nil {
 		return err
 	}

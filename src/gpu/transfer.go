@@ -3,6 +3,7 @@ package gpu
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -208,6 +209,9 @@ func (t *Transferer) AllocateDeviceBuffer(ctx context.Context, dt dtype.DType, n
 	if err != nil {
 		return nil, accelerator.Receipt{}, err
 	}
+	if width > 0 && numel > math.MaxInt64/width {
+		return nil, accelerator.Receipt{}, fmt.Errorf("%w: allocation numel %d x width %d overflows", accelerator.ErrAllocationLimit, numel, width)
+	}
 	bytes := numel * width
 	if bytes > t.config.Transfer.Limits.MaxBytes {
 		return nil, accelerator.Receipt{}, fmt.Errorf("%w: allocation bytes %d", accelerator.ErrAllocationLimit, bytes)
@@ -233,7 +237,7 @@ func (t *Transferer) AllocateDeviceBuffer(ctx context.Context, dt dtype.DType, n
 		descriptor:  descriptor,
 		reservation: bufferReservation,
 		owner:       t,
-		data:        make([]byte, bytes),
+		alloc:       &deviceTensorAlloc{data: make([]byte, bytes)},
 	}
 	return buffer, accelerator.Receipt{Effective: descriptor, Bytes: bytes}, nil
 }
@@ -279,9 +283,9 @@ func (t *Transferer) WriteDeviceBuffer(ctx context.Context, dt dtype.DType, data
 		descriptor:  descriptor,
 		reservation: bufferReservation,
 		owner:       t,
-		data:        make([]byte, bytes),
+		alloc:       &deviceTensorAlloc{data: make([]byte, bytes)},
 	}
-	if err := copyChecked(ctx, buffer.data, data); err != nil {
+	if err := copyChecked(ctx, buffer.alloc.data, data); err != nil {
 		_ = buffer.Close()
 		return nil, accelerator.Receipt{}, err
 	}
@@ -323,9 +327,9 @@ func (a *hostToDeviceAdapter) Transfer(ctx context.Context, request accelerator.
 		descriptor:  request.Destination,
 		reservation: bufferReservation,
 		owner:       a.transferer,
-		data:        make([]byte, len(a.payload)),
+		alloc:       &deviceTensorAlloc{data: make([]byte, len(a.payload))},
 	}
-	if err := copyChecked(ctx, buffer.data, a.payload); err != nil {
+	if err := copyChecked(ctx, buffer.alloc.data, a.payload); err != nil {
 		_ = buffer.Close()
 		return accelerator.Receipt{}, err
 	}

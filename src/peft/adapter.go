@@ -112,9 +112,21 @@ func (a *Adapter) MarshalState() ([]byte, error) {
 		return nil, err
 	}
 	defer state.Close()
+	wrappers := a.Wrappers()
 	merged := int64(0)
-	if len(a.Wrappers()) > 0 && a.Wrappers()[0].IsMerged() {
+	if len(wrappers) > 0 {
 		merged = 1
+		for _, wrapper := range wrappers[1:] {
+			if wrapper.IsMerged() != wrappers[0].IsMerged() {
+				// Format satu flag tidak dapat mewakili state merge
+				// campuran antar-wrapper; menolak lebih baik daripada
+				// silently salah mewakili wrapper lainnya.
+				return nil, fmt.Errorf("%w: adapter wrappers have inconsistent merged state", errs.ErrInvalidState)
+			}
+		}
+		if !wrappers[0].IsMerged() {
+			merged = 0
+		}
 	}
 	flag, err := tensor.NewTensor(dtype.Int64)
 	if err != nil {
@@ -167,13 +179,46 @@ func (a *Adapter) LoadState(data []byte) error {
 			return err
 		}
 	}
+	// Rekonsiliasi state merge secara nyata terhadap base target:
+	// mengeset flag saja (perilaku lama) membuat Forward melewati
+	// jalur LoRA pada base yang belum pernah menerima delta (atau
+	// menghitung delta dua kali), karena delta tidak pernah benar-
+	// benar ditambahkan/dikurangi dari bobot base.
+	//
+	// Fase 1: unmerge semua wrapper yang sedang merged agar delta
+	// LAMA terlepas dari base sebelum parameter LoRA ditimpa.
+	wrappers := a.Wrappers()
+	unmerged := make([]*LoRALinear, 0, len(wrappers))
+	for _, wrapper := range wrappers {
+		if wrapper.IsMerged() {
+			if err := wrapper.Unmerge(); err != nil {
+				for index := len(unmerged) - 1; index >= 0; index-- {
+					_ = unmerged[index].Merge()
+				}
+				return err
+			}
+			unmerged = append(unmerged, wrapper)
+		}
+	}
+	// Fase 2: timpa parameter LoRA.
 	if err := nn.LoadStateDict(a, filtered); err != nil {
+		for index := len(unmerged) - 1; index >= 0; index-- {
+			_ = unmerged[index].Merge()
+		}
 		return err
 	}
-	for _, wrapper := range a.Wrappers() {
-		wrapper.mu.Lock()
-		wrapper.merged = values[0] == 1
-		wrapper.mu.Unlock()
+	// Fase 3: terapkan state merge dari snapshot secara nyata.
+	if values[0] == 1 {
+		mergedNow := make([]*LoRALinear, 0, len(wrappers))
+		for _, wrapper := range wrappers {
+			if err := wrapper.Merge(); err != nil {
+				for index := len(mergedNow) - 1; index >= 0; index-- {
+					_ = mergedNow[index].Unmerge()
+				}
+				return err
+			}
+			mergedNow = append(mergedNow, wrapper)
+		}
 	}
 	return nil
 }

@@ -408,23 +408,30 @@ type BlockWeightQuantParams struct {
 
 // NumBlocksM mengembalikan jumlah block pada dimensi baris untuk matriks M x N.
 func (p BlockWeightQuantParams) NumBlocksM(m int64) int64 {
-	if p.BlockM <= 0 {
+	if p.BlockM <= 0 || m <= 0 {
 		return 0
 	}
-	return (m + p.BlockM - 1) / p.BlockM
+	return (m-1)/p.BlockM + 1
 }
 
 // NumBlocksN mengembalikan jumlah block pada dimensi kolom untuk matriks M x N.
 func (p BlockWeightQuantParams) NumBlocksN(n int64) int64 {
-	if p.BlockN <= 0 {
+	if p.BlockN <= 0 || n <= 0 {
 		return 0
 	}
-	return (n + p.BlockN - 1) / p.BlockN
+	return (n-1)/p.BlockN + 1
 }
 
 // TotalBlocks mengembalikan total jumlah block untuk matriks M x N.
+// Produk yang overflow dijenuhkan ke math.MaxInt64 agar tidak pernah
+// sama dengan len(Scales) yang valid dan Validate menolaknya.
 func (p BlockWeightQuantParams) TotalBlocks(m, n int64) int64 {
-	return p.NumBlocksM(m) * p.NumBlocksN(n)
+	a := p.NumBlocksM(m)
+	b := p.NumBlocksN(n)
+	if a > 0 && b > math.MaxInt64/a {
+		return math.MaxInt64
+	}
+	return a * b
 }
 
 // Validate memastikan parameter blockwise weight valid.
@@ -441,8 +448,8 @@ func (p BlockWeightQuantParams) Validate(m, n int64) error {
 			errs.ErrInvalidArgument, total, len(p.Scales), len(p.ZeroPoints))
 	}
 	for _, scale := range p.Scales {
-		if scale <= 0 {
-			return fmt.Errorf("%w: blockwise scale must be positive, got %g", errs.ErrInvalidArgument, scale)
+		if !(scale > 0) || math.IsInf(scale, 1) {
+			return fmt.Errorf("%w: blockwise scale must be positive and finite, got %g", errs.ErrInvalidArgument, scale)
 		}
 	}
 	return nil
@@ -459,6 +466,9 @@ func QuantizeWeightBlockwise(matrix []float32, m, n int64, params BlockWeightQua
 	}
 	if m <= 0 || n <= 0 {
 		return nil, fmt.Errorf("%w: matrix dimensions must be positive, got %d x %d", errs.ErrInvalidArgument, m, n)
+	}
+	if m > 0 && n > math.MaxInt64/m {
+		return nil, errs.ErrShapeOverflow
 	}
 	if int64(len(matrix)) != m*n {
 		return nil, fmt.Errorf("%w: matrix length %d != m*n (%d)", errs.ErrInvalidArgument, len(matrix), m*n)

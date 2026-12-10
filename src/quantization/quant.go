@@ -2,6 +2,7 @@ package quantization
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -138,8 +139,8 @@ type ScaleZeroPoint struct {
 
 // Valid memastikan skala positif dan titik-nol dalam rentang yang wajar.
 func (s ScaleZeroPoint) Valid() error {
-	if s.Scale <= 0 {
-		return fmt.Errorf("%w: scale must be positive, got %g", errs.ErrInvalidArgument, s.Scale)
+	if !(s.Scale > 0) || math.IsInf(s.Scale, 1) {
+		return fmt.Errorf("%w: scale must be positive and finite, got %g", errs.ErrInvalidArgument, s.Scale)
 	}
 	return nil
 }
@@ -199,7 +200,7 @@ func (p QuantParams) Validate() error {
 			return fmt.Errorf("%w: per_channel axis must be non-negative, got %d", errs.ErrInvalidArgument, p.Axis)
 		}
 		for _, scale := range p.Scales {
-			if scale <= 0 {
+			if !(scale > 0) || math.IsInf(scale, 1) {
 				return fmt.Errorf("%w: per_channel scale must be positive, got %g", errs.ErrInvalidArgument, scale)
 			}
 		}
@@ -212,7 +213,7 @@ func (p QuantParams) Validate() error {
 				errs.ErrInvalidArgument, len(p.Scales), len(p.ZeroPoints))
 		}
 		for _, scale := range p.Scales {
-			if scale <= 0 {
+			if !(scale > 0) || math.IsInf(scale, 1) {
 				return fmt.Errorf("%w: per_block scale must be positive, got %g", errs.ErrInvalidArgument, scale)
 			}
 		}

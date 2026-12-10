@@ -104,7 +104,6 @@ func DequantizeInt4(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error
 	if meta.DType() != dtype.Uint8 {
 		return nil, fmt.Errorf("%w: expected uint8 packed int4 tensor, got %s", errs.ErrUnsupportedDType, meta.DType())
 	}
-	dims := meta.Shape().Dims()
 	numelBytes, err := meta.Numel()
 	if err != nil {
 		return nil, err
@@ -115,6 +114,16 @@ func DequantizeInt4(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error
 	if err != nil {
 		return nil, err
 	}
+	if int64(len(values)) != numelBytes {
+		return nil, fmt.Errorf("%w: packed int4 byte count %d != tensor numel %d", errs.ErrInvalidState, len(values), numelBytes)
+	}
+	// Helper dequantisasi per_channel/per_block beroperasi pada jumlah
+	// elemen ter-unpack, bukan pada bentuk byte ter-packed: meneruskan
+	// dims tensor packed ([bytes]) akan selalu salah hitung saluran/
+	// blok terhadap qvalues yang panjangnya dua kali byte. Bentuk asli
+	// tidak disimpan packInt4 (1-D bytes), jadi dequantisasi datar
+	// [numel] adalah satu-satunya interpretasi yang konsisten.
+	dims := []int64{numel}
 	qvalues := make([]int8, numel)
 	for i, b := range values {
 		high, low := unpackInt4Bytes(b)

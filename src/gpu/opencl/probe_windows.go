@@ -25,6 +25,12 @@ const (
 	clDeviceVendor      = 0x102C
 	clDeviceMaxMemAlloc = 0x1010
 	clDeviceGlobalMem   = 0x101F
+
+	// Batas wajar terhadap ICD yang rusak/bermusuhan: count dan ukuran
+	// string dari driver tidak pernah dialokasikan begitu saja.
+	maxOpenCLPlatforms          = 1024
+	maxOpenCLDevicesPerPlatform = 4096
+	maxOpenCLStringSize         = 1 << 20
 )
 
 // PlatformInfo adalah hasil probe platform OpenCL dari runtime vendor.
@@ -55,6 +61,9 @@ func probePlatforms() ([]PlatformInfo, []uintptr, error) {
 	if int32(r) != clSuccess || num == 0 {
 		return nil, nil, nil
 	}
+	if num > maxOpenCLPlatforms {
+		return nil, nil, fmt.Errorf("clGetPlatformIDs reported unreasonable platform count %d", num)
+	}
 	ids := make([]uintptr, num)
 	r, _, _ = procGetPlatformIDs.Call(uintptr(num), uintptr(unsafe.Pointer(&ids[0])), 0)
 	if int32(r) != clSuccess {
@@ -79,6 +88,9 @@ func probeGPUDevices() ([]DeviceInfo, error) {
 		if int32(r) != clSuccess || num == 0 {
 			continue
 		}
+		if num > maxOpenCLDevicesPerPlatform {
+			return nil, fmt.Errorf("clGetDeviceIDs reported unreasonable device count %d", num)
+		}
 		dids := make([]uintptr, num)
 		r, _, _ = procGetDeviceIDs.Call(pid, uintptr(clDeviceTypeGPU), uintptr(num), uintptr(unsafe.Pointer(&dids[0])), 0)
 		if int32(r) != clSuccess {
@@ -100,7 +112,7 @@ func probeGPUDevices() ([]DeviceInfo, error) {
 func getPlatformString(id uintptr, param uint32) string {
 	var size uintptr
 	r, _, _ := procGetPlatformInfo.Call(id, uintptr(param), 0, 0, uintptr(unsafe.Pointer(&size)))
-	if int32(r) != clSuccess || size == 0 {
+	if int32(r) != clSuccess || size == 0 || size > maxOpenCLStringSize {
 		return ""
 	}
 	buf := make([]byte, size)
@@ -117,7 +129,7 @@ func getPlatformString(id uintptr, param uint32) string {
 func getDeviceString(id uintptr, param uint32) string {
 	var size uintptr
 	r, _, _ := procGetDeviceInfo.Call(id, uintptr(param), 0, 0, uintptr(unsafe.Pointer(&size)))
-	if int32(r) != clSuccess || size == 0 {
+	if int32(r) != clSuccess || size == 0 || size > maxOpenCLStringSize {
 		return ""
 	}
 	buf := make([]byte, size)

@@ -37,6 +37,19 @@ func (k AdapterKind) String() string {
 	}
 }
 
+// adapterDeviceKind memetakan AdapterKind ke DeviceKind yang diharapkan
+// dari descriptor provider (nilai numerik kedua enum berbeda).
+func adapterDeviceKind(k AdapterKind) DeviceKind {
+	switch k {
+	case AdapterKindTPU:
+		return DeviceKindTPU
+	case AdapterKindNPU:
+		return DeviceKindNPU
+	default:
+		return DeviceKindInvalid
+	}
+}
+
 // AdapterBuildTagPrefix is required for TPU/NPU adapter opt-in build tags.
 // A vendor package must be compiled with a tag of this form before it can be registered.
 const AdapterBuildTagPrefix = "gotorch_"
@@ -412,6 +425,10 @@ func (r *AdapterRegistry) Discover(ctx context.Context, options AdapterDiscovery
 		for _, descriptor := range descriptors {
 			if err := descriptor.Validate(); err != nil {
 				return AdapterDiscoveryResult{}, fmt.Errorf("adapter %s descriptor: %w", registration.Name, err)
+			}
+			if descriptor.Device.Kind != adapterDeviceKind(registration.Kind) {
+				return AdapterDiscoveryResult{}, fmt.Errorf("%w: adapter %s returned device %s",
+					errs.ErrInvalidState, registration.Name, descriptor.Device)
 			}
 			if _, ok := seenDevices[descriptor.Device]; ok {
 				return AdapterDiscoveryResult{}, fmt.Errorf("%w: duplicate device %s", errs.ErrInvalidState, descriptor.Device)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -270,6 +271,12 @@ func (st *execState) executeNode(ctx context.Context, node *Node, workflowInput 
 					st.emit(node, TraceError, step, iter)
 					return nil, false, &RunError{NodeID: node.ID, Step: step,
 						Err: fmt.Errorf("%w: model result tokens must be non-negative", errs.ErrInvalidState)}
+				}
+				if mr.Tokens > 0 && st.run.TokensUsed > math.MaxInt64-mr.Tokens {
+					st.mu.Unlock()
+					st.emit(node, TraceError, step, iter)
+					return nil, false, &RunError{NodeID: node.ID, Step: step,
+						Err: fmt.Errorf("%w: token accounting overflow", errs.ErrInvalidState)}
 				}
 				st.run.TokensUsed += mr.Tokens
 				value = mr.Value

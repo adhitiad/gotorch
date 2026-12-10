@@ -290,7 +290,26 @@ type ToolRegistry struct {
 	callLog map[string][]time.Time
 	effects *EffectRegistry
 	results map[string]any
+	// resultsOrder adalah urutan FIFO kunci results untuk eviksi
+	// berbatas (maxToolIdempotentResults); inflight menahan panggilan
+	// keyed yang sedang berjalan agar duplikat konkuren menunggu dan
+	// berbagi hasil alih-alih mengeksekusi handler dua kali.
+	resultsOrder []string
+	inflight     map[string]*toolInflightCall
 }
+
+// toolInflightCall adalah satu eksekusi keyed yang sedang berjalan;
+// result/err ditetapkan sebelum done ditutup (happens-before untuk
+// waiter yang membaca sesudah <-done).
+type toolInflightCall struct {
+	done   chan struct{}
+	result any
+	err    error
+}
+
+// maxToolIdempotentResults membatasi jumlah hasil idempotensi yang
+// ditahan registry; entri tertua (FIFO) tereviktasi setelah batas ini.
+const maxToolIdempotentResults = 1024
 
 // NewToolRegistry membuat registry tool kosong.
 func NewToolRegistry() *ToolRegistry {

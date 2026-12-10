@@ -214,7 +214,19 @@ func NewVisionEncoder(name string, cfg VisionEncoderConfig) (*VisionEncoder, err
 	if err != nil {
 		return nil, err
 	}
+	var patch *PatchEmbedding
+	var position *transformer.LearnedPositionEmbedding
+	// fail menutup patch/position yang sudah dibuat walau belum
+	// terdaftar di base (registrasi terjadi sesudah stack berhasil):
+	// base.Close hanya menutup anak yang sudah terdaftar, sehingga
+	// tanpa ini modul yang dibuat sebelum kegagalan stack bocor.
 	fail := func(err error) (*VisionEncoder, error) {
+		if patch != nil {
+			_ = patch.Close()
+		}
+		if position != nil {
+			_ = position.Close()
+		}
 		_ = base.Close()
 		return nil, err
 	}
@@ -226,12 +238,11 @@ func NewVisionEncoder(name string, cfg VisionEncoderConfig) (*VisionEncoder, err
 		Height: cfg.Height, Width: cfg.Width, PatchSize: cfg.PatchSize,
 		InChannels: cfg.InChannels, HiddenDim: cfg.HiddenDim, DType: cfg.DType, RNG: rng,
 	}
-	patch, err := NewPatchEmbedding("patch", patchCfg)
+	patch, err = NewPatchEmbedding("patch", patchCfg)
 	if err != nil {
 		return fail(err)
 	}
 	numPatches := patch.NumPatches()
-	var position *transformer.LearnedPositionEmbedding
 	if cfg.resolvedPosition() == "learned" {
 		position, err = transformer.NewLearnedPositionEmbedding("position", numPatches, cfg.HiddenDim, cfg.DType, rng)
 		if err != nil {

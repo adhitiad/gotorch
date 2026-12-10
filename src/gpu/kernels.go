@@ -244,6 +244,8 @@ func (k *KernelSet) checkOpen(buffer *DeviceTensor) error {
 	if buffer == nil {
 		return errs.ErrInvalidArgument
 	}
+	buffer.mu.RLock()
+	defer buffer.mu.RUnlock()
 	if buffer.closed {
 		return errs.ErrInvalidState
 	}
@@ -254,15 +256,24 @@ func (k *KernelSet) writeValue(ctx context.Context, buffer *DeviceTensor, comput
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if buffer == nil || buffer.closed {
+	if buffer == nil {
 		return errs.ErrInvalidArgument
 	}
+	// Kunci handle (closed) lalu alloc bersama (data), urutan yang sama
+	// dengan metode buffer: tidak ada akses data tanpa kunci.
+	buffer.mu.RLock()
+	defer buffer.mu.RUnlock()
+	if buffer.closed {
+		return errs.ErrInvalidArgument
+	}
+	buffer.alloc.mu.Lock()
+	defer buffer.alloc.mu.Unlock()
 	width := elementSize(computeDType)
-	if width == 0 || linear < 0 || linear >= buffer.Bytes()/width {
+	if width == 0 || linear < 0 || linear >= int64(len(buffer.alloc.data))/width {
 		return errs.ErrOutOfBounds
 	}
 	offset := linear * width
-	if offset+width > int64(len(buffer.data)) {
+	if offset+width > int64(len(buffer.alloc.data)) {
 		return errs.ErrOutOfBounds
 	}
 	raw := make([]byte, int(width))
@@ -273,7 +284,7 @@ func (k *KernelSet) writeValue(ctx context.Context, buffer *DeviceTensor, comput
 	}
 	start := int(offset)
 	end := start + int(width)
-	copy(buffer.data[start:end], raw)
+	copy(buffer.alloc.data[start:end], raw)
 	return nil
 }
 

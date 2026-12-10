@@ -114,6 +114,15 @@ func (p *parallelRunnable) Run(ctx context.Context, input any) (any, error) {
 		wg.Add(1)
 		go func(idx int, branch Runnable) {
 			defer wg.Done()
+			// Panic cabang di goroutine sendiri tidak dapat direcover
+			// pemanggil; ubah menjadi error slot cabang ini agar
+			// proses tetap hidup dan error terlaporkan seperti cabang
+			// biasa.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					slots[idx].err = fmt.Errorf("parallel branch %q panicked: %v", p.keys[idx], recovered)
+				}
+			}()
 			select {
 			case sem <- struct{}{}:
 			case <-ctx.Done():

@@ -55,7 +55,10 @@ func TestFloat32ToFloat16SpecialValues(t *testing.T) {
 }
 
 func TestFloat32ToBFloat16RoundTrip(t *testing.T) {
-	values := []float32{0, 1, -1, 0.5, -0.5, 3.75, -3.75, 65504, -65504, math.MaxFloat32}
+	// Koreksi bug-hunt H2: encoder BF16 kini round-to-nearest-even
+	// seperti referensi tensor; MaxFloat32 membulat ke +Inf (bukan
+	// terpotong ke finite maksimum seperti truncation lama).
+	values := []float32{0, 1, -1, 0.5, -0.5, 3.75, -3.75, 65504, -65504}
 	for _, v := range values {
 		bits := Float32ToBFloat16(v)
 		back := BFloat16ToFloat32(bits)
@@ -70,6 +73,9 @@ func TestFloat32ToBFloat16RoundTrip(t *testing.T) {
 		if relErr > 1e-1 {
 			t.Fatalf("Float32ToBFloat16(%g) -> %g, relative error %g too high", v, back, relErr)
 		}
+	}
+	if got := BFloat16ToFloat32(Float32ToBFloat16(math.MaxFloat32)); !math.IsInf(float64(got), 1) {
+		t.Fatalf("Float32ToBFloat16(MaxFloat32) -> %g, want +Inf (reference RNE overflow)", got)
 	}
 }
 

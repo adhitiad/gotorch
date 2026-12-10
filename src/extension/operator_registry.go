@@ -60,7 +60,10 @@ func (r *OperatorRegistry) RegisterOperator(ext Extension, op Operator) error {
 	if ext == nil || op == nil {
 		return fmt.Errorf("%w: extension and operator are required", errs.ErrInvalidArgument)
 	}
-	extensionDescriptor := ext.Descriptor().Clone()
+	extensionDescriptor, err := safeExtensionDescriptor(ext)
+	if err != nil {
+		return err
+	}
 	if err := extensionDescriptor.Validate(); err != nil {
 		return err
 	}
@@ -82,6 +85,19 @@ func (r *OperatorRegistry) RegisterOperator(ext Extension, op Operator) error {
 		return err
 	}
 	return r.storeOperator(extensionDescriptor.Name, op, descriptor)
+}
+
+// safeExtensionDescriptor memanggil ext.Descriptor() dengan recover:
+// descriptor extension yang panic harus menjadi error registrasi,
+// bukan crash proses — sama seperti safeOperatorDescriptor.
+func safeExtensionDescriptor(ext Extension) (descriptor Descriptor, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			descriptor = Descriptor{}
+			err = fmt.Errorf("%w: extension descriptor panicked: %v", ErrOperatorConformance, recovered)
+		}
+	}()
+	return ext.Descriptor().Clone(), nil
 }
 
 func safeOperatorDescriptor(op Operator) (descriptor OperatorDescriptor, err error) {

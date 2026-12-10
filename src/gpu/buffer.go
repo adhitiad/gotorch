@@ -15,6 +15,16 @@ type noCopy struct{}
 func (*noCopy) Lock()   {}
 func (*noCopy) Unlock() {}
 
+// deviceTensorAlloc adalah backing allocation bersama di antara handle
+// hasil Retain. Semua akses data (baca/tulis/snapshot/kernel) lewat
+// alloc.mu sehingga dua handle dari Retain tidak pernah race pada
+// array yang sama. Urutan kunci global di paket ini selalu
+// DeviceTensor.mu lalu alloc.mu.
+type deviceTensorAlloc struct {
+	mu   sync.RWMutex
+	data []byte
+}
+
 // DeviceTensor is an adapter-owned reference buffer for serialized tensor
 // bytes. It contains no vendor handle, exposes no memory alias, and must be
 // closed exactly once by its owner through Close (which is idempotent).
@@ -24,7 +34,7 @@ type DeviceTensor struct {
 	descriptor  accelerator.BufferDescriptor
 	reservation accelerator.ResourceRequest
 	owner       *Transferer
-	data        []byte
+	alloc       *deviceTensorAlloc
 	closed      bool
 }
 
@@ -61,7 +71,6 @@ func (b *DeviceTensor) Close() error {
 		return errs.ErrInvalidState
 	}
 	err := b.owner.budget.Release(b.reservation)
-	b.data = nil
 	b.closed = true
 	if err != nil {
 		return fmt.Errorf("release gpu buffer: %w", err)
@@ -81,14 +90,16 @@ func (b *DeviceTensor) snapshotBytes(ctx context.Context) ([]byte, error) {
 	if b.closed || b.owner == nil {
 		return nil, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 	}
-	if int64(len(b.data)) != b.descriptor.Bytes {
+	b.alloc.mu.RLock()
+	defer b.alloc.mu.RUnlock()
+	if int64(len(b.alloc.data)) != b.descriptor.Bytes {
 		return nil, fmt.Errorf("%w: gpu buffer byte count changed", errs.ErrInvalidState)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]byte, len(b.data))
-	if err := copyChecked(ctx, out, b.data); err != nil {
+	out := make([]byte, len(b.alloc.data))
+	if err := copyChecked(ctx, out, b.alloc.data); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -107,7 +118,9 @@ func (b *DeviceTensor) Size() int64 {
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return int64(len(b.data))
+	b.alloc.mu.RLock()
+	defer b.alloc.mu.RUnlock()
+	return int64(len(b.alloc.data))
 }
 
 // ReadAt reads from the buffer at the given offset.
@@ -120,10 +133,12 @@ func (b *DeviceTensor) ReadAt(p []byte, off int64) (int, error) {
 	if b.closed {
 		return 0, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 	}
-	if off < 0 || off > int64(len(b.data)) {
+	b.alloc.mu.RLock()
+	defer b.alloc.mu.RUnlock()
+	if off < 0 || off > int64(len(b.alloc.data)) {
 		return 0, errs.ErrOutOfBounds
 	}
-	n := copy(p, b.data[off:])
+	n := copy(p, b.alloc.data[off:])
 	return n, nil
 }
 
@@ -137,10 +152,12 @@ func (b *DeviceTensor) WriteAt(p []byte, off int64) (int, error) {
 	if b.closed {
 		return 0, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 	}
-	if off < 0 || off > int64(len(b.data)) {
+	b.alloc.mu.Lock()
+	defer b.alloc.mu.Unlock()
+	if off < 0 || off > int64(len(b.alloc.data)) {
 		return 0, errs.ErrOutOfBounds
 	}
-	n := copy(b.data[off:], p)
+	n := copy(b.alloc.data[off:], p)
 	return n, nil
 }
 
@@ -155,8 +172,10 @@ func (b *DeviceTensor) Retain() (storage.Storage, error) {
 	if b.closed || b.owner == nil {
 		return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
 	}
-	// Create a new reservation for the retained buffer
-	reservation := accelerator.ResourceRequest{Bytes: int64(len(b.data)), Buffers: 1}
+	// Create a new reservation for the retained buffer. Handle baru
+	// berbagi alloc yang sama (termasuk mutex-nya) sehingga akses data
+	// konkuren lewat handle mana pun tersinkronisasi.
+	reservation := accelerator.ResourceRequest{Bytes: b.descriptor.Bytes, Buffers: 1}
 	if err := b.owner.budget.Reserve(reservation); err != nil {
 		return nil, err
 	}
@@ -164,7 +183,7 @@ func (b *DeviceTensor) Retain() (storage.Storage, error) {
 		descriptor:  b.descriptor,
 		reservation: reservation,
 		owner:       b.owner,
-		data:        b.data, // share the same data slice
+		alloc:       b.alloc,
 	}
 	return retained, nil
 }
@@ -183,7 +202,6 @@ func (b *DeviceTensor) Release() error {
 		return errs.ErrInvalidState
 	}
 	err := b.owner.budget.Release(b.reservation)
-	b.data = nil
 	b.closed = true
 	return err
 }

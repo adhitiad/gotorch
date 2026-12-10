@@ -2,6 +2,7 @@ package optim
 
 import (
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -32,7 +33,9 @@ func NewSGD(config SGDConfig) (*SGD, error) {
 	if err := validateLearningRate(config.LearningRate); err != nil {
 		return nil, err
 	}
-	if config.Momentum < 0 || config.Momentum >= 1 || config.WeightDecay < 0 {
+	if config.Momentum < 0 || config.Momentum >= 1 || config.WeightDecay < 0 ||
+		math.IsNaN(config.Momentum) || math.IsInf(config.Momentum, 0) ||
+		math.IsNaN(config.WeightDecay) || math.IsInf(config.WeightDecay, 0) {
 		return nil, fmt.Errorf("%w: invalid SGD momentum or weight decay", errs.ErrInvalidArgument)
 	}
 	return &SGD{

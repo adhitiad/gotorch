@@ -47,7 +47,12 @@ type Manager struct {
 	mu         sync.RWMutex
 	components []Component
 	started    int
-	state      State
+	// stopped menandai komponen yang Stop-nya sudah berhasil agar
+	// rollback/Close yang diulang tidak memanggil Stop lagi pada
+	// komponen yang sama, dan komponen yang Stop-nya gagal tetap
+	// dapat dicoba lagi oleh Close berikutnya dari StateFailed.
+	stopped []bool
+	state   State
 }
 
 // NewManager validates and copies the ordered component list.
@@ -64,7 +69,7 @@ func NewManager(components ...Component) (*Manager, error) {
 		}
 		seen[name] = struct{}{}
 	}
-	return &Manager{components: copied, state: StateNew}, nil
+	return &Manager{components: copied, stopped: make([]bool, len(copied)), state: StateNew}, nil
 }
 
 // State returns the current lifecycle state.
@@ -125,11 +130,13 @@ func (m *Manager) Close(ctx context.Context) error {
 	case StateClosed:
 		m.mu.Unlock()
 		return nil
-	case StateNew, StateFailed:
+	case StateNew:
 		m.state = StateClosed
 		m.mu.Unlock()
 		return nil
-	case StateRunning:
+	case StateRunning, StateFailed:
+		// Dari Failed, komponen yang Stop-nya gagal saat rollback
+		// masih tracked lewat stopped[] dan dicoba lagi di sini.
 		m.state = StateClosing
 	default:
 		state := m.state
@@ -144,7 +151,9 @@ func (m *Manager) Close(ctx context.Context) error {
 }
 
 func (m *Manager) rollback(ctx context.Context, cause error) error {
-	stopErr := m.stopStarted(ctx)
+	// Cleanup tidak boleh memakai ctx startup yang mungkin sudah
+	// batal: nilai konteks dipertahankan, cancellasinya dibuang.
+	stopErr := m.stopStarted(context.WithoutCancel(ctx))
 	m.setState(StateFailed)
 	return errors.Join(cause, stopErr)
 }
@@ -152,12 +161,16 @@ func (m *Manager) rollback(ctx context.Context, cause error) error {
 func (m *Manager) stopStarted(ctx context.Context) error {
 	var stopErrors []error
 	for index := m.started - 1; index >= 0; index-- {
+		if m.stopped[index] {
+			continue
+		}
 		component := m.components[index]
 		if err := component.Stop(ctx); err != nil {
 			stopErrors = append(stopErrors, fmt.Errorf("stop component %q: %w", component.Name(), err))
+			continue
 		}
+		m.stopped[index] = true
 	}
-	m.started = 0
 	return errors.Join(stopErrors...)
 }
 

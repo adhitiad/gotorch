@@ -5,6 +5,7 @@ package quantization
 
 import (
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -92,8 +93,8 @@ func (p MixedPrecisionPolicy) Validate() error {
 	if !p.AccumDtype.Valid() {
 		return fmt.Errorf("%w: invalid accumulation dtype %q", errs.ErrInvalidArgument, p.AccumDtype)
 	}
-	if p.LossScale <= 0 {
-		return fmt.Errorf("%w: loss scale must be positive, got %g", errs.ErrInvalidArgument, p.LossScale)
+	if !(p.LossScale > 0) || math.IsInf(p.LossScale, 1) {
+		return fmt.Errorf("%w: loss scale must be positive and finite, got %g", errs.ErrInvalidArgument, p.LossScale)
 	}
 	if p.QuantScheme != SchemeNone && p.QuantParams == nil {
 		return fmt.Errorf("%w: quant scheme %q requires QuantParams", errs.ErrInvalidArgument, p.QuantScheme)
@@ -149,8 +150,9 @@ func (e *MixedPrecisionExecutor) RegisterParameter(name string, values []float32
 	if _, exists := e.paramStorage[name]; exists {
 		return fmt.Errorf("%w: parameter %q already registered", errs.ErrInvalidArgument, name)
 	}
-	e.floatParams[name] = append([]float32(nil), values...)
-
+	// Tulis storage dulu; daftarkan master hanya setelah storage
+	// berhasil dibuat, agar kegagalan tidak menyisakan entri setengah
+	// terdaftar (master tanpa storage).
 	stored, err := tensor.NewTensor(e.policy.ParamDtype, int64(len(values)))
 	if err != nil {
 		return err
@@ -159,6 +161,7 @@ func (e *MixedPrecisionExecutor) RegisterParameter(name string, values []float32
 		stored.Close()
 		return err
 	}
+	e.floatParams[name] = append([]float32(nil), values...)
 	e.paramStorage[name] = stored
 	return nil
 }
@@ -194,12 +197,14 @@ func (e *MixedPrecisionExecutor) SetParameter(name string, values []float32) err
 	if len(values) != len(e.floatParams[name]) {
 		return fmt.Errorf("%w: parameter %q length mismatch: got %d, want %d", errs.ErrInvalidArgument, name, len(values), len(e.floatParams[name]))
 	}
-	copy(e.floatParams[name], values)
-
+	// Tulis storage dulu; mutasi master float32 hanya setelah tulis
+	// berhasil, agar kegagalan tulis tidak meninggalkan master dan
+	// storage tidak sinkron.
 	stored := e.paramStorage[name]
 	if err := writeParamValues(stored, values); err != nil {
 		return err
 	}
+	copy(e.floatParams[name], values)
 	return nil
 }
 
@@ -265,29 +270,30 @@ func (e *MixedPrecisionExecutor) Accumulate(name string, gradient []float32, lr 
 	}
 
 	scale := float64(e.policy.LossScale)
-	for i := range values {
+	// Hitung ke salinan kerja; commit ke master hanya setelah penulisan
+	// storage berhasil, agar kegagalan tulis tidak memutasi separuh
+	// parameter yang sudah terakumulasi.
+	updated := make([]float32, len(values))
+	copy(updated, values)
+	for i := range updated {
 		g := float64(gradient[i]) / scale
-		switch e.policy.AccumDtype {
-		case AccumulateFloat64:
-			values[i] -= float32(lr * g)
-		default:
-			values[i] -= float32(lr * g)
-		}
+		updated[i] -= float32(lr * g)
 		if e.policy.ClampGradients {
-			if values[i] > 1e4 {
-				values[i] = 1e4
+			if updated[i] > 1e4 {
+				updated[i] = 1e4
 			}
-			if values[i] < -1e4 {
-				values[i] = -1e4
+			if updated[i] < -1e4 {
+				updated[i] = -1e4
 			}
 		}
 	}
 
-	// Simpan kembali sesuai ParamDtype.
+	// Simpan kembali sesuai ParamDtype, lalu commit salinan kerja.
 	stored := e.paramStorage[name]
-	if err := writeParamValues(stored, values); err != nil {
+	if err := writeParamValues(stored, updated); err != nil {
 		return err
 	}
+	copy(values, updated)
 	return nil
 }
 
@@ -303,6 +309,11 @@ func (e *MixedPrecisionExecutor) ApplyQuantization() error {
 	if e.policy.QuantScheme == SchemeNone || e.policy.QuantParams == nil {
 		return nil
 	}
+	// Fase 1: hitung nilai terkuantisasi untuk SEMUA parameter tanpa
+	// memutasi state apa pun. Fase 2: tulis dan commit. Kegagalan pada
+	// fase 1 (mis. parameter kedua tidak cocok dengan skema) tidak
+	// boleh menyisakan parameter pertama yang sudah terkuantisasi.
+	computed := make(map[string][]float32, len(e.floatParams))
 	for name, values := range e.floatParams {
 		// Buat tensor float32 dari nilai master.
 		floatTensor, err := tensor.NewTensor(dtype.Float32, int64(len(values)))
@@ -332,13 +343,18 @@ func (e *MixedPrecisionExecutor) ApplyQuantization() error {
 		if err != nil {
 			return err
 		}
-		copy(values, qvalues)
-
-		// Perbarui penyimpanan tensor.
+		computed[name] = qvalues
+	}
+	// Fase 2: tulis ke storage (dengan konversi dtype eksplisit, bukan
+	// tensor.Write float32 mentah yang gagal pada ParamDtype
+	// float16/bfloat16) lalu commit ke master.
+	for name, values := range e.floatParams {
+		qvalues := computed[name]
 		stored := e.paramStorage[name]
-		if err := tensor.Write(stored, qvalues); err != nil {
+		if err := writeParamValues(stored, qvalues); err != nil {
 			return err
 		}
+		copy(values, qvalues)
 	}
 	return nil
 }

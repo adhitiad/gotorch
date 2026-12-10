@@ -151,11 +151,11 @@ func TestAdapterStateRoundTrip(t *testing.T) {
 func TestAdapterStateRestoresMergeFlagWithoutTouchingBase(t *testing.T) {
 	adapter, firstBase, secondBase := newAdapterFixture(t)
 	fillAdapterValues(t, adapter)
-	originalFirst := parameterValues(t, firstBase.Weight)
-	originalSecond := parameterValues(t, secondBase.Weight)
 	if err := adapter.Merge(); err != nil {
 		t.Fatalf("Merge: %v", err)
 	}
+	mergedFirst := parameterValues(t, firstBase.Weight)
+	mergedSecond := parameterValues(t, secondBase.Weight)
 	data, err := adapter.MarshalState()
 	if err != nil {
 		t.Fatalf("MarshalState: %v", err)
@@ -171,8 +171,19 @@ func TestAdapterStateRestoresMergeFlagWithoutTouchingBase(t *testing.T) {
 			t.Fatalf("wrapper %q seharusnya tergabung setelah LoadState", wrapper.Name())
 		}
 	}
-	assertClose(t, "base pertama tidak diubah LoadState", parameterValues(t, firstBase.Weight), originalFirst, 1e-12)
-	assertClose(t, "base kedua tidak diubah LoadState", parameterValues(t, secondBase.Weight), originalSecond, 1e-12)
+	// Koreksi bug-hunt H12: LoadState dengan snapshot merged wajib
+	// benar-benar menerapkan delta ke base target (bukan hanya flag),
+	// karena Forward pada wrapper merged melewati jalur LoRA. Base
+	// harus sama dengan nilai merged, bukan nilai sebelum merge.
+	assertClose(t, "base pertama harus berisi delta setelah LoadState merged", parameterValues(t, firstBase.Weight), mergedFirst, 1e-12)
+	assertClose(t, "base kedua harus berisi delta setelah LoadState merged", parameterValues(t, secondBase.Weight), mergedSecond, 1e-12)
+	// LoadState yang sama pada adapter yang sudah merged bersifat
+	// idempoten: delta tidak diterapkan dua kali.
+	if err := adapter.LoadState(data); err != nil {
+		t.Fatalf("LoadState kedua: %v", err)
+	}
+	assertClose(t, "LoadState merged kedua tidak menggandakan delta (pertama)", parameterValues(t, firstBase.Weight), mergedFirst, 1e-12)
+	assertClose(t, "LoadState merged kedua tidak menggandakan delta (kedua)", parameterValues(t, secondBase.Weight), mergedSecond, 1e-12)
 }
 
 func marshalState(t *testing.T, state *nn.StateDict) []byte {

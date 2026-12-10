@@ -109,89 +109,135 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 
 	idempotency := tool.Idempotency.normalized()
 	computedKey := ""
+	var inflight *toolInflightCall
 	if idempotency == IdempotencyKeyed {
 		if !nonEmptyTrimmed(call.IdempotencyKey) {
 			return nil, fmt.Errorf("%w: tool %s requires an idempotency key", errs.ErrInvalidArgument, toolKey(tool.Name, tool.Version))
 		}
 		computedKey = strings.Join([]string{effectiveTenant, tool.Name, tool.Version, call.IdempotencyKey}, "|")
 		r.mu.Lock()
-		cached, ok := r.results[computedKey]
-		r.mu.Unlock()
-		if ok {
+		if cached, ok := r.results[computedKey]; ok {
+			r.mu.Unlock()
 			return cached, nil
 		}
-	}
-
-	r.mu.Lock()
-	if err := r.checkRateLocked(&tool, effectiveTenant, time.Now()); err != nil {
+		if r.inflight == nil {
+			r.inflight = map[string]*toolInflightCall{}
+		}
+		if existing, ok := r.inflight[computedKey]; ok {
+			// Duplikat konkuren: tunggu pemimpin selesai dan berbagi
+			// hasilnya; jangan eksekusi handler kedua kalinya.
+			r.mu.Unlock()
+			select {
+			case <-existing.done:
+				if existing.err != nil {
+					return nil, existing.err
+				}
+				return existing.result, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		inflight = &toolInflightCall{done: make(chan struct{})}
+		r.inflight[computedKey] = inflight
 		r.mu.Unlock()
-		return nil, err
-	}
-	var sem chan struct{}
-	if tool.MaxConcurrent > 0 {
-		sem = r.sems[toolKey(tool.Name, tool.Version)]
-	}
-	r.mu.Unlock()
-
-	if sem != nil {
-		select {
-		case sem <- struct{}{}:
-			defer func() { <-sem }()
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
 	}
 
-	attempts := tool.Retry.attempts()
-	var lastErr error
-	for attempt := 1; attempt <= attempts; attempt++ {
-		attemptCtx := ctx
-		cancel := context.CancelFunc(nil)
-		if tool.Timeout > 0 {
-			attemptCtx, cancel = context.WithTimeout(ctx, tool.Timeout)
+	execute := func() (any, error) {
+
+		r.mu.Lock()
+		if err := r.checkRateLocked(&tool, effectiveTenant, time.Now()); err != nil {
+			r.mu.Unlock()
+			return nil, err
 		}
-		attemptCall := call
-		attemptCall.Version = tool.Version
-		attemptCall.TenantID = effectiveTenant
-		attemptCall.Attempt = attempt
-		out, handlerErr := tool.Handler(attemptCtx, attemptCall)
-		if cancel != nil {
-			cancel()
+		var sem chan struct{}
+		if tool.MaxConcurrent > 0 {
+			sem = r.sems[toolKey(tool.Name, tool.Version)]
 		}
-		if handlerErr == nil {
-			if tool.ValidateOutput != nil {
-				if verr := tool.ValidateOutput(out); verr != nil {
-					return nil, fmt.Errorf("%w: tool %s output validation: %w", errs.ErrInvalidArgument, toolKey(tool.Name, tool.Version), verr)
+		r.mu.Unlock()
+
+		if sem != nil {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+
+		attempts := tool.Retry.attempts()
+		var lastErr error
+		for attempt := 1; attempt <= attempts; attempt++ {
+			attemptCtx := ctx
+			cancel := context.CancelFunc(nil)
+			if tool.Timeout > 0 {
+				attemptCtx, cancel = context.WithTimeout(ctx, tool.Timeout)
+			}
+			attemptCall := call
+			attemptCall.Version = tool.Version
+			attemptCall.TenantID = effectiveTenant
+			attemptCall.Attempt = attempt
+			out, handlerErr := tool.Handler(attemptCtx, attemptCall)
+			if cancel != nil {
+				cancel()
+			}
+			if handlerErr == nil {
+				if tool.ValidateOutput != nil {
+					if verr := tool.ValidateOutput(out); verr != nil {
+						return nil, fmt.Errorf("%w: tool %s output validation: %w", errs.ErrInvalidArgument, toolKey(tool.Name, tool.Version), verr)
+					}
+				}
+				if tool.MaxResultBytes > 0 {
+					if size := estimateOutputBytes(out); size > tool.MaxResultBytes {
+						return nil, fmt.Errorf("%w: tool %s result %d bytes exceeds limit %d", errs.ErrResourceExhausted, toolKey(tool.Name, tool.Version), size, tool.MaxResultBytes)
+					}
+				}
+				return out, nil
+			}
+			lastErr = handlerErr
+			if attempt < attempts {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				if tool.Retry != nil && tool.Retry.Backoff > 0 {
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-time.After(tool.Retry.Backoff):
+					}
 				}
 			}
-			if tool.MaxResultBytes > 0 {
-				if size := estimateOutputBytes(out); size > tool.MaxResultBytes {
-					return nil, fmt.Errorf("%w: tool %s result %d bytes exceeds limit %d", errs.ErrResourceExhausted, toolKey(tool.Name, tool.Version), size, tool.MaxResultBytes)
-				}
-			}
-			if idempotency == IdempotencyKeyed {
-				r.mu.Lock()
-				r.results[computedKey] = out
-				r.mu.Unlock()
-				r.effects.Commit(computedKey)
-			}
-			return out, nil
 		}
-		lastErr = handlerErr
-		if attempt < attempts {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		return nil, fmt.Errorf("tool %s failed after %d attempt(s): %w", toolKey(tool.Name, tool.Version), attempts, lastErr)
+	}
+
+	out, err := execute()
+	if inflight != nil {
+		r.mu.Lock()
+		if err == nil {
+			if r.results == nil {
+				r.results = map[string]any{}
 			}
-			if tool.Retry != nil && tool.Retry.Backoff > 0 {
-				select {
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				case <-time.After(tool.Retry.Backoff):
-				}
+			if _, exists := r.results[computedKey]; !exists {
+				r.resultsOrder = append(r.resultsOrder, computedKey)
 			}
+			r.results[computedKey] = out
+			for len(r.results) > maxToolIdempotentResults && len(r.resultsOrder) > 0 {
+				oldest := r.resultsOrder[0]
+				r.resultsOrder = r.resultsOrder[1:]
+				delete(r.results, oldest)
+			}
+			inflight.result = out
+		} else {
+			inflight.err = err
+		}
+		delete(r.inflight, computedKey)
+		close(inflight.done)
+		r.mu.Unlock()
+		if err == nil {
+			r.effects.Commit(computedKey)
 		}
 	}
-	return nil, fmt.Errorf("tool %s failed after %d attempt(s): %w", toolKey(tool.Name, tool.Version), attempts, lastErr)
+	return out, err
 }
 
 // toolSpanCategory memetakan sentinel khas workflow ke taksonomi

@@ -133,26 +133,54 @@ func (s *DocumentStore) IngestDocument(ctx context.Context, reader io.Reader, op
 		doc := *result.Document
 		s.documents[doc.ID] = &doc
 	}
+	docOut := cloneDocument(s.documents[result.Document.ID])
 	if existingRev, exists := s.revisions[result.Revision.ID]; exists {
+		revOut := *existingRev
 		return &IngestStoreResult{
-			Document:     s.documents[result.Document.ID],
-			Revision:     existingRev,
-			Chunks:       append([]Chunk(nil), s.chunks[result.Revision.ID]...),
+			Document:     docOut,
+			Revision:     &revOut,
+			Chunks:       cloneChunks(s.chunks[result.Revision.ID]),
 			Deduplicated: true,
 		}, nil
 	}
 	rev := *result.Revision
 	s.revisions[rev.ID] = &rev
-	s.chunks[rev.ID] = append([]Chunk(nil), result.Chunks...)
+	s.chunks[rev.ID] = cloneChunks(result.Chunks)
 	s.nextSeq++
 	s.seq[rev.ID] = s.nextSeq
 	s.current[result.Document.ID] = rev.ID
+	revOut := rev
 	return &IngestStoreResult{
-		Document:     s.documents[result.Document.ID],
-		Revision:     &rev,
-		Chunks:       append([]Chunk(nil), result.Chunks...),
+		Document:     docOut,
+		Revision:     &revOut,
+		Chunks:       cloneChunks(s.chunks[rev.ID]),
 		Deduplicated: false,
 	}, nil
+}
+
+// cloneDocument mengembalikan salinan Document (struct datar string;
+// salinan nilai sudah merupakan deep copy yang cukup).
+func cloneDocument(doc *Document) *Document {
+	if doc == nil {
+		return nil
+	}
+	out := *doc
+	return &out
+}
+
+// cloneChunks menyalin slice chunk beserta map Metadata tiap chunk
+// agar pemanggil tidak dapat mengubah state internal store (dan
+// sebaliknya) lewat map yang sama.
+func cloneChunks(chunks []Chunk) []Chunk {
+	if chunks == nil {
+		return nil
+	}
+	out := make([]Chunk, len(chunks))
+	for i, chunk := range chunks {
+		out[i] = chunk
+		out[i].Metadata = cloneMetadata(chunk.Metadata)
+	}
+	return out
 }
 
 func (s *DocumentStore) revisionForTenant(tenantID, revisionID string) (*Revision, error) {
@@ -176,7 +204,7 @@ func (s *DocumentStore) Chunks(ctx context.Context, tenantID, revisionID string)
 	if _, err := s.revisionForTenant(tenantID, revisionID); err != nil {
 		return nil, err
 	}
-	return append([]Chunk(nil), s.chunks[revisionID]...), nil
+	return cloneChunks(s.chunks[revisionID]), nil
 }
 
 // Revisions mengembalikan semua revisi satu dokumen terurut urutan ingest.

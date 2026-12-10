@@ -239,6 +239,11 @@ func (p *LocalProvider) ImportLocalManifest(ctx context.Context, srcDir string, 
 	if err := os.MkdirAll(filepath.Dir(finalAbs), 0o755); err != nil {
 		return res, fmt.Errorf("create model dir: %w", err)
 	}
+	// Tandai finalRel sebagai pending-import sebelum rename terlihat:
+	// GC yang berjalan tepat sesudah rename tetapi sebelum Publish
+	// akan melihat penanda ini dan mempertahankan direktori.
+	p.markPendingImport(finalRel)
+	defer p.clearPendingImport(finalRel)
 	if err := os.Rename(stageAbs, finalAbs); err != nil {
 		return res, fmt.Errorf("publish staged import: %w", err)
 	}
