@@ -434,3 +434,33 @@ parameter padat saat konstruksi (termasuk yang kemudian diganti
 packed) dan pembangunan tokenizer; profil §12 tetap menjadi acuan
 bila optimasi dilanjutkan. Run kualifikasi penuh §10 masih pending
 saat addendum ini ditulis.
+
+## 14. Addendum konstruksi skeleton + RoPE iteratif (2026-12-10)
+
+Profil load packed (§12) menunjuk alokasi/zeroing parameter padat dan
+inisialisasi konstruksi sebagai sisa biaya dominan. Jalur load GGUF
+kini memakai skeleton weights bila packed/direct aktif:
+
+- `nn.LinearConfig.WeightStorage`: bobot dibuat di atas storage
+  malas tanpa alokasi backing dan tanpa RNG-fill; nilai sebenarnya
+  datang dari bind berkas (dense) atau modul packed/direct yang
+  mengganti linear sama sekali.
+- `transformer.ModelConfig.SkeletonWeights` mengalirkan flag ini ke
+  proyeksi attention, FFN, embedding, dan LM head untied. Tokenizer
+  dan norma/bias kecil tetap konstruksi normal.
+- Sumber RNG loader diganti splitmix64 ber-counter (menghindari
+  jalur rejection ziggurat pada undian konstan).
+- Tabel RoPE kini dibangun dengan rotasi berulang per pasangan
+  frekuensi (satu panggilan trig per pasangan, bukan per elemen);
+  galat akumulasi jauh di bawah presisi float32 tabel.
+
+Pengukuran ulang timing bertahap packed setelah perubahan ini:
+parse 2.46s, load/bind 24.8s, tokenize+prefill+1 decode 1.97s
+(token 12095 tetap), close 0.07s. Angka load/bind ini **terkontensi**
+oleh run kualifikasi penuh §10 yang masih berjalan bersamaan di host
+yang sama (proses terpisah, CPU kumulatif ratusan detik), sehingga
+tidak lebih baik dari 19.3s bersih §13 secara terukur — klaim
+perbaikan load dari skeleton menunggu pengukuran ulang tanpa
+kontensi. Run kualifikasi penuh §10 juga masih pending saat
+addendum ini ditulis; proses lamanya memakai binary sebelum
+akselerasi §13–§14 dan verdictnya dicatat pada commit lanjutan.

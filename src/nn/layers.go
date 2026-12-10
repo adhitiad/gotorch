@@ -1,12 +1,14 @@
 package nn
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -37,6 +39,24 @@ type LinearConfig struct {
 	RNG        *rand.Rand
 	WeightInit ParameterInit
 	BiasInit   ParameterInit
+	// WeightStorage, bila diisi, dipakai sebagai storage bobot tanpa
+	// alokasi/inisialisasi (jalur skeleton loader: parameter akan segera
+	// diganti nilai berkas atau modulnya dibuang). Ukuran storage harus
+	// persis RequiredBytes bentuk [Out, In]; WeightInit diabaikan.
+	WeightStorage storage.Storage
+}
+
+// fixedStorageAllocator menyerahkan satu storage tetap yang sudah
+// dimiliki pemanggil (NewTensorWithAllocator memvalidasi ukuran).
+type fixedStorageAllocator struct {
+	st storage.Storage
+}
+
+func (a fixedStorageAllocator) Allocate(_ context.Context, size int64) (storage.Storage, error) {
+	if a.st == nil || a.st.Size() != size {
+		return nil, fmt.Errorf("%w: fixed weight storage size mismatch", errs.ErrInvalidArgument)
+	}
+	return a.st.Retain()
 }
 
 // Linear adalah transformasi affine y = xWᵀ + b.
@@ -80,10 +100,25 @@ func NewLinear(name string, config LinearConfig) (*Linear, error) {
 	if err != nil {
 		return nil, err
 	}
-	weight, err := createParameter("weight", elementType, []int64{config.Out, config.In}, rng, weightInit)
-	if err != nil {
-		_ = base.Close()
-		return nil, err
+	var weight *Parameter
+	if config.WeightStorage != nil {
+		value, err := tensor.NewTensorWithAllocator(fixedStorageAllocator{config.WeightStorage}, elementType, config.Out, config.In)
+		if err != nil {
+			_ = base.Close()
+			return nil, err
+		}
+		weight, err = NewParameter("weight", value, true)
+		if err != nil {
+			_ = value.Close()
+			_ = base.Close()
+			return nil, err
+		}
+	} else {
+		weight, err = createParameter("weight", elementType, []int64{config.Out, config.In}, rng, weightInit)
+		if err != nil {
+			_ = base.Close()
+			return nil, err
+		}
 	}
 	if err := base.RegisterParameter("weight", weight); err != nil {
 		_ = weight.Close()

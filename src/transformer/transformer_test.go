@@ -14,7 +14,7 @@ import (
 func TestTokenEmbeddingContract(t *testing.T) {
 	for _, elementType := range []dtype.DType{dtype.Float64, dtype.Float32} {
 		t.Run(elementType.String(), func(t *testing.T) {
-			embedding, err := NewTokenEmbedding("token", 4, 3, elementType, nn.NewRNG(11))
+			embedding, err := NewTokenEmbedding("token", 4, 3, elementType, nn.NewRNG(11), false)
 			if err != nil {
 				t.Fatalf("NewTokenEmbedding: %v", err)
 			}

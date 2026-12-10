@@ -19,6 +19,9 @@ type FeedForwardConfig struct {
 	Activation string
 	DType      dtype.DType
 	RNG        *rand.Rand
+	// Skeleton menyatakan bobot dibuat sebagai storage malas tanpa
+	// alokasi/inisialisasi (lihat AttentionConfig.Skeleton).
+	Skeleton bool
 }
 
 // FeedForward adalah MLP posisi Linear -> aktivasi -> Linear.
@@ -56,7 +59,12 @@ func NewFeedForward(name string, config FeedForwardConfig) (*FeedForward, error)
 	if rng == nil {
 		rng = nn.NewRNG(1)
 	}
-	first, err := nn.NewLinear("first", nn.LinearConfig{In: config.ModelDim, Out: config.HiddenDim, DType: elementType, RNG: rng})
+	firstStorage, err := skeletonStorageFor(config.Skeleton, elementType, config.HiddenDim, config.ModelDim)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	first, err := nn.NewLinear("first", nn.LinearConfig{In: config.ModelDim, Out: config.HiddenDim, DType: elementType, RNG: rng, WeightStorage: firstStorage})
 	if err != nil {
 		_ = base.Close()
 		return nil, err
@@ -66,7 +74,12 @@ func NewFeedForward(name string, config FeedForwardConfig) (*FeedForward, error)
 		_ = base.Close()
 		return nil, err
 	}
-	second, err := nn.NewLinear("second", nn.LinearConfig{In: config.HiddenDim, Out: config.ModelDim, DType: elementType, RNG: rng})
+	secondStorage, err := skeletonStorageFor(config.Skeleton, elementType, config.ModelDim, config.HiddenDim)
+	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	second, err := nn.NewLinear("second", nn.LinearConfig{In: config.HiddenDim, Out: config.ModelDim, DType: elementType, RNG: rng, WeightStorage: secondStorage})
 	if err != nil {
 		_ = base.Close()
 		return nil, err
@@ -133,7 +146,15 @@ func NewSwiGLU(name string, config FeedForwardConfig) (*SwiGLU, error) {
 		rng = nn.NewRNG(1)
 	}
 	makeLinear := func(suffix string, in, out int64) (Projector, error) {
-		return nn.NewLinear(suffix, nn.LinearConfig{In: in, Out: out, DType: elementType, RNG: rng})
+		linearConfig := nn.LinearConfig{In: in, Out: out, DType: elementType, RNG: rng}
+		if config.Skeleton {
+			st, err := skeletonStorageFor(true, elementType, out, in)
+			if err != nil {
+				return nil, err
+			}
+			linearConfig.WeightStorage = st
+		}
+		return nn.NewLinear(suffix, linearConfig)
 	}
 	gate, err := makeLinear("gate", config.ModelDim, config.HiddenDim)
 	if err != nil {

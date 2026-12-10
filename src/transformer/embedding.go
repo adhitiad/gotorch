@@ -20,7 +20,10 @@ type TokenEmbedding struct {
 }
 
 // NewTokenEmbedding membuat embedding dengan inisialisasi normal deterministik.
-func NewTokenEmbedding(name string, vocabulary, dimension int64, elementType dtype.DType, rng *rand.Rand) (*TokenEmbedding, error) {
+// Bila skeleton true, tabel bobot memakai storage malas tanpa alokasi
+// dan tanpa RNG-fill (pemakai wajib menimpa/melasang nilai lain sebelum
+// inferensi, mis. loader GGUF).
+func NewTokenEmbedding(name string, vocabulary, dimension int64, elementType dtype.DType, rng *rand.Rand, skeleton bool) (*TokenEmbedding, error) {
 	base, err := nn.NewModule(name)
 	if err != nil {
 		return nil, err
@@ -30,29 +33,38 @@ func NewTokenEmbedding(name string, vocabulary, dimension int64, elementType dty
 		return nil, errs.ErrInvalidArgument
 	}
 	elementType = resolveDType(elementType)
-	value, err := tensor.NewTensor(elementType, vocabulary, dimension)
-	if err != nil {
-		_ = base.Close()
-		return nil, err
-	}
-	values := make([]float64, int(vocabulary*dimension))
-	scale := 1 / math.Sqrt(float64(dimension))
-	for index := range values {
-		values[index] = rng.NormFloat64() * scale
-	}
-	if elementType == dtype.Float32 {
-		converted := make([]float32, len(values))
-		for index, item := range values {
-			converted[index] = float32(item)
+	var value *tensor.Tensor
+	if skeleton {
+		value, err = tensor.NewTensorWithAllocator(skeletonAllocator{}, elementType, vocabulary, dimension)
+		if err != nil {
+			_ = base.Close()
+			return nil, err
 		}
-		err = tensor.Write(value, converted)
 	} else {
-		err = tensor.Write(value, values)
-	}
-	if err != nil {
-		_ = value.Close()
-		_ = base.Close()
-		return nil, err
+		value, err = tensor.NewTensor(elementType, vocabulary, dimension)
+		if err != nil {
+			_ = base.Close()
+			return nil, err
+		}
+		values := make([]float64, int(vocabulary*dimension))
+		scale := 1 / math.Sqrt(float64(dimension))
+		for index := range values {
+			values[index] = rng.NormFloat64() * scale
+		}
+		if elementType == dtype.Float32 {
+			converted := make([]float32, len(values))
+			for index, item := range values {
+				converted[index] = float32(item)
+			}
+			err = tensor.Write(value, converted)
+		} else {
+			err = tensor.Write(value, values)
+		}
+		if err != nil {
+			_ = value.Close()
+			_ = base.Close()
+			return nil, err
+		}
 	}
 	parameter, err := nn.NewParameter("weight", value, true)
 	_ = value.Close()
@@ -146,13 +158,21 @@ func NewRotaryEmbedding(name string, maxLength, headDim int64, elementType dtype
 	}
 	cosineValues := make([]float64, int(maxLength*pairs))
 	sineValues := make([]float64, len(cosineValues))
-	for position := int64(0); position < maxLength; position++ {
-		for pair := int64(0); pair < pairs; pair++ {
-			exponent := float64(2*pair) / float64(headDim)
-			angle := float64(position) / math.Pow(base, exponent)
+	// Rotasi berulang per pasangan frekuensi: satu trig per pasangan
+	// (bukan per elemen). Akumulasi galat rotasi sepanjang maxLength
+	// langkah tetap jauh di bawah presisi float32 tabel akhir.
+	for pair := int64(0); pair < pairs; pair++ {
+		exponent := float64(2*pair) / float64(headDim)
+		step := 1 / math.Pow(base, exponent)
+		cosStep, sinStep := math.Cos(step), math.Sin(step)
+		c, s := 1.0, 0.0
+		for position := int64(0); position < maxLength; position++ {
 			index := int(position*pairs + pair)
-			cosineValues[index] = math.Cos(angle)
-			sineValues[index] = math.Sin(angle)
+			cosineValues[index] = c
+			sineValues[index] = s
+			nextC := c*cosStep - s*sinStep
+			s = s*cosStep + c*sinStep
+			c = nextC
 		}
 	}
 	cosineTensor, err := floatTensor(elementType, []int64{maxLength, pairs}, cosineValues)

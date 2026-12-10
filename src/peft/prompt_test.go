@@ -13,7 +13,7 @@ import (
 
 func newEmbeddingFixture(t *testing.T) *transformer.TokenEmbedding {
 	t.Helper()
-	embedding, err := transformer.NewTokenEmbedding("embedding", 4, 2, dtype.Float64, rand.New(rand.NewSource(3)))
+	embedding, err := transformer.NewTokenEmbedding("embedding", 4, 2, dtype.Float64, rand.New(rand.NewSource(3)), false)
 	if err != nil {
 		t.Fatalf("NewTokenEmbedding: %v", err)
 	}

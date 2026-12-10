@@ -57,7 +57,7 @@ func newNorm(name, mode string, features int64, elementType dtype.DType, epsilon
 }
 
 func newFeedForward(name string, config BlockConfig) (nn.Module, func(*nn.Context, *autograd.Variable) (*autograd.Variable, error), error) {
-	settings := FeedForwardConfig{ModelDim: config.Attention.ModelDim, HiddenDim: config.HiddenDim, DType: config.Attention.DType, RNG: config.Attention.RNG}
+	settings := FeedForwardConfig{ModelDim: config.Attention.ModelDim, HiddenDim: config.HiddenDim, DType: config.Attention.DType, RNG: config.Attention.RNG, Skeleton: config.Attention.Skeleton}
 	mode := config.FeedForward
 	if mode == "" {
 		mode = FeedForwardGELU

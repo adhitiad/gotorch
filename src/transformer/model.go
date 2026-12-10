@@ -44,7 +44,7 @@ func NewDecoderOnlyModel(name string, desc ArchitectureDescriptor, cfg ModelConf
 		return nil, err
 	}
 	rng := modelRNG(cfg)
-	embedding, err := NewTokenEmbedding("embedding", resolved.VocabularySize, resolved.HiddenDim, resolved.ElementType, rng)
+	embedding, err := NewTokenEmbedding("embedding", resolved.VocabularySize, resolved.HiddenDim, resolved.ElementType, rng, resolved.SkeletonWeights)
 	if err != nil {
 		return fail(err)
 	}
@@ -84,7 +84,11 @@ func NewDecoderOnlyModel(name string, desc ArchitectureDescriptor, cfg ModelConf
 		if resolved.Tie {
 			head, err = NewTiedLMHead("lm_head", embedding)
 		} else {
-			head, err = NewLMHead("lm_head", resolved.HiddenDim, resolved.VocabularySize, resolved.ElementType, rng)
+			headStorage, herr := skeletonStorageFor(resolved.SkeletonWeights, resolved.ElementType, resolved.VocabularySize, resolved.HiddenDim)
+			if herr != nil {
+				return fail(herr)
+			}
+			head, err = NewLMHead("lm_head", resolved.HiddenDim, resolved.VocabularySize, resolved.ElementType, rng, headStorage)
 		}
 		if err != nil {
 			return fail(err)
@@ -205,7 +209,7 @@ func NewEncoderModel(name string, desc ArchitectureDescriptor, cfg ModelConfig) 
 		return nil, err
 	}
 	rng := modelRNG(cfg)
-	embedding, err := NewTokenEmbedding("embedding", resolved.VocabularySize, resolved.HiddenDim, resolved.ElementType, rng)
+	embedding, err := NewTokenEmbedding("embedding", resolved.VocabularySize, resolved.HiddenDim, resolved.ElementType, rng, resolved.SkeletonWeights)
 	if err != nil {
 		return fail(err)
 	}

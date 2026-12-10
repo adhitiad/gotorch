@@ -28,6 +28,10 @@ type AttentionConfig struct {
 	// Bias menyatakan proyeksi query/key/value memakai bias (proyeksi
 	// output tidak pernah berbias). Default false.
 	Bias bool
+	// Skeleton menyatakan bobot proyeksi dibuat sebagai storage malas
+	// tanpa alokasi/inisialisasi (loader akan mengganti modul atau
+	// menimpa nilai sebelum inferensi). Default false.
+	Skeleton bool
 	// RoPETheta adalah basis RoPE; nol berarti default RotaryEmbedding (10000).
 	RoPETheta float64
 	// MaxSeqLen adalah panjang maksimum yang didukung RoPE; wajib positif
@@ -83,9 +87,15 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		return nil, fmt.Errorf("%w: unsupported attention position %q", errs.ErrInvalidArgument, config.Position)
 	}
 	makeLinear := func(suffix string, in, out int64, bias bool) (Projector, error) {
-		return nn.NewLinear(suffix, nn.LinearConfig{
-			In: in, Out: out, DType: elementType, Bias: bias, RNG: rng,
-		})
+		linearConfig := nn.LinearConfig{In: in, Out: out, DType: elementType, Bias: bias, RNG: rng}
+		if config.Skeleton {
+			st, err := skeletonStorageFor(true, elementType, out, in)
+			if err != nil {
+				return nil, err
+			}
+			linearConfig.WeightStorage = st
+		}
+		return nn.NewLinear(suffix, linearConfig)
 	}
 	queryProjection, err := makeLinear("query", config.ModelDim, queryHeads*config.HeadDim, config.Bias)
 	if err != nil {

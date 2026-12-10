@@ -8,6 +8,7 @@ import (
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 // LMHead adalah output head linear ke vocabulary. Mode tied berbagi
@@ -55,7 +56,9 @@ func NewTiedLMHead(name string, embedding *TokenEmbedding) (*LMHead, error) {
 }
 
 // NewLMHead membuat head linear untied dengan inisialisasi deterministik.
-func NewLMHead(name string, inDim, outDim int64, elementType dtype.DType, rng *rand.Rand) (*LMHead, error) {
+// weightStorage opsional memasok storage skeleton bobot (nil = alokasi
+// dan inisialisasi normal).
+func NewLMHead(name string, inDim, outDim int64, elementType dtype.DType, rng *rand.Rand, weightStorage storage.Storage) (*LMHead, error) {
 	base, err := nn.NewModule(name)
 	if err != nil {
 		return nil, err
@@ -64,7 +67,7 @@ func NewLMHead(name string, inDim, outDim int64, elementType dtype.DType, rng *r
 		_ = base.Close()
 		return nil, fmt.Errorf("%w: LM head dims must be positive", errs.ErrInvalidShape)
 	}
-	linear, err := nn.NewLinear("linear", nn.LinearConfig{In: inDim, Out: outDim, DType: elementType, Bias: false, RNG: rng})
+	linear, err := nn.NewLinear("linear", nn.LinearConfig{In: inDim, Out: outDim, DType: elementType, Bias: false, RNG: rng, WeightStorage: weightStorage})
 	if err != nil {
 		_ = base.Close()
 		return nil, err

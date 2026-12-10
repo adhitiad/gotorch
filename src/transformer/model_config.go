@@ -35,6 +35,12 @@ type ModelConfig struct {
 	// RMSNormEpsilon menimpa epsilon normalisasi; nol berarti ikut
 	// deskriptor (yang nol berarti default nn 1e-5).
 	RMSNormEpsilon float64
+	// SkeletonWeights membuat bobot linear/embedding/head sebagai
+	// storage malas tanpa alokasi dan tanpa RNG-fill. Hanya aman untuk
+	// jalur yang menimpa semua parameter dari berkas sebelum inferensi
+	// (loader GGUF eager/packed/direct); model yang langsung dipakai
+	// akan membaca nilai nol dari materialisasi malas.
+	SkeletonWeights bool
 	// DType harus Float32 atau Float64; Invalid berarti Float64.
 	DType dtype.DType
 	RNG   *rand.Rand
@@ -156,6 +162,7 @@ type resolvedModelConfig struct {
 	HasLMHead       bool
 	AttnBias        bool
 	NormEpsilon     float64
+	SkeletonWeights bool
 	ElementType     dtype.DType
 }
 
@@ -243,6 +250,7 @@ func resolveModelConfig(desc ArchitectureDescriptor, cfg ModelConfig) (resolvedM
 		HasLMHead:       hasLMHead,
 		AttnBias:        attnBias,
 		NormEpsilon:     normEpsilon,
+		SkeletonWeights: out.SkeletonWeights,
 		ElementType:     elementType,
 	}, nil
 }

@@ -118,16 +118,26 @@ type ggufArchInfo struct {
 	attentionBias bool
 }
 
-// zeroRandSource adalah sumber rand konstan untuk konstruksi model GGUF:
-// setiap tarikan menghasilkan nilai yang sama (Float64()=0.5) sehingga
-// loop inisialisasi parameter berjalan tanpa kerja RNG per elemen.
-// Nilai-nilai ini tidak pernah bertahan ke inference karena seluruh
-// parameter ditimpa dari berkas dan kelengkapannya diverifikasi.
-type zeroRandSource struct{}
+// zeroRandSource adalah sumber rand splitmix64 ber(counter) untuk
+// konstruksi model GGUF: tarikan murah tanpa logika rejection ziggurat
+// pada undian konstan. Nilai-nilai ini tidak pernah bertahan ke
+// inference karena seluruh parameter ditimpa dari berkas dan
+// kelengkapannya diverifikasi.
+type zeroRandSource struct {
+	state uint64
+}
 
-func (zeroRandSource) Int63() int64   { return 1 << 62 }
-func (zeroRandSource) Uint64() uint64 { return 1 << 63 }
-func (zeroRandSource) Seed(int64)     {}
+func (s *zeroRandSource) Int63() int64 {
+	s.state += 0x9E3779B97F4A7C15
+	z := s.state
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return int64((z ^ (z >> 31)) >> 1)
+}
+
+func (s *zeroRandSource) Uint64() uint64 { return uint64(s.Int63())<<1 | 1 }
+
+func (s *zeroRandSource) Seed(seed int64) { s.state = uint64(seed) }
 
 // GGUFModelLoader membangun LoadedModel dari ModelArtifact GGUF. Loader
 // memvalidasi metadata, dimensi, dan tipe tensor sebelum alokasi model.
@@ -300,9 +310,12 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 		// Semua parameter konstruksi ditimpa nilai berkas GGUF (eager
 		// LoadStateDict atau lazy attach) dan kelengkapannya diverifikasi
 		// sebelum bound=true, jadi pengisian RNG deterministik penuh
-		// hanya membuang waktu. zeroRandSource membuat inisialisasi
-		// konstruksi nyaris gratis pada checkpoint nyata besar.
-		RNG: rand.New(zeroRandSource{}),
+		// hanya membuang waktu. zeroRandSource membuat RNG konstruksi
+		// nyaris gratis; SkeletonWeights (packed/direct) juga membuat
+		// storage bobot malas tanpa alokasi untuk parameter yang akan
+		// diganti modul packed/direct atau ditimpa dari berkas.
+		RNG:             rand.New(&zeroRandSource{}),
+		SkeletonWeights: l.options.PackedWeights || l.options.DirectWeights,
 	}
 	model, err := transformer.NewDecoderOnlyModel("model", archDesc, cfg)
 	if err != nil {

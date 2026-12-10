@@ -1,12 +1,51 @@
 package transformer
 
 import (
+	"context"
+	"math"
 	"math/rand"
 
 	"github.com/adhitiad/gotorch/src/autograd"
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/storage"
 )
+
+// skeletonAllocator adalah storage.Allocator yang selalu mengembalikan
+// lazy storage nol tanpa mengalokasikan byte backing (materialisasi
+// hanya terjadi bila benar-benar dibaca).
+type skeletonAllocator struct{}
+
+func (skeletonAllocator) Allocate(_ context.Context, size int64) (storage.Storage, error) {
+	return storage.NewLazyStorage(size, func() ([]byte, error) { return make([]byte, size), nil })
+}
+
+// skeletonStorageFor mengembalikan storage skeleton untuk bobot
+// berbentuk dims bila enabled, selain itu nil (jalur alokasi normal).
+func skeletonStorageFor(enabled bool, elementType dtype.DType, dims ...int64) (storage.Storage, error) {
+	if !enabled {
+		return nil, nil
+	}
+	elemSize, err := elementType.Size()
+	if err != nil {
+		return nil, err
+	}
+	numel := int64(1)
+	for _, d := range dims {
+		if d <= 0 {
+			return nil, errs.ErrInvalidShape
+		}
+		if numel > math.MaxInt64/d {
+			return nil, errs.ErrShapeOverflow
+		}
+		numel *= d
+	}
+	if elemSize > 0 && numel > math.MaxInt64/elemSize {
+		return nil, errs.ErrShapeOverflow
+	}
+	return storage.NewLazyStorage(numel*elemSize, func() ([]byte, error) { return make([]byte, numel*elemSize), nil })
+}
 
 // attentionConfigFor membangun AttentionConfig dari konfigurasi ter-resolve.
 // Position learned ditangani di embedding, bukan di attention, sehingga
@@ -25,6 +64,7 @@ func (r resolvedModelConfig) attentionConfig(causal bool, rng *rand.Rand) Attent
 		DType:         r.ElementType,
 		RNG:           rng,
 		Bias:          r.AttnBias,
+		Skeleton:      r.SkeletonWeights,
 		Position:      position,
 		RoPETheta:     r.RoPETheta,
 		MaxSeqLen:     r.MaxSeqLen,
