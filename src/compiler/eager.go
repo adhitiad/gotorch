@@ -14,9 +14,15 @@ import (
 // building an execution plan. It is used as an explicit fallback for graphs or
 // operators that cannot be compiled through the lowering pipeline.
 //
-// Supported ops: add, mul, matmul, relu, placeholder, constant, output, and
-// fused add/mul/matmul-relu chains. Inputs must be provided for placeholder
-// values; constant values are read from graph constant storage when available.
+// Supported ops: the compute-backed elementwise/nary ops dispatched in
+// runEagerNode (add/sub/mul/div, matmul, relu/sigmoid/tanh/exp/log/sqrt,
+// reductions, transpose, reshape, conv2d, softmax), the fused ops, and the
+// placeholder/constant/output markers. Inputs must be provided for
+// placeholder values; constant values are read from graph constant storage
+// when available. Tensor ownership: on success only returned output tensors
+// stay open (intermediates and seeded constants owned by this call are
+// closed); on error every tensor created by this call is closed and nil is
+// returned. Caller-supplied input tensors are never closed.
 func RunEager(ctx context.Context, g *Graph, inputs map[ValueID]any) (map[ValueID]*tensor.Tensor, error) {
 	if g == nil {
 		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
@@ -28,12 +34,30 @@ func RunEager(ctx context.Context, g *Graph, inputs map[ValueID]any) (map[ValueI
 		return nil, err
 	}
 	values := make(map[ValueID]*tensor.Tensor, len(g.Values()))
+	callerOwned := make(map[*tensor.Tensor]bool, len(inputs))
 	for id, v := range inputs {
 		tv, ok := v.(*tensor.Tensor)
 		if !ok {
 			return nil, fmt.Errorf("%w: input value %d is not *tensor.Tensor", errs.ErrInvalidArgument, id)
 		}
 		values[id] = tv
+		callerOwned[tv] = true
+	}
+	// closeOwned menutup tensor yang dibuat panggilan ini sendiri
+	// (konstanta seeded dan hasil node) kecuali yang diserahkan ke
+	// pemanggil sebagai output. Tensor input pemanggil tidak pernah
+	// ditutup; pada jalur error semua tensor milik panggilan ditutup
+	// sehingga tidak ada output parsial yang terekspos (nil) dan tidak
+	// ada tensor produksi yang bocor.
+	closeOwned := func(keep map[*tensor.Tensor]bool) {
+		closed := make(map[*tensor.Tensor]bool)
+		for _, tv := range values {
+			if tv == nil || callerOwned[tv] || keep[tv] || closed[tv] {
+				continue
+			}
+			closed[tv] = true
+			_ = tv.Close()
+		}
 	}
 	for _, vid := range g.SortedValueIDs() {
 		if _, exists := values[vid]; exists {
@@ -49,6 +73,7 @@ func RunEager(ctx context.Context, g *Graph, inputs map[ValueID]any) (map[ValueI
 		}
 		t, err := constantTensor(v.DType, v.Shape, data)
 		if err != nil {
+			closeOwned(nil)
 			return nil, fmt.Errorf("constant value %d: %w", vid, err)
 		}
 		values[vid] = t
@@ -56,14 +81,17 @@ func RunEager(ctx context.Context, g *Graph, inputs map[ValueID]any) (map[ValueI
 
 	for _, n := range g.Nodes() {
 		if err := ctx.Err(); err != nil {
+			closeOwned(nil)
 			return nil, err
 		}
 		if err := runEagerNode(ctx, g, n, values); err != nil {
+			closeOwned(nil)
 			return nil, err
 		}
 	}
 
 	out := make(map[ValueID]*tensor.Tensor)
+	keep := make(map[*tensor.Tensor]bool)
 	for _, n := range g.Nodes() {
 		if n.Op != OpOutput {
 			continue
@@ -71,9 +99,11 @@ func RunEager(ctx context.Context, g *Graph, inputs map[ValueID]any) (map[ValueI
 		if len(n.Outputs) > 0 {
 			if tv, ok := values[n.Outputs[0].ID]; ok {
 				out[n.Outputs[0].ID] = tv
+				keep[tv] = true
 			}
 		}
 	}
+	closeOwned(keep)
 	return out, nil
 }
 
@@ -264,7 +294,11 @@ func RunCPUWithSelector(ctx context.Context, g *Graph, selector *KernelSelector,
 
 // RunCPUWithEagerFallback tries compiled CPU execution and falls back to eager
 // execution when the graph/operator cannot be compiled by the current CPU
-// lowering path.
+// lowering path. The boolean result is true exactly when the eager path was
+// taken: on eager success outputs are the eager results; on eager failure
+// outputs are nil and the error wraps both failures. It is false when the
+// compiled path ran, and false with a non-nil error when compilation failed
+// for a non-fallback reason (the eager path was not attempted).
 func RunCPUWithEagerFallback(ctx context.Context, g *Graph, inputs map[ValueID]any) (map[ValueID]*tensor.Tensor, bool, error) {
 	return RunCPUWithSelectorAndEagerFallback(ctx, g, NewKernelSelector(nil), 1, inputs)
 }
