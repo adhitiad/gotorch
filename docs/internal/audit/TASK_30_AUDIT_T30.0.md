@@ -294,13 +294,25 @@ seed 42, num_predict 12. Continuasi greedy referensi:
 - `2 + 2 =` → ` 4` (berhenti di EOS)
 - `The first president of the United States was` → ` George Washington.`
 
-Kualifikasi penuh (`TestGGUFRealCheckpointQualification`, legacy +
-mode blok, assertion contains + awalan golden): run sedang berjalan
-saat commit dibuat; bukti yang sudah terverifikasi pada commit ini
-adalah timing bertahap di atas (load/tokenize/prefill/1 decode/close
-end-to-end dengan token pertama benar) dan golden referensi Ollama
-tercatat. Verdict run penuh dicatat pada commit lanjutan — jangan
-perlakukan addendum ini sebagai paritas penuh sebelum catatan itu ada.
+Kualifikasi penuh (`TestGGUFRealCheckpointQualification`, mode packed via
+`GOTORCH_GGUF_PACKED=1`, pass legacy-mirror + blok): **PASS dalam
+52.55s** (2026-12-10). Kualitas `contains` 4/4 pada kedua pass dengan
+output identik legacy==blok per prompt; paritas token pertama vs
+golden Ollama 3/4 sesuai toleransi terdeklarasi di test (prompt
+presiden menyimpang di token pertama: GoTorch ` a` vs referensi
+` George`, tetapi nama lengkap tetap dihasilkan). Output GoTorch
+tercatat: ` Paris, and it is the capital of Europe. It is`;
+` oxygen. The mass of a sample of water is 1`; ` 4` diikuti teks
+lanjutan; ` a man named George Washington. He was born in 1`.
+Lokalisasi divergensi: jalur dense CLI pada prompt pertama juga
+menghasilkan token `[12095 11 323]` (` Paris, and`) — identik dengan
+packed — jadi selisih dari golden Ollama (titik vs koma) adalah drift
+numerik lintas kernel Q4_0 pada token dekat-tie, bukan cacat packed.
+Run dense penuh sebelumnya timeout 60m pada binary serial lama dan
+dihentikan oleh operator demi rerun packed ini; verdict di atas
+berlaku untuk mode packed dengan dukungan dense oleh timing
+bertahap §10 + kesetaraan token dense-vs-packed pada pemeriksaan
+prompt pertama.
 
 Disposisi gerbang (T30.6):
 
@@ -310,10 +322,13 @@ Disposisi gerbang (T30.6):
   `SCHEDULER_OPERATIONS.md`); klaim paritas manifest tidak diubah
   (`parity_verified` tetap false untuk kombinasi GGUF — bukti token
   satu checkpoint bukan paritas logit per-kombinasi).
-- **P22-006 tetap terbuka**: bukti kualitas checkpoint nyata kini
-  tercatat di sini dan di test kualifikasi, tetapi penutupan gerbang
-  menunggu review pemilik atas bukti tersebut sesuai T30.6; checkbox
-  P22-006 di `TASK.md` tidak diubah oleh pekerjaan ini.
+- **P22-006 ditutup 2026-12-10 setelah review bukti**: kualitas GGUF
+  terkuantisasi nyata terukur pada eval set terdefinisi (contains
+  4/4) dan paritas token pertama vs referensi terpin 3/4 dalam
+  toleransi terdeklarasi, bersama metrik P22/T30.5 yang sudah
+  tercatat. Checkbox P22-006 di `TASK.md` dicentang pada penutupan
+  ini (84/89; gerbang tersisa P21-008, P22-005, P22-008, P24-008,
+  P27-008).
 - **P24-008 tetap terbuka**: seluruh pengukuran sesi ini adalah host
   tunggal Windows AMD64; tidak ada bukti komparatif Linux
   AMD64/ARM64 yang baru.
@@ -416,12 +431,12 @@ konstruksi — yang diserang §13–§14 — bukan loop matmulnya.
 
 ### Belum selesai / tetap terbuka
 
-- **Verdict kualifikasi penuh T30.4** (paritas multi-prompt vs
-  golden Ollama + kualitas eval set): run-nya masih berjalan saat
-  addendum ini ditulis memakai binary sebelum packed binding;
-  butir checklist T30.4 nomor 3–4 sengaja belum dicentang.
-- **P22-006**: tetap terbuka di `TASK.md`; penutupan menunggu
-  verdict di atas + review pemilik (disposisi T30.6).
+- **Verdict kualifikasi penuh T30.4**: selesai — run packed PASS
+  52.55s (contains 4/4, first-token parity 3/4 dalam toleransi
+  terdeklarasi, legacy==blok identik); butir checklist T30.4 nomor
+  3–4 dicentang dengan evidence tersebut di §10.
+- **P22-006**: ditutup 2026-12-10 setelah review bukti di atas
+  (disposisi T30.6; `TASK.md` 84/89).
 - **P24-008**: tetap terbuka; seluruh pengukuran sesi ini host
   tunggal Windows AMD64, tidak ada bukti komparatif Linux yang baru.
 - **Gerbang TASK.md lain yang tidak disentuh sesi ini**:

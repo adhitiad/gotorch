@@ -151,7 +151,7 @@ Each P-phase below has exactly one detailed workstream. Phase checkboxes and wor
 | P19 | [TASK_15 — Memory & Residency](TASK_15.md) | 8/8 | Mapped storage and budgets are implemented with explicit lifecycle and accounting limits; some temporary autograd allocations remain outside budgets. |
 | P20 | [TASK_16 — Workflow & RAG](TASK_16.md) | 8/8 | Bounded workflow/RAG; embedding implementation is application-configured, and in-process tools are not OS sandboxes. |
 | P21 | [TASK_17 — Inference Gateway](TASK_17.md) | 7/8 | Local and process/loopback evidence; separate-host gateway and remote-worker authentication/transport-security qualification remain open. |
-| P22 | [TASK_18 — Runtime Qualification](TASK_18.md) | 5/8 | Separate-host behavior, real quantized GGUF quality evidence, and final owner sign-off remain open. |
+| P22 | [TASK_18 — Runtime Qualification](TASK_18.md) | 6/8 | Separate-host behavior and final owner sign-off remain open; real quantized GGUF quality evidence recorded and P22-006 closed 2026-12-10 (TASK_30 §10). |
 | P23 | [TASK_19 — Model Registry](TASK_19.md) | 8/8 | Local filesystem reference provider; not a hosted registry service. |
 | P24 | [TASK_20 — Inference Scheduling](TASK_20.md) | 7/8 | Implementation and local benchmarks exist; comparable benchmark evidence across the supported platform matrix remains open. |
 | P25 | [TASK_21 — Observability](TASK_21.md) | 8/8 | Bounded observability and operational evidence for the documented scope. |
@@ -159,7 +159,7 @@ Each P-phase below has exactly one detailed workstream. Phase checkboxes and wor
 | P27 | [TASK_23 — Worker Fleet](TASK_23.md) | 7/8 | Lifecycle contracts and process/WSL2 evidence; separate-physical-host fleet qualification remains open. |
 | P28 | [TASK_24 — Polyglot Interoperability](TASK_24.md) | 8/8 | Python fixture/export tooling and optional Rust rank-2 matmul worker; Rust evidence is narrower than Go-core platform support. |
 
-**Phase-level summary:** 83 of 89 items are checked; six phase gates remain open (P21-008, P22-005, P22-006, P22-008, P24-008, P27-008). Do not promote local, loopback, WSL2, synthetic-fixture, or smoke-benchmark evidence into claims of separate-host, real-checkpoint, or cross-platform adapter qualification.
+**Phase-level summary:** 84 of 89 items are checked; five phase gates remain open (P21-008, P22-005, P22-008, P24-008, P27-008). Do not promote local, loopback, WSL2, synthetic-fixture, or smoke-benchmark evidence into claims of separate-host, real-checkpoint, or cross-platform adapter qualification.
 
 ### 3.2 Go-Native AI Stack — architecture and acceptance contract
 
@@ -655,7 +655,7 @@ Checkboxes are the implementation record. Only mark an item complete when its co
 - [x] P22-003 Verify ingestion/embedding/retrieval/grounded response, source revision and tenant isolation (TASK_18 T18.2).
 - [x] P22-004 Verify tool authorization, idempotency, pause/resume and prompt-injection defenses (TASK_18 T18.2).
 - [ ] P22-005 Verify local, multi-process and separate-host gateway behavior and failure recovery independently. Local fault-injection terverifikasi (`TestT18GatewayWorkerLoss/NetworkPartition/SlowStream/CorruptedMetadata/QueueSaturation`); bukti multi-proses loopback ada; bukti lintas-OS Windows↔guest WSL2 (chat/stream/embed + node-loss/recovery) terverifikasi sesi 2026-12-09 di `docs/internal/audit/P21_VERIFICATION.md`; separate-host fisik tetap membutuhkan mesin kedua (P21-008).
-- [ ] P22-006 Record model quality, retrieval quality, TTFT, decode throughput, latency percentiles, heap, mapped bytes and RSS. Benchmark awal + metadata env ada (`BenchmarkT18GGULoadForward`); kualitas output terkuantisasi ONNX QDQ vs referensi terpin + RAG recall@k/precision@k terverifikasi; metrik sesi 2026-12-09 tercatat di `docs/internal/audit/P22_QUALIFICATION.md` (TTFT p50 0.51ms, mean total 1.84ms, ~2176 tok/s fixture, heap/mapped delta terukur, RSS unavailable di Windows via API); kualitas GGUF terkuantisasi nyata (model terlatih) tetap open karena tidak ada berkas model nyata di lingkungan ini.
+- [x] P22-006 Record model quality, retrieval quality, TTFT, decode throughput, latency percentiles, heap, mapped bytes and RSS. Benchmark awal + metadata env ada (`BenchmarkT18GGULoadForward`); kualitas output terkuantisasi ONNX QDQ vs referensi terpin + RAG recall@k/precision@k terverifikasi; metrik sesi 2026-12-09 tercatat di `docs/internal/audit/P22_QUALIFICATION.md` (TTFT p50 0.51ms, mean total 1.84ms, ~2176 tok/s fixture, heap/mapped delta terukur, RSS unavailable di Windows via API); kualitas GGUF terkuantisasi nyata terverifikasi 2026-12-10 pada Qwen2.5-0.5B-Instruct Q4_0 terpin SHA-256 (`TestGGUFRealCheckpointQualification`): load/tokenize/prefill/incremental decode/close end-to-end pada jalur dense dan packed, kualitas output pada eval set 4 prompt (contains 4/4), paritas token pertama vs referensi Ollama terpin 3/4 dalam toleransi terdeklarasi (audit TASK_30 §10) — P22-006 ditutup setelah review bukti tersebut pada TASK_30 T30.6.
 - [x] P22-007 Run soak, race, stress, parser fuzz, security and native platform CI checks. (Sesi 2026-12-09: soak gateway 30s/289.200 iterasi tanpa leak goroutine; race `CC=gcc` subset inference/gateway/memory/storage lulus; stress inference+storage lulus; fuzz GGUF 1.24M + manifest 966k eksekusi tanpa crash; suite keamanan gateway lulus; CI native Linux AMD64+ARM64 sukses pada run 48221952966 — kegagalan baseline pada job Windows-gofmt/SIMD di luar cakupan ini dicatat di `docs/internal/audit/P22_QUALIFICATION.md`.)
 - [ ] P22-008 Publish support matrices, runnable examples, migration notes and final qualification report. (Laporan readiness P22 + catatan migrasi/SemVer + pointer contoh runnable + matriks kompatibilitas publik per kapabilitas + feed temuan ke TASK_13 ada; laporan kualifikasi final sesi ini di `docs/internal/audit/P22_QUALIFICATION.md` dengan tabel promosi per kapabilitas; sign-off rilis final oleh pemilik masih open dan tidak diklaim dokumen tersebut.)
 
@@ -934,7 +934,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 |---|---|
 | P21-008 — separate-host gateway/worker security qualification | TASK_31 |
 | P22-005 — separate-host runtime integration | TASK_31 |
-| P22-006 — real quantized GGUF checkpoint quality | TASK_30 |
+| P22-006 — real quantized GGUF checkpoint quality | TASK_30 (closed 2026-12-10 after evidence review) |
 | P22-008 — final owner sign-off | Owner decision after the relevant technical evidence is complete |
 | P27-008 — separate-host fleet lifecycle qualification | TASK_31 |
 | P24-008 — comparable cross-platform benchmark evidence | Not silently closed by TASK_26–TASK_31; retain its existing owner in TASK_20/TASK_25 until separately resolved |

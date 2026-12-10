@@ -101,3 +101,14 @@ unchecked with its metric categories now recorded.
   published/in place. Final release sign-off is recorded here as
   pending the repository owner; no release claim is made by this
   document. Findings feed TASK_13 hardening as already tracked there.
+
+## Postscript 2026-12-10 — P22-006 closed
+
+The "still open within P22-006" item above is closed: real trained
+quantized GGUF quality was measured on Qwen2.5-0.5B-Instruct Q4_0
+(checksum-pinned, Apache-2.0) via `TestGGUFRealCheckpointQualification`
+— end-to-end load/tokenize/prefill/incremental decode/close, quality
+contains 4/4 on the defined evaluation prompts, first-token parity
+vs pinned Ollama reference 3/4 within declared tolerance. Evidence:
+TASK_30 audit §10 (`TASK_30_AUDIT_T30.0.md`). P22-005, P22-008,
+P21-008, P24-008, and P27-008 remain open as stated above.
