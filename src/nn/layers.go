@@ -211,6 +211,15 @@ func NewGELUTanh(name string) (*Activation, error) {
 // NewSiLU membuat layer SiLU/Swish.
 func NewSiLU(name string) (*Activation, error) { return newActivation(name, OpSiLU, siluForward) }
 
+// OpName mengembalikan nama operasi autograd aktivasi ini (mis.
+// OpReLU), untuk pemetaan lowering di luar paket nn.
+func (a *Activation) OpName() string {
+	if a == nil {
+		return ""
+	}
+	return a.op
+}
+
 // Forward menjalankan aktivasi element-wise.
 func (a *Activation) Forward(ctx *Context, input *autograd.Variable) (*autograd.Variable, error) {
 	if a == nil || a.ModuleBase == nil {
