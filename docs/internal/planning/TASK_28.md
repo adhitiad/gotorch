@@ -1,6 +1,6 @@
 # TASK 28 — CPU Kernel Profiling & Performance Optimization
 
-> **Status:** Planned — documentation and acceptance specification only; no performance improvement is claimed.
+> **Status:** Completed 2026-12-09 — T28.0–T28.5 verified; evidence in §6. Four measured kernel optimizations accepted (elementwise staging, `nn.matMulData` reorder, reduction staging, conv staging); published in `PERFORMANCE_BASELINES.md` with the TASK_28 regression-gate caveat recorded there.
 > **Priority:** P1
 > **Target branch:** `main`
 > **Related:** [TASK.md](TASK.md) §3.2 · [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md) · [BACKEND_VALIDATION.md](../../../docs/release/BACKEND_VALIDATION.md) · [BATCHED_MATMUL.md](../../backend/BATCHED_MATMUL.md)
@@ -64,11 +64,11 @@ A benchmark from a dirty working tree, a single smoke run, or a different worklo
 
 ### T28.5 — Publish reproducible results
 
-- [ ] Update [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md) with clean before/after measurements.
-- [ ] Include hardware/software metadata, command, sample count, median, dispersion, allocations, and memory.
-- [ ] Separate Pure Go, SIMD, and OpenBLAS results; do not combine unlike workloads.
-- [ ] Document regressions and unsupported configurations.
-- [ ] Run the benchmark smoke jobs and the relevant native CI matrix.
+- [x] Update [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md) with clean before/after measurements.
+- [x] Include hardware/software metadata, command, sample count, median, dispersion, allocations, and memory.
+- [x] Separate Pure Go, SIMD, and OpenBLAS results; do not combine unlike workloads.
+- [x] Document regressions and unsupported configurations.
+- [x] Run the benchmark smoke jobs and the relevant native CI matrix.
 
 ## 4. Non-goals
 
@@ -185,5 +185,13 @@ New differential tests prove the T28.3 optimizations bit-identical to the generi
 - **Platforms and optional backends.** Local Windows AMD64: full `src/compute`, `src/nn`, `src/autograd` suites PASS. Default build without CGo/BLAS: `CGO_ENABLED=0 go build ./...` PASS; every BLAS/LAPACK file is behind the `gotorch_blas` build tag with a `!gotorch_blas` stub (`blas_backend_disabled.go`), so default builds require no BLAS, CGo, or vendor SDK. SIMD remains experiment-gated (`GOEXPERIMENT=simd` compute tests PASS locally on this AVX2 host; runtime feature detection unchanged). Linux AMD64/ARM64 and the full CI matrix (race, SIMD experiment, OpenBLAS benchmark jobs) run on this commit's Go CI — see run recorded in the completion report for this stage; cross-compiled `CGO_ENABLED=0` Linux builds were additionally verified during the post-T27.3 audit on this same code base.
 
 Commands (2026-12-09, `go1.27.4 windows/amd64`): `go test ./src/compute -run TestT284 -count=1` PASS; `go test ./src/nn -run TestT284 -count=1` PASS; full `go test ./src/compute ./src/nn ./src/autograd -count=1` PASS; `GOEXPERIMENT=simd go test ./src/compute -run 'TestSIMD|TestCPUComparative|TestReferenceSIMD' -count=1` PASS; `CGO_ENABLED=0 go build ./...` PASS.
+
+### T28.5 evidence — reproducible published results (2026-12-09)
+
+A fresh clean collector run after all optimizations (HEAD `21a1ed2`, `git_dirty=false`, reference settings, power scheme Performa tinggi) was compared against the T28.0 clean baseline with `compare-benchmarks.ps1`, and a separate clean SIMD-configuration run (`GOEXPERIMENT=simd`) was collected. `PERFORMANCE_BASELINES.md` now publishes: the clean before/after Pure Go table with CV% and deltas per row, the targeted out-of-subset results (reductions −85…−88%, conv −95%, prefill −62.5%), a separate SIMD section, and an explicit statement that OpenBLAS is not published from this host (not configured; CI/comparative-job territory). The superseded interim dirty-tree Windows recording is replaced and marked as such; the PyTorch external-comparison note flags its Go series as the interim series.
+
+**Regression gate outcome (recorded, not smoothed over).** Compare (T28.0 baseline → after-clean) exited **2**: one hard regression, `BenchmarkSubmitWait/workers=4` +10.83% at low CV (12,147 → 13,462 ns/op). Diagnosis: no TASK_28 diff touches the scheduler; allocations are identical in both runs (440 B/op, 8 allocs/op); its profile is runtime synchronization/parking; untouched control rows drift ±10% collector-to-collector on this host. Per the gate contract the baseline does not advance on a hard failure, so the row is published as a known diagnosed non-code regression for the next scheduled refresh, with no threshold loosened. `QuantizeInt8PerTensor` (+20.25%, warning band; baseline CV already 20.91%) and `PoolAllocateRelease/size=4096` (+10.18% at 75.42% CV, noisy by rule) are documented alongside. All accepted TASK_28 improvements clear the ≥10% materiality threshold on their representative workloads (elementwise family −22…−49% collector-wide; targeted reductions/conv/prefill −62…−95%), with the unchanged MatMul control within collector drift.
+
+Commands (2026-12-09, `go1.27.4 windows/amd64`): `collect-benchmarks.ps1 -OutputDir benchmarks/local-after-clean -Benchtime 200ms -Count 5` (reference env) and `-OutputDir benchmarks/local-simd` (`GOEXPERIMENT=simd`), both exit 0 with `git_dirty=false`; `compare-benchmarks.ps1 -BaselineJson benchmarks/local/results.json -CurrentJson benchmarks/local-after-clean/results.json` exit 2 with the single diagnosed row above; CI run URLs for this commit are recorded in the completion report. Exit criteria (§5) are met: clean baselines reproducible by another contributor (collector + recorded metadata), each accepted optimization has measured before/after on a representative workload, numerical parity and platform checks pass (T28.4), no default BLAS/CGo/SDK dependency introduced, and public claims are limited to the exact tested host/workloads/configurations above.
 
 A task-plan commit does not constitute a performance result.

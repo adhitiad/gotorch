@@ -41,7 +41,7 @@ Run the workflow manually with the dispatch inputs to refresh a target. Compare 
 
 | Field | Value |
 |---|---|
-| Collected UTC | 2026-12-07T05:31:32Z |
+| Collected UTC | 2026-12-09T23:56:43Z (after-optimization clean run, TASK_28; baseline run 2026-12-09T15:21:14Z at `e6cf7e0`) |
 | Go | go1.27.4 windows/amd64 |
 | OS | Microsoft Windows 10.0.28000 |
 | CPU | AMD Ryzen 5 5600G with Radeon Graphics |
@@ -52,27 +52,54 @@ Run the workflow manually with the dispatch inputs to refresh a target. Compare 
 | CGO_ENABLED | 0 |
 | Collector settings | `200ms` per case, 5 samples |
 
-## Windows AMD64 results
+## Windows AMD64 results (TASK_28 clean before/after)
 
-| Benchmark | ns/op | B/op | allocs/op | Samples |
+Clean-tree collector runs on this host, reference settings (`GOAMD64=v1`, `CGO_ENABLED=0`, no `GOEXPERIMENT`, no build tags): **before** at `e6cf7e0` (2026-12-09T15:21:14Z, `git_dirty=false`) and **after** at `21a1ed2` (2026-12-09T23:56:43Z, `git_dirty=false`). Windows power scheme during both runs: `Performa tinggi` (High performance). Medians of 5 samples (`200ms` benchtime); CV% is `ns/op` dispersion of the after run.
+
+| Benchmark | Before ns/op | After ns/op | Δ median | After CV% | After B/op | After allocs/op |
+|---|---:|---:|---:|---:|---:|---:|
+| `BenchmarkArenaAllocateRelease` | 12039 | 12401 | +3.0% | 3.49 | 112 | 2 |
+| `BenchmarkBatchConstruction` | 12445 | 12672 | +1.8% | 14.46 | 560 | 3 |
+| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 1769444 | 1137236 | **−35.7%** | 5.17 | 786976 | 27 |
+| `BenchmarkCPUElementwisePeakMemory` | 1338333 | 1042209 | −22.1% | 3.56 | 786977 | 27 |
+| `BenchmarkCPUMatMulReference/float32/contiguous/n=8` | 14755 | 14008 | −5.1% | 4.6 | 4752 | 25 |
+| `BenchmarkCPUMatMulReference/float32/contiguous/n=64` | 245029 | 261701 | +6.8% | 6.91 | 164240 | 25 |
+| `BenchmarkCPUModelLevel/mlp-small/batch=1/mixed` | 53682 | 53013 | −1.2% | 5.48 | 83376 | 132 |
+| `BenchmarkCPUWorkerScaling/elementwise-add/float32/purego-reference/workers=1` | 1317249 | 1033195 | −21.6% | 2.55 | 786979 | 27 |
+| `BenchmarkCPUWorkerScaling/elementwise-add/float32/purego-reference/workers=4` | 962797 | 491378 | −49.0% | 20.04 | 787336 | 35 |
+| `BenchmarkCPUWorkerScaling/matmul/float32/purego-reference/workers=1` | 1325016 | 1388999 | +4.8% | 1.56 | 622992 | 25 |
+| `BenchmarkCPUWorkerScaling/matmul/float32/purego-reference/workers=4` | 595421 | 643705 | +8.1% | 7.94 | 721625 | 36 |
+| `BenchmarkExecutionEngineColdStart` | 17881 | 16768 | −6.2% | 7.05 | 6528 | 45 |
+| `BenchmarkFullCompilePipeline` | 105130 | 97336 | −7.4% | 2.73 | 52636 | 739 |
+| `BenchmarkNewExecutionPlan` | 26419 | 25511 | −3.4% | 7.89 | 7632 | 94 |
+| `BenchmarkParallelFor/chunk=256` | 26585 | 28863 | +8.6% | 3.74 | 7680 | 145 |
+| `BenchmarkPoolAllocateRelease/size=4096` | 11849 | 13055 | +10.2% | **75.42** | 56 | 2 |
+| `BenchmarkQuantizedMatMul` | 487502 | 536200 | +10.0% | 6.71 | 92968 | 43 |
+| `BenchmarkQuantizeInt8PerTensor` | 165143 | 198591 | +20.3% | 13.8 | 164344 | 29 |
+| `BenchmarkSubmitWait/workers=4` | 12147 | 13462 | +10.8% | 4.12 | 440 | 8 |
+| `BenchmarkTensorCopy` | 45714 | 40917 | −10.5% | 8.9 | 131673 | 24 |
+
+Targeted same-session measurements for workloads outside the collector subset (medians; see TASK_28 §6 for the full evidence): contiguous reductions improved by 85–88% (mean f32 n=65536: 2,439,889 → 283,332 ns/op); the new `BenchmarkCPUConv2DReference` improved 31,583,286 → 1,579,761 ns/op (−95.0%, B/op 1,440 → 231,778 from staging slices); decoder prefill Seq256 (attention-dominated) 3,118,356,000 → 1,168,542,400 ns/op (−62.5%, allocations unchanged). The unchanged reference MatMul control stayed within noise in paired same-session runs, confirming the gains are from the optimizations, not session drift — collector-to-collector drift on this host is itself ~±10% on untouched rows (see the regression-gate note below).
+
+**Superseded interim recording.** The previous Windows table in this document was an interim dirty-tree snapshot at `7bff2dc` (2026-12-07, `git_dirty=true`, explicitly marked non-publishable) and is replaced by the clean runs above. The drift against older recordings remains large in both directions (e.g. elementwise reference allocs/op fell from ~2.36 MB/op before TASK_28 to 786,976 B/op after), which is exactly why each recording must carry its code identity and date.
+
+## Regression-gate outcome for this change (TASK_28)
+
+`compare-benchmarks.ps1` (baseline `e6cf7e0` → after `21a1ed2`, both clean, same settings) returned exit **2 (hard regression)** on exactly one row: `BenchmarkSubmitWait/workers=4` +10.83% median at low CV. Diagnosis, recorded rather than suppressed: the row measures scheduler submit/wait latency; no TASK_28 diff touches the scheduler or its allocation profile (440 B/op, 8 allocs/op unchanged in both runs), its CPU profile is dominated by runtime synchronization/parking, and untouched control rows drift by the same ±10% between collector sessions on this host. Per the gate's own contract the baseline does **not** advance on a hard failure; the row is therefore published here as a known, diagnosed non-code regression to be re-checked on the next scheduled baseline refresh, and no threshold was loosened to make it pass. Two further rows are documented as inconclusive/warnings by the gate: `QuantizeInt8PerTensor` +20.25% (warning band; its baseline CV was already 20.91%, and the workload is untouched by TASK_28) and `PoolAllocateRelease/size=4096` +10.18% at 75.42% CV (noisy/inconclusive by rule).
+
+## SIMD results (separate configuration, not merged with Pure Go)
+
+Clean collector run at `21a1ed2` with `GOEXPERIMENT=simd` (otherwise identical settings, 2026-12-10T00:00:18Z, `git_dirty=false`; host detects AVX2+AES). SIMD rows are reported separately and must not be compared against the Pure Go reference rows above as if they were the same configuration:
+
+| Benchmark (SIMD run) | ns/op (median) | CV% | B/op | allocs/op |
 |---|---:|---:|---:|---:|
-| `BenchmarkArenaAllocateRelease` | 12907 | 112 | 2 | 5 |
-| `BenchmarkBatchConstruction` | 12358 | 560 | 3 | 5 |
-| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 2026126 | 2359846 | 30 | 5 |
-| `BenchmarkCPUElementwisePeakMemory` | 1630509 | 2359846 | 30 | 5 |
-| `BenchmarkCPUMatMulReference/float32/contiguous/n=8` | 15016 | 4752 | 25 | 5 |
-| `BenchmarkCPUMatMulReference/float32/contiguous/n=64` | 371183 | 164240 | 25 | 5 |
-| `BenchmarkExecutionEngineColdStart` | 16926 | 6528 | 45 | 5 |
-| `BenchmarkFullCompilePipeline` | 78482 | 28366 | 453 | 5 |
-| `BenchmarkNewExecutionPlan` | 28238 | 7632 | 94 | 5 |
-| `BenchmarkParallelFor/chunk=256` | 52526 | 7680 | 145 | 5 |
-| `BenchmarkPoolAllocateRelease/size=4096` | 12327 | 56 | 2 | 5 |
-| `BenchmarkQuantizeInt8PerTensor` | 182883 | 164344 | 29 | 5 |
-| `BenchmarkQuantizedMatMul` | 530353 | 92968 | 43 | 5 |
-| `BenchmarkSubmitWait/workers=4` | 13424 | 440 | 8 | 5 |
-| `BenchmarkTensorCopy` | 56168 | 131674 | 24 | 5 |
+| `BenchmarkCPUElementwise/archsimd-cpu/add/float32/contiguous/n=65536` | 574898 | 20.84 | 1573200 | 17 |
+| `BenchmarkCPUWorkerScaling/elementwise-add/float32/archsimd-cpu/workers=1` | 586785 | 15.14 | 1573201 | 17 |
+| `BenchmarkCPUWorkerScaling/elementwise-add/float32/archsimd-cpu/workers=4` | 397089 | 22.08 | 1573528 | 25 |
+| `BenchmarkCPUWorkerScaling/matmul/float32/archsimd-cpu/workers=1` | 1606791 | 1.18 | 393776 | 26 |
+| `BenchmarkCPUWorkerScaling/matmul/float32/archsimd-cpu/workers=4` | 555059 | 7.47 | 394108 | 34 |
 
-This recording is an interim snapshot: it was measured at git head `7bff2dc90160a1db5d8f1ddb88a0cb423eaaab39` with a dirty tree (unrelated maintainer work in progress, recorded as `git_dirty=true` in the artifact), so regenerate it from a clean tree before quoting it as a publishable baseline. The drift against the previous recording (2026-11-30) is large in both directions — for example the elementwise reference case dropped from 983049 to 30 allocs/op after the storage-access changes, while the compiler cases rose — which is exactly why each recording must carry its code identity and date.
+Within the SIMD run itself, the SIMD elementwise path (574,898 ns/op) is faster than its own Pure Go row (1,200,676 ns/op) on the identical workload — the supported same-configuration comparison. OpenBLAS numbers are **not** published here: this host has no OpenBLAS library configured (`GOTORCH_OPENBLAS_LIBRARY` unset in every run above), so OpenBLAS remains measured only by the CI OpenBLAS job and `BenchmarkCPUComparativeMatMul` when configured, per the backend coverage table below.
 
 ## Comparative methodology and interpretation limits
 
@@ -92,8 +119,8 @@ An isolated PyTorch harness (PyTorch 2.12.0+cpu, Python 3.14.5, CPU only, one th
 
 | Workload | Go Pure Go | Go SIMD | PyTorch eager | PyTorch compile |
 |---|---:|---:|---:|---:|
-| elementwise-add f32 n=65536 | 2,026,126 | 483,626 | 11,304 | failed on this host* |
-| matmul f32 64x64 | 371,183 | n/a in collector subset | 9,198 | 35,522 |
+| elementwise-add f32 n=65536 | 2,026,126 (interim dirty-tree Go series; replaced for Pure Go by the TASK_28 clean runs above) | 483,626 | 11,304 | failed on this host* |
+| matmul f32 64x64 | 371,183 (interim dirty-tree Go series; replaced for Pure Go by the TASK_28 clean runs above) | n/a in collector subset | 9,198 | 35,522 |
 | matmul f32 256x256 | n/a in collector subset | n/a in collector subset | 337,718 | 394,540 |
 | mlp forward batch=1 (64->64->10) | 70,050 | n/a in collector subset | 28,388 | failed on this host* |
 
