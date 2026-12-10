@@ -918,7 +918,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | TASK_29 | Neural-network/compiler lowering and compiled execution integration | P1 | [TASK_29.md](TASK_29.md) |
 | TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
 | TASK_31 | Separate-host distributed runtime, gateway and fleet qualification | P1 | [TASK_31.md](TASK_31.md) |
-| TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly for one declared executable architecture | P0 | [TASK_32.md](TASK_32.md) |
+| TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly — T32.0 audit complete; T32.1+ open | P0 | [TASK_32.md](TASK_32.md) · [T32.0 audit](../audit/TASK_32_AUDIT_T32.0.md) |
 | TASK_33 | Decoder-only Transformer lowering in the existing compiler/runtime | P1 | [TASK_33.md](TASK_33.md) |
 | TASK_34 | Model-backed native causal-language-model SFT using existing training/data components | P0 | [TASK_34.md](TASK_34.md) |
 | TASK_35 | Model-backed LoRA training, adapter persistence, merge, and inference lifecycle | P1 | [TASK_35.md](TASK_35.md) |
@@ -942,7 +942,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 13. TASK_31 remains the independent physical multi-host qualification workstream. TASK_32–TASK_37 do not close TASK_31 gates by implication.
 14. Keep TASK_20/P24-008 with its existing owner; TASK_37 can contribute evidence but can close the gate only when the full TASK_20 cross-platform comparability criteria are met and TASK_20/TASK_25 are reconciled.
 
-**Agent pickup for TASK_32–TASK_37:** When asked to continue this series without a narrower task ID, start with TASK_32/T32.0. Audit existing source and tests before implementation, then advance only to dependency-satisfied tasks. TASK_34 is independent of TASK_33 after TASK_32/TASK_27; TASK_36 is based on TASK_28/TASK_30; TASK_37 waits for TASK_32–TASK_36. Do not run all six workstreams concurrently or mark any checkbox complete because a task document exists.
+**Agent pickup for TASK_32–TASK_37:** T32.0 is complete; the next checkpoint is docs/internal/planning/TASK_32.md / T32.1. Read docs/internal/audit/TASK_32_AUDIT_T32.0.md and docs/internal/planning/COMPETITIVE_TARGETS.md first. Continue only with dependency-satisfied items, reuse existing code, and do not claim real checkpoint/tokenizer support before exact token and model-output parity is proven. TASK_34 is independent of TASK_33 after TASK_32/TASK_27; TASK_36 is based on TASK_28/TASK_30; TASK_37 waits for TASK_32–TASK_36. Do not run all workstreams concurrently or mark any checkbox complete because a task document exists.
 
 **Crosswalk to open evidence in TASK_25**
 

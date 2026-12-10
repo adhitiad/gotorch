@@ -1,6 +1,6 @@
 # TASK 32 — Native Model Checkpoint Assembly & Loading
 
-> **Status:** Planned — specification only; no implementation or qualification is claimed.
+> **Status:** In progress — T32.0 source/test audit and fixture selection complete (see [audit report](../audit/TASK_32_AUDIT_T32.0.md)); T32.1–T32.5 remain open. No real Hugging Face checkpoint is qualified yet.
 > **Target branch:** `main` (subject to the repository's current branch and review policy).
 > **Stable baseline:** `v0.2.7`.
 > **Proposed release target:** `v1.1.0` (provisional; not locked).
@@ -22,7 +22,7 @@ The current `main` snapshot already contains SafeTensors parsing/index/loader co
 ## 2. Goals
 
 - Audit existing config, tokenizer, SafeTensors, GGUF, registry, weight-mapping, and model-construction code before adding implementations.
-- Select one initial decoder architecture for end-to-end support. Prefer the Qwen2 subset already exercised by TASK_30 only if the audit confirms the required model implementation and fixture remain suitable.
+- First SafeTensors target: llama / LlamaForCausalLM using HuggingFaceTB/SmolLM2-135M-Instruct pinned in the T32.0 audit. Qwen2.5 SafeTensors remains a later target because its attention-bias mapping is not yet wired through the Hugging Face builder.
 - Make checkpoint assembly strict, bounded, deterministic, and memory-budget aware.
 - Prove the loaded parameters are actually consumed by the selected model's forward path.
 - Publish an architecture/format/dtype/platform support matrix based on tests and real fixtures.
@@ -31,11 +31,11 @@ The current `main` snapshot already contains SafeTensors parsing/index/loader co
 
 ### T32.0 — Existing capability and gap audit
 
-- [ ] Inventory model configuration parsing, tokenizer loading, SafeTensors/GGUF readers, shard-index handling, model registry, parameter naming, and model builders.
-- [ ] Trace one existing supported checkpoint from file bytes through tensor storage into model parameters and forward execution.
-- [ ] Separate metadata parsing, tensor decoding, parameter assembly, and executable-model support in the audit.
-- [ ] Reuse existing implementations where correct; record exact missing contracts instead of creating parallel loaders.
-- [ ] Select one initial architecture and pinned, redistributable fixture with provenance and license.
+- [x] Inventory model configuration parsing, tokenizer loading, SafeTensors/GGUF readers, shard-index handling, model registry, parameter naming, and model builders. (Evidence: [T32.0 audit](../audit/TASK_32_AUDIT_T32.0.md) §§2–4.)
+- [x] Trace the existing serialized SafeTensors test fixture from file bytes through shard index, tensor loading, StateDict, model parameter binding, and forward execution; separately trace the real Qwen2.5 GGUF path from TASK_30. The HF test fixture is synthetic, not a real external checkpoint. (Evidence: audit §3.)
+- [x] Separate metadata parsing, tensor-file/index decoding, parameter assembly, tokenizer loading, and executable-model support in the audit. (Evidence: audit §§2–5.)
+- [x] Reuse existing SafeTensors, HF config/mapping/build, tokenizer, and GGUF implementations; record actual gaps and explicitly prohibit a duplicate loader. (Evidence: audit §§4–6.)
+- [x] Select llama / LlamaForCausalLM and pin HuggingFaceTB/SmolLM2-135M-Instruct to the exact revision, artifact, Apache-2.0 license, and SHA-256 recorded in the audit. Selection is complete; execution and qualification remain open under T32.1–T32.5. (Evidence: audit §5.)
 
 ### T32.1 — Model and checkpoint assembly contract
 
@@ -47,6 +47,7 @@ The current `main` snapshot already contains SafeTensors parsing/index/loader co
 
 ### T32.2 — Tensor-file and shard loading
 
+- [ ] Add a bounded single-file SafeTensors entry path for standard Hugging Face model.safetensors checkpoints that currently have no shard index; reuse the existing reader and strict key validation rather than inventing a second parser.
 - [ ] Audit the current SafeTensors implementation before extending it; support only the format revision and dtype set covered by tests.
 - [ ] Load single-file and indexed multi-shard checkpoints for the selected architecture.
 - [ ] Validate header sizes, offsets, tensor byte ranges, overlap, dimensions, dtype, and integer overflow before allocation or slicing.
@@ -59,7 +60,7 @@ The current `main` snapshot already contains SafeTensors parsing/index/loader co
 - [ ] Implement or complete the selected architecture's parameter-name mapping.
 - [ ] Verify every required model parameter is bound exactly once, except explicitly documented tied/shared parameters.
 - [ ] Verify tensor shape and dtype against the model configuration before publishing the model instance.
-- [ ] Integrate tokenizer vocabulary size, special-token IDs, embedding dimensions, and output-head dimensions.
+- [ ] Integrate tokenizer vocabulary size, special-token IDs, embedding dimensions, and output-head dimensions. Require exact token-ID parity against the pinned Hugging Face tokenizer before declaring the model executable.
 - [ ] Ensure a failed load leaves no partially published model and releases all temporary handles.
 - [ ] Provide a deterministic model summary listing architecture, parameter count, tensor count, dtype, storage mode, and source revision.
 

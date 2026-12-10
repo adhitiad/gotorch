@@ -22,7 +22,7 @@ Repository-wide contract for humans and coding agents. Read this first, then the
 7. Relevant docs under `docs/public/` and `docs/README.md`.
 8. Matching `.agents/skills/<skill>/SKILL.md`, and `.agent/workflows|templates` as needed.
 
-**TASK_32–TASK_37 pickup:** When asked to continue the Go-native AI follow-up series without a narrower task ID, start at `docs/internal/planning/TASK_32.md` / `T32.0`. Audit the existing source and tests first, respect each task's dependencies, reuse existing packages, and keep all workstream checklists unchecked until their code, tests, docs, and acceptance evidence pass. Do not change version files or publish a release as part of this backlog.
+**TASK_32–TASK_37 pickup:** T32.0 is complete. The next Go-native AI checkpoint is `docs/internal/planning/TASK_32.md` / `T32.1`. Read `docs/internal/audit/TASK_32_AUDIT_T32.0.md` and `docs/internal/planning/COMPETITIVE_TARGETS.md` first. Audit current code, extend existing packages, respect task dependencies, and keep implementation checklists unchecked until code, tests, docs, and acceptance evidence pass. Do not change version files or publish a release as part of this backlog.
 
 Do not create competing roadmaps or duplicate task statuses. `TASK.md` owns P0–P28 phase status and indexes canonical workstreams; `TASK_14.md`–`TASK_24.md` own their mapped detailed workstream status; `TASK_25.md` owns release-stabilization status; `TASK_26.md`–`TASK_37.md` own the post-T25 engineering gap-closure workstreams. README files are summaries and links only. `docs/internal/process/off-task.md` is an event log for work with no applicable canonical task ID; never a roadmap and never invent task IDs/status there.
 

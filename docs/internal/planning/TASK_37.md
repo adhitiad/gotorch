@@ -8,13 +8,13 @@
 
 > **Priority:** P0
 > **Dependencies:** TASK_32, TASK_33, TASK_34, TASK_35, TASK_36
-> **Related:** [TASK.md](TASK.md) §3.2; [TASK_12.md](TASK_12.md); [TASK_25.md](TASK_25.md); [TASK_31.md](TASK_31.md); [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md); [TESTING_BENCHMARKS.md](../../public/guides/TESTING_BENCHMARKS.md); [VERSIONING.md](../../release/VERSIONING.md)
+> **Related:** [TASK.md](TASK.md) §3.2; [TASK_12.md](TASK_12.md); [TASK_25.md](TASK_25.md); [TASK_31.md](TASK_31.md); [COMPETITIVE_TARGETS.md](COMPETITIVE_TARGETS.md); [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md); [TESTING_BENCHMARKS.md](../../public/guides/TESTING_BENCHMARKS.md); [VERSIONING.md](../../release/VERSIONING.md)
 
 ## 1. Problem statement
 
 TASK_12 already owns GoTorch's benchmark collection, regression comparison, external-framework harness, and reporting policy. TASK_37 must reuse that infrastructure rather than create a competing benchmark system. Its purpose is to establish whether the new model-loading, decoder, training, LoRA, and quantized-execution paths work together and to produce fair, reproducible evidence against selected frameworks.
 
-A release label is not a competitive result. Passing an isolated unit test is not an end-to-end workflow. Performance comparisons are valid only when hardware, model, inputs, precision/quantization, and measurement methodology are disclosed.
+A release label is not a competitive result. Passing an isolated unit test is not an end-to-end workflow. The four explicit competitors are Candle, Burn, PyTorch, and TensorFlow, but they are not interchangeable products: comparison must use workload-specific strata described in [COMPETITIVE_TARGETS.md](COMPETITIVE_TARGETS.md), not a single blended score. Disclose hardware, model, inputs, precision/quantization, conversion overhead, and measurement methodology.
 
 ## 2. Goals
 
@@ -52,11 +52,12 @@ A release label is not a competitive result. Passing an isolated unit test is no
 - [ ] Record framework version, compiler/toolchain, backend, build flags, BLAS settings, thread count, precision, and quantization.
 - [ ] Compare CPU inference metrics: load time, prefill latency, time-to-first-token, decode tokens/second, inter-token latency, peak RSS, and output correctness.
 - [ ] Compare training only for matching objectives, model sizes, batch/token budgets, optimizer settings, and precision; otherwise mark the results non-comparable.
-- [ ] Use PyTorch, Candle, and Burn as primary comparison targets where their supported model/runtime paths align.
-- [ ] Include TensorFlow only when the exact model and workload can be run fairly; do not pad the matrix with unrelated workloads.
+- [ ] Treat Candle, Burn, PyTorch, and TensorFlow as explicit comparison targets. Build a common CPU tensor/operator suite that all four can run, then add NN training, decoder inference, SFT, and LoRA suites only where each framework can execute the same model semantics and data.
+- [ ] Do not silently omit TensorFlow: record each framework/workload as comparable, partially comparable, unsupported, or not run, with a precise reason. Do not substitute a different model, precision, dataset, or objective and call it a head-to-head result.
+- [ ] Keep model conversion/export time separate from native model load and steady-state execution; report both end-to-end user cost and isolated runtime cost.
 - [ ] Separate pure kernel microbenchmarks from complete model execution.
 - [ ] Report medians and dispersion over repeated runs; retain raw output and machine-readable result files.
-- [ ] Do not claim an overall framework ranking from a small, workload-specific comparison.
+- [ ] Publish per-workload results and a capability-gap matrix for Candle, Burn, PyTorch, and TensorFlow. Do not claim an overall framework ranking from a small, workload-specific comparison.
 
 ### T37.3 — Platform and compatibility qualification
 
