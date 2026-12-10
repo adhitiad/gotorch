@@ -29,7 +29,7 @@ Do not create competing roadmaps or duplicate task statuses. `TASK.md` owns P0â€
 - `src/<package>/`: reusable Go framework packages and `*_test.go`; import paths are `github.com/adhitiad/gotorch/src/...`. New core packages live under `src/`.
 - `cmd/<name>/main.go`: `package main` executables only. Current cmds: `dpo`, `examples`, `gotorch`, `inference`, `lora`, `sft`.
 - `app/<name>/`: app composition/adapters/wiring; keep out of reusable packages.
-- `docs/public/`: published docs. `docs/internal/`: maintainer planning/process/audit records; do not publish internal maintainer notes to `docs/public/`.
+- `docs/public/`: published docs. `docs/internal/`: maintainer planning/process/audit records, versioned in this repository on purpose (see `docs/internal/process/documentation-policy.md`); do not copy internal maintainer notes into `docs/public/`.
 - `go.mod`, `AGENTS.md`, docs, CI, governance metadata stay at repo-level locations. Do not create empty future-phase dirs; create packages when a real task owns them. Test fixtures go in package `testdata/`.
 
 ## 4. Task execution protocol

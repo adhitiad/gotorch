@@ -40,8 +40,10 @@ Thumbs.db
 !/src/registry/testdata/polyglot-python/
 !/src/registry/testdata/polyglot-python/**
 
-# Local maintainer records and indexes
-/docs/internal/
+# Planning/audit records under docs/internal/ are versioned in this
+# repository on purpose (evidence chain for task/gate claims); see
+# docs/internal/process/documentation-policy.md. Only local tooling
+# indexes stay ignored.
 /.codegraph/
 
 # Locally generated benchmark and release artifacts
