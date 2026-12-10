@@ -81,14 +81,6 @@ func mathClose(got, want float64) bool {
 	return !math.IsNaN(difference) && difference <= 1e-12+1e-12*math.Abs(want)
 }
 
-// assertLess menolak nilai yang tidak lebih kecil dari batas.
-func assertLess(t *testing.T, label string, got, limit float64) {
-	t.Helper()
-	if !(got < limit) {
-		t.Fatalf("%s: got %g, want < %g", label, got, limit)
-	}
-}
-
 // applyGradientUsingMul memasang gradien eksak pada Context lewat operasi
 // perkalian dengan konstanta. Ini memakai jalur autograd yang sama dengan
 // pelatihan nyata, bukan palsu state gradien.

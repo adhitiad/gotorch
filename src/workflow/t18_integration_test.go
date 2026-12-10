@@ -3,7 +3,6 @@ package workflow
 import (
 	"context"
 	"errors"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,7 +14,6 @@ import (
 // dijalankan (tidak dari cache idempotency).
 type t18MockSideEffect struct {
 	calls atomic.Int32
-	mu    sync.Mutex
 	fail  bool
 }
 
@@ -27,7 +25,6 @@ func (e *t18MockSideEffect) handler(ctx context.Context, call ToolCall) (any, er
 	return map[string]any{"result": "ok", "tool": call.Name}, nil
 }
 
-func (e *t18MockSideEffect) reset()       { e.calls.Store(0) }
 func (e *t18MockSideEffect) count() int32 { return e.calls.Load() }
 
 // t18ToolFixture mendaftarkan alat-alat tiruan deterministik untuk tes

@@ -17,14 +17,6 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// buildT18GGUFFixture mengembalikan berkas GGUF minimal dalam memori untuk tes
-// integrasi T18.0/T18.1. Arsitektur: decoder-only (llama), vocab=8,
-// hidden=4, layers=1, heads=2, ctx=8. Semua tensor F32 (deterministik).
-func buildT18GGUFFixture(t testing.TB) []byte {
-	t.Helper()
-	return buildMinimalGGUF(t)
-}
-
 // buildT18GGUFWithTokenizer membangun berkas GGUF minimal lengkap dengan semua
 // tensor model decoder-only (1 layer, vocab=8, hidden=4, heads=2, ctx=8) plus
 // metadata tokenizer BPE sehingga loader dapat mengikat tokenizer non-nil
@@ -607,12 +599,6 @@ func TestT18NoStaleHandle(t *testing.T) {
 	if fErr != nil && !errors.Is(fErr, errs.ErrInvalidState) {
 		t.Fatalf("unexpected error after Close: %v", fErr)
 	}
-}
-
-type bytesReaderAt struct{ r *bytes.Reader }
-
-func (b *bytesReaderAt) ReadAt(p []byte, off int64) (int, error) {
-	return b.r.ReadAt(p, off)
 }
 
 // t18DummyBackend adalah ModelBackend sederhana yang mendelegasikan ke LoadedModel.

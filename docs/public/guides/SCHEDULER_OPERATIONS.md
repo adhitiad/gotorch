@@ -24,6 +24,6 @@ Dokumen ini merangkum status nyata scheduler/admission T20 per 2026-12-08.
 - Belum ada bukti race/long-duration/Linux AMD64+ARM64 untuk path T20 baru.
 
 ## Verifikasi Fokus
-- `go test ./src/inference -run "TestRequestScheduler|TestFairQueue|TestGroupCompatible|TestAdaptiveLimits|TestRunBatchSequentialPreservesOrderAndCancellation" -count=1`
+- `go test ./src/inference -run "TestRequestScheduler|TestFairQueue|TestAdaptiveLimits|TestSchedulerBatch" -count=1`
 - `go test ./src/generation -run "TestPrefixCache|TestGeneratorChunkedPrefill" -count=1`
 - `go vet ./src/inference/... ./src/generation/...`

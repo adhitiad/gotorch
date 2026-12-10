@@ -59,7 +59,7 @@ func (f *fakeChat) GenerateStream(ctx context.Context, prompt string, _ int, emi
 	return Usage{PromptTokens: 3, CompletionTokens: 2}, nil
 }
 
-type fakeEmbed struct{ err error }
+type fakeEmbed struct{}
 
 func (fakeEmbed) Embed(_ context.Context, inputs []string) ([][]float64, error) {
 	out := make([][]float64, len(inputs))

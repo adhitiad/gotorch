@@ -647,3 +647,32 @@ perbaikan load dari skeleton menunggu pengukuran ulang tanpa
 kontensi. Run kualifikasi penuh §10 juga masih pending saat
 addendum ini ditulis; proses lamanya memakai binary sebelum
 akselerasi §13–§14 dan verdictnya dicatat pada commit lanjutan.
+
+## 18. Addendum cleanup dead-code (2026-12-10)
+
+Inventaris berbasis `staticcheck -checks U1000 ./...` (18 temuan,
+semuanya di berkas `_test.go` — kode produksi bersih dari simbol
+tak-terpakai tak-terekspor) ditambah grep pemanggil untuk simbol
+terekspor:
+
+- Dihapus: 18 helper/field/type test mati (`eagerExecutor`,
+  `steps`, `inputs`, `fakeEmbed.err`, `buildT18GGUFFixture`,
+  `bytesReaderAt`, `t18pbFixed32`, `t18onnxNode`, `mustTensorI64/I32`,
+  `lossValue`, `assertLess`, `forwardLinear2D`, `inputValues8`,
+  field `mu` + method `reset` pada mock workflow), import yang ikut
+  tak terpakai, dan dua direktori kosong `.bug-hunter/{domains,payloads}`.
+- Dihapus (terekspor, nol pemanggil produksi): klaster helper
+  scheduler `CollectBatch`/`BatchDecision`/`RunBatchSequential`/
+  `ChunkPrefill`/`GroupCompatible`/`BatchGroup` (tersupersesi oleh
+  grouping inline worker `RequestScheduler` dan
+  `Generator.PrefillChunkSize`) beserta test-nya, dan
+  `KVBlockReservation.ForkForWrite` (nol referensi di mana pun).
+  Dicatat di `MIGRATION.md`.
+- Dipertahankan dengan sengaja: klaster `PagedKVBlockTable` +
+  `KVBlockReservation.ForkForWrite` — utilitas publik teruji yang
+  dicadangkan untuk kernel paged (§7/§15); penghapusannya adalah
+  keputusan API terpisah, bukan cleanup. (Penghapusan
+  `ForkForWrite` reservasi sempat dicoba lalu dikembalikan karena
+  test yang ada memakainya.)
+  Direktori artefak build Rust (`tools/.../target/**`) juga
+  dipertahankan sebagai cache build, bukan source.

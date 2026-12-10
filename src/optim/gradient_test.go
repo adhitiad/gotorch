@@ -5,29 +5,10 @@ import (
 	"math"
 	"testing"
 
-	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/nn"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
-
-// lossValue membaca nilai skalar dari simpul loss autograd.
-func lossValue(t *testing.T, loss *autograd.Variable) float64 {
-	t.Helper()
-	value, err := loss.Value()
-	if err != nil {
-		t.Fatalf("loss.Value: %v", err)
-	}
-	defer value.Close()
-	values, err := tensor.Read[float64](value)
-	if err != nil {
-		t.Fatalf("tensor.Read(loss): %v", err)
-	}
-	if len(values) != 1 {
-		t.Fatalf("loss bukan skalar: %v", values)
-	}
-	return values[0]
-}
 
 // regressionLoss menghitung MSE secara langsung sebagai pembanding numerik.
 func regressionLoss(weights, inputs, targets []float64) float64 {

@@ -69,7 +69,7 @@ func (t *PagedKVBlockTable) RefCount(physical int) int {
 	return t.physRef[physical]
 }
 
-// ForkReservationForWrite menyalin reservasi bila shared (COW reservation metadata).
+// ForkForWrite menyalin reservasi bila shared (COW reservation metadata).
 func (r *KVBlockReservation) ForkForWrite(ctx context.Context, bytesPerToken int64) (*KVBlockReservation, bool, error) {
 	if r == nil || r.alloc == nil {
 		return nil, false, fmt.Errorf("nil reservation")

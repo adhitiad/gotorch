@@ -11,9 +11,8 @@ import (
 // t510Case adalah satu entri korpus graf yang didukung: graf terbangun,
 // input per ValueID (tensor dibuat per kasus di dalam test), selesai dibangun.
 type t510Case struct {
-	name   string
-	build  func(t *testing.T) (*Graph, map[ValueID][]float64, map[ValueID][]int64)
-	inputs func(t *testing.T) map[ValueID]any
+	name  string
+	build func(t *testing.T) (*Graph, map[ValueID][]float64, map[ValueID][]int64)
 }
 
 // corpusGraphBuilders mendeklarasikan matriks workload graf yang wajib

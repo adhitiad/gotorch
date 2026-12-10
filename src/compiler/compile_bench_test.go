@@ -2,12 +2,10 @@ package compiler
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
-	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 	"runtime"
 )
@@ -231,37 +229,6 @@ func (e *benchExecutor) Execute(ctx context.Context, step *ExecutionStep, inputs
 	e.runCount++
 	for _, outID := range step.Outputs {
 		outputs[outID] = step.Outputs[0]
-	}
-	return nil
-}
-
-// eagerExecutor executes nodes directly without building an ExecutionPlan.
-// It simulates eager (reference) execution: iterate nodes in insertion order
-// and run each through the executor, wiring outputs to downstream inputs.
-type eagerExecutor struct{}
-
-func (e *eagerExecutor) ExecuteNode(ctx context.Context, g *Graph, n *Node, inputs map[ValueID]any, outputs map[ValueID]any, stepResults map[ValueID]any) error {
-	// Build input map for this node.
-	nodeInputs := make(map[ValueID]any)
-	for _, in := range n.Inputs {
-		val, ok := stepResults[in.ID]
-		if !ok {
-			val, ok = inputs[in.ID]
-			if !ok {
-				return fmt.Errorf("%w: eager node %d input %d not available", errs.ErrInvalidArgument, n.ID, in.ID)
-			}
-		}
-		nodeInputs[in.ID] = val
-	}
-	nodeOutputs := make(map[ValueID]any)
-	if err := benchExec.Execute(ctx, &ExecutionStep{ID: n.ID, Op: n.Op, Inputs: valueIDs(n.Inputs), Outputs: valueIDs(n.Outputs)}, nodeInputs, nodeOutputs); err != nil {
-		return err
-	}
-	for _, out := range n.Outputs {
-		if val, ok := nodeOutputs[out.ID]; ok {
-			stepResults[out.ID] = val
-			outputs[out.ID] = val
-		}
 	}
 	return nil
 }

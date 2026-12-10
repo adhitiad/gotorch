@@ -14,7 +14,6 @@ import (
 )
 
 type testExecutor struct {
-	steps     []ExecutionStep
 	executed  []ExecutionStep
 	shouldErr bool
 }

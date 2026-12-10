@@ -37,15 +37,6 @@ func cosineSimilarity(a, b []float32) float64 {
 	return dot / (math.Sqrt(na) * math.Sqrt(nb))
 }
 
-func forwardLinear2D(t *testing.T, forward func() ([]float32, error)) []float32 {
-	t.Helper()
-	out, err := forward()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
 func TestQuantizedLinearClosedLifecycleRejected(t *testing.T) {
 	source, err := nn.NewLinear("fc", nn.LinearConfig{In: 4, Out: 3, DType: dtype.Float32, RNG: nn.NewRNG(5)})
 	if err != nil {
@@ -232,10 +223,6 @@ func TestQuantizeDecoderOnlyModel(t *testing.T) {
 			t.Errorf("logical %q maps to unknown actual %q after quantization", logical, name)
 		}
 	}
-}
-
-func inputValues8() []float32 {
-	return []float32{0.5, -1, 2, 0.25, 1, -0.5, 0.75, 3, -2, 1.5, 0, 0.5, -0.25, 1, 2, -1}
 }
 
 func BenchmarkLinearForward(b *testing.B) {

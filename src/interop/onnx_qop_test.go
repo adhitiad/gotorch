@@ -25,15 +25,6 @@ func qopModel(nodes []ONNXNode, inputs, outputs []ONNXValueInfo, inits map[strin
 	}
 }
 
-func mustTensorI64(t *testing.T, values []int64, dims ...int64) *tensor.Tensor {
-	t.Helper()
-	v, err := tensor.From(values, dims...)
-	if err != nil {
-		t.Fatalf("tensor.From: %v", err)
-	}
-	return v
-}
-
 func mustTensorI8(t *testing.T, values []int8, dims ...int64) *tensor.Tensor {
 	t.Helper()
 	v, err := tensor.From(values, dims...)
@@ -44,15 +35,6 @@ func mustTensorI8(t *testing.T, values []int8, dims ...int64) *tensor.Tensor {
 }
 
 func mustTensorU8(t *testing.T, values []uint8, dims ...int64) *tensor.Tensor {
-	t.Helper()
-	v, err := tensor.From(values, dims...)
-	if err != nil {
-		t.Fatalf("tensor.From: %v", err)
-	}
-	return v
-}
-
-func mustTensorI32(t *testing.T, values []int32, dims ...int64) *tensor.Tensor {
 	t.Helper()
 	v, err := tensor.From(values, dims...)
 	if err != nil {

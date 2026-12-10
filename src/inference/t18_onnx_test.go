@@ -40,13 +40,6 @@ func t18pbString(field int, value string) []byte {
 
 func t18pbMessage(field int, value []byte) []byte { return t18pbBytes(field, value) }
 
-func t18pbFixed32(field int, value float32) []byte {
-	buf := []byte{byte(field<<3) | 5} // wire 32-bit = 5
-	var raw [4]byte
-	binary.LittleEndian.PutUint32(raw[:], math.Float32bits(value))
-	return append(buf, raw[:]...)
-}
-
 func t18onnxTypeProto(elemType uint64, dims ...int64) []byte {
 	// tensor_type = { elem_type (varint, field 1), shape (message, field 2) }
 	tensorType := t18pbVarintField(1, elemType)
@@ -73,10 +66,6 @@ func t18onnxRawInitializer(name string, dims []int64, elemType uint64, raw []byt
 	value = append(value, t18pbVarintField(2, elemType)...)
 	value = append(value, t18pbString(4, name)...)
 	return append(value, t18pbBytes(5, raw)...)
-}
-
-func t18onnxNode(name, op string, inputs, outputs []string) []byte {
-	return t18onnxNodeWithAttrs(name, op, inputs, outputs, nil)
 }
 
 func t18onnxNodeWithAttrs(name, op string, inputs, outputs []string, attributes [][]byte) []byte {
