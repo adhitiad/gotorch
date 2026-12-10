@@ -140,27 +140,20 @@ func (b *Builder) ConstantParameter(parameter *nn.Parameter) *compiler.Value {
 		return b.fail(err)
 	}
 	shape := meta.Shape().Dims()
-	value, err := b.graph.AddValue(dt, shape)
-	if err != nil {
-		return b.fail(err)
-	}
 	node, err := b.graph.AddNode(compiler.OpConstant)
 	if err != nil {
 		return b.fail(err)
 	}
-	// AddNode membuat output value baru; nilai konstanta harus melekat
-	// pada output node tersebut, bukan pada value yang kita buat sendiri.
-	// Keduanya memiliki shape/dtype yang identik, dan value buatan kita
-	// dibuang (tidak terhubung) bila tidak dipakai di mana pun; agar graph
-	// tetap bersih, kita ikat konstanta pada output node dan kembalikan
-	// output node itu.
+	// Nilai konstanta melekat pada output node konstanta itu sendiri;
+	// tidak ada value buatan tambahan agar graph tidak memuat value
+	// yatim tanpa produser.
 	out := node.Outputs[0]
 	out.DType = dt
-	out.Shape = append([]int64(nil), shape...)
+	out.Shape = make([]int64, len(shape))
+	copy(out.Shape, shape)
 	if err := b.graph.SetConstantValue(out.ID, values); err != nil {
 		return b.fail(err)
 	}
-	_ = value
 	return out
 }
 
@@ -200,6 +193,29 @@ func (b *Builder) checkValue(v *compiler.Value, what string) bool {
 	return true
 }
 
+// inferNode segera menginfer dan menetapkan metadata output node yang
+// baru dibuat. Tanpa ini output node antara tetap berrdtype Invalid dan
+// shape nil sampai Build, sehingga lowering berantai (layer yang
+// memakan output layer lain) tidak dapat memeriksa dtype/rank/channel
+// inputnya — padahal pola berantai adalah pemakaian utama builder.
+func (b *Builder) inferNode(node *compiler.Node) *compiler.Value {
+	res, err := compiler.InferNodeOutput(node)
+	if err != nil {
+		return b.fail(err)
+	}
+	out := node.Outputs[0]
+	out.DType = res.DType
+	// Salin dengan mempertahankan nil (belum diketahui) vs kosong non-nil
+	// (rank-0); append(nil, ...) akan mengubah rank-0 menjadi nil.
+	if res.Shape != nil {
+		out.Shape = make([]int64, len(res.Shape))
+		copy(out.Shape, res.Shape)
+	} else {
+		out.Shape = nil
+	}
+	return out
+}
+
 func (b *Builder) apply(op compiler.OpType, inputs ...*compiler.Value) *compiler.Value {
 	if !b.ready() {
 		return nil
@@ -213,10 +229,14 @@ func (b *Builder) apply(op compiler.OpType, inputs ...*compiler.Value) *compiler
 	if err != nil {
 		return b.fail(err)
 	}
+	out := b.inferNode(node)
+	if out == nil {
+		return nil
+	}
 	if op == compiler.OpOutput {
 		b.outputs = append(b.outputs, node.Outputs[0].ID)
 	}
-	return node.Outputs[0]
+	return out
 }
 
 // Add merekam penjumlahan element-wise (broadcast mengikuti kontrak IR).
@@ -304,10 +324,14 @@ func (b *Builder) applyAttrs(op compiler.OpType, attrs compiler.NodeAttrs, input
 	if err != nil {
 		return b.fail(err)
 	}
+	out := b.inferNode(node)
+	if out == nil {
+		return nil
+	}
 	if op == compiler.OpOutput {
 		b.outputs = append(b.outputs, node.Outputs[0].ID)
 	}
-	return node.Outputs[0]
+	return out
 }
 
 // Output menandai v sebagai output graph.
@@ -451,6 +475,15 @@ const (
 // 0.5*x*(1+tanh(scale*(0.044715*x^3 + x))).
 func (b *Builder) geluTanh(input *compiler.Value) *compiler.Value {
 	dt := input.DType
+	if dt != dtype.Float32 && dt != dtype.Float64 {
+		return b.fail(fmt.Errorf("%w: gelu_tanh input dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, dt))
+	}
+	// Konstanta skalar komposisi berbentuk [1] dan dibroadcast mengikuti
+	// aturan elementwise IR; input rank-0 akan menghasilkan output rank-1
+	// yang salah bentuk, jadi ditolak eksplisit.
+	if len(input.Shape) == 0 {
+		return b.fail(fmt.Errorf("%w: gelu_tanh requires rank >= 1 input", errs.ErrInvalidShape))
+	}
 	x2 := b.Mul(input, input)
 	if x2 == nil {
 		return nil

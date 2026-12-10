@@ -250,6 +250,7 @@ type cseKey struct {
 	op    OpType
 	input string
 	attrs string
+	out   string
 }
 
 // cseInputKey renders a list of value IDs into a deterministic string key.
@@ -317,6 +318,13 @@ func RunCommonSubexpressionElimination(g *Graph) (PassDiagnostic, error) {
 		if !ok || schema.Validate == nil || !schema.Deterministic {
 			continue
 		}
+		// Node daun beridentitas/nilai tidak boleh dideduplikasi: key CSE
+		// tidak menangkap nilai tabel konstanta (OpConstant) maupun identitas
+		// input eksternal yang berbeda (OpPlaceholder), jadi dua node daun
+		// berbeda akan ter-merge secara salah ke node pertama.
+		if n.Op == OpConstant || n.Op == OpPlaceholder {
+			continue
+		}
 		// CSE only deterministic, statically-shaped computations.
 		if len(n.Outputs) != 1 {
 			continue
@@ -329,6 +337,7 @@ func RunCommonSubexpressionElimination(g *Graph) (PassDiagnostic, error) {
 			op:    n.Op,
 			input: cseInputKey(valueIDs(n.Inputs)),
 			attrs: attrsKey(n.Attrs),
+			out:   fmt.Sprintf("%v:%v", out.DType, out.Shape),
 		}
 		if first, ok := seen[key]; ok {
 			oldOut := out

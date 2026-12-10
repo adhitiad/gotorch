@@ -140,6 +140,57 @@ func TestTransposeReshapeExecution(t *testing.T) {
 	assertTensorClose(t, got2, want2, 1e-5)
 }
 
+// TestUnaryActivationOpsExecution membuktikan dispatch compiled dan
+// eager untuk op unary yang ditambahkan pada T29.2 (sigmoid/tanh/exp/log)
+// terhadap rumus matematika langsung.
+func TestUnaryActivationOpsExecution(t *testing.T) {
+	cases := []struct {
+		op   OpType
+		in   []float64
+		want func(float64) float64
+	}{
+		{OpSigmoid, []float64{-1, 0, 1}, func(x float64) float64 { return 1 / (1 + math.Exp(-x)) }},
+		{OpTanh, []float64{-1, 0.25, 1}, math.Tanh},
+		{OpExp, []float64{-1, 0, 0.5}, math.Exp},
+		{OpLog, []float64{0.5, 1, 2}, math.Log},
+	}
+	for _, tc := range cases {
+		wantVals := make([]float64, len(tc.in))
+		for i, v := range tc.in {
+			wantVals[i] = tc.want(v)
+		}
+		want, err := tensor.From[float32](f32s(wantVals), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer want.Close()
+
+		g, inID := unaryGraph(t, tc.op, nil, []int64{3})
+		got := runUnaryGraph(t, g, inID, tc.in, 3)
+		defer got.Close()
+		assertTensorDims(t, got, []int64{3})
+		assertTensorClose(t, got, want, 1e-5)
+
+		// Jalur eager (RunEager) memakai kernel yang sama.
+		g2, inID2 := unaryGraph(t, tc.op, nil, []int64{3})
+		if err := AssignInferredOutputs(g2); err != nil {
+			t.Fatalf("AssignInferredOutputs %s: %v", tc.op, err)
+		}
+		inTensor, err := tensor.From[float32](f32s(tc.in), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer inTensor.Close()
+		eagerOuts, err := RunEager(context.Background(), g2, map[ValueID]any{inID2: inTensor})
+		if err != nil {
+			t.Fatalf("RunEager %s: %v", tc.op, err)
+		}
+		eagerGot := firstOutputTensor(t, eagerOuts)
+		defer eagerGot.Close()
+		assertTensorClose(t, eagerGot, want, 1e-5)
+	}
+}
+
 func TestConvSoftmaxExecution(t *testing.T) {
 	g := NewGraph("t52-conv")
 	x, _ := g.AddValue(dtype.Float32, []int64{1, 1, 3, 3})
