@@ -1,6 +1,6 @@
-﻿# GoTorch usage guide - English
+# GoTorch usage guide - English
 
-This guide covers 55 documented packages in `src/`, the root facade and 10 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 56 documented packages in `src/`, the root facade and 10 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -43,6 +43,7 @@ This guide covers 55 documented packages in `src/`, the root facade and 10 execu
 | [`metering`](metering.md) | Experimental | `github.com/adhitiad/gotorch/src/metering` |
 | [multimodal](multimodal.md) | Implemented | `github.com/adhitiad/gotorch/src/multimodal` |
 | [`nn`](nn.md) | Implemented | `github.com/adhitiad/gotorch/src/nn` |
+| [`nncompile`](nncompile.md) | Implemented | `github.com/adhitiad/gotorch/src/nncompile` |
 | [`observability`](observability.md) | Implemented | `github.com/adhitiad/gotorch/src/observability` |
 | [`optim`](optim.md) | Implemented | `github.com/adhitiad/gotorch/src/optim` |
 | [`peft`](peft.md) | Implemented | `github.com/adhitiad/gotorch/src/peft` |

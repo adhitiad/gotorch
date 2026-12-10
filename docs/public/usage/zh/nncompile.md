@@ -1,0 +1,57 @@
+# `nncompile` 包
+
+> 状态：`Implemented（已实现）` · 导入路径：`github.com/adhitiad/gotorch/src/nncompile` · 迭代：neural networks
+
+## 概述
+
+`nncompile` 将显式选定的 eager `nn` 操作子集降低为可由已有 compiler 执行路径运行的类型化 compiler IR 图。它仅做前向推理：没有 backward/training 图，不自动捕获 eager 执行，也没有超出已声明矩阵的操作。
+
+当前支持的 lowering：`Linear`（经 transpose + matmul + 可选 bias add）、激活 `ReLU`、`BiasAdd`、`Softmax`（最后一个轴），以及逐元素的 `Add`/`Mul`、`MatMul` 和 `Relu`。参数既可作为图常量降低（lowering 时快照），也可每次执行时以标记参数输入 seed。不支持的激活与张量会在 lowering 时以显式错误拒绝；动态 shape 不支持。
+
+## 用法
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/adhitiad/gotorch/src/compiler"
+	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/nncompile"
+	"github.com/adhitiad/gotorch/src/tensor"
+)
+
+func main {
+	layer, err := nn.NewLinear("fc", nn.LinearConfig{In: 3, Out: 2, DType: dtype.Float64, Bias: true})
+	if err != nil {
+	panic(err)
+	}
+	defer layer.Close
+
+	b := nncompile.NewBuilder("fc")
+	x := b.Input(dtype.Float64, []int64{2, 3})
+	y := b.Linear(layer, x)
+	b.Output(y)
+	graph, err := b.Build
+	if err != nil {
+	panic(err)
+	}
+
+	xt, err := tensor.From([]float64{1, 2, 3, 4, 5, 6}, 2, 3)
+	if err != nil {
+	panic(err)
+	}
+	defer xt.Close
+	outs, err := compiler.RunCPU(context.Background, graph, map[compiler.ValueID]any{x.ID: xt})
+	if err != nil {
+	panic(err)
+	}
+	for _, out := range outs {
+	defer out.Close
+	fmt.Println(out)
+	}
+}
+```
