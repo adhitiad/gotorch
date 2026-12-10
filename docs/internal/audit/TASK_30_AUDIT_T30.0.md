@@ -447,10 +447,10 @@ Inventaris lingkungan sesi ini (bukti, bukan asumsi):
   dipakai. P24-008 karena itu **tetap terbuka**.
 - **P22-008**: seluruh artefak selain keputusan sign-off sudah ada
   (laporan kualifikasi P22 + postskrip §10, matriks kompatibilitas
-  publik, contoh runnable, catatan migrasi/SemVer). Item ini secara
-  definisi adalah keputusan pemilik; agen tidak menandatanganinya
-  sendiri. Keputusan diminta pada sesi ini dan dicatat apa adanya
-  di `TASK.md`.
+  publik, contoh runnable, catatan migrasi/SemVer). Pemilik repo
+  menandatangani sign-off pada sesi ini (2026-12-10) setelah
+  inventaris bukti §9–§17 disajikan; P22-008 dicentang di `TASK.md`
+  (85/89) dengan catatan sign-off tersebut.
 
 ## 15. Inventaris status lengkap (2026-12-10)
 

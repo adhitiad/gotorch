@@ -96,6 +96,6 @@ P22 maps to TASK_18. It consumes TASK_14–TASK_17 and reuses TASK_12's measurem
 - [x] An agent workflow and RAG pipeline produce auditable, permission-scoped results.
 - [x] The gateway serves supported requests with bounded routing, streaming and failure handling.
 - [x] Local, multi-process and multi-machine evidence is explicitly distinguished (T18.3: local/in-process `httptest`; loopback multi-proses: `TestMultiprocessGatewayAndWorker`/`TestMultiprocessMTLSWorkerProcess`; separate-host multi-node: belum tersedia, harness opt-in ada).
-- [x] Security, benchmark, compatibility, operations and release documents agree with implementation for current scope (`TASK_18_READINESS_REPORT.md`, matriks kompatibilitas publik, catatan migrasi/SemVer, feed ke TASK_13; sign-off final tetap tertahan oleh item P22-005/008 yang open (P22-006 ditutup 2026-12-10 setelah review bukti TASK_30 §10)).
+- [x] Security, benchmark, compatibility, operations and release documents agree with implementation for current scope (`TASK_18_READINESS_REPORT.md`, matriks kompatibilitas publik, catatan migrasi/SemVer, feed ke TASK_13; sign-off final ditandatangani pemilik repo 2026-12-10 menutup P22-008 (P22-006 ditutup pada review bukti TASK_30 §10 hari yang sama; yang tetap open hanya P22-005 separate-host)).
 
 **Guardrail:** P22 does not make every experimental subsystem stable. Support status is promoted feature by feature, only from reproducible evidence.

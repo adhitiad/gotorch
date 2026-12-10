@@ -110,5 +110,8 @@ quantized GGUF quality was measured on Qwen2.5-0.5B-Instruct Q4_0
 — end-to-end load/tokenize/prefill/incremental decode/close, quality
 contains 4/4 on the defined evaluation prompts, first-token parity
 vs pinned Ollama reference 3/4 within declared tolerance. Evidence:
-TASK_30 audit §10 (`TASK_30_AUDIT_T30.0.md`). P22-005, P22-008,
-P21-008, P24-008, and P27-008 remain open as stated above.
+TASK_30 audit §10 (`TASK_30_AUDIT_T30.0.md`). The same day, the
+repository owner signed the final P22 sign-off after reviewing the
+TASK_30 evidence inventory (§9–§17), closing P22-008 in `TASK.md`
+(85/89). P22-005, P21-008, P24-008, and P27-008 remain open as
+stated above.
