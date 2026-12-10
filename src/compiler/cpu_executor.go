@@ -120,7 +120,7 @@ func (e *CPUExecutor) Execute(ctx context.Context, step *ExecutionStep, inputs m
 		return e.executeConstant(step, inputs, outputs)
 	case OpPlaceholder, OpOutput:
 		return e.executePassthrough(step, inputs, outputs)
-	case OpAdd, OpMul, OpMatMul, OpRelu,
+	case OpAdd, OpMul, OpMatMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog,
 		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
 		"fused_add_relu", "fused_add_add", "fused_mul_add", "fused_mul_mul",
 		"fused_elementwise_chain", "fused_matmul_relu":
@@ -384,6 +384,7 @@ func isComputeOp(op string) bool {
 	switch op {
 	case compute.OpAdd, compute.OpSub, compute.OpMul, compute.OpDiv,
 		compute.OpNeg, compute.OpExp, compute.OpLog, compute.OpReLU,
+		compute.OpSigmoid, compute.OpTanh,
 		compute.OpSum, compute.OpMean, compute.OpSumAxes, compute.OpMeanAxes,
 		compute.OpMatMul, compute.OpTranspose, compute.OpReshape, compute.OpConv2D, compute.OpSoftmax:
 		return true

@@ -102,6 +102,15 @@ func init() {
 		Infer:    inferPassThrough,
 		Validate: validateUnaryPassthroughOp,
 	})
+	for _, unary := range []OpType{OpSigmoid, OpTanh, OpExp, OpLog} {
+		register(OpSchema{
+			Op: unary, MinInputs: 1, MaxInputs: 1, MinOutputs: 1, MaxOutputs: 1,
+			SupportedDTypes: floatIRDTypes, SameInputDType: false, SameOutputDTypeAs: 0,
+			Attrs:    map[string]string{AttrSideEffect: "bool"},
+			Infer:    inferPassThrough,
+			Validate: validateUnaryPassthroughOp,
+		})
+	}
 	register(OpSchema{
 		Op: OpOutput, MinInputs: 1, MaxInputs: 1, MinOutputs: 1, MaxOutputs: 1,
 		SameInputDType: false, SameOutputDTypeAs: 0,

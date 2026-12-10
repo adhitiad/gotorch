@@ -6,7 +6,7 @@
 
 `nncompile` lowers an explicitly selected subset of eager `nn` operations to typed compiler IR graphs that the existing compiler execution path can run. It is forward-inference only: no training/backward graphs, no automatic capture of eager execution, and no operations outside the declared matrix.
 
-Supported lowering today: `Linear` (via transpose + matmul + optional bias add, with the bias optional), activation `ReLU`, `BiasAdd`, `Softmax` (last axis), plus elementwise `Add`/`Mul`, `MatMul`, and `Relu`. Parameters can be lowered as graph constants (snapshot at lowering time) or seeded per execution as marked parameter inputs. Unsupported activations and tensors are rejected at lowering time with explicit errors; dynamic shapes are not supported.
+Supported lowering today: `Linear` (via transpose + matmul + optional bias add, with the bias optional), `Conv2D` (via the `conv2d` IR op plus a reshaped bias add when bias is present), activations `ReLU`/`Sigmoid`/`Tanh` (direct IR ops), `SiLU` (`x*sigmoid(x)`) and `GELU` tanh approximation (composed formula), `Dropout` in eval mode or at probability 0 (identity), `BiasAdd`, `Softmax` (last axis), plus elementwise `Add`/`Mul`, `MatMul`, `Relu`, `Sigmoid`, `Tanh`, `Reshape`, and `Transpose`. Parameters can be lowered as graph constants (snapshot at lowering time) or seeded per execution as marked parameter inputs. Unsupported operations (for example exact erf `GELU`, training-mode `Dropout` with probability > 0) and tensors are rejected at lowering time with explicit errors; dynamic shapes are not supported.
 
 ## Usage
 

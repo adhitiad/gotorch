@@ -76,6 +76,10 @@ const (
 	OpMul         OpType = "mul"         // element-wise multiplication
 	OpMatMul      OpType = "matmul"      // matrix multiplication
 	OpRelu        OpType = "relu"        // rectified linear unit
+	OpSigmoid     OpType = "sigmoid"     // logistic sigmoid
+	OpTanh        OpType = "tanh"        // hyperbolic tangent
+	OpExp         OpType = "exp"         // natural exponential
+	OpLog         OpType = "log"         // natural logarithm
 	OpOutput      OpType = "output"      // graph output marker
 	OpSum         OpType = "sum"         // reduce all elements to a scalar
 	OpMean        OpType = "mean"        // mean of all elements to a scalar

@@ -237,18 +237,20 @@ func TestT291ActivationLoweringBoundary(t *testing.T) {
 		_ = tval.Close()
 	}
 
-	sigmoid, err := nn.NewSigmoid("sig")
+	// GELU exact (erf) tidak memiliki kernel IR: tetap ditolak eksplisit.
+	// (Sigmoid/Tanh/SiLU/GELU-tanh kini diturunkan; lihat test T29.2.)
+	gelu, err := nn.NewGELU("gelu")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sigmoid.Close()
-	b2 := NewBuilder("sigmoid")
+	defer gelu.Close()
+	b2 := NewBuilder("gelu-exact")
 	x2 := b2.Input(dtype.Float64, []int64{2})
-	if v := b2.Activation(sigmoid, x2); v != nil {
-		t.Fatal("Sigmoid lowering accepted without IR schema")
+	if v := b2.Activation(gelu, x2); v != nil {
+		t.Fatal("GELU exact lowering accepted without erf kernel")
 	}
 	if _, err := b2.Build(); !errors.Is(err, errs.ErrUnsupportedOperation) {
-		t.Fatalf("Sigmoid Build err=%v want ErrUnsupportedOperation", err)
+		t.Fatalf("GELU Build err=%v want ErrUnsupportedOperation", err)
 	}
 }
 

@@ -66,6 +66,10 @@ The table below is the supported compiler surface. `TestCompatibilityMatrixMatch
 | `mul` | numeric (integer, float16/bfloat16/float32/float64, complex) | reference float16/bfloat16/float32/float64; SIMD float32/float64 when output has at least 32 elements | reference kernels | same input dtype; broadcast-compatible shapes |
 | `matmul` | numeric (integer, float16/bfloat16/float32/float64, complex) | reference floats; BLAS float32/float64 rank-2 contiguous when M*N*K reaches 32768 (requires the `gotorch_blas` build tag and a configured library; otherwise dispatch falls back to reference) | reference kernels | rank at least 2; broadcast batch dimensions; inner dimensions equal |
 | `relu` | real numeric (integer and float) | reference floats only | reference kernels | integer dtypes pass schema but have no kernel coverage, so lowering fails explicitly |
+| `sigmoid` | float16/bfloat16/float32/float64 | reference floats | reference kernels | element-wise logistic sigmoid; same shape and dtype as input |
+| `tanh` | float16/bfloat16/float32/float64 | reference floats | reference kernels | element-wise hyperbolic tangent; same shape and dtype as input |
+| `exp` | float16/bfloat16/float32/float64 | reference floats | reference kernels | element-wise natural exponential; same shape and dtype as input |
+| `log` | float16/bfloat16/float32/float64 | reference floats | reference kernels | element-wise natural logarithm; same shape and dtype as input |
 | `output` | passthrough (same as input) | marker passthrough | passthrough | exactly one input and one output; terminal; alias-constrained |
 | `sum` | float16/bfloat16/float32/float64 | reference floats | reference kernels | reduces all elements to a rank-0 scalar |
 | `mean` | float16/bfloat16/float32/float64 | reference floats | reference kernels | reduces all elements to a rank-0 scalar |
@@ -84,7 +88,7 @@ The table below is the supported compiler surface. `TestCompatibilityMatrixMatch
 
 Unsupported surface, stated explicitly:
 
-- **Operators**: any `OpType` not registered in the table (including compute-only kernel names such as `sub`, `div`, `exp`, `concat`, `gather`, which have reference compute coverage but no compiler schema) cannot be lowered; inference/lowering fail with an explicit unsupported/invalid error rather than a silent passthrough. Compute-only ops are reachable only through the `compute` package API or hand-built plans, not through graph lowering.
+- **Operators**: any `OpType` not registered in the table (including compute-only kernel names such as `sub`, `div`, `concat`, `gather`, which have reference compute coverage but no compiler schema) cannot be lowered; inference/lowering fail with an explicit unsupported/invalid error rather than a silent passthrough. Compute-only ops are reachable only through the `compute` package API or hand-built plans, not through graph lowering.
 - **Dtypes**: `bool` participates only in placeholder/constant/output passthrough; it has no arithmetic schema. Integer and complex dtypes pass inference for `add`/`mul`/`matmul`/`relu` and the fused elementwise ops, but no CPU kernel coverage exists for them, so compiled lowering fails with `ErrUnsupportedBackend` and eager dispatch fails at the registry. There is no implicit dtype promotion anywhere in the graph contract.
 - **Shapes**: dynamic and symbolic dimensions are unsupported; negative dimensions are rejected at construction/validation and `reshape` rejects `-1`. Rank-0 values arise only as reduction outputs, not as `AddValue` inputs.
 - **Layouts**: graph values declare contiguous layout (zero value means contiguous); other valid layouts are rejected at IR validation and there is no layout-conversion node, so callers materialize inputs before entering the graph.

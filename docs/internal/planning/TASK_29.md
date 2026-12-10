@@ -39,11 +39,11 @@ This task is not a rewrite of the compiler and does not assume that all eager op
 
 ### T29.2 — Neural-network lowering
 
-- [ ] Implement lowering for a minimal, explicitly selected set of stable `nn` layers.
-- [ ] Add parity tests against eager execution for outputs and parameter gradients where supported.
-- [ ] Cover repeated runs, input mutation, parameter updates, cancellation, and executor close.
-- [ ] Verify compiled execution does not retain stale tensors or mutable parameter snapshots.
-- [ ] Expose the supported operation matrix in documentation.
+- [x] Implement lowering for a minimal, explicitly selected set of stable `nn` layers.
+- [x] Add parity tests against eager execution for outputs and parameter gradients where supported.
+- [x] Cover repeated runs, input mutation, parameter updates, cancellation, and executor close.
+- [x] Verify compiled execution does not retain stale tensors or mutable parameter snapshots.
+- [x] Expose the supported operation matrix in documentation.
 
 ### T29.3 — Transformer lowering
 
@@ -114,5 +114,21 @@ The contract is realized as new code (not only prose) in `src/nncompile`, a leaf
 **Dynamic-shape policy (defined before any implementation).** Static shapes only, as today: every `Input`/`ParameterInput` fixes its shape at lowering time, `AddValue` rejects negative/dynamic dimensions, and a graph is specialized to those shapes. A future symbolic-dimension extension (per `COMPILER.md`) must key plan/cache identity on the resolved specialization and invalidate by shape change loudly; until then, a differently-shaped input fails validation/inference rather than silently re-specializing. This stage implements no dynamic-shape support.
 
 Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/nncompile ./src/nn ./src/compiler -count=1` PASS (five contract tests: Linear with/without bias parity vs eager, constant-snapshot freeze, dtype/dynamic-shape rejections, rank-2 rejection, seeded-parameter parity + mark/kind, ReLU lowering with Sigmoid rejection); `go vet` and `gofmt -l` clean on touched packages.
+
+### T29.2 evidence — neural-network lowering (2026-12-10)
+
+Minimal explicitly selected set lowered in `src/nncompile` on top of the T29.1 contract, plus the compiler IR schemas needed to execute it. Forward inference only; gradient parity is out of scope by the T29.1 contract (no backward/training graph), so the "parameter gradients where supported" item is satisfied by the explicit non-support statement, not by gradient tests.
+
+**Compiler IR additions.** Four unary ops registered with float16/bfloat16/float32/float64 schemas (`src/compiler/graph.go` constants, `op_registry.go` schemas reusing `inferPassThrough`/`validateUnaryPassthroughOp`): `sigmoid`, `tanh`, `exp`, `log`. Dispatch added in both execution paths (`cpu_executor.go` Execute switch and `isComputeOp`, `eager.go` `RunEager` case) onto the existing reference compute kernels of the same names. `docs/public/guides/COMPILER.md` gained one matrix row per new op (reference floats, no SIMD claim — the coverage matrix declares SIMD only for add/sub/mul) and the unsupported-surface note no longer lists `exp` as compute-only; `TestCompatibilityMatrixMatchesCode` derives the row set from `RegisteredOps()` and passes.
+
+**Builder lowering (`src/nncompile/builder.go`).** `Conv2D`: `conv2d` node with symmetric stride/padding attrs `[s,s]`/`[p,p]`, dilation `[1,1]`, groups 1 (exactly eager `nn.Conv2D`, which has no dilation/groups), plus optional bias composed as reshape `[out]→[1,out,1,1]` + add; rank-4/NCHW, dtype, stride/padding, and channel checks fail at lowering. `Activation`: ReLU/Sigmoid/Tanh as direct IR ops; SiLU composed as `x*sigmoid(x)`; GELU-tanh composed as `0.5*x*(1+tanh(0.7978845608028654*(0.044715*x^3+x)))` in the same operation order as `nn.geluTanhForward`, using rank-1 scalar constants broadcast by IR elementwise rules; exact GELU (erf) rejected with `ErrUnsupportedOperation`. `Dropout`: identity lowering only for eval mode or probability 0 (matching eager, whose output aliases the input variable); training mode with probability > 0 rejected with `ErrUnsupportedOperation` because a static graph cannot draw a fresh RNG mask per forward — a frozen mask must never be silently presented as dropout. `Sigmoid`/`Tanh`/`Reshape`/`Transpose` also exposed as functional builder ops; `SupportedOps()` updated.
+
+**Parity evidence (`src/nncompile/builder_t292_test.go`, float64 tolerance 1e-9 abs+rel unless noted).** Activation table vs eager for relu/sigmoid/tanh/silu/gelu_tanh on `{-2,-0.5,0,0.7,3}` plus float32 tanh within 1e-6; Conv2D with bias (in 2, out 3, kernel 3, stride 2, padding 1) and without bias parity vs eager; rank-3 and channel-mismatch Conv2D rejections; Dropout eval identity and p=0 train identity parity, train p>0 rejection. Known numerical note: compute sigmoid uses the naive `1/(1+exp(-x))` form while eager `nn` uses the stable branch; parity holds within tolerance on the tested range, and extreme tails follow the compute kernel's own overflow behavior (documented kernel semantics, not new lowering behavior).
+
+**Lifecycle evidence.** Repeated runs of one graph are bit-identical; in-place input mutation (`tensor.Write`) between runs is observed; constant-mode parameter updates after lowering do not affect the compiled graph (snapshot frozen); seeded `ParameterInput` mode observes `Parameter.Update` between runs without re-lowering and matches eager after the update; a pre-cancelled context fails `RunCPU` with `context.Canceled` and nil outputs; a manually built plan/executor/engine run succeeds, the first run's output tensor remains readable by its owner after `CPUExecutor.Close()`, and a second run on the closed executor fails instead of reusing released constants (no stale tensor retention).
+
+**Documentation.** Supported matrix exposed in `SupportedOps()`, the package contract comment, `docs/public/guides/COMPILER.md` (IR rows), and the four `docs/public/usage/{en,id,jp,zh}/nncompile.md` pages.
+
+Commands (2026-12-10, `go1.27.4 windows/amd64`): `go test ./src/nncompile/ -count=1` PASS (T29.1 + T29.2 suites); `go test ./src/compiler/ ./src/nn/ ./src/compute/ -count=1` PASS; `go test ./...` PASS (all packages); `go vet ./...` and `gofmt -l .` clean; `powershell -File .github/scripts/validate-docs.ps1` PASS ("Validasi dokumentasi dan cakupan API lulus"); `CGO_ENABLED=0` cross-builds of `src/compiler` + `src/nncompile` for linux/amd64, linux/arm64, windows/amd64 PASS.
 
 Creating this task does not mean the compiler already executes the listed models.

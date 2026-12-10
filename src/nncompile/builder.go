@@ -18,12 +18,19 @@
 //     menganggapnya dapat dimutasi. Helper SeedParameterInputs menyematkan
 //     tensor parameter saat ini sebagai input graph terpisah; keduanya
 //     tidak boleh digabung dalam satu graph yang sama.
+//   - Conv2D diturunkan menjadi node conv2d IR (stride/padding simetris,
+//     dilation [1,1], groups 1) plus, bila bias ada, reshape bias
+//     [out] -> [1,out,1,1] dan add. Dropout hanya diturunkan sebagai
+//     identitas pada mode eval atau probabilitas 0; dropout mode latih
+//     dengan probabilitas > 0 ditolak karena graph statis tidak dapat
+//     menggambar masker baru per forward.
 //   - Operasi yang tidak ada di matriks dukungan gagal di waktu lowering
 //     dengan ErrUnsupportedOperation; tidak ada fallback senyap.
 package nncompile
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/compiler"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -232,6 +239,37 @@ func (b *Builder) Relu(a *compiler.Value) *compiler.Value {
 	return b.apply(compiler.OpRelu, a)
 }
 
+// Sigmoid merekam aktivasi sigmoid logistik.
+func (b *Builder) Sigmoid(a *compiler.Value) *compiler.Value {
+	return b.apply(compiler.OpSigmoid, a)
+}
+
+// Tanh merekam aktivasi tangen hiperbolik.
+func (b *Builder) Tanh(a *compiler.Value) *compiler.Value {
+	return b.apply(compiler.OpTanh, a)
+}
+
+// Reshape merekam perubahan bentuk eksplisit dengan target shape statis
+// (tanpa dimensi negatif/dinamis, sesuai kontrak IR).
+func (b *Builder) Reshape(a *compiler.Value, shape []int64) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	target := make([]int, len(shape))
+	for i, d := range shape {
+		if d < 0 || d > int64(math.MaxInt) {
+			return b.fail(fmt.Errorf("%w: reshape target dim %d out of range", errs.ErrInvalidShape, d))
+		}
+		target[i] = int(d)
+	}
+	return b.applyAttrs(compiler.OpReshape, compiler.NodeAttrs{compiler.AttrShape: target}, a)
+}
+
+// Transpose merekam permutasi sumbu eksplisit.
+func (b *Builder) Transpose(a *compiler.Value, perm []int) *compiler.Value {
+	return b.applyAttrs(compiler.OpTranspose, compiler.NodeAttrs{compiler.AttrPerm: perm}, a)
+}
+
 // Softmax merekam softmax atas sumbu terakhir (kontrak nn.Softmax).
 // Axis dinyatakan eksplisit sebagai -1 dinormalisasi ke rank-1 tidak
 // tersedia saat lowering karena rank input diketahui dari value input:
@@ -321,10 +359,165 @@ func (b *Builder) Linear(layer *nn.Linear, input *compiler.Value) *compiler.Valu
 	return b.Add(projected, bias)
 }
 
+// Conv2D menurunkan *nn.Conv2D menjadi node conv2d IR (input × weight
+// NCHW) dengan attr stride/padding simetris [s,s]/[p,p], dilation [1,1],
+// groups 1 — persis semantik eager nn.Conv2D, yang tidak memiliki
+// dilation/groups. Bila bias ada, bias rank-1 [out] direshape menjadi
+// [1,out,1,1] dan ditambahkan mengikuti broadcast IR.
+func (b *Builder) Conv2D(layer *nn.Conv2D, input *compiler.Value) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if layer == nil || layer.Weight == nil {
+		return b.fail(fmt.Errorf("%w: nil nn.Conv2D or weight", errs.ErrInvalidArgument))
+	}
+	if !b.checkValue(input, "conv2d input") {
+		return nil
+	}
+	if len(input.Shape) != 4 {
+		return b.fail(fmt.Errorf("%w: conv2d input rank %d, want rank 4 (NCHW)", errs.ErrInvalidShape, len(input.Shape)))
+	}
+	if input.DType != dtype.Float32 && input.DType != dtype.Float64 {
+		return b.fail(fmt.Errorf("%w: conv2d input dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, input.DType))
+	}
+	if layer.Stride < 1 || layer.Padding < 0 {
+		return b.fail(fmt.Errorf("%w: conv2d stride/padding %d/%d invalid", errs.ErrInvalidShape, layer.Stride, layer.Padding))
+	}
+	weight := b.ConstantParameter(layer.Weight)
+	if weight == nil {
+		return nil
+	}
+	if len(weight.Shape) != 4 {
+		return b.fail(fmt.Errorf("%w: conv2d weight rank %d, want rank 4 (OIHW)", errs.ErrInvalidShape, len(weight.Shape)))
+	}
+	if input.Shape[1] != weight.Shape[1] {
+		return b.fail(fmt.Errorf("%w: conv2d input channels %d != weight channels %d", errs.ErrInvalidShape, input.Shape[1], weight.Shape[1]))
+	}
+	s := int(layer.Stride)
+	p := int(layer.Padding)
+	conv := b.applyAttrs(compiler.OpConv2D, compiler.NodeAttrs{
+		compiler.AttrStride:   []int{s, s},
+		compiler.AttrPadding:  []int{p, p},
+		compiler.AttrDilation: []int{1, 1},
+		compiler.AttrGroups:   1,
+	}, input, weight)
+	if conv == nil {
+		return nil
+	}
+	if layer.Bias == nil {
+		return conv
+	}
+	bias := b.ConstantParameter(layer.Bias)
+	if bias == nil {
+		return nil
+	}
+	if len(bias.Shape) != 1 || bias.Shape[0] != weight.Shape[0] {
+		return b.fail(fmt.Errorf("%w: conv2d bias shape %v, want [%d]", errs.ErrInvalidShape, bias.Shape, weight.Shape[0]))
+	}
+	reshaped := b.Reshape(bias, []int64{1, weight.Shape[0], 1, 1})
+	if reshaped == nil {
+		return nil
+	}
+	return b.Add(conv, reshaped)
+}
+
+// scalarConstant membuat konstanta graph rank-1 berisi satu nilai untuk
+// komposisi aktivasi. Konstanta dibroadcast oleh inferensi elementwise IR.
+func (b *Builder) scalarConstant(dt dtype.DType, value float64) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	node, err := b.graph.AddNode(compiler.OpConstant)
+	if err != nil {
+		return b.fail(err)
+	}
+	out := node.Outputs[0]
+	out.DType = dt
+	out.Shape = []int64{1}
+	if err := b.graph.SetConstantValue(out.ID, []float64{value}); err != nil {
+		return b.fail(err)
+	}
+	return out
+}
+
+const (
+	geluTanhScale       = 0.7978845608028654
+	geluTanhCoefficient = 0.044715
+	geluTanhHalf        = 0.5
+)
+
+// geluTanh menurunkan GELU aproksimasi tanh secara komposisional dengan
+// urutan operasi yang sama dengan nn.geluTanhForward:
+// 0.5*x*(1+tanh(scale*(0.044715*x^3 + x))).
+func (b *Builder) geluTanh(input *compiler.Value) *compiler.Value {
+	dt := input.DType
+	x2 := b.Mul(input, input)
+	if x2 == nil {
+		return nil
+	}
+	x3 := b.Mul(x2, input)
+	if x3 == nil {
+		return nil
+	}
+	coef := b.scalarConstant(dt, geluTanhCoefficient)
+	if coef == nil {
+		return nil
+	}
+	cubicTerm := b.Mul(coef, x3)
+	if cubicTerm == nil {
+		return nil
+	}
+	cubic := b.Add(cubicTerm, input)
+	if cubic == nil {
+		return nil
+	}
+	scale := b.scalarConstant(dt, geluTanhScale)
+	if scale == nil {
+		return nil
+	}
+	scaled := b.Mul(scale, cubic)
+	if scaled == nil {
+		return nil
+	}
+	tangent := b.Tanh(scaled)
+	if tangent == nil {
+		return nil
+	}
+	one := b.scalarConstant(dt, 1)
+	if one == nil {
+		return nil
+	}
+	onePlus := b.Add(one, tangent)
+	if onePlus == nil {
+		return nil
+	}
+	half := b.scalarConstant(dt, geluTanhHalf)
+	if half == nil {
+		return nil
+	}
+	halfX := b.Mul(half, input)
+	if halfX == nil {
+		return nil
+	}
+	return b.Mul(halfX, onePlus)
+}
+
+// silu menurunkan SiLU secara komposisional: x * sigmoid(x), sama dengan
+// nn.siluForward.
+func (b *Builder) silu(input *compiler.Value) *compiler.Value {
+	s := b.Sigmoid(input)
+	if s == nil {
+		return nil
+	}
+	return b.Mul(input, s)
+}
+
 // Activation menurunkan *nn.Activation yang op-nya memiliki padanan IR
-// terdaftar (saat ini hanya ReLU). Varian lain (Sigmoid/Tanh/GELU/
-// GELU-tanh/SiLU) ditolak eksplisit dengan ErrUnsupportedOperation
-// sampai skema IR-nya ada; tidak pernah didekati diam-diam.
+// terdaftar atau komposisi eksak dari op terdaftar: ReLU, Sigmoid, dan
+// Tanh sebagai node langsung; SiLU sebagai x*sigmoid(x); GELU-tanh
+// sebagai komposisi tanh sesuai rumus nn. GELU exact (erf) tidak
+// memiliki kernel IR dan ditolak eksplisit dengan
+// ErrUnsupportedOperation; tidak pernah didekati diam-diam.
 func (b *Builder) Activation(layer *nn.Activation, input *compiler.Value) *compiler.Value {
 	if !b.ready() {
 		return nil
@@ -338,9 +531,42 @@ func (b *Builder) Activation(layer *nn.Activation, input *compiler.Value) *compi
 	switch layer.OpName() {
 	case nn.OpReLU:
 		return b.Relu(input)
+	case nn.OpSigmoid:
+		return b.Sigmoid(input)
+	case nn.OpTanh:
+		return b.Tanh(input)
+	case nn.OpGELUTanh:
+		return b.geluTanh(input)
+	case nn.OpSiLU:
+		return b.silu(input)
 	default:
 		return b.fail(fmt.Errorf("%w: nn activation %q has no compiler lowering", errs.ErrUnsupportedOperation, layer.OpName()))
 	}
+}
+
+// Dropout menurunkan *nn.Dropout hanya untuk semantik yang deterministik
+// pada graph statis: mode eval, atau probabilitas 0, keduanya identitas
+// persis seperti forward eager. Dropout mode latih dengan probabilitas
+// > 0 menggambar masker RNG baru pada setiap forward eager, yang tidak
+// dapat direplikasi graph statis tanpa menyamarkan masker beku sebagai
+// dropout, sehingga ditolak eksplisit dengan ErrUnsupportedOperation.
+func (b *Builder) Dropout(layer *nn.Dropout, input *compiler.Value) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if layer == nil {
+		return b.fail(fmt.Errorf("%w: nil nn.Dropout", errs.ErrInvalidArgument))
+	}
+	if !b.checkValue(input, "dropout input") {
+		return nil
+	}
+	if math.IsNaN(layer.Probability) || layer.Probability < 0 || layer.Probability >= 1 {
+		return b.fail(fmt.Errorf("%w: dropout probability %g outside [0,1)", errs.ErrInvalidArgument, layer.Probability))
+	}
+	if layer.Probability > 0 && layer.IsTraining() {
+		return b.fail(fmt.Errorf("%w: training-mode nn.Dropout with probability %g draws a fresh mask per forward and has no static-graph lowering; use eval mode", errs.ErrUnsupportedOperation, layer.Probability))
+	}
+	return input
 }
 
 // BiasAdd menurunkan penambahan bias rank-1 pada baris terakhir input
@@ -401,7 +627,11 @@ func SeedParameterInputs(graph *compiler.Graph, params map[compiler.ValueID]*nn.
 func SupportedOps() []string {
 	return []string{
 		"nn.Linear (via transpose+matmul[+add])",
-		"nn.Activation:relu",
+		"nn.Conv2D (via conv2d[+reshape+add])",
+		"nn.Activation:relu/sigmoid/tanh (direct IR ops)",
+		"nn.Activation:silu (x*sigmoid(x))",
+		"nn.Activation:gelu_tanh (composed tanh formula)",
+		"nn.Dropout (eval mode or probability 0: identity)",
 		"nn.BiasAdd (via add)",
 		"nn.Softmax",
 		"nn.Reshape/Transpose/MatMul (functional, via IR ops)",
