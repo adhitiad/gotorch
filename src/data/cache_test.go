@@ -163,3 +163,30 @@ func TestMemoryCacheConcurrent(t *testing.T) {
 		t.Fatalf("Len = %d, diharapkan %d", cache.Len(), workers*keys)
 	}
 }
+
+// TestMemoryCacheZeroValueNoPanic membuktikan zero value (tanpa konstruktor)
+// tidak panic: Put menolak dengan ErrInvalidState, Get/Delete/Len aman,
+// dan Close idempoten. Sebelumnya Put panic pada assignment map nil dan
+// Close panic pada order nil.
+func TestMemoryCacheZeroValueNoPanic(t *testing.T) {
+	var cache MemoryCache[int]
+	ctx := context.Background()
+	if err := cache.Put(ctx, "k", 1); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("zero-value Put err=%v, want ErrInvalidState", err)
+	}
+	if _, ok, err := cache.Get(ctx, "k"); err != nil || ok {
+		t.Fatalf("zero-value Get=(ok=%v, err=%v), want miss tanpa error", ok, err)
+	}
+	if err := cache.Delete(ctx, "k"); err != nil {
+		t.Fatalf("zero-value Delete err=%v, want nil", err)
+	}
+	if cache.Len() != 0 {
+		t.Fatalf("zero-value Len=%d, want 0", cache.Len())
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatalf("zero-value Close err=%v, want nil", err)
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatalf("second zero-value Close err=%v, want nil", err)
+	}
+}

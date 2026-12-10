@@ -173,3 +173,30 @@ func TestBoundedMemoryCacheConcurrentAccess(t *testing.T) {
 		t.Fatalf("batas terlampaui: len=%d bytes=%d", cache.Len(), cache.TotalBytes())
 	}
 }
+
+// TestBoundedMemoryCacheZeroValueNoPanic membuktikan zero value (tanpa
+// konstruktor) tidak panic pada pemanggilan now() nil / order nil:
+// Put menolak dengan ErrInvalidState, Len/TotalBytes/Get/Delete aman,
+// dan Close idempoten.
+func TestBoundedMemoryCacheZeroValueNoPanic(t *testing.T) {
+	var cache BoundedMemoryCache[string]
+	ctx := context.Background()
+	if err := cache.Put(ctx, "k", "v"); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("zero-value Put err=%v, want ErrInvalidState", err)
+	}
+	if _, ok, err := cache.Get(ctx, "k"); err != nil || ok {
+		t.Fatalf("zero-value Get=(ok=%v, err=%v), want miss tanpa error", ok, err)
+	}
+	if err := cache.Delete(ctx, "k"); err != nil {
+		t.Fatalf("zero-value Delete err=%v, want nil", err)
+	}
+	if cache.Len() != 0 || cache.TotalBytes() != 0 {
+		t.Fatalf("zero-value Len/TotalBytes=%d/%d, want 0/0", cache.Len(), cache.TotalBytes())
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatalf("zero-value Close err=%v, want nil", err)
+	}
+	if err := cache.Close(); err != nil {
+		t.Fatalf("second zero-value Close err=%v, want nil", err)
+	}
+}

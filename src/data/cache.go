@@ -92,6 +92,9 @@ func (c *MemoryCache[V]) Put(ctx context.Context, key string, value V) error {
 	if c.closed {
 		return fmt.Errorf("%w: cache closed", errs.ErrInvalidState)
 	}
+	if c.items == nil || c.order == nil {
+		return fmt.Errorf("%w: cache not initialized (use NewMemoryCache)", errs.ErrInvalidState)
+	}
 	if element, ok := c.items[key]; ok {
 		element.Value.(*cacheEntry[V]).value = value
 		c.order.MoveToFront(element)
@@ -162,6 +165,10 @@ func (c *MemoryCache[V]) Close() error {
 	}
 	c.closed = true
 	c.items = make(map[string]*list.Element)
-	c.order.Init()
+	if c.order == nil {
+		c.order = list.New()
+	} else {
+		c.order.Init()
+	}
 	return nil
 }

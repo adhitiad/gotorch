@@ -233,3 +233,18 @@ func TestMagnitudeSpectrogramPureTonePeak(t *testing.T) {
 		t.Fatalf("peak bin = %d, want 4 (values=%v)", peak, out)
 	}
 }
+
+// TestDecodeWAVMaxInt64Limit membuktikan MaxBytes=math.MaxInt64 tidak
+// overflow pada LimitReader (MaxBytes+1): decode reader berhasil.
+// Sebelumnya +1 wrap negatif sehingga semua decode gagal terbaca kosong.
+func TestDecodeWAVMaxInt64Limit(t *testing.T) {
+	data := writeWAV(t, 8000, 1, []int16{0, 1000, -1000})
+	out, info, err := DecodeWAV(bytes.NewReader(data), WavLimits{MaxBytes: math.MaxInt64, MaxSamples: math.MaxInt64})
+	if err != nil {
+		t.Fatalf("DecodeWAV MaxInt64 limit: %v", err)
+	}
+	defer out.Close()
+	if info.NumSamples != 3 {
+		t.Fatalf("NumSamples=%d, want 3", info.NumSamples)
+	}
+}

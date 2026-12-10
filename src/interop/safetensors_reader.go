@@ -77,7 +77,7 @@ func ReadSafetensorsNames(path string, limits SafetensorsLimits) ([]string, erro
 	headerLength := binary.LittleEndian.Uint64(prefix[:])
 	if headerLength > uint64(limits.MaxHeaderBytes) {
 		return nil, &ResourceLimitError{
-			Limit: "safetensors_header_bytes", Actual: int64(headerLength), Allowed: limits.MaxHeaderBytes,
+			Limit: "safetensors_header_bytes", Actual: saturatingInt64(headerLength), Allowed: limits.MaxHeaderBytes,
 		}
 	}
 	header := make([]byte, int(headerLength))
@@ -114,7 +114,7 @@ func ParseSafetensors(data []byte, limits SafetensorsLimits) (*SafetensorsFile, 
 	headerLength := binary.LittleEndian.Uint64(data[:safetensorsHeaderPrefixBytes])
 	if headerLength > uint64(limits.MaxHeaderBytes) {
 		return nil, &ResourceLimitError{
-			Limit: "safetensors_header_bytes", Actual: int64(headerLength), Allowed: limits.MaxHeaderBytes,
+			Limit: "safetensors_header_bytes", Actual: saturatingInt64(headerLength), Allowed: limits.MaxHeaderBytes,
 		}
 	}
 	if headerLength > uint64(len(data)-safetensorsHeaderPrefixBytes) {

@@ -576,7 +576,7 @@ func ggufCheckedElements(dims []uint64, maxElements int64) (int64, error) {
 			return 0, nil
 		}
 		if dim > uint64(maxElements) {
-			return 0, &ResourceLimitError{Limit: "gguf_tensor_elements", Actual: int64(dim), Allowed: maxElements}
+			return 0, &ResourceLimitError{Limit: "gguf_tensor_elements", Actual: saturatingInt64(dim), Allowed: maxElements}
 		}
 		d := int64(dim)
 		if elements > maxElements/d {
@@ -630,7 +630,7 @@ func (c *ggufCursor) readUint64Count(label string, max int64) (int64, error) {
 		return 0, err
 	}
 	if value > uint64(max) {
-		return 0, &ResourceLimitError{Limit: label, Actual: int64(value), Allowed: max}
+		return 0, &ResourceLimitError{Limit: label, Actual: saturatingInt64(value), Allowed: max}
 	}
 	return int64(value), nil
 }
@@ -641,7 +641,7 @@ func (c *ggufCursor) readString(limits GGUFLimits) (string, error) {
 		return "", err
 	}
 	if length > uint64(limits.MaxStringBytes) {
-		return "", &ResourceLimitError{Limit: "gguf_string_bytes", Actual: int64(length), Allowed: int64(limits.MaxStringBytes)}
+		return "", &ResourceLimitError{Limit: "gguf_string_bytes", Actual: saturatingInt64(length), Allowed: int64(limits.MaxStringBytes)}
 	}
 	data, err := c.readBytes(int64(length))
 	if err != nil {

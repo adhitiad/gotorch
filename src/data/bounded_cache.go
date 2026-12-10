@@ -132,6 +132,9 @@ func (c *BoundedMemoryCache[V]) removeElementLocked(element *list.Element) error
 // purgeExpiredLocked menghapus semua entry kedaluwarsa dan mengembalikan
 // jumlah byte yang dibebaskan. Pemanggil memegang c.mu.
 func (c *BoundedMemoryCache[V]) purgeExpiredLocked(now time.Time) int64 {
+	if c.order == nil {
+		return 0
+	}
 	var freed int64
 	for element := c.order.Back(); element != nil; {
 		previous := element.Prev()
@@ -203,6 +206,9 @@ func (c *BoundedMemoryCache[V]) Put(ctx context.Context, key string, value V) er
 	}
 	if key == "" {
 		return fmt.Errorf("%w: empty cache key", errs.ErrInvalidArgument)
+	}
+	if c.items == nil || c.order == nil || c.now == nil {
+		return fmt.Errorf("%w: cache not initialized (use NewBoundedMemoryCache)", errs.ErrInvalidState)
 	}
 	var size int64
 	if c.sizer != nil {
@@ -282,7 +288,7 @@ func (c *BoundedMemoryCache[V]) Len() int {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
+	if c.closed || c.order == nil || c.now == nil {
 		return 0
 	}
 	c.purgeExpiredLocked(c.now())
@@ -296,7 +302,7 @@ func (c *BoundedMemoryCache[V]) TotalBytes() int64 {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
+	if c.closed || c.order == nil || c.now == nil {
 		return 0
 	}
 	c.purgeExpiredLocked(c.now())
@@ -317,6 +323,12 @@ func (c *BoundedMemoryCache[V]) Close() error {
 		return nil
 	}
 	c.closed = true
+	if c.order == nil {
+		c.items = make(map[string]*list.Element)
+		c.order = list.New()
+		c.totalByte = 0
+		return nil
+	}
 	var combined error
 	for element := c.order.Front(); element != nil; element = element.Next() {
 		entry := element.Value.(*boundedCacheEntry[V])

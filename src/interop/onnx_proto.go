@@ -78,7 +78,7 @@ func (r *pbReader) rawBytes(max int, label string) ([]byte, error) {
 	}
 	if length > uint64(max) {
 		return nil, &ResourceLimitError{
-			Limit: "onnx_field_bytes", Actual: int64(length), Allowed: int64(max),
+			Limit: "onnx_field_bytes", Actual: saturatingInt64(length), Allowed: int64(max),
 		}
 	}
 	if length > uint64(len(r.data)-r.pos) {
