@@ -114,6 +114,33 @@ func PackedDot(input []float32, typ PackedGGMLType, packedRow []byte) (float64, 
 	return total, nil
 }
 
+// DecodePackedRow mendekode satu baris packed menjadi nilai float32
+// urutan elemen logis. Panjang baris harus persis PackedRowBytes(typ, inDim).
+func DecodePackedRow(typ PackedGGMLType, packedRow []byte, inDim int) ([]float32, error) {
+	info, err := packedInfoFor(typ)
+	if err != nil {
+		return nil, err
+	}
+	if inDim <= 0 {
+		return nil, fmt.Errorf("%w: packed row inDim must be positive", errs.ErrInvalidArgument)
+	}
+	wantBytes, err := PackedRowBytes(typ, int64(inDim))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(packedRow)) != wantBytes {
+		return nil, fmt.Errorf("%w: packed row is %d bytes, want %d", errs.ErrInvalidArgument, len(packedRow), wantBytes)
+	}
+	out := make([]float32, inDim)
+	for start := int64(0); start < int64(inDim); start += info.blockElems {
+		blockStart := start / info.blockElems * info.blockBytes
+		if err := decodePackedBlock(typ, packedRow[blockStart:blockStart+info.blockBytes], out[start:start+info.blockElems]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // PackedMatVec menghitung input @ W^T di mana W adalah packed rows sebanyak
 // outDim, masing-masing inDim elemen dalam format packed yang sama. Panjang
 // packed harus persis PackedRowBytes(typ,inDim)*outDim.

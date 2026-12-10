@@ -8,6 +8,7 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/interop"
 	"github.com/adhitiad/gotorch/src/nn"
+	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
 )
 
@@ -38,7 +39,7 @@ func packedGGMLTypeOf(t interop.GGMLType) (compute.PackedGGMLType, bool) {
 type packedSlot struct {
 	parent   *nn.ModuleBase
 	old      transformer.Projector
-	repl     *nn.PackedLinear
+	repl     transformer.Projector
 	set      func(transformer.Projector)
 	tensorNm string
 	isHead   bool
@@ -46,20 +47,19 @@ type packedSlot struct {
 
 // bindPackedWeights mengganti proyeksi rank-2 terkuantisasi model dengan
 // PackedLinear yang membaca packed bytes GGML langsung (T30.4 akselerasi
-// lanjutan, opt-in via LoadOptions.PackedWeights). Tensor yang tidak
-// eligible (tidak ada di file, bukan rank-2, tipe float/K-quant, atau
-// dimensi logis tidak cocok dengan parameter) tetap di-bind dense seperti
-// biasa. Mengembalikan himpunan nama tensor GGUF yang sudah terpasang
-// packed (untuk dilewati loadWeights). Pemanggil wajib menutup model
-// bila bindPackedWeights mengembalikan error.
-func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel, targetDType dtype.DType) (map[string]bool, error) {
-	prepare := func(tensorName string, inDim, outDim int64, biasName string, moduleName string) (*nn.PackedLinear, bool, error) {
+// lanjutan, opt-in via LoadOptions.PackedWeights), dan memasang
+// PackedEmbedding untuk token_embd.weight terkuantisasi pada model
+// untied. Tensor yang tidak eligible (tidak ada di file, bukan rank-2,
+// tipe float/K-quant, atau dimensi logis tidak cocok dengan parameter)
+// tetap di-bind dense seperti biasa. Mengembalikan (1) himpunan nama
+// tensor GGUF yang sudah terpasang packed (untuk dilewati loadWeights)
+// dan (2) himpunan nama parameter aktual yang sudah terikat tanpa
+// entri StateDict (embedding packed) untuk cek kelengkapan Load.
+// Pemanggil wajib menutup model bila bindPackedWeights mengembalikan error.
+func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel, targetDType dtype.DType, registry *compute.Registry) (map[string]bool, map[string]bool, error) {
+	prepare := func(tensorName string, inDim, outDim int64, biasName string, moduleName string) (transformer.Projector, bool, error) {
 		info, ok := l.file.Tensor(tensorName)
-		if !ok {
-			return nil, false, nil
-		}
-		ptype, eligible := packedGGMLTypeOf(info.Type)
-		if !eligible || len(info.Dimensions) != 2 {
+		if !ok || len(info.Dimensions) != 2 {
 			return nil, false, nil
 		}
 		fileDims := make([]int64, len(info.Dimensions))
@@ -69,21 +69,75 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 		if logical := bindDimsForParam(fileDims, []int64{outDim, inDim}); !dimsMatch(logical, []int64{outDim, inDim}) {
 			return nil, false, nil
 		}
-		packedBytes, err := l.file.TensorBytes(tensorName)
-		if err != nil {
-			return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
-		}
 		hasBias := false
 		if biasName != "" {
 			_, hasBias = l.file.Tensor(biasName)
 		}
-		repl, err := nn.NewPackedLinear(moduleName, nn.PackedLinearConfig{
-			In: inDim, Out: outDim, Type: ptype, Packed: packedBytes, Bias: hasBias, DType: targetDType,
-		})
-		if err != nil {
-			return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
+		if ptype, isQuantized := packedGGMLTypeOf(info.Type); isQuantized && l.options.PackedWeights {
+			packedBytes, err := l.file.TensorBytes(tensorName)
+			if err != nil {
+				return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
+			}
+			repl, err := nn.NewPackedLinear(moduleName, nn.PackedLinearConfig{
+				In: inDim, Out: outDim, Type: ptype, Packed: packedBytes, Bias: hasBias, DType: targetDType,
+			})
+			if err != nil {
+				return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
+			}
+			return repl, true, nil
 		}
-		return repl, true, nil
+		if (info.Type == interop.GGMLTypeF32 || info.Type == interop.GGMLTypeF16) && l.options.DirectWeights {
+			weight, err := l.directWeightTensor(tensorName, inDim, outDim, targetDType)
+			if err != nil {
+				return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
+			}
+			repl, err := nn.NewDirectLinear(moduleName, nn.DirectLinearConfig{
+				In: inDim, Out: outDim, Weight: weight, Bias: hasBias, DType: targetDType, Registry: registry,
+			})
+			if err != nil {
+				_ = weight.Close()
+				return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
+			}
+			return repl, true, nil
+		}
+		return nil, false, nil
+	}
+
+	preBound := map[string]bool{}
+	skip := map[string]bool{}
+	// Embedding packed: hanya untuk head untied (tied memakai parameter
+	// embedding dense sebagai bobot LM head).
+	if model.Head == nil || !model.Head.Tied() {
+		if embInfo, ok := l.file.Tensor("token_embd.weight"); ok {
+			if ptype, eligible := packedGGMLTypeOf(embInfo.Type); eligible && len(embInfo.Dimensions) == 2 {
+				nameMap := model.ParameterNameMap()
+				if actualEmb, ok := nameMap["embedding.weight"]; ok {
+					fileDims := make([]int64, len(embInfo.Dimensions))
+					for i, d := range embInfo.Dimensions {
+						fileDims[i] = int64(d)
+					}
+					paramShapes := paramShapesByName(model)
+					if logical := bindDimsForParam(fileDims, paramShapes[actualEmb]); dimsMatch(logical, paramShapes[actualEmb]) {
+						packedBytes, err := l.file.TensorBytes("token_embd.weight")
+						if err != nil {
+							return nil, nil, fmt.Errorf("tensor %q: %w", "token_embd.weight", err)
+						}
+						emb, err := nn.NewPackedEmbedding("embedding", nn.PackedEmbeddingConfig{
+							Vocab: logical[0], Dim: logical[1], Type: ptype, Packed: packedBytes, DType: targetDType,
+						})
+						if err != nil {
+							return nil, nil, fmt.Errorf("tensor %q: %w", "token_embd.weight", err)
+						}
+						if err := model.SetPackedEmbedding(emb); err != nil {
+							_ = emb.Close()
+							return nil, nil, err
+						}
+						preBound[actualEmb] = true
+						skip["token_embd.weight"] = true
+					}
+				}
+			}
+		}
 	}
 
 	var slots []*packedSlot
@@ -103,7 +157,7 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 		prefix := fmt.Sprintf("blk.%d.", i)
 		attn := block.Attention
 		if attn == nil {
-			return nil, fmt.Errorf("%w: model block %d has no attention module", errs.ErrInvalidState, i)
+			return nil, nil, fmt.Errorf("%w: model block %d has no attention module", errs.ErrInvalidState, i)
 		}
 		steps := []struct {
 			old     transformer.Projector
@@ -121,7 +175,7 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 				for _, s := range slots {
 					_ = s.repl.Close()
 				}
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		switch ff := block.FeedForwardModule.(type) {
@@ -130,19 +184,19 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 				for _, s := range slots {
 					_ = s.repl.Close()
 				}
-				return nil, err
+				return nil, nil, err
 			}
 			if err := addSlot(ff.ModuleBase, ff.Up, prefix+"ffn_up.weight", prefix+"ffn_up.bias", func(p transformer.Projector) { ff.Up = p }); err != nil {
 				for _, s := range slots {
 					_ = s.repl.Close()
 				}
-				return nil, err
+				return nil, nil, err
 			}
 			if err := addSlot(ff.ModuleBase, ff.Down, prefix+"ffn_down.weight", prefix+"ffn_down.bias", func(p transformer.Projector) { ff.Down = p }); err != nil {
 				for _, s := range slots {
 					_ = s.repl.Close()
 				}
-				return nil, err
+				return nil, nil, err
 			}
 		default:
 			// FeedForward GELU tidak muncul pada arsitektur GGUF yang
@@ -158,14 +212,14 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 			for _, s := range slots {
 				_ = s.repl.Close()
 			}
-			return nil, err
+			return nil, nil, err
 		}
 		if ok {
 			slots = append(slots, &packedSlot{repl: repl, tensorNm: "output.weight", isHead: true})
 		}
 	}
 
-	skip := make(map[string]bool, len(slots))
+	// skip diisi di bawah dari slot yang berhasil terpasang.
 	swapped := 0
 	for _, slot := range slots {
 		var err error
@@ -184,10 +238,39 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 			for _, pending := range slots[swapped:] {
 				_ = pending.repl.Close()
 			}
-			return nil, fmt.Errorf("bind packed tensor %q: %w", slot.tensorNm, err)
+			return nil, nil, fmt.Errorf("bind packed tensor %q: %w", slot.tensorNm, err)
 		}
 		swapped++
 		skip[slot.tensorNm] = true
 	}
-	return skip, nil
+	return skip, preBound, nil
+}
+
+// directWeightTensor memuat tensor file sebagai bobot DirectLinear
+// berbentuk [in, out] kontigu (transpos sekali saat bind dari tata letak
+// logis [out, in]); kepemilikan berpindah ke pemanggil.
+func (l *GGUFModelLoader) directWeightTensor(tensorName string, inDim, outDim int64, targetDType dtype.DType) (*tensor.Tensor, error) {
+	raw, err := l.file.TensorFloat32(tensorName)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) != inDim*outDim {
+		return nil, fmt.Errorf("%w: tensor %q has %d elements, want %d", errs.ErrInvalidShape, tensorName, len(raw), inDim*outDim)
+	}
+	if targetDType == dtype.Float64 {
+		transposed := make([]float64, len(raw))
+		for out := int64(0); out < outDim; out++ {
+			for in := int64(0); in < inDim; in++ {
+				transposed[in*outDim+out] = float64(raw[out*inDim+in])
+			}
+		}
+		return tensor.From(transposed, inDim, outDim)
+	}
+	transposed := make([]float32, len(raw))
+	for out := int64(0); out < outDim; out++ {
+		for in := int64(0); in < inDim; in++ {
+			transposed[in*outDim+out] = raw[out*inDim+in]
+		}
+	}
+	return tensor.From(transposed, inDim, outDim)
 }

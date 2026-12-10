@@ -16,12 +16,14 @@ package inference
 import (
 	"context"
 	"fmt"
+	"math/rand"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/autograd"
+	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -116,6 +118,17 @@ type ggufArchInfo struct {
 	attentionBias bool
 }
 
+// zeroRandSource adalah sumber rand konstan untuk konstruksi model GGUF:
+// setiap tarikan menghasilkan nilai yang sama (Float64()=0.5) sehingga
+// loop inisialisasi parameter berjalan tanpa kerja RNG per elemen.
+// Nilai-nilai ini tidak pernah bertahan ke inference karena seluruh
+// parameter ditimpa dari berkas dan kelengkapannya diverifikasi.
+type zeroRandSource struct{}
+
+func (zeroRandSource) Int63() int64   { return 1 << 62 }
+func (zeroRandSource) Uint64() uint64 { return 1 << 63 }
+func (zeroRandSource) Seed(int64)     {}
+
 // GGUFModelLoader membangun LoadedModel dari ModelArtifact GGUF. Loader
 // memvalidasi metadata, dimensi, dan tipe tensor sebelum alokasi model.
 type GGUFModelLoader struct {
@@ -200,8 +213,8 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 	default:
 		return nil, fmt.Errorf("%w: unsupported materialization policy %q", errs.ErrInvalidArgument, mat)
 	}
-	if l.options.PackedWeights && mat == MaterializeLazy {
-		return nil, fmt.Errorf("%w: packed GGUF binding requires eager materialization", errs.ErrUnsupportedOperation)
+	if (l.options.PackedWeights || l.options.DirectWeights) && mat == MaterializeLazy {
+		return nil, fmt.Errorf("%w: packed/direct GGUF binding requires eager materialization", errs.ErrUnsupportedOperation)
 	}
 	prefetch := l.options.Prefetch
 	if prefetch == "" {
@@ -284,7 +297,12 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 		AttentionBias:   &attnBias,
 		RMSNormEpsilon:  l.metadataFloat64Arch(archName, "attention.layer_norm_rms_epsilon"),
 		DType:           targetDType,
-		RNG:             nn.NewRNG(1),
+		// Semua parameter konstruksi ditimpa nilai berkas GGUF (eager
+		// LoadStateDict atau lazy attach) dan kelengkapannya diverifikasi
+		// sebelum bound=true, jadi pengisian RNG deterministik penuh
+		// hanya membuang waktu. zeroRandSource membuat inisialisasi
+		// konstruksi nyaris gratis pada checkpoint nyata besar.
+		RNG: rand.New(zeroRandSource{}),
 	}
 	model, err := transformer.NewDecoderOnlyModel("model", archDesc, cfg)
 	if err != nil {
@@ -292,10 +310,12 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 	}
 
 	var (
-		sources    map[string]TensorSource
-		matCache   *TensorMaterializationCache
-		prefetched map[string]bool
-		bound      bool
+		sources      map[string]TensorSource
+		matCache     *TensorMaterializationCache
+		prefetched   map[string]bool
+		bound        bool
+		fastRegistry *compute.Registry
+		fastOwnedReg bool
 	)
 	if mat == MaterializeLazy {
 		// Lazy: bangun sumber per parameter saja. Untuk target F32,
@@ -346,13 +366,26 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 	} else {
 		// Eager: materialisasi dan bind semua bobot sekarang.
 		var packedSkip map[string]bool
-		if l.options.PackedWeights {
-			skip, err := l.bindPackedWeights(model, targetDType)
+		var packedPreBound map[string]bool
+		if l.options.PackedWeights || l.options.DirectWeights {
+			reg := l.options.ComputeRegistry
+			if l.options.DirectWeights && reg == nil {
+				created, rerr := compute.NewDefaultCPURegistry()
+				if rerr != nil {
+					_ = model.Close()
+					return nil, rerr
+				}
+				reg = created
+				fastOwnedReg = true
+			}
+			fastRegistry = reg
+			skip, preBound, err := l.bindPackedWeights(model, targetDType, reg)
 			if err != nil {
 				_ = model.Close()
 				return nil, err
 			}
 			packedSkip = skip
+			packedPreBound = preBound
 		}
 		state, s, c, loadedKeys, err := l.loadWeights(ctx, model, targetDType, packedSkip)
 		if err != nil {
@@ -373,7 +406,7 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 			loaded[name] = struct{}{}
 		}
 		for _, named := range model.Parameters() {
-			if _, ok := loaded[named.Name]; !ok {
+			if _, ok := loaded[named.Name]; !ok && !packedPreBound[named.Name] {
 				_ = model.Close()
 				return nil, fmt.Errorf("%w: model parameter %q was not loaded from GGUF artifact", errs.ErrInvalidArgument, named.Name)
 			}
@@ -389,19 +422,21 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 	}
 
 	ggufModel := &ggufLoadedModel{
-		desc:       desc,
-		manifest:   l.buildManifest(desc),
-		file:       l.file,
-		sources:    sources,
-		matCache:   matCache,
-		prefetched: prefetched,
-		bound:      bound,
-		budgetRes:  budgetRes,
-		budget:     l.options.Budget,
-		tensors:    l.artifact.TensorInfos,
-		model:      model,
-		modelDT:    targetDType,
-		tokenizer:  tokenizer,
+		desc:          desc,
+		manifest:      l.buildManifest(desc),
+		file:          l.file,
+		sources:       sources,
+		matCache:      matCache,
+		prefetched:    prefetched,
+		bound:         bound,
+		budgetRes:     budgetRes,
+		budget:        l.options.Budget,
+		tensors:       l.artifact.TensorInfos,
+		model:         model,
+		modelDT:       targetDType,
+		tokenizer:     tokenizer,
+		registry:      fastRegistry,
+		ownedRegistry: fastOwnedReg,
 	}
 	budgetCommitted = true
 	return ggufModel, nil
@@ -1033,6 +1068,10 @@ type ggufLoadedModel struct {
 	model      *transformer.DecoderOnlyModel
 	modelDT    dtype.DType
 	tokenizer  data.Tokenizer
+	// registry dipakai DirectLinear; ownedRegistry menandai loader yang
+	// membuatnya (ditutup bersama model) vs registry pemanggil.
+	registry      *compute.Registry
+	ownedRegistry bool
 
 	bindMu sync.Mutex
 	bound  bool
@@ -1252,6 +1291,13 @@ func (m *ggufLoadedModel) Close(ctx context.Context) error {
 			firstErr = err
 		}
 		m.residency = nil
+	}
+	if m.ownedRegistry && m.registry != nil {
+		if err := m.registry.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		m.registry = nil
+		m.ownedRegistry = false
 	}
 	for i := len(m.budgetRes) - 1; i >= 0; i-- {
 		if err := m.budgetRes[i].Release(); err != nil && firstErr == nil {

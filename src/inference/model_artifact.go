@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/memory"
@@ -663,6 +664,15 @@ type LoadOptions struct {
 	// kombinasi dengan MaterializeLazy ditolak eksplisit. Default false
 	// berarti jalur dense yang lama persis.
 	PackedWeights bool `json:"packed_weights,omitempty"`
+	// DirectWeights, bila true, mengikat proyeksi float (F32/F16) sebagai
+	// DirectLinear yang mengeksekusi matmul lewat compute.Registry
+	// langsung di atas tensor bobot. Memerlukan materialisasi eager.
+	DirectWeights bool `json:"direct_weights,omitempty"`
+	// ComputeRegistry adalah registry untuk DirectWeights; nil berarti
+	// registry CPU default yang dibuat loader dan dimiliki LoadedModel
+	// (ditutup saat model ditutup). Registry dari pemanggil tidak
+	// pernah ditutup loader.
+	ComputeRegistry *compute.Registry `json:"-"`
 	// Budget, bila diisi, dipakai untuk admission control saat load:
 	// mapped virtual bytes sebesar ukuran file dan estimasi byte heap
 	// materialisasi direservasi sebelum bobot dimuat, dan dilepas saat

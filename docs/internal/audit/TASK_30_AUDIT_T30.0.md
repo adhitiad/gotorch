@@ -391,3 +391,46 @@ binary+reflect `nn.readValues` dengan baca typed langsung,
 toolchain; OpenBLAS belum terpasang di host ini), (4) lookup
 embedding packed per baris untuk menghilangkan dekuantisasi dense
 embedding terakhir pada jalur packed.
+
+## 13. Addendum akselerasi lanjutan (1)–(4) (2026-12-10)
+
+Keempat tuas di §12 diimplementasikan:
+
+1. **Zero-RNG loader**: jalur load GGUF mengisi konstruksi dengan
+   sumber random konstan (semua parameter ditimpa nilai berkas dan
+   kelengkapannya diverifikasi sebelum bound), menghilangkan biaya
+   RNG-fill konstruksi.
+2. **Fast-path typed**: `tensor.decodeElements`/`encodeElements`
+   untuk float32/float64 kini loop little-endian manual, bukan
+   `encoding/binary`+reflect.
+3. **DirectLinear registry**: `nn.DirectLinear` mengeksekusi matmul
+   lewat `compute.Registry` langsung di atas tensor bobot f32
+   (tanpa konversi float64 per panggilan); loader opt-in lewat
+   `LoadOptions.DirectWeights` (+`ComputeRegistry` opsional, default
+   registry CPU dibuat loader). Backend aktif pada build ini adalah
+   referensi skalar registry (SIMD memerlukan build
+   `GOEXPERIMENT=simd`; OpenBLAS belum terpasang di host bukti) —
+   dispatch diukur pada fixture sintetis F32 dengan paritas token
+   terhadap jalur dense.
+4. **Embedding packed**: `nn.PackedEmbedding` + `compute.DecodePackedRow`
+   men-decode hanya baris token yang diminta; loader memasangnya
+   untuk `token_embd.weight` terkuantisasi pada model untied
+   (tied tetap dense). Paritas: token greedy identik dense-vs-packed
+   dan logits dekat pada fixture Q4_0 (llama dan qwen2-berbias).
+
+Timing bertahap checkpoint nyata yang sama (§9–§11), mode packed
+dengan (1)(2)(4) aktif dan worker paralel §12 (9 worker):
+
+| Fase | Dense awal | Packed (§11) | Packed + akselerasi §13 |
+| --- | --- | --- | --- |
+| Parse | 2.55 s | 2.32 s | 2.40 s |
+| Load/bind | 105.7 s | 34.7 s | 19.3 s |
+| Tokenize+prefill+1 decode | 63.0 s | 7.9 s | 1.9 s |
+| Close | 19.9 s | 0.06 s | 0.05 s |
+| Token pertama | 12095 | 12095 | 12095 (" Paris") |
+
+Sisa biaya load/bind packed (19.3s) didominasi alokasi/zeroing
+parameter padat saat konstruksi (termasuk yang kemudian diganti
+packed) dan pembangunan tokenizer; profil §12 tetap menjadi acuan
+bila optimasi dilanjutkan. Run kualifikasi penuh §10 masih pending
+saat addendum ini ditulis.

@@ -189,6 +189,20 @@ func encodeElements[T Element](values []T) ([]byte, error) {
 			binary.LittleEndian.PutUint64(raw[offset+8:], math.Float64bits(imag(value)))
 		}
 		return raw, nil
+	case []float32:
+		// Jalur cepat manual: menghindari binary.Read+reflect yang
+		// mendominasi profil konversi tensor besar (T30.5 lanjutan).
+		raw := make([]byte, len(typed)*4)
+		for i, value := range typed {
+			binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(value))
+		}
+		return raw, nil
+	case []float64:
+		raw := make([]byte, len(typed)*8)
+		for i, value := range typed {
+			binary.LittleEndian.PutUint64(raw[i*8:], math.Float64bits(value))
+		}
+		return raw, nil
 	default:
 		var buffer bytes.Buffer
 		if err := binary.Write(&buffer, binary.LittleEndian, values); err != nil {
@@ -243,6 +257,14 @@ func decodeElements[T Element](raw []byte) ([]T, error) {
 				math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:])),
 				math.Float64frombits(binary.LittleEndian.Uint64(raw[offset+8:])),
 			)
+		}
+	case []float32:
+		for i := range typed {
+			typed[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+		}
+	case []float64:
+		for i := range typed {
+			typed[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[i*8:]))
 		}
 	default:
 		if err := binary.Read(bytes.NewReader(raw), binary.LittleEndian, &values); err != nil {

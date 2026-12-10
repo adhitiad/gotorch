@@ -114,7 +114,7 @@ func buildPackedFixture(t *testing.T, qwen2Style bool) []byte {
 	metaU32("general.alignment", 32)
 	b.addMetadata("tokenizer.ggml.model", interop.GGUFValueString, func() { b.writeString("gpt2") })
 
-	b.addTensor("token_embd.weight", []uint64{packedVocab, packedHidden}, interop.GGMLTypeF32, f32Bytes(patternVals(3, packedVocab*packedHidden)))
+	b.addTensor("token_embd.weight", []uint64{packedVocab, packedHidden}, interop.GGMLTypeQ4_0, q4BytesForRows(q4Rows(packedVocab, packedHidden, 3)))
 	b.addTensor("output_norm.weight", []uint64{packedHidden}, interop.GGMLTypeF32, f32Bytes(patternVals(4, packedHidden)))
 	b.addTensor("output.weight", []uint64{packedVocab, packedHidden}, interop.GGMLTypeF32, f32Bytes(patternVals(5, packedVocab*packedHidden)))
 	b.addTensor("blk.0.attn_norm.weight", []uint64{packedHidden}, interop.GGMLTypeF32, f32Bytes(patternVals(6, packedHidden)))
@@ -252,4 +252,59 @@ func TestGGUFPackedLazyRejected(t *testing.T) {
 	if !errors.Is(err, errs.ErrUnsupportedOperation) {
 		t.Fatalf("packed+lazy error = %v, want ErrUnsupportedOperation", err)
 	}
+}
+
+// TestGGUFDirectMatchesDense memverifikasi jalur DirectLinear
+// (registry compute) pada fixture F32 minimal: token greedy identik
+// dengan jalur dense default dan logits dekat.
+func TestGGUFDirectMatchesDense(t *testing.T) {
+	data := buildMinimalGGUF(t)
+	ctx := context.Background()
+	prompt := []int64{1, 2, 3}
+
+	newGen := func(opts LoadOptions) *GGUFGenerator {
+		model, cleanup := loadModelFromBytes(t, data, opts)
+		t.Cleanup(cleanup)
+		gen, err := NewGGUFGenerator(model, nil, GGUFGeneratorOptions{
+			Limits:       TextLimits{MaxBatchSize: 1, MaxPromptTokens: 16, MaxNewTokens: 4, MaxTotalTokens: 64},
+			Sampling:     defaultSampling(),
+			MaxNewTokens: 4,
+		})
+		if err != nil {
+			t.Fatalf("NewGGUFGenerator: %v", err)
+		}
+		t.Cleanup(func() { _ = gen.Close() })
+		return gen
+	}
+
+	denseGen := newGen(LoadOptions{DType: "F32"})
+	directGen := newGen(LoadOptions{DType: "F32", DirectWeights: true})
+
+	denseResult, err := denseGen.GenerateIDs(ctx, prompt)
+	if err != nil {
+		t.Fatalf("dense GenerateIDs: %v", err)
+	}
+	directResult, err := directGen.GenerateIDs(ctx, prompt)
+	if err != nil {
+		t.Fatalf("direct GenerateIDs: %v", err)
+	}
+	if len(directResult.GeneratedIDs) != len(denseResult.GeneratedIDs) {
+		t.Fatalf("direct tokens %v, dense %v", directResult.GeneratedIDs, denseResult.GeneratedIDs)
+	}
+	for i := range denseResult.GeneratedIDs {
+		if directResult.GeneratedIDs[i] != denseResult.GeneratedIDs[i] {
+			t.Fatalf("token %d direct %d vs dense %d", i, directResult.GeneratedIDs[i], denseResult.GeneratedIDs[i])
+		}
+	}
+
+	lastRow := func(gen *GGUFGenerator) []float32 {
+		shape, _, err := gen.model.Forward(ctx, prompt, nil)
+		if err != nil {
+			t.Fatalf("Forward: %v", err)
+		}
+		logits := shape.(*tensor.Tensor)
+		defer logits.Close()
+		return lastLogitsRow(t, logits)
+	}
+	assertPackedLogitsClose(t, "direct vs dense last-row logits", lastRow(directGen), lastRow(denseGen))
 }

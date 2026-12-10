@@ -48,7 +48,7 @@ func (m *DecoderOnlyModel) ForwardWithKV(ctx *nn.Context, tokens *autograd.Varia
 			}
 		}
 	}
-	x, err := m.Embedding.Forward(ctx, tokens)
+	x, err := m.embedTokens(ctx, tokens)
 	if err != nil {
 		return nil, err
 	}

@@ -20,6 +20,9 @@ type DecoderOnlyModel struct {
 	Head       *LMHead
 	config     resolvedModelConfig
 	descriptor ArchitectureDescriptor
+	// packedEmbedding, bila terpasang lewat SetPackedEmbedding, menggantikan
+	// lookup dense pada Forward/ForwardWithKV (jalur loader GGUF packed).
+	packedEmbedding *nn.PackedEmbedding
 }
 
 // NewDecoderOnlyModel membuat model dari deskriptor dan konfigurasi
@@ -100,6 +103,47 @@ func (m *DecoderOnlyModel) Descriptor() ArchitectureDescriptor { return m.descri
 // ResolvedConfig mengembalikan konfigurasi ter-resolve yang dipakai model.
 func (m *DecoderOnlyModel) ResolvedConfig() ModelConfig { return m.config.ModelConfig }
 
+// SetPackedEmbedding mengganti lookup embedding dense dengan modul
+// packed (mis. dari loader GGUF opt-in). Head tied memakai parameter
+// embedding yang sama sehingga penolakan eksplisit lebih aman daripada
+// diam-diam mengganti hanya separuh tied weights.
+func (m *DecoderOnlyModel) SetPackedEmbedding(p *nn.PackedEmbedding) error {
+	if m == nil || m.ModuleBase == nil || p == nil || m.Embedding == nil || m.Embedding.Weight == nil {
+		return errs.ErrInvalidArgument
+	}
+	if m.Head != nil && m.Head.Tied() {
+		return fmt.Errorf("%w: packed embedding requires an untied LM head", errs.ErrInvalidState)
+	}
+	value := m.Embedding.Weight.Value()
+	if value == nil {
+		return errs.ErrInvalidState
+	}
+	meta, err := value.Metadata()
+	_ = value.Close()
+	if err != nil {
+		return err
+	}
+	dims := meta.Shape().Dims()
+	if len(dims) != 2 || p.VocabSize() != dims[0] || p.Dimension() != dims[1] {
+		return fmt.Errorf("%w: packed embedding vocab/dim %d/%d does not match embedding weight shape %v", errs.ErrInvalidShape, p.VocabSize(), p.Dimension(), dims)
+	}
+	if err := m.ReplaceModule(m.Embedding, p); err != nil {
+		return err
+	}
+	old := m.Embedding
+	m.packedEmbedding = p
+	_ = old.Close()
+	return nil
+}
+
+// embedTokens menjalankan lookup embedding dense atau packed.
+func (m *DecoderOnlyModel) embedTokens(ctx *nn.Context, tokens *autograd.Variable) (*autograd.Variable, error) {
+	if m.packedEmbedding != nil {
+		return m.packedEmbedding.Forward(ctx, tokens)
+	}
+	return m.Embedding.Forward(ctx, tokens)
+}
+
 // Forward menjalankan model pada token [batch, time] int64. Hasilnya
 // logits [batch, time, vocab] bila LM head terpasang, selain itu hidden
 // states [batch, time, hidden].
@@ -107,7 +151,7 @@ func (m *DecoderOnlyModel) Forward(ctx *nn.Context, tokens *autograd.Variable, p
 	if m == nil || m.ModuleBase == nil || ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
 	}
-	x, err := m.Embedding.Forward(ctx, tokens)
+	x, err := m.embedTokens(ctx, tokens)
 	if err != nil {
 		return nil, err
 	}
