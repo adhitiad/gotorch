@@ -3,6 +3,8 @@ package nn
 import (
 	"context"
 	"math"
+	"runtime"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -31,6 +33,43 @@ func matMulData(left, right tensorData) (tensorData, error) {
 	// elemen output. Urutan akumulasi per elemen output tetap menaik pada
 	// indeks k, sehingga hasil float identik dengan loop i,j,k lama.
 	result := make([]float64, rows*columns)
+	totalOut := int64(rows) * int64(columns)
+	workMACs := float64(totalOut) * float64(inner)
+	if totalOut > 0 && workMACs >= 1<<21 {
+		// Paralel atas elemen output: tiap goroutine menulis rentang
+		// disjoin dan menjumlahkan tiap elemen dalam urutan k yang sama
+		// seperti jalur sekuensial, sehingga hasil bit-identik.
+		workers := runtime.GOMAXPROCS(0)
+		if int64(workers) > totalOut {
+			workers = int(totalOut)
+		}
+		if workers > 1 {
+			chunk := (totalOut + int64(workers) - 1) / int64(workers)
+			var wg sync.WaitGroup
+			for start := int64(0); start < totalOut; start += chunk {
+				end := start + chunk
+				if end > totalOut {
+					end = totalOut
+				}
+				wg.Add(1)
+				go func(start, end int64) {
+					defer wg.Done()
+					for idx := start; idx < end; idx++ {
+						row := int(idx / int64(columns))
+						col := int(idx % int64(columns))
+						acc := 0.0
+						leftBase := row * inner
+						for k := 0; k < inner; k++ {
+							acc += left.values[leftBase+k] * right.values[k*columns+col]
+						}
+						result[idx] = acc
+					}
+				}(start, end)
+			}
+			wg.Wait()
+			return left.withValues(result).withDims([]int64{int64(rows), int64(columns)}), nil
+		}
+	}
 	for row := 0; row < rows; row++ {
 		rowBase := row * columns
 		leftBase := row * inner

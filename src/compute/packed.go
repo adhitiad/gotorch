@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"runtime"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -134,6 +136,48 @@ func PackedMatVec(input []float32, packed []byte, typ PackedGGMLType, inDim, out
 	}
 	out := make([]float32, outDim)
 	rb := int(rowBytes)
+	// Paralel atas baris output untuk pekerjaan besar: tiap baris adalah
+	// dot product independen dengan urutan akumulasi internal yang sama
+	// seperti jalur sekuensial, sehingga hasil bit-identik.
+	if int64(inDim)*int64(outDim) >= 1<<18 && outDim > 1 {
+		workers := runtime.GOMAXPROCS(0)
+		if workers > outDim {
+			workers = outDim
+		}
+		if workers > 1 {
+			chunk := (outDim + workers - 1) / workers
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			var firstErr error
+			for start := 0; start < outDim; start += chunk {
+				end := start + chunk
+				if end > outDim {
+					end = outDim
+				}
+				wg.Add(1)
+				go func(start, end int) {
+					defer wg.Done()
+					for row := start; row < end; row++ {
+						dot, err := PackedDot(input, typ, packed[row*rb:(row+1)*rb])
+						if err != nil {
+							mu.Lock()
+							if firstErr == nil {
+								firstErr = err
+							}
+							mu.Unlock()
+							return
+						}
+						out[row] = float32(dot)
+					}
+				}(start, end)
+			}
+			wg.Wait()
+			if firstErr != nil {
+				return nil, firstErr
+			}
+			return out, nil
+		}
+	}
 	for row := 0; row < outDim; row++ {
 		dot, err := PackedDot(input, typ, packed[row*rb:(row+1)*rb])
 		if err != nil {

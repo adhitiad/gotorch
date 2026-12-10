@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"runtime"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -154,12 +156,62 @@ func DequantizeGGMLTensor(typ GGMLType, data []byte, elements int64) ([]float32,
 	}
 	info := ggmlTypeInfos[typ]
 	out := make([]float32, elements)
-	for start := int64(0); start < elements; start += info.blockElems {
-		blockStart := start / info.blockElems * info.blockBytes
-		block := data[blockStart : blockStart+info.blockBytes]
-		if err := decodeGGMLBlock(typ, block, out[start:start+info.blockElems]); err != nil {
-			return nil, err
+	blocks := (elements + info.blockElems - 1) / info.blockElems
+	decodeRange := func(blockLo, blockHi int64) error {
+		for blockIdx := blockLo; blockIdx < blockHi; blockIdx++ {
+			start := blockIdx * info.blockElems
+			end := start + info.blockElems
+			if end > elements {
+				end = elements
+			}
+			blockStart := blockIdx * info.blockBytes
+			block := data[blockStart : blockStart+info.blockBytes]
+			if err := decodeGGMLBlock(typ, block, out[start:end]); err != nil {
+				return err
+			}
 		}
+		return nil
+	}
+	// Paralel atas blok untuk tensor besar: tiap blok independen dan
+	// menulis segmen out yang disjoin, sehingga hasil identik dengan
+	// loop sekuensial. Blok parsial terakhir tetap diteruskan apa adanya
+	// (decodeGGMLBlock menolak panjang segmen yang salah seperti semula).
+	if blocks >= 64 && elements >= 1<<20 {
+		workers := runtime.GOMAXPROCS(0)
+		if int64(workers) > blocks {
+			workers = int(blocks)
+		}
+		if workers > 1 {
+			chunk := (blocks + int64(workers) - 1) / int64(workers)
+			var wg sync.WaitGroup
+			var mu sync.Mutex
+			var firstErr error
+			for lo := int64(0); lo < blocks; lo += chunk {
+				hi := lo + chunk
+				if hi > blocks {
+					hi = blocks
+				}
+				wg.Add(1)
+				go func(lo, hi int64) {
+					defer wg.Done()
+					if err := decodeRange(lo, hi); err != nil {
+						mu.Lock()
+						if firstErr == nil {
+							firstErr = err
+						}
+						mu.Unlock()
+					}
+				}(lo, hi)
+			}
+			wg.Wait()
+			if firstErr != nil {
+				return nil, firstErr
+			}
+			return out, nil
+		}
+	}
+	if err := decodeRange(0, blocks); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

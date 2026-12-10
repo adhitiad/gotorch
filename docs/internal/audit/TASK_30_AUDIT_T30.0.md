@@ -352,3 +352,37 @@ produksi. Run kualifikasi penuh multi-prompt (§10) sempat berjalan
 tetapi prosesnya hilang bersama rotasi sesi shell tanpa output
 terselamatkan; verdict paritas penuh tetap pending dan dicatat pada
 commit lanjutan bila run diulang sampai selesai.
+
+## 12. Addendum paralelisasi CPU (2026-12-10)
+
+Loop terpanas dibuat paralel multi-core dengan partisi yang menjaga
+urutan akumulasi per elemen (hasil bit-identik dengan jalur sekuensial):
+
+- `nn.matMulData`: partisi elemen output antar goroutine (batas
+  `GOMAXPROCS`, ambang ≥2M MACs). Benchmark: batched 64×512×2048
+  55.5ms → 27.4ms (≈2×); GEMV-head 8×896×4096 24.3ms → 22.3ms
+  (terikat bandwidth memori float64, hanya ≈1.1×).
+- `compute.PackedMatVec`: partisi baris output (ambang ≥2^18 elemen).
+  Benchmark Q4_0 896×1024: 1.35ms → 0.38ms (≈3.6×).
+- `interop.DequantizeGGMLTensor`: partisi rentang blok untuk tensor
+  besar (≥64 blok dan ≥1M elemen); output identik per blok.
+
+Profil CPU run packed checkpoint nyata (53.9s sampel): hotspot
+tersisa bukan lagi loop matmul — `runtime.memclrNoHeapPointers` +
+`memmove` ≈31% (alokasi/zeroing tensor padat saat konstruksi model),
+konversi `encoding/binary`+reflect di `nn.readValues`/`writeValues`
+≈18% kumulatif (konversi f32↔f64 per op tape), dan inisialisasi RNG
+konstruksi ≈7%. Load/bind packed terukur ulang 40.7s di bawah
+kontensi run kualifikasi yang berjalan bersamaan (34.7s pada run
+bersih §11); paralelisasi dekuantisasi sendiri tidak mengubahnya
+material karena dominasi alokasi+konversi di atas. Decode packed
+1-token terukur ulang 9.8s dalam kontensi yang sama (7.9s bersih).
+
+Tuas berikutnya (belum dikerjakan, urutan dampak per risiko):
+(1) konstruksi skeleton tanpa RNG-fill untuk jalur load GGUF
+(parameter selalu ditimpa nilai berkas), (2) ganti konversi
+binary+reflect `nn.readValues` dengan baca typed langsung,
+(3) dispatch matmul ke registry compute (SIMD tersedia di
+toolchain; OpenBLAS belum terpasang di host ini), (4) lookup
+embedding packed per baris untuk menghilangkan dekuantisasi dense
+embedding terakhir pada jalur packed.
