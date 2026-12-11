@@ -1,0 +1,103 @@
+=== RUN   TestDecoderContractValidation
+=== RUN   TestDecoderContractValidation/other_model_type
+=== RUN   TestDecoderContractValidation/empty_model_type
+=== RUN   TestDecoderContractValidation/layer_norm
+=== RUN   TestDecoderContractValidation/gelu_feed-forward
+=== RUN   TestDecoderContractValidation/learned_position
+=== RUN   TestDecoderContractValidation/zero_rope_theta
+=== RUN   TestDecoderContractValidation/kv_heads_not_dividing_query
+=== RUN   TestDecoderContractValidation/head_dim_inconsistent
+=== RUN   TestDecoderContractValidation/zero_layers
+=== RUN   TestDecoderContractValidation/zero_batch
+=== RUN   TestDecoderContractValidation/kv_shorter_than_seq
+=== RUN   TestDecoderContractValidation/beyond_max_seq
+=== RUN   TestDecoderContractValidation/integer_dtype
+--- PASS: TestDecoderContractValidation (0.01s)
+    --- PASS: TestDecoderContractValidation/other_model_type (0.00s)
+    --- PASS: TestDecoderContractValidation/empty_model_type (0.00s)
+    --- PASS: TestDecoderContractValidation/layer_norm (0.00s)
+    --- PASS: TestDecoderContractValidation/gelu_feed-forward (0.00s)
+    --- PASS: TestDecoderContractValidation/learned_position (0.00s)
+    --- PASS: TestDecoderContractValidation/zero_rope_theta (0.00s)
+    --- PASS: TestDecoderContractValidation/kv_heads_not_dividing_query (0.00s)
+    --- PASS: TestDecoderContractValidation/head_dim_inconsistent (0.00s)
+    --- PASS: TestDecoderContractValidation/zero_layers (0.00s)
+    --- PASS: TestDecoderContractValidation/zero_batch (0.00s)
+    --- PASS: TestDecoderContractValidation/kv_shorter_than_seq (0.00s)
+    --- PASS: TestDecoderContractValidation/beyond_max_seq (0.00s)
+    --- PASS: TestDecoderContractValidation/integer_dtype (0.00s)
+=== RUN   TestDecoderExpectedParameterShapes
+--- PASS: TestDecoderExpectedParameterShapes (0.00s)
+=== RUN   TestDecoderLowerInputsPrefillAndDecode
+--- PASS: TestDecoderLowerInputsPrefillAndDecode (0.00s)
+=== RUN   TestDecoderLowerInputsAtomicValidation
+--- PASS: TestDecoderLowerInputsAtomicValidation (0.00s)
+=== RUN   TestDecoderTensorRoles
+--- PASS: TestDecoderTensorRoles (0.00s)
+=== RUN   TestCompiledDecoderSessionPrefillDecodeParity
+=== RUN   TestCompiledDecoderSessionPrefillDecodeParity/untied
+=== RUN   TestCompiledDecoderSessionPrefillDecodeParity/tied
+--- PASS: TestCompiledDecoderSessionPrefillDecodeParity (0.05s)
+    --- PASS: TestCompiledDecoderSessionPrefillDecodeParity/untied (0.03s)
+    --- PASS: TestCompiledDecoderSessionPrefillDecodeParity/tied (0.02s)
+=== RUN   TestCompiledDecoderSessionChunkedPrefillParity
+--- PASS: TestCompiledDecoderSessionChunkedPrefillParity (0.02s)
+=== RUN   TestCompiledDecoderSessionCancellationAndLimitsTransactional
+--- PASS: TestCompiledDecoderSessionCancellationAndLimitsTransactional (0.02s)
+=== RUN   TestCompiledDecoderSessionIsolationAndKeyValidation
+--- PASS: TestCompiledDecoderSessionIsolationAndKeyValidation (0.03s)
+=== RUN   TestDecoderModelWithKVRejectsPaddingMask
+--- PASS: TestDecoderModelWithKVRejectsPaddingMask (0.00s)
+=== RUN   TestDecoderRoPECompositionParity
+--- PASS: TestDecoderRoPECompositionParity (0.00s)
+=== RUN   TestDecoderAttentionGQARoPEParity
+--- PASS: TestDecoderAttentionGQARoPEParity (0.00s)
+=== RUN   TestDecoderModelLoweringParity
+=== RUN   TestDecoderModelLoweringParity/untied
+=== RUN   TestDecoderModelLoweringParity/tied
+--- PASS: TestDecoderModelLoweringParity (0.02s)
+    --- PASS: TestDecoderModelLoweringParity/untied (0.01s)
+    --- PASS: TestDecoderModelLoweringParity/tied (0.01s)
+=== RUN   TestDecoderModelRejectsDecodeSpecialization
+--- PASS: TestDecoderModelRejectsDecodeSpecialization (0.00s)
+=== RUN   TestDecoderStepGraphPipelineDifferential
+--- PASS: TestDecoderStepGraphPipelineDifferential (1.91s)
+=== RUN   TestDecoderIntermediateParity
+--- PASS: TestDecoderIntermediateParity (0.01s)
+=== RUN   TestCompiledDecoderSessionKVStateParity
+--- PASS: TestCompiledDecoderSessionKVStateParity (0.02s)
+=== RUN   TestCompiledDecoderSessionShapeCoverage
+=== RUN   TestCompiledDecoderSessionShapeCoverage/single_prefill
+=== RUN   TestCompiledDecoderSessionShapeCoverage/token_by_token
+=== RUN   TestCompiledDecoderSessionShapeCoverage/batch_three_uneven_chunks
+=== RUN   TestCompiledDecoderSessionShapeCoverage/max_length_two_chunks
+--- PASS: TestCompiledDecoderSessionShapeCoverage (0.08s)
+    --- PASS: TestCompiledDecoderSessionShapeCoverage/single_prefill (0.01s)
+    --- PASS: TestCompiledDecoderSessionShapeCoverage/token_by_token (0.02s)
+    --- PASS: TestCompiledDecoderSessionShapeCoverage/batch_three_uneven_chunks (0.03s)
+    --- PASS: TestCompiledDecoderSessionShapeCoverage/max_length_two_chunks (0.02s)
+=== RUN   TestCompiledDecoderSessionFloat32Parity
+--- PASS: TestCompiledDecoderSessionFloat32Parity (0.02s)
+=== RUN   TestDecoderLayoutContractT335
+--- PASS: TestDecoderLayoutContractT335 (0.01s)
+=== RUN   TestDecoderKVBucketPolicyAndValidation
+--- PASS: TestDecoderKVBucketPolicyAndValidation (0.00s)
+=== RUN   TestCompiledDecoderSessionBucketAmortizesCompile
+--- PASS: TestCompiledDecoderSessionBucketAmortizesCompile (0.06s)
+=== RUN   TestCompiledDecoderSessionBucketCrossing
+--- PASS: TestCompiledDecoderSessionBucketCrossing (0.03s)
+=== RUN   TestCompiledDecoderSessionBucketsFloat32
+--- PASS: TestCompiledDecoderSessionBucketsFloat32 (0.03s)
+=== RUN   TestCompiledDecoderSessionParameterMutationObserved
+--- PASS: TestCompiledDecoderSessionParameterMutationObserved (0.02s)
+=== RUN   TestCompiledDecoderSessionFailedStepCleanup
+--- PASS: TestCompiledDecoderSessionFailedStepCleanup (0.02s)
+=== RUN   TestCompiledDecoderSessionCancelledFirstStepLeavesNoCacheEntry
+--- PASS: TestCompiledDecoderSessionCancelledFirstStepLeavesNoCacheEntry (0.01s)
+=== RUN   TestCompiledDecoderSessionDeterministicDispatch
+--- PASS: TestCompiledDecoderSessionDeterministicDispatch (0.03s)
+=== RUN   TestCompiledDecoderSessionConcurrentCalls
+--- PASS: TestCompiledDecoderSessionConcurrentCalls (0.05s)
+=== RUN   TestCompiledDecoderSessionOptimizedParity
+--- PASS: TestCompiledDecoderSessionOptimizedParity (3.69s)
+PASS

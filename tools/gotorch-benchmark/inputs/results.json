@@ -1,0 +1,1382 @@
+﻿{
+    "schema":  "gotorch-benchmark/1",
+    "collected_utc":  "2026-12-11T16:30:49.9031793Z",
+    "git_head":  "c58eaf0ee96d311a7adf9307b838e996fe70c021",
+    "git_dirty":  true,
+    "environment":  {
+                        "collected_utc":  "2026-12-11T16:30:49.9031793Z",
+                        "go_version":  "go version go1.27.4 windows/amd64",
+                        "os":  "Microsoft Windows 10.0.28000 ",
+                        "cpu_model":  "AMD Ryzen 5 5600G with Radeon Graphics",
+                        "logical_processors":  "12",
+                        "GOOS":  "windows",
+                        "GOARCH":  "amd64",
+                        "GOAMD64":  "v1",
+                        "GOARM64":  "",
+                        "GOEXPERIMENT":  "",
+                        "CGO_ENABLED":  "0",
+                        "filter":  "Benchmark(CPUElementwise|CPUMatMulReference|CPUModelLevel|CPUWorkerScaling|PoolAllocateRelease|ArenaAllocateRelease|SubmitWait|ParallelFor|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)",
+                        "name_filter":  "^Benchmark(ArenaAllocateRelease|PoolAllocateRelease/size=4096|CPUElementwise/(purego-reference|archsimd-cpu)/add/float32/contiguous/n=65536|CPUMatMulReference/float32/contiguous/n=(8|64)|SubmitWait/workers=4|ParallelFor/chunk=256|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory|CPUModelLevel/mlp-small/batch=1/mixed|CPUWorkerScaling/(elementwise-add|matmul)/float32/(purego-reference|archsimd-cpu)/workers=(1|4))$",
+                        "benchtime":  "200ms",
+                        "count":  "5",
+                        "build_tags":  "",
+                        "go_flags":  "",
+                        "openblas_library":  "",
+                        "packages":  "./src/compute,./src/memory,./src/scheduler,./src/tensor,./src/compiler,./src/data,./src/quantization",
+                        "gomaxprocs_env":  "unset-runtime-default",
+                        "git_head":  "c58eaf0ee96d311a7adf9307b838e996fe70c021",
+                        "git_dirty":  "true"
+                    },
+    "config":  {
+                   "benchtime":  "200ms",
+                   "count":  5,
+                   "build_tags":  "",
+                   "filter":  "Benchmark(CPUElementwise|CPUMatMulReference|CPUModelLevel|CPUWorkerScaling|PoolAllocateRelease|ArenaAllocateRelease|SubmitWait|ParallelFor|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory)",
+                   "name_filter":  "^Benchmark(ArenaAllocateRelease|PoolAllocateRelease/size=4096|CPUElementwise/(purego-reference|archsimd-cpu)/add/float32/contiguous/n=65536|CPUMatMulReference/float32/contiguous/n=(8|64)|SubmitWait/workers=4|ParallelFor/chunk=256|NewExecutionPlan|FullCompilePipeline|BatchConstruction|QuantizeInt8PerTensor|QuantizedMatMul|TensorCopy|ExecutionEngineColdStart|CPUElementwisePeakMemory|CPUModelLevel/mlp-small/batch=1/mixed|CPUWorkerScaling/(elementwise-add|matmul)/float32/(purego-reference|archsimd-cpu)/workers=(1|4))$",
+                   "packages":  [
+                                    "./src/compute",
+                                    "./src/memory",
+                                    "./src/scheduler",
+                                    "./src/tensor",
+                                    "./src/compiler",
+                                    "./src/data",
+                                    "./src/quantization"
+                                ]
+               },
+    "results":  [
+                    {
+                        "benchmark":  "BenchmarkArenaAllocateRelease",
+                        "samples":  [
+                                        {
+                                            "iterations":  20132,
+                                            "ns_per_op":  12518,
+                                            "bytes_per_op":  112,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  5.11,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19958,
+                                            "ns_per_op":  12078,
+                                            "bytes_per_op":  112,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  5.3,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19935,
+                                            "ns_per_op":  12243,
+                                            "bytes_per_op":  112,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  5.23,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  18986,
+                                            "ns_per_op":  12773,
+                                            "bytes_per_op":  112,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  5.01,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19202,
+                                            "ns_per_op":  12764,
+                                            "bytes_per_op":  112,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  5.01,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  12518,
+                                       "bytes_per_op":  112,
+                                       "allocs_per_op":  2,
+                                       "metrics":  {
+                                                       "MB/s":  5.11,
+                                                       "peak-heap-bytes":  3670016
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  2.2260751567523518
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkBatchConstruction",
+                        "samples":  [
+                                        {
+                                            "iterations":  18219,
+                                            "ns_per_op":  12234,
+                                            "bytes_per_op":  560,
+                                            "allocs_per_op":  3,
+                                            "metrics":  {
+                                                            "MB/s":  2.62,
+                                                            "peak-heap-bytes":  3178496
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19006,
+                                            "ns_per_op":  12972,
+                                            "bytes_per_op":  560,
+                                            "allocs_per_op":  3,
+                                            "metrics":  {
+                                                            "MB/s":  2.47,
+                                                            "peak-heap-bytes":  3178496
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19399,
+                                            "ns_per_op":  12306,
+                                            "bytes_per_op":  560,
+                                            "allocs_per_op":  3,
+                                            "metrics":  {
+                                                            "MB/s":  2.6,
+                                                            "peak-heap-bytes":  3186688
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19696,
+                                            "ns_per_op":  12217,
+                                            "bytes_per_op":  560,
+                                            "allocs_per_op":  3,
+                                            "metrics":  {
+                                                            "MB/s":  2.62,
+                                                            "peak-heap-bytes":  3186688
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19490,
+                                            "ns_per_op":  12332,
+                                            "bytes_per_op":  560,
+                                            "allocs_per_op":  3,
+                                            "metrics":  {
+                                                            "MB/s":  2.59,
+                                                            "peak-heap-bytes":  3186688
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  12306,
+                                       "bytes_per_op":  560,
+                                       "allocs_per_op":  3,
+                                       "metrics":  {
+                                                       "MB/s":  2.6,
+                                                       "peak-heap-bytes":  3186688
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  2.2814372367643685
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536",
+                        "samples":  [
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  902178,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  871.7,
+                                                            "elem/s":  72642595,
+                                                            "peak-heap-bytes":  6430720
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  898522,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  875.25,
+                                                            "elem/s":  72938097,
+                                                            "peak-heap-bytes":  6381568
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  894293,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  879.39,
+                                                            "elem/s":  73283247,
+                                                            "peak-heap-bytes":  6414336
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  261,
+                                            "ns_per_op":  895456,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  878.25,
+                                                            "elem/s":  73187767,
+                                                            "peak-heap-bytes":  6348800
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  264,
+                                            "ns_per_op":  894204,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  879.48,
+                                                            "elem/s":  73290340,
+                                                            "peak-heap-bytes":  6381568
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  895456,
+                                       "bytes_per_op":  640,
+                                       "allocs_per_op":  28,
+                                       "metrics":  {
+                                                       "MB/s":  878.25,
+                                                       "elem/s":  73187767,
+                                                       "peak-heap-bytes":  6381568
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  0.34049058168047219
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUElementwisePeakMemory",
+                        "samples":  [
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  896107,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  877.61,
+                                                            "elem/s":  73134359,
+                                                            "peak-heap-bytes":  4161536
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  895451,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  878.25,
+                                                            "elem/s":  73187951,
+                                                            "peak-heap-bytes":  4120576
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  266,
+                                            "ns_per_op":  894940,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  878.75,
+                                                            "elem/s":  73229718,
+                                                            "peak-heap-bytes":  4153344
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  896053,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  877.66,
+                                                            "elem/s":  73138760,
+                                                            "peak-heap-bytes":  4145152
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  897100,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  876.64,
+                                                            "elem/s":  73053415,
+                                                            "peak-heap-bytes":  4161536
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  896053,
+                                       "bytes_per_op":  640,
+                                       "allocs_per_op":  28,
+                                       "metrics":  {
+                                                       "MB/s":  877.66,
+                                                       "elem/s":  73138760,
+                                                       "peak-heap-bytes":  4153344
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  0.080871798969153363
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUMatMulReference/float32/contiguous/n=64",
+                        "samples":  [
+                                        {
+                                            "iterations":  913,
+                                            "ns_per_op":  255651,
+                                            "bytes_per_op":  115088,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  192.26,
+                                                            "FLOP/s":  2050809544,
+                                                            "peak-heap-bytes":  5414912
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  759,
+                                            "ns_per_op":  274442,
+                                            "bytes_per_op":  115088,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  179.1,
+                                                            "FLOP/s":  1910392621,
+                                                            "peak-heap-bytes":  5529600
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  942,
+                                            "ns_per_op":  250058,
+                                            "bytes_per_op":  115088,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  196.56,
+                                                            "FLOP/s":  2096681026,
+                                                            "peak-heap-bytes":  5300224
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  817,
+                                            "ns_per_op":  266566,
+                                            "bytes_per_op":  115088,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  184.39,
+                                                            "FLOP/s":  1966842543,
+                                                            "peak-heap-bytes":  5529600
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  958,
+                                            "ns_per_op":  263937,
+                                            "bytes_per_op":  115088,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  186.23,
+                                                            "FLOP/s":  1986426356,
+                                                            "peak-heap-bytes":  5414912
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  263937,
+                                       "bytes_per_op":  115088,
+                                       "allocs_per_op":  22,
+                                       "metrics":  {
+                                                       "MB/s":  186.23,
+                                                       "FLOP/s":  1986426356,
+                                                       "peak-heap-bytes":  5414912
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  3.2470930516144478
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUMatMulReference/float32/contiguous/n=8",
+                        "samples":  [
+                                        {
+                                            "iterations":  16084,
+                                            "ns_per_op":  14712,
+                                            "bytes_per_op":  3984,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  52.2,
+                                                            "FLOP/s":  69605754,
+                                                            "peak-heap-bytes":  4800512
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  16130,
+                                            "ns_per_op":  14505,
+                                            "bytes_per_op":  3984,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  52.95,
+                                                            "FLOP/s":  70595426,
+                                                            "peak-heap-bytes":  4759552
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  17218,
+                                            "ns_per_op":  14664,
+                                            "bytes_per_op":  3984,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  52.37,
+                                                            "FLOP/s":  69833354,
+                                                            "peak-heap-bytes":  4743168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  16953,
+                                            "ns_per_op":  14921,
+                                            "bytes_per_op":  3984,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  51.47,
+                                                            "FLOP/s":  68628491,
+                                                            "peak-heap-bytes":  4743168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  16354,
+                                            "ns_per_op":  15431,
+                                            "bytes_per_op":  3984,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  49.77,
+                                                            "FLOP/s":  66358892,
+                                                            "peak-heap-bytes":  4751360
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  14712,
+                                       "bytes_per_op":  3984,
+                                       "allocs_per_op":  22,
+                                       "metrics":  {
+                                                       "MB/s":  52.2,
+                                                       "FLOP/s":  69605754,
+                                                       "peak-heap-bytes":  4751360
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  2.1621200032906414
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed",
+                        "samples":  [
+                                        {
+                                            "iterations":  5542,
+                                            "ns_per_op":  56899,
+                                            "bytes_per_op":  62256,
+                                            "allocs_per_op":  128,
+                                            "metrics":  {
+                                                            "MB/s":  357.55,
+                                                            "peak-heap-bytes":  6234112
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  4327,
+                                            "ns_per_op":  58283,
+                                            "bytes_per_op":  62256,
+                                            "allocs_per_op":  128,
+                                            "metrics":  {
+                                                            "MB/s":  349.06,
+                                                            "peak-heap-bytes":  6283264
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  4599,
+                                            "ns_per_op":  61325,
+                                            "bytes_per_op":  62256,
+                                            "allocs_per_op":  128,
+                                            "metrics":  {
+                                                            "MB/s":  331.74,
+                                                            "peak-heap-bytes":  6275072
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  4059,
+                                            "ns_per_op":  58948,
+                                            "bytes_per_op":  62256,
+                                            "allocs_per_op":  128,
+                                            "metrics":  {
+                                                            "MB/s":  345.12,
+                                                            "peak-heap-bytes":  6242304
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  5647,
+                                            "ns_per_op":  55760,
+                                            "bytes_per_op":  62256,
+                                            "allocs_per_op":  128,
+                                            "metrics":  {
+                                                            "MB/s":  364.85,
+                                                            "peak-heap-bytes":  6242304
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  58283,
+                                       "bytes_per_op":  62256,
+                                       "allocs_per_op":  128,
+                                       "metrics":  {
+                                                       "MB/s":  349.06,
+                                                       "peak-heap-bytes":  6242304
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  3.25486440786729
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUWorkerScaling/elementwise-add/float32/purego-reference/workers=1",
+                        "samples":  [
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  896103,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  877.61,
+                                                            "peak-heap-bytes":  6266880
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  895566,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  878.14,
+                                                            "peak-heap-bytes":  6234112
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  893460,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  880.21,
+                                                            "peak-heap-bytes":  6275072
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  267,
+                                            "ns_per_op":  896010,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  877.7,
+                                                            "peak-heap-bytes":  6332416
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  264,
+                                            "ns_per_op":  894706,
+                                            "bytes_per_op":  640,
+                                            "allocs_per_op":  28,
+                                            "metrics":  {
+                                                            "MB/s":  878.98,
+                                                            "peak-heap-bytes":  6275072
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  895566,
+                                       "bytes_per_op":  640,
+                                       "allocs_per_op":  28,
+                                       "metrics":  {
+                                                       "MB/s":  878.14,
+                                                       "peak-heap-bytes":  6275072
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  0.1102749313479405
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUWorkerScaling/elementwise-add/float32/purego-reference/workers=4",
+                        "samples":  [
+                                        {
+                                            "iterations":  841,
+                                            "ns_per_op":  265712,
+                                            "bytes_per_op":  986,
+                                            "allocs_per_op":  36,
+                                            "metrics":  {
+                                                            "MB/s":  2959.72,
+                                                            "peak-heap-bytes":  6488064
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  895,
+                                            "ns_per_op":  275546,
+                                            "bytes_per_op":  970,
+                                            "allocs_per_op":  36,
+                                            "metrics":  {
+                                                            "MB/s":  2854.08,
+                                                            "peak-heap-bytes":  6488064
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  913,
+                                            "ns_per_op":  271563,
+                                            "bytes_per_op":  1006,
+                                            "allocs_per_op":  36,
+                                            "metrics":  {
+                                                            "MB/s":  2895.94,
+                                                            "peak-heap-bytes":  6471680
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  916,
+                                            "ns_per_op":  265231,
+                                            "bytes_per_op":  981,
+                                            "allocs_per_op":  36,
+                                            "metrics":  {
+                                                            "MB/s":  2965.09,
+                                                            "peak-heap-bytes":  6496256
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  898,
+                                            "ns_per_op":  274327,
+                                            "bytes_per_op":  980,
+                                            "allocs_per_op":  36,
+                                            "metrics":  {
+                                                            "MB/s":  2866.77,
+                                                            "peak-heap-bytes":  6922240
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  271563,
+                                       "bytes_per_op":  981,
+                                       "allocs_per_op":  36,
+                                       "metrics":  {
+                                                       "MB/s":  2895.94,
+                                                       "peak-heap-bytes":  6488064
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  1.5852480933134552
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUWorkerScaling/matmul/float32/purego-reference/workers=1",
+                        "samples":  [
+                                        {
+                                            "iterations":  181,
+                                            "ns_per_op":  1310765,
+                                            "bytes_per_op":  427379,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  149.99,
+                                                            "peak-heap-bytes":  6799360
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  182,
+                                            "ns_per_op":  1318735,
+                                            "bytes_per_op":  426384,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  149.09,
+                                                            "peak-heap-bytes":  6791168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  177,
+                                            "ns_per_op":  1310777,
+                                            "bytes_per_op":  426384,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  149.99,
+                                                            "peak-heap-bytes":  6791168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  166,
+                                            "ns_per_op":  1313964,
+                                            "bytes_per_op":  426384,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  149.63,
+                                                            "peak-heap-bytes":  6791168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  171,
+                                            "ns_per_op":  1338009,
+                                            "bytes_per_op":  426384,
+                                            "allocs_per_op":  22,
+                                            "metrics":  {
+                                                            "MB/s":  146.94,
+                                                            "peak-heap-bytes":  6799360
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  1313964,
+                                       "bytes_per_op":  426384,
+                                       "allocs_per_op":  22,
+                                       "metrics":  {
+                                                       "MB/s":  149.63,
+                                                       "peak-heap-bytes":  6791168
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  0.77400299873008094
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUWorkerScaling/matmul/float32/purego-reference/workers=4",
+                        "samples":  [
+                                        {
+                                            "iterations":  430,
+                                            "ns_per_op":  581183,
+                                            "bytes_per_op":  525020,
+                                            "allocs_per_op":  33,
+                                            "metrics":  {
+                                                            "MB/s":  338.29,
+                                                            "peak-heap-bytes":  7356416
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  438,
+                                            "ns_per_op":  569286,
+                                            "bytes_per_op":  525024,
+                                            "allocs_per_op":  33,
+                                            "metrics":  {
+                                                            "MB/s":  345.36,
+                                                            "peak-heap-bytes":  7225344
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  430,
+                                            "ns_per_op":  696534,
+                                            "bytes_per_op":  525018,
+                                            "allocs_per_op":  33,
+                                            "metrics":  {
+                                                            "MB/s":  282.27,
+                                                            "peak-heap-bytes":  7184384
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  362,
+                                            "ns_per_op":  585648,
+                                            "bytes_per_op":  525018,
+                                            "allocs_per_op":  33,
+                                            "metrics":  {
+                                                            "MB/s":  335.71,
+                                                            "peak-heap-bytes":  7053312
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  417,
+                                            "ns_per_op":  576866,
+                                            "bytes_per_op":  525018,
+                                            "allocs_per_op":  33,
+                                            "metrics":  {
+                                                            "MB/s":  340.82,
+                                                            "peak-heap-bytes":  7192576
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  581183,
+                                       "bytes_per_op":  525018,
+                                       "allocs_per_op":  33,
+                                       "metrics":  {
+                                                       "MB/s":  338.29,
+                                                       "peak-heap-bytes":  7192576
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  7.9119061242596951
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkExecutionEngineColdStart",
+                        "samples":  [
+                                        {
+                                            "iterations":  14136,
+                                            "ns_per_op":  15958,
+                                            "bytes_per_op":  6528,
+                                            "allocs_per_op":  45,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4481024
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  13434,
+                                            "ns_per_op":  17196,
+                                            "bytes_per_op":  6528,
+                                            "allocs_per_op":  45,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4505600
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  12319,
+                                            "ns_per_op":  18923,
+                                            "bytes_per_op":  6528,
+                                            "allocs_per_op":  45,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4513792
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  14986,
+                                            "ns_per_op":  17478,
+                                            "bytes_per_op":  6528,
+                                            "allocs_per_op":  45,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4530176
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  13074,
+                                            "ns_per_op":  19236,
+                                            "bytes_per_op":  6528,
+                                            "allocs_per_op":  45,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4497408
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  17478,
+                                       "bytes_per_op":  6528,
+                                       "allocs_per_op":  45,
+                                       "metrics":  {
+                                                       "peak-heap-bytes":  4505600
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  6.74614764242971
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkFullCompilePipeline",
+                        "samples":  [
+                                        {
+                                            "iterations":  2582,
+                                            "ns_per_op":  101415,
+                                            "bytes_per_op":  53390,
+                                            "allocs_per_op":  759,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4489216
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2372,
+                                            "ns_per_op":  113541,
+                                            "bytes_per_op":  53389,
+                                            "allocs_per_op":  759,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4431872
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2490,
+                                            "ns_per_op":  106541,
+                                            "bytes_per_op":  53388,
+                                            "allocs_per_op":  759,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4472832
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2787,
+                                            "ns_per_op":  103211,
+                                            "bytes_per_op":  53388,
+                                            "allocs_per_op":  759,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4448256
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2259,
+                                            "ns_per_op":  115665,
+                                            "bytes_per_op":  53389,
+                                            "allocs_per_op":  759,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4415488
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  106541,
+                                       "bytes_per_op":  53389,
+                                       "allocs_per_op":  759,
+                                       "metrics":  {
+                                                       "peak-heap-bytes":  4448256
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  5.1989675069329868
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkNewExecutionPlan",
+                        "samples":  [
+                                        {
+                                            "iterations":  14517,
+                                            "ns_per_op":  21887,
+                                            "bytes_per_op":  8272,
+                                            "allocs_per_op":  98,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4341760
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  10000,
+                                            "ns_per_op":  21171,
+                                            "bytes_per_op":  8272,
+                                            "allocs_per_op":  98,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4333568
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  12033,
+                                            "ns_per_op":  17455,
+                                            "bytes_per_op":  8272,
+                                            "allocs_per_op":  98,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4349952
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  10000,
+                                            "ns_per_op":  21052,
+                                            "bytes_per_op":  8272,
+                                            "allocs_per_op":  98,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4333568
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  13114,
+                                            "ns_per_op":  19132,
+                                            "bytes_per_op":  8272,
+                                            "allocs_per_op":  98,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  4341760
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  21052,
+                                       "bytes_per_op":  8272,
+                                       "allocs_per_op":  98,
+                                       "metrics":  {
+                                                       "peak-heap-bytes":  4341760
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  8.0592448591081514
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkParallelFor/chunk=256",
+                        "samples":  [
+                                        {
+                                            "iterations":  9889,
+                                            "ns_per_op":  27631,
+                                            "bytes_per_op":  7680,
+                                            "allocs_per_op":  145,
+                                            "metrics":  {
+                                                            "MB/s":  148.24,
+                                                            "peak-heap-bytes":  3973120
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  8775,
+                                            "ns_per_op":  26393,
+                                            "bytes_per_op":  7680,
+                                            "allocs_per_op":  145,
+                                            "metrics":  {
+                                                            "MB/s":  155.19,
+                                                            "peak-heap-bytes":  3874816
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  9192,
+                                            "ns_per_op":  26723,
+                                            "bytes_per_op":  7680,
+                                            "allocs_per_op":  145,
+                                            "metrics":  {
+                                                            "MB/s":  153.28,
+                                                            "peak-heap-bytes":  3833856
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  9471,
+                                            "ns_per_op":  26268,
+                                            "bytes_per_op":  7680,
+                                            "allocs_per_op":  145,
+                                            "metrics":  {
+                                                            "MB/s":  155.93,
+                                                            "peak-heap-bytes":  3858432
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  9588,
+                                            "ns_per_op":  27106,
+                                            "bytes_per_op":  7680,
+                                            "allocs_per_op":  145,
+                                            "metrics":  {
+                                                            "MB/s":  151.11,
+                                                            "peak-heap-bytes":  3866624
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  26723,
+                                       "bytes_per_op":  7680,
+                                       "allocs_per_op":  145,
+                                       "metrics":  {
+                                                       "MB/s":  153.28,
+                                                       "peak-heap-bytes":  3866624
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  1.8534238828228009
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkPoolAllocateRelease/size=4096",
+                        "samples":  [
+                                        {
+                                            "iterations":  19062,
+                                            "ns_per_op":  11996,
+                                            "bytes_per_op":  56,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  341.43,
+                                                            "peak-heap-bytes":  2416640
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19887,
+                                            "ns_per_op":  12321,
+                                            "bytes_per_op":  56,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  332.43,
+                                                            "peak-heap-bytes":  2416640
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  20090,
+                                            "ns_per_op":  11819,
+                                            "bytes_per_op":  56,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  346.56,
+                                                            "peak-heap-bytes":  2416640
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  20101,
+                                            "ns_per_op":  12217,
+                                            "bytes_per_op":  56,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  335.28,
+                                                            "peak-heap-bytes":  2416640
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19990,
+                                            "ns_per_op":  11858,
+                                            "bytes_per_op":  56,
+                                            "allocs_per_op":  2,
+                                            "metrics":  {
+                                                            "MB/s":  345.42,
+                                                            "peak-heap-bytes":  2416640
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  11996,
+                                       "bytes_per_op":  56,
+                                       "allocs_per_op":  2,
+                                       "metrics":  {
+                                                       "MB/s":  341.43,
+                                                       "peak-heap-bytes":  2416640
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  1.636427045823087
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkQuantizedMatMul",
+                        "samples":  [
+                                        {
+                                            "iterations":  488,
+                                            "ns_per_op":  474105,
+                                            "bytes_per_op":  76536,
+                                            "allocs_per_op":  41,
+                                            "metrics":  {
+                                                            "MB/s":  25.92,
+                                                            "peak-heap-bytes":  4546560
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  585,
+                                            "ns_per_op":  470778,
+                                            "bytes_per_op":  76537,
+                                            "allocs_per_op":  41,
+                                            "metrics":  {
+                                                            "MB/s":  26.1,
+                                                            "peak-heap-bytes":  4546560
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  549,
+                                            "ns_per_op":  477263,
+                                            "bytes_per_op":  76536,
+                                            "allocs_per_op":  41,
+                                            "metrics":  {
+                                                            "MB/s":  25.75,
+                                                            "peak-heap-bytes":  4546560
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  459,
+                                            "ns_per_op":  456449,
+                                            "bytes_per_op":  76536,
+                                            "allocs_per_op":  41,
+                                            "metrics":  {
+                                                            "MB/s":  26.92,
+                                                            "peak-heap-bytes":  4546560
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  573,
+                                            "ns_per_op":  502866,
+                                            "bytes_per_op":  76537,
+                                            "allocs_per_op":  41,
+                                            "metrics":  {
+                                                            "MB/s":  24.44,
+                                                            "peak-heap-bytes":  4603904
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  474105,
+                                       "bytes_per_op":  76536,
+                                       "allocs_per_op":  41,
+                                       "metrics":  {
+                                                       "MB/s":  25.92,
+                                                       "peak-heap-bytes":  4546560
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  3.1647591107126511
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkQuantizeInt8PerTensor",
+                        "samples":  [
+                                        {
+                                            "iterations":  2425,
+                                            "ns_per_op":  88318,
+                                            "bytes_per_op":  123338,
+                                            "allocs_per_op":  27,
+                                            "metrics":  {
+                                                            "MB/s":  452.91,
+                                                            "peak-heap-bytes":  4751360
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2659,
+                                            "ns_per_op":  90615,
+                                            "bytes_per_op":  123336,
+                                            "allocs_per_op":  27,
+                                            "metrics":  {
+                                                            "MB/s":  441.43,
+                                                            "peak-heap-bytes":  4702208
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2752,
+                                            "ns_per_op":  86371,
+                                            "bytes_per_op":  123336,
+                                            "allocs_per_op":  27,
+                                            "metrics":  {
+                                                            "MB/s":  463.12,
+                                                            "peak-heap-bytes":  4743168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2487,
+                                            "ns_per_op":  89009,
+                                            "bytes_per_op":  123336,
+                                            "allocs_per_op":  27,
+                                            "metrics":  {
+                                                            "MB/s":  449.39,
+                                                            "peak-heap-bytes":  4743168
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  2730,
+                                            "ns_per_op":  85682,
+                                            "bytes_per_op":  123336,
+                                            "allocs_per_op":  27,
+                                            "metrics":  {
+                                                            "MB/s":  466.84,
+                                                            "peak-heap-bytes":  4702208
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  88318,
+                                       "bytes_per_op":  123336,
+                                       "allocs_per_op":  27,
+                                       "metrics":  {
+                                                       "MB/s":  452.91,
+                                                       "peak-heap-bytes":  4743168
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  2.0318075861045268
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkSubmitWait/workers=4",
+                        "samples":  [
+                                        {
+                                            "iterations":  19513,
+                                            "ns_per_op":  12395,
+                                            "bytes_per_op":  440,
+                                            "allocs_per_op":  8,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  2646016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19615,
+                                            "ns_per_op":  12352,
+                                            "bytes_per_op":  440,
+                                            "allocs_per_op":  8,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  2654208
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19287,
+                                            "ns_per_op":  11926,
+                                            "bytes_per_op":  440,
+                                            "allocs_per_op":  8,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  2654208
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  18064,
+                                            "ns_per_op":  12359,
+                                            "bytes_per_op":  440,
+                                            "allocs_per_op":  8,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  2646016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  19574,
+                                            "ns_per_op":  12257,
+                                            "bytes_per_op":  440,
+                                            "allocs_per_op":  8,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  2654208
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  12352,
+                                       "bytes_per_op":  440,
+                                       "allocs_per_op":  8,
+                                       "metrics":  {
+                                                       "peak-heap-bytes":  2654208
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  1.4037136072208802
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkTensorCopy",
+                        "samples":  [
+                                        {
+                                            "iterations":  5516,
+                                            "ns_per_op":  39286,
+                                            "bytes_per_op":  131675,
+                                            "allocs_per_op":  24,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  5283840
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  6674,
+                                            "ns_per_op":  37835,
+                                            "bytes_per_op":  131674,
+                                            "allocs_per_op":  24,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  5292032
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  7596,
+                                            "ns_per_op":  37139,
+                                            "bytes_per_op":  131673,
+                                            "allocs_per_op":  24,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  5234688
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  5552,
+                                            "ns_per_op":  44291,
+                                            "bytes_per_op":  131674,
+                                            "allocs_per_op":  24,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  5226496
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  6909,
+                                            "ns_per_op":  39790,
+                                            "bytes_per_op":  131673,
+                                            "allocs_per_op":  24,
+                                            "metrics":  {
+                                                            "peak-heap-bytes":  5373952
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  39286,
+                                       "bytes_per_op":  131674,
+                                       "allocs_per_op":  24,
+                                       "metrics":  {
+                                                       "peak-heap-bytes":  5283840
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  6.3061752079925775
+                                       }
+                    }
+                ]
+}

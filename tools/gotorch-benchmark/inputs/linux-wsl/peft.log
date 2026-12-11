@@ -1,0 +1,109 @@
+=== RUN   TestAdapterFileRoundTrip
+--- PASS: TestAdapterFileRoundTrip (0.01s)
+=== RUN   TestAdapterFileRejectsWrongRevisionAndRankWithoutMutation
+--- PASS: TestAdapterFileRejectsWrongRevisionAndRankWithoutMutation (0.00s)
+=== RUN   TestAdapterFileRejectsTamperedAndTruncated
+--- PASS: TestAdapterFileRejectsTamperedAndTruncated (0.00s)
+=== RUN   TestAdapterFileMergedAndDisabledRoundTrip
+--- PASS: TestAdapterFileMergedAndDisabledRoundTrip (0.01s)
+=== RUN   TestAdapterFileRejectsEmptyAdapterAndMixedEnabled
+--- PASS: TestAdapterFileRejectsEmptyAdapterAndMixedEnabled (0.00s)
+=== RUN   TestAdapterLoadStateRejectsSubsetPayload
+--- PASS: TestAdapterLoadStateRejectsSubsetPayload (0.00s)
+=== RUN   TestAdapterWrapLinearNamedEnumerationAndValidation
+--- PASS: TestAdapterWrapLinearNamedEnumerationAndValidation (0.00s)
+=== RUN   TestAdapterStateRoundTrip
+--- PASS: TestAdapterStateRoundTrip (0.00s)
+=== RUN   TestAdapterStateRestoresMergeFlagWithoutTouchingBase
+--- PASS: TestAdapterStateRestoresMergeFlagWithoutTouchingBase (0.00s)
+=== RUN   TestAdapterLoadStateRejectsInvalidData
+=== RUN   TestAdapterLoadStateRejectsInvalidData/data_kosong
+=== RUN   TestAdapterLoadStateRejectsInvalidData/magic_rusak
+=== RUN   TestAdapterLoadStateRejectsInvalidData/penanda_hilang
+=== RUN   TestAdapterLoadStateRejectsInvalidData/nilai_penanda_salah
+=== RUN   TestAdapterLoadStateRejectsInvalidData/entri_asing
+--- PASS: TestAdapterLoadStateRejectsInvalidData (0.00s)
+    --- PASS: TestAdapterLoadStateRejectsInvalidData/data_kosong (0.00s)
+    --- PASS: TestAdapterLoadStateRejectsInvalidData/magic_rusak (0.00s)
+    --- PASS: TestAdapterLoadStateRejectsInvalidData/penanda_hilang (0.00s)
+    --- PASS: TestAdapterLoadStateRejectsInvalidData/nilai_penanda_salah (0.00s)
+    --- PASS: TestAdapterLoadStateRejectsInvalidData/entri_asing (0.00s)
+=== RUN   TestAdapterMergeRollbackWhenSecondWrapperFails
+--- PASS: TestAdapterMergeRollbackWhenSecondWrapperFails (0.00s)
+=== RUN   TestAdapterUnmergeRollbackWhenSecondWrapperFails
+--- PASS: TestAdapterUnmergeRollbackWhenSecondWrapperFails (0.00s)
+=== RUN   TestLoRALinearEnabledRestoresBaseOutput
+--- PASS: TestLoRALinearEnabledRestoresBaseOutput (0.00s)
+=== RUN   TestAdapterSetEnabledAppliesToAllWrappers
+--- PASS: TestAdapterSetEnabledAppliesToAllWrappers (0.00s)
+=== RUN   TestLoRAAlphaValidationAndEffectiveConfig
+--- PASS: TestLoRAAlphaValidationAndEffectiveConfig (0.00s)
+=== RUN   TestInjectLoRAStoresLogicalTargetAndDerivedDType
+--- PASS: TestInjectLoRAStoresLogicalTargetAndDerivedDType (0.00s)
+=== RUN   TestLoRAGradientFiniteDifference
+--- PASS: TestLoRAGradientFiniteDifference (0.00s)
+=== RUN   TestInjectLoRARejectsDTypeMismatchBeforeSwap
+--- PASS: TestInjectLoRARejectsDTypeMismatchBeforeSwap (0.00s)
+=== RUN   TestAdapterMergeCycleAndInterleavedInference
+--- PASS: TestAdapterMergeCycleAndInterleavedInference (0.01s)
+=== RUN   TestIA3ForwardAndScaleGradient
+--- PASS: TestIA3ForwardAndScaleGradient (0.00s)
+=== RUN   TestIA3ConstructionValidation
+--- PASS: TestIA3ConstructionValidation (0.00s)
+=== RUN   TestInjectLoRARejectsCrossModelLayerConflict
+--- PASS: TestInjectLoRARejectsCrossModelLayerConflict (0.00s)
+=== RUN   TestInjectLoRAIntoDecoderOnly
+--- PASS: TestInjectLoRAIntoDecoderOnly (0.00s)
+=== RUN   TestInjectLoRARejectsClosedModelParameterBeforeSwap
+--- PASS: TestInjectLoRARejectsClosedModelParameterBeforeSwap (0.00s)
+=== RUN   TestInjectLoRARejectsDuplicateWrapperName
+--- PASS: TestInjectLoRARejectsDuplicateWrapperName (0.00s)
+=== RUN   TestInjectLoRARejectsSecondInjectIntoSameAdapter
+--- PASS: TestInjectLoRARejectsSecondInjectIntoSameAdapter (0.00s)
+=== RUN   TestInjectLoRARejectsBadTargetsAndQuantized
+--- PASS: TestInjectLoRARejectsBadTargetsAndQuantized (0.00s)
+=== RUN   TestLoRAConstructionValidationAndDeterministicInit
+=== RUN   TestLoRAConstructionValidationAndDeterministicInit/nama_kosong
+=== RUN   TestLoRAConstructionValidationAndDeterministicInit/base_nil
+=== RUN   TestLoRAConstructionValidationAndDeterministicInit/rank_nol
+=== RUN   TestLoRAConstructionValidationAndDeterministicInit/RNG_nil
+=== RUN   TestLoRAConstructionValidationAndDeterministicInit/dtype_tidak_diferensial
+--- PASS: TestLoRAConstructionValidationAndDeterministicInit (0.00s)
+    --- PASS: TestLoRAConstructionValidationAndDeterministicInit/nama_kosong (0.00s)
+    --- PASS: TestLoRAConstructionValidationAndDeterministicInit/base_nil (0.00s)
+    --- PASS: TestLoRAConstructionValidationAndDeterministicInit/rank_nol (0.00s)
+    --- PASS: TestLoRAConstructionValidationAndDeterministicInit/RNG_nil (0.00s)
+    --- PASS: TestLoRAConstructionValidationAndDeterministicInit/dtype_tidak_diferensial (0.00s)
+=== RUN   TestLoRAForwardFrozenBaseAndGradients
+--- PASS: TestLoRAForwardFrozenBaseAndGradients (0.00s)
+=== RUN   TestLoRAGradientWithTrainableBase
+--- PASS: TestLoRAGradientWithTrainableBase (0.00s)
+=== RUN   TestLoRAMergeUnmergeAndIdempotence
+--- PASS: TestLoRAMergeUnmergeAndIdempotence (0.00s)
+=== RUN   TestLoRAMergeRequiresLinearLikeBase
+--- PASS: TestLoRAMergeRequiresLinearLikeBase (0.00s)
+=== RUN   TestPrefixTuningParametersAndForward
+--- PASS: TestPrefixTuningParametersAndForward (0.00s)
+=== RUN   TestPrefixTuningDeterministicInitialization
+--- PASS: TestPrefixTuningDeterministicInitialization (0.00s)
+=== RUN   TestPrefixTuningValidation
+--- PASS: TestPrefixTuningValidation (0.00s)
+=== RUN   TestPromptTuningForwardAndGradient
+--- PASS: TestPromptTuningForwardAndGradient (0.00s)
+=== RUN   TestPromptTuningValidationAndDeterministicInit
+--- PASS: TestPromptTuningValidationAndDeterministicInit (0.00s)
+=== RUN   TestPrefixTuningPrototypeUsesExistingContracts
+--- PASS: TestPrefixTuningPrototypeUsesExistingContracts (0.00s)
+=== RUN   TestLoRAOnQuantizedLinearForward
+--- PASS: TestLoRAOnQuantizedLinearForward (0.00s)
+=== RUN   TestRemoveLoRAFromDecoderOnly
+--- PASS: TestRemoveLoRAFromDecoderOnly (0.00s)
+=== RUN   TestRemoveLoRARejectsAdapterNotInjectedIntoModel
+--- PASS: TestRemoveLoRARejectsAdapterNotInjectedIntoModel (0.00s)
+=== RUN   TestNamedTargetingFreezeUnfreezeAndEnumeration
+--- PASS: TestNamedTargetingFreezeUnfreezeAndEnumeration (0.00s)
+=== RUN   TestTargetingArgumentValidation
+--- PASS: TestTargetingArgumentValidation (0.00s)
+=== RUN   TestFreezeRejectsInvalidPatternWithoutParameters
+--- PASS: TestFreezeRejectsInvalidPatternWithoutParameters (0.00s)
+PASS

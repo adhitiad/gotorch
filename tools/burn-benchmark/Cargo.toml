@@ -1,0 +1,12 @@
+[package]
+name = "gotorch-burn-benchmark"
+version = "0.1.0"
+edition = "2021"
+description = "Isolated Burn CPU comparison harness for GoTorch TASK_37 T37.2. Not part of the Go module."
+license = "Apache-2.0"
+
+[dependencies]
+burn = { version = "=0.19.0", features = ["ndarray"] }
+
+[profile.release]
+opt-level = 3

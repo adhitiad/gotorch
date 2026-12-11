@@ -1,0 +1,121 @@
+=== RUN   TestT34LoadedCheckpointResumeEquivalence
+    recipe_loaded_checkpoint_test.go:129: epoch 3 resumed loss=2.022487023559407 ref=2.022487023559407 diff=0
+    recipe_loaded_checkpoint_test.go:129: epoch 4 resumed loss=1.3427478716755188 ref=1.3427478716755188 diff=0
+    recipe_loaded_checkpoint_test.go:135: resume equivalence param maxdiff=0
+--- PASS: TestT34LoadedCheckpointResumeEquivalence (0.04s)
+=== RUN   TestT34LoadedRestoreIdentityMismatchLeavesState
+--- PASS: TestT34LoadedRestoreIdentityMismatchLeavesState (0.01s)
+=== RUN   TestT34LoadedRestoreCorruptAndMissingLeaveState
+--- PASS: TestT34LoadedRestoreCorruptAndMissingLeaveState (0.01s)
+=== RUN   TestT34LoadedFailedSaveLeavesNoPartialFile
+--- PASS: TestT34LoadedFailedSaveLeavesNoPartialFile (0.00s)
+=== RUN   TestT34LoadedCancellationDiscardsPartialGroup
+--- PASS: TestT34LoadedCancellationDiscardsPartialGroup (0.00s)
+=== RUN   TestT35LoRARecipeValidation
+--- PASS: TestT35LoRARecipeValidation (0.00s)
+=== RUN   TestT35LoRATrainingUpdatesOnlyAdapter
+--- PASS: TestT35LoRATrainingUpdatesOnlyAdapter (0.01s)
+=== RUN   TestT34LoadedRecipeTrainsAndEvaluates
+    recipe_loaded_test.go:239: changed parameters: 12 / 12
+--- PASS: TestT34LoadedRecipeTrainsAndEvaluates (0.01s)
+=== RUN   TestT34LoadedRecipeRejections
+--- PASS: TestT34LoadedRecipeRejections (0.00s)
+=== RUN   TestT34AccumulationOrderInvariantAndTokenWeighted
+    sft_accumulation_test.go:150: order invariance maxdiff=0
+    sft_accumulation_test.go:170: token-weighted reference maxdiff=2.9802322387695312e-08
+--- PASS: TestT34AccumulationOrderInvariantAndTokenWeighted (0.02s)
+=== RUN   TestT34AccumulationPartialGroupFlush
+    sft_accumulation_test.go:210: partial flush vs manual two-group reference maxdiff=5.960464477539063e-08
+--- PASS: TestT34AccumulationPartialGroupFlush (0.01s)
+=== RUN   TestT34AccumulationEpochFlushEqualsAccum1
+    sft_accumulation_test.go:221: epoch flush accum2 vs accum1 maxdiff=0
+--- PASS: TestT34AccumulationEpochFlushEqualsAccum1 (0.01s)
+=== RUN   TestT34BugLeftPaddedAndHoleBatchesRejected
+--- PASS: TestT34BugLeftPaddedAndHoleBatchesRejected (0.00s)
+=== RUN   TestT34BugCollectHoleAttentionRejected
+--- PASS: TestT34BugCollectHoleAttentionRejected (0.00s)
+=== RUN   TestT34BugEvaluateHoleAttentionRejected
+--- PASS: TestT34BugEvaluateHoleAttentionRejected (0.00s)
+=== RUN   TestT34BugTrainPrevalidatesLengths
+--- PASS: TestT34BugTrainPrevalidatesLengths (0.00s)
+=== RUN   TestT34BugConcurrentTrainRejected
+--- PASS: TestT34BugConcurrentTrainRejected (0.00s)
+=== RUN   TestT34CausalLossShiftOracle
+    sft_causal_loss_test.go:36: causal loss=0.00013619051493840573 tokens=2; identity loss=5.693215275817415 tokens=2
+--- PASS: TestT34CausalLossShiftOracle (0.00s)
+=== RUN   TestT34CausalLossAnalyticGradient
+--- PASS: TestT34CausalLossAnalyticGradient (0.00s)
+=== RUN   TestT34CausalLossRejections
+--- PASS: TestT34CausalLossRejections (0.00s)
+=== RUN   TestT34CausalLossMaskIndependence
+--- PASS: TestT34CausalLossMaskIndependence (0.00s)
+=== RUN   TestT34CollectSFTSamplesFromLabels
+--- PASS: TestT34CollectSFTSamplesFromLabels (0.00s)
+=== RUN   TestT34CollectSFTSamplesRejectsInconsistentLabels
+--- PASS: TestT34CollectSFTSamplesRejectsInconsistentLabels (0.00s)
+=== RUN   TestT34GradientFlowThroughDecoder
+    sft_gradient_flow_test.go:148: grad lm.embedding.weight L1=112.93387695774436
+    sft_gradient_flow_test.go:148: grad lm.final_norm.gamma L1=3.566885740496218
+    sft_gradient_flow_test.go:148: grad lm.layer0.attention.key.weight L1=63.33692397316918
+    sft_gradient_flow_test.go:148: grad lm.layer0.attention.output.weight L1=57.02433361276053
+    sft_gradient_flow_test.go:148: grad lm.layer0.attention.query.weight L1=102.210612609284
+    sft_gradient_flow_test.go:148: grad lm.layer0.attention.value.weight L1=45.27742587029934
+    sft_gradient_flow_test.go:148: grad lm.layer0.feed_forward.down.weight L1=41.957365706475684
+    sft_gradient_flow_test.go:148: grad lm.layer0.feed_forward.gate.weight L1=27.611011298497033
+    sft_gradient_flow_test.go:148: grad lm.layer0.feed_forward.up.weight L1=31.198273854068248
+    sft_gradient_flow_test.go:148: grad lm.layer0.norm1.gamma L1=13.33305882755667
+    sft_gradient_flow_test.go:148: grad lm.layer0.norm2.gamma L1=4.017922688974068
+    sft_gradient_flow_test.go:148: grad lm.layer1.attention.key.weight L1=7.11044497412513
+    sft_gradient_flow_test.go:148: grad lm.layer1.attention.output.weight L1=22.182153943751473
+    sft_gradient_flow_test.go:148: grad lm.layer1.attention.query.weight L1=8.152229043844272
+    sft_gradient_flow_test.go:148: grad lm.layer1.attention.value.weight L1=17.069419075211044
+    sft_gradient_flow_test.go:148: grad lm.layer1.feed_forward.down.weight L1=30.649383162999584
+    sft_gradient_flow_test.go:148: grad lm.layer1.feed_forward.gate.weight L1=18.738977155230714
+    sft_gradient_flow_test.go:148: grad lm.layer1.feed_forward.up.weight L1=17.29040993966646
+    sft_gradient_flow_test.go:148: grad lm.layer1.norm1.gamma L1=2.9913405645638704
+    sft_gradient_flow_test.go:148: grad lm.layer1.norm2.gamma L1=1.7049011880299076
+    sft_gradient_flow_test.go:148: grad lm.lm_head.linear.weight L1=22.178952364440192
+--- PASS: TestT34GradientFlowThroughDecoder (0.01s)
+=== RUN   TestT34GradientFiniteDifference
+    sft_gradient_flow_test.go:222: lm.layer0.attention.query.weight[5] analytic=-2.403215169906616 numeric=-2.403021925824955 diff=0.0001932440816609926 tol=0.12516075849533081
+    sft_gradient_flow_test.go:222: lm.lm_head.linear.weight[3] analytic=-0.022852707654237747 numeric=-0.02285303437530306 diff=3.2672106531350664e-07 tol=0.006142651718765153
+--- PASS: TestT34GradientFiniteDifference (0.01s)
+=== RUN   TestT34PaddingMaskIndependence
+    sft_gradient_flow_test.go:280: masked batched vs single max diff=0
+    sft_gradient_flow_test.go:296: unmasked batched vs single row1 max diff=0 (kausal kanan memang invarian)
+--- PASS: TestT34PaddingMaskIndependence (0.00s)
+=== RUN   TestT34GradientClippingStepNorm
+    sft_step_behavior_test.go:47: grad norm=31.188088691733277 clip=15.594044345866639 delta norm=1.5594044400094487 want=1.559404434586664
+--- PASS: TestT34GradientClippingStepNorm (0.01s)
+=== RUN   TestT34FrozenParametersWithAdamClipAccum
+    sft_step_behavior_test.go:100: frozen=9 changed trainable=12
+--- PASS: TestT34FrozenParametersWithAdamClipAccum (0.01s)
+=== RUN   TestT34ZeroGradClearsAndSecondStepMatchesManual
+    sft_step_behavior_test.go:138: two-step zero-grad reference maxdiff=5.960464477539063e-08
+--- PASS: TestT34ZeroGradClearsAndSecondStepMatchesManual (0.01s)
+=== RUN   TestT34NonFiniteTrainerStepUnchangedAndRecovers
+    sft_step_behavior_test.go:211: recovery vs fresh reference maxdiff=0
+--- PASS: TestT34NonFiniteTrainerStepUnchangedAndRecovers (0.01s)
+=== RUN   TestT34StepMemoryRecording
+    sft_step_behavior_test.go:240: 4 steps: tape nodes +604 (151/step), TotalAlloc +10321656 B (2580414 B/step), mallocs +106122 (26530/step), HeapAlloc delta=2384664 B
+--- PASS: TestT34StepMemoryRecording (0.01s)
+=== RUN   TestT34LoadedCheckpointTrainsEndToEnd
+    recipe_loaded_external_test.go:223: epoch losses: first=5.5598481609826775 final=5.384861762942375
+    recipe_loaded_external_test.go:252: eval loss=5.3037586147210565 summary=architecture=llama parameters=3272 tensors=20 loaded_keys=20 dtype=float32 load_mode=strict storage=safetensors-eager-copy revision=t34-tiny-rev vocab=260
+--- PASS: TestT34LoadedCheckpointTrainsEndToEnd (0.07s)
+=== RUN   TestT35LoRALoadedCheckpointTrainsEndToEnd
+    recipe_loaded_lora_external_test.go:257: loss first=5.5598481609826775 final=5.5577783317898195 trainableParams=8 elems=112 maxAbsB=19.694212 stepElapsed=1.088527475s allocDelta=1770722256
+    recipe_loaded_lora_external_test.go:279: evalTrained=5.557768495848 adapterFileBytes=3012
+--- PASS: TestT35LoRALoadedCheckpointTrainsEndToEnd (1.11s)
+=== RUN   TestT35SmolLM2PinnedLoRAQualification
+    recipe_loaded_lora_smol_test.go:30: GOTORCH_SMOLLM2_CHECKPOINT_DIR not set; pinned SmolLM2 LoRA qualification skipped
+--- SKIP: TestT35SmolLM2PinnedLoRAQualification (0.00s)
+=== RUN   TestT34LoadedCheckpointResumeThroughTASK32
+    recipe_loaded_resume_external_test.go:149: epoch 3 resumed=5.528302829976987 ref=5.528302829976987 diff=0
+    recipe_loaded_resume_external_test.go:149: epoch 4 resumed=5.501333845789647 ref=5.501333845789647 diff=0
+    recipe_loaded_resume_external_test.go:161: embedding resume maxdiff=0
+--- PASS: TestT34LoadedCheckpointResumeThroughTASK32 (0.08s)
+=== RUN   TestT34SmolLM2PinnedTrainingQualification
+    recipe_loaded_smol_test.go:56: GOTORCH_SMOLLM2_CHECKPOINT_DIR not set; pinned SmolLM2 SFT qualification skipped
+--- SKIP: TestT34SmolLM2PinnedTrainingQualification (0.00s)
+PASS

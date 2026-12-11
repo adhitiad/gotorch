@@ -1,0 +1,28 @@
+=== RUN   TestHuggingFaceByteLevelTokenizerSynthetic
+=== RUN   TestHuggingFaceByteLevelTokenizerSynthetic/rank_order_keeps_space-a_merge
+=== RUN   TestHuggingFaceByteLevelTokenizerSynthetic/digits_individual
+=== RUN   TestHuggingFaceByteLevelTokenizerSynthetic/utf8_bytes_via_alphabet
+=== RUN   TestHuggingFaceByteLevelTokenizerSynthetic/special_added_token
+=== RUN   TestHuggingFaceByteLevelTokenizerSynthetic/empty
+--- PASS: TestHuggingFaceByteLevelTokenizerSynthetic (0.01s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerSynthetic/rank_order_keeps_space-a_merge (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerSynthetic/digits_individual (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerSynthetic/utf8_bytes_via_alphabet (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerSynthetic/special_added_token (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerSynthetic/empty (0.00s)
+=== RUN   TestHuggingFaceByteLevelTokenizerZeroValue
+--- PASS: TestHuggingFaceByteLevelTokenizerZeroValue (0.00s)
+=== RUN   TestHuggingFaceByteLevelTokenizerParserRejections
+=== RUN   TestHuggingFaceByteLevelTokenizerParserRejections/normalizer_unsupported
+=== RUN   TestHuggingFaceByteLevelTokenizerParserRejections/post_processor_unsupported
+=== RUN   TestHuggingFaceByteLevelTokenizerParserRejections/byte_fallback_unsupported
+=== RUN   TestHuggingFaceByteLevelTokenizerParserRejections/merge_result_missing_from_vocab
+--- PASS: TestHuggingFaceByteLevelTokenizerParserRejections (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerParserRejections/normalizer_unsupported (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerParserRejections/post_processor_unsupported (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerParserRejections/byte_fallback_unsupported (0.00s)
+    --- PASS: TestHuggingFaceByteLevelTokenizerParserRejections/merge_result_missing_from_vocab (0.00s)
+=== RUN   TestHuggingFaceByteLevelTokenizerPinnedParity
+    tokenizer_hf_test.go:272: GOTORCH_SMOLLM2_TOKENIZER_JSON not set; pinned tokenizer parity fixture skipped
+--- SKIP: TestHuggingFaceByteLevelTokenizerPinnedParity (0.00s)
+PASS

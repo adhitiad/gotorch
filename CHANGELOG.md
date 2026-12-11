@@ -6,7 +6,15 @@ All notable changes will be documented here.
 
 Work on `main` that is not yet part of an immutable release tag. On the next release-prep commit, the relevant content moves into a dated `[X.Y.Z]` section below (see `.github/scripts/generate-changelog.ps1` and `docs/release/VERSIONING.md`).
 
+### Added
+
+- End-to-end qualification, competitive validation, and platform qualification for the TASK_32–TASK_36 capability subset (TASK_37 T37.0–T37.3): pinned SmolLM2 SafeTensors load/tokenizer parity, compiled-decoder parity suites, bounded model-backed SFT and LoRA tiers (env-gated pinned fixture), GGUF Q6_K packed execution with identical tokens vs the dense reference, and Windows-native plus Linux-WSL2 execution evidence (Linux ARM64 cross-build locally; native ARM64 runtime evidence is the committed-tree CI matrix). Records: `docs/internal/audit/TASK_37_AUDIT_T37.0.md`, `TASK_37_QUALIFICATION_T37.1.md`, `TASK_37_PERFORMANCE_T37.2.md`, `TASK_37_PLATFORM_T37.3.md`. No public API was added or changed by this qualification work.
+- Isolated external benchmark harnesses under `tools/` (outside the Go module, never imported by Go code): `tensorflow-benchmark/` (TensorFlow 2.22.0), `candle-benchmark/` (candle-core 0.11.1), `burn-benchmark/` (burn 0.19.0, NdArray CPU), retained raw Go collector artifacts under `gotorch-benchmark/inputs/`, a spec-matched PyTorch/TensorFlow MLP training-step workload, and a pinned-SmolLM2 PyTorch inference workload gated on the same output tokens as the Go path. Per-workload medians with dispersion and a capability-gap matrix are published in the T37.2 audit record; no overall framework ranking is claimed, and the measured GoTorch Pure Go reference backend wins no common kernel workload on the interim single-host dirty-tree measurements.
+- Env-gated pinned-SmolLM2 inference timing test (`TestSmolLM2PinnedInferenceTimingT37` in `src/interop`) separating load stages, prompt forward, and greedy steps.
+
 ### Changed
+
+- Migration notes (`docs/public/guides/MIGRATION.md`, Main branch section) now document two previously undocumented intentional API changes found by the TASK_37 T37.3 compatibility re-run against `v0.2.7`: the trailing required parameters of `transformer.NewTokenEmbedding` (`skeleton bool`) and `transformer.NewLMHead` (`weightStorage`), and the removal of `training.SFTConfig.Packing`. The README status/limitations summary was reconciled to the same evidence (Q6_K decoding, TASK_25 T25.5–T25.7 completion, current CI runs).
 
 - Module-resolution anomaly A1 closed (TASK_26; published 2026-12-09 as retract-only `v1.0.1`, see the `[1.0.1]` section below): `go get @latest` and unpinned upgrades now resolve to `v0.2.7` instead of retracted `v1.0.0`, verified with a clean external consumer against `proxy.golang.org` (TASK_26 §6, T26.4). Explicit pins of `v1.0.0`/`v1.0.1` still install but warn as retracted; consumers pinned to `v1.0.0` are not auto-downgraded. The release version validator now also rejects retract directives that sit above the development core, releases that do not exceed every other retracted version, and a `BASE_REF` pointing at a retracted version.
 

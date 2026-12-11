@@ -1,0 +1,152 @@
+=== RUN   TestBuiltinArchitecturesRegistered
+--- PASS: TestBuiltinArchitecturesRegistered (0.00s)
+=== RUN   TestRegisterArchitecture
+--- PASS: TestRegisterArchitecture (0.00s)
+=== RUN   TestModelConfigValidation
+--- PASS: TestModelConfigValidation (0.00s)
+=== RUN   TestResolveModelConfigDefaultsAndConflicts
+--- PASS: TestResolveModelConfigDefaultsAndConflicts (0.00s)
+=== RUN   TestModelKindMismatchRejected
+--- PASS: TestModelKindMismatchRejected (0.00s)
+=== RUN   TestMultiHeadAttentionGradientInput
+--- PASS: TestMultiHeadAttentionGradientInput (0.00s)
+=== RUN   TestMultiHeadAttentionGradientWeights
+=== RUN   TestMultiHeadAttentionGradientWeights/query
+=== RUN   TestMultiHeadAttentionGradientWeights/output
+--- PASS: TestMultiHeadAttentionGradientWeights (0.00s)
+    --- PASS: TestMultiHeadAttentionGradientWeights/query (0.00s)
+    --- PASS: TestMultiHeadAttentionGradientWeights/output (0.00s)
+=== RUN   TestMultiHeadAttentionConfigValidation
+=== RUN   TestMultiHeadAttentionConfigValidation/model_dim
+=== RUN   TestMultiHeadAttentionConfigValidation/head_dim
+=== RUN   TestMultiHeadAttentionConfigValidation/kv_heads_lebih_besar
+=== RUN   TestMultiHeadAttentionConfigValidation/kv_heads_bukan_pembagi
+--- PASS: TestMultiHeadAttentionConfigValidation (0.00s)
+    --- PASS: TestMultiHeadAttentionConfigValidation/model_dim (0.00s)
+    --- PASS: TestMultiHeadAttentionConfigValidation/head_dim (0.00s)
+    --- PASS: TestMultiHeadAttentionConfigValidation/kv_heads_lebih_besar (0.00s)
+    --- PASS: TestMultiHeadAttentionConfigValidation/kv_heads_bukan_pembagi (0.00s)
+=== RUN   TestMultiHeadAttentionShapeContract
+=== RUN   TestMultiHeadAttentionShapeContract/float64
+=== RUN   TestMultiHeadAttentionShapeContract/float32
+--- PASS: TestMultiHeadAttentionShapeContract (0.00s)
+    --- PASS: TestMultiHeadAttentionShapeContract/float64 (0.00s)
+    --- PASS: TestMultiHeadAttentionShapeContract/float32 (0.00s)
+=== RUN   TestMultiHeadAttentionMasksNumerically
+=== RUN   TestMultiHeadAttentionMasksNumerically/tanpa_mask
+=== RUN   TestMultiHeadAttentionMasksNumerically/kausal
+=== RUN   TestMultiHeadAttentionMasksNumerically/padding
+=== RUN   TestMultiHeadAttentionMasksNumerically/kausal_dan_padding
+--- PASS: TestMultiHeadAttentionMasksNumerically (0.00s)
+    --- PASS: TestMultiHeadAttentionMasksNumerically/tanpa_mask (0.00s)
+    --- PASS: TestMultiHeadAttentionMasksNumerically/kausal (0.00s)
+    --- PASS: TestMultiHeadAttentionMasksNumerically/padding (0.00s)
+    --- PASS: TestMultiHeadAttentionMasksNumerically/kausal_dan_padding (0.00s)
+=== RUN   TestMultiHeadAttentionBatchValues
+--- PASS: TestMultiHeadAttentionBatchValues (0.00s)
+=== RUN   TestMultiHeadAttentionGQAAndMQA
+=== RUN   TestMultiHeadAttentionGQAAndMQA/MHA
+=== RUN   TestMultiHeadAttentionGQAAndMQA/GQA
+=== RUN   TestMultiHeadAttentionGQAAndMQA/MQA
+--- PASS: TestMultiHeadAttentionGQAAndMQA (0.00s)
+    --- PASS: TestMultiHeadAttentionGQAAndMQA/MHA (0.00s)
+    --- PASS: TestMultiHeadAttentionGQAAndMQA/GQA (0.00s)
+    --- PASS: TestMultiHeadAttentionGQAAndMQA/MQA (0.00s)
+=== RUN   TestEncoderBlockContractAndPadding
+--- PASS: TestEncoderBlockContractAndPadding (0.00s)
+=== RUN   TestDecoderBlockContractAndCausality
+--- PASS: TestDecoderBlockContractAndCausality (0.01s)
+=== RUN   TestEncoderStackContractAndDeterminism
+--- PASS: TestEncoderStackContractAndDeterminism (0.00s)
+=== RUN   TestBughuntNewRotaryEmbeddingOverflow
+--- PASS: TestBughuntNewRotaryEmbeddingOverflow (0.00s)
+=== RUN   TestBughuntMeanPoolTimeOverflow
+--- PASS: TestBughuntMeanPoolTimeOverflow (0.00s)
+=== RUN   TestFeedForwardContractAndNumerics
+--- PASS: TestFeedForwardContractAndNumerics (0.00s)
+=== RUN   TestSwiGLUContractAndNumerics
+=== RUN   TestSwiGLUContractAndNumerics/float64
+=== RUN   TestSwiGLUContractAndNumerics/float32
+--- PASS: TestSwiGLUContractAndNumerics (0.00s)
+    --- PASS: TestSwiGLUContractAndNumerics/float64 (0.00s)
+    --- PASS: TestSwiGLUContractAndNumerics/float32 (0.00s)
+=== RUN   TestKVForwardPrefillThenDecodeMatchesFullForward
+--- PASS: TestKVForwardPrefillThenDecodeMatchesFullForward (0.00s)
+=== RUN   TestKVForwardTokenByTokenMatchesFullForward
+--- PASS: TestKVForwardTokenByTokenMatchesFullForward (0.00s)
+=== RUN   TestKVForwardChunkedPrefillMatchesFullForward
+--- PASS: TestKVForwardChunkedPrefillMatchesFullForward (0.00s)
+=== RUN   TestKVForwardLearnedPositionMatchesFullForward
+--- PASS: TestKVForwardLearnedPositionMatchesFullForward (0.00s)
+=== RUN   TestKVForwardValidationAndTransActionalState
+--- PASS: TestKVForwardValidationAndTransActionalState (0.00s)
+=== RUN   TestKVStateRejectsForeignModel
+--- PASS: TestKVStateRejectsForeignModel (0.00s)
+=== RUN   TestGoldenDecoderOnlyForward
+    model_golden_test.go:142: golden forward max abs diff = 0, min argmax margin = 0.15118736028671265, tolerance = 1e-06
+--- PASS: TestGoldenDecoderOnlyForward (0.00s)
+=== RUN   TestDecoderOnlyLongContextRejected
+--- PASS: TestDecoderOnlyLongContextRejected (0.00s)
+=== RUN   TestDecoderOnlyModelForwardDeterministicAndCausal
+--- PASS: TestDecoderOnlyModelForwardDeterministicAndCausal (0.00s)
+=== RUN   TestDecoderOnlyModelTiedWeightsAndNameMap
+--- PASS: TestDecoderOnlyModelTiedWeightsAndNameMap (0.00s)
+=== RUN   TestDecoderOnlyModelUntiedHead
+--- PASS: TestDecoderOnlyModelUntiedHead (0.00s)
+=== RUN   TestEncoderModelForward
+--- PASS: TestEncoderModelForward (0.00s)
+=== RUN   TestEncoderDecoderModelForward
+--- PASS: TestEncoderDecoderModelForward (0.00s)
+=== RUN   TestAttentionRoPEIntegration
+--- PASS: TestAttentionRoPEIntegration (0.00s)
+=== RUN   TestDecoderOnlyPaddingMaskMatchesSingleSequences
+--- PASS: TestDecoderOnlyPaddingMaskMatchesSingleSequences (0.00s)
+=== RUN   TestQuantizedLinearFusedForwardBackwardMatchesDequantized
+=== RUN   TestQuantizedLinearFusedForwardBackwardMatchesDequantized/int8
+=== RUN   TestQuantizedLinearFusedForwardBackwardMatchesDequantized/int4
+=== RUN   TestQuantizedLinearFusedForwardBackwardMatchesDequantized/nf4
+=== RUN   TestQuantizedLinearFusedForwardBackwardMatchesDequantized/fp4
+--- PASS: TestQuantizedLinearFusedForwardBackwardMatchesDequantized (0.00s)
+    --- PASS: TestQuantizedLinearFusedForwardBackwardMatchesDequantized/int8 (0.00s)
+    --- PASS: TestQuantizedLinearFusedForwardBackwardMatchesDequantized/int4 (0.00s)
+    --- PASS: TestQuantizedLinearFusedForwardBackwardMatchesDequantized/nf4 (0.00s)
+    --- PASS: TestQuantizedLinearFusedForwardBackwardMatchesDequantized/fp4 (0.00s)
+=== RUN   TestQuantizedVariantLogitSimilarity
+=== RUN   TestQuantizedVariantLogitSimilarity/int8
+    quantized_quality_test.go:51: int8: cosine=0.999852 storage=4608->2688 projectors=14
+=== RUN   TestQuantizedVariantLogitSimilarity/int4
+    quantized_quality_test.go:51: int4: cosine=0.974298 storage=4608->2112 projectors=14
+=== RUN   TestQuantizedVariantLogitSimilarity/nf4
+    quantized_quality_test.go:51: nf4: cosine=0.939514 storage=4608->656 projectors=14
+=== RUN   TestQuantizedVariantLogitSimilarity/fp4
+    quantized_quality_test.go:51: fp4: cosine=0.883718 storage=4608->656 projectors=14
+--- PASS: TestQuantizedVariantLogitSimilarity (0.01s)
+    --- PASS: TestQuantizedVariantLogitSimilarity/int8 (0.00s)
+    --- PASS: TestQuantizedVariantLogitSimilarity/int4 (0.00s)
+    --- PASS: TestQuantizedVariantLogitSimilarity/nf4 (0.00s)
+    --- PASS: TestQuantizedVariantLogitSimilarity/fp4 (0.00s)
+=== RUN   TestQuantizedLinearClosedLifecycleRejected
+--- PASS: TestQuantizedLinearClosedLifecycleRejected (0.00s)
+=== RUN   TestQuantizeLinearFormatsForwardParity
+=== RUN   TestQuantizeLinearFormatsForwardParity/int8
+=== RUN   TestQuantizeLinearFormatsForwardParity/int4
+=== RUN   TestQuantizeLinearFormatsForwardParity/nf4
+=== RUN   TestQuantizeLinearFormatsForwardParity/fp4
+--- PASS: TestQuantizeLinearFormatsForwardParity (0.00s)
+    --- PASS: TestQuantizeLinearFormatsForwardParity/int8 (0.00s)
+    --- PASS: TestQuantizeLinearFormatsForwardParity/int4 (0.00s)
+    --- PASS: TestQuantizeLinearFormatsForwardParity/nf4 (0.00s)
+    --- PASS: TestQuantizeLinearFormatsForwardParity/fp4 (0.00s)
+=== RUN   TestQuantizeLinearRejectsBadConfigs
+--- PASS: TestQuantizeLinearRejectsBadConfigs (0.00s)
+=== RUN   TestQuantizeDecoderOnlyModel
+--- PASS: TestQuantizeDecoderOnlyModel (0.00s)
+=== RUN   TestTokenEmbeddingContract
+=== RUN   TestTokenEmbeddingContract/float64
+=== RUN   TestTokenEmbeddingContract/float32
+--- PASS: TestTokenEmbeddingContract (0.00s)
+    --- PASS: TestTokenEmbeddingContract/float64 (0.00s)
+    --- PASS: TestTokenEmbeddingContract/float32 (0.00s)
+=== RUN   TestRotaryEmbeddingContract
+--- PASS: TestRotaryEmbeddingContract (0.00s)
+PASS

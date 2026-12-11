@@ -1,0 +1,27 @@
+goos: windows
+goarch: amd64
+pkg: github.com/adhitiad/gotorch/src/compute
+cpu: AMD Ryzen 5 5600G with Radeon Graphics         
+BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536-12         	     343	    697215 ns/op	 751.97 MB/s	  93997477 elem/s	   4005888 peak-heap-bytes	     448 B/op	      14 allocs/op
+BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536-12         	     345	    694483 ns/op	 754.93 MB/s	  94367520 elem/s	   3973120 peak-heap-bytes	     448 B/op	      14 allocs/op
+BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536-12         	     344	    704809 ns/op	 743.87 MB/s	  92984707 elem/s	   3964928 peak-heap-bytes	     448 B/op	      14 allocs/op
+BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536-12         	     345	    697658 ns/op	 751.50 MB/s	  93938007 elem/s	   3981312 peak-heap-bytes	     448 B/op	      14 allocs/op
+BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536-12         	     345	    695342 ns/op	 754.00 MB/s	  94250884 elem/s	   3981312 peak-heap-bytes	     448 B/op	      14 allocs/op
+BenchmarkCPUReduction/sum/float32/n=1048576-12                                           	      45	   4646496 ns/op	 902.68 MB/s	 225672449 elem/s	  22020096 peak-heap-bytes	 8388761 B/op	       5 allocs/op
+BenchmarkCPUReduction/sum/float32/n=1048576-12                                           	      50	   5060134 ns/op	 828.89 MB/s	 207225018 elem/s	  22011904 peak-heap-bytes	 8388670 B/op	       5 allocs/op
+BenchmarkCPUReduction/sum/float32/n=1048576-12                                           	      48	   5114210 ns/op	 820.13 MB/s	 205033516 elem/s	  22011904 peak-heap-bytes	 8388667 B/op	       5 allocs/op
+BenchmarkCPUReduction/sum/float32/n=1048576-12                                           	      50	   4561612 ns/op	 919.48 MB/s	 229871632 elem/s	  23740416 peak-heap-bytes	 8388670 B/op	       5 allocs/op
+BenchmarkCPUReduction/sum/float32/n=1048576-12                                           	      50	   4685736 ns/op	 895.12 MB/s	 223782337 elem/s	  22020096 peak-heap-bytes	 8388672 B/op	       5 allocs/op
+PASS
+ok  	github.com/adhitiad/gotorch/src/compute	4.761s
+goos: windows
+goarch: amd64
+pkg: github.com/adhitiad/gotorch/src/compute
+cpu: AMD Ryzen 5 5600G with Radeon Graphics         
+BenchmarkCPUComparativeMatMul/purego-reference/float32/n=256-12         	      25	   9296700 ns/op	  84.59 MB/s	3609284155 FLOP/s	   6864896 peak-heap-bytes	 1638805 B/op	      22 allocs/op
+BenchmarkCPUComparativeMatMul/purego-reference/float32/n=256-12         	      22	   9802764 ns/op	  80.23 MB/s	3422956346 FLOP/s	   6864896 peak-heap-bytes	 1638805 B/op	      22 allocs/op
+BenchmarkCPUComparativeMatMul/purego-reference/float32/n=256-12         	      25	   9339360 ns/op	  84.21 MB/s	3592797793 FLOP/s	   6864896 peak-heap-bytes	 1638805 B/op	      22 allocs/op
+BenchmarkCPUComparativeMatMul/purego-reference/float32/n=256-12         	      25	   9325664 ns/op	  84.33 MB/s	3598074303 FLOP/s	   6979584 peak-heap-bytes	 1638805 B/op	      22 allocs/op
+BenchmarkCPUComparativeMatMul/purego-reference/float32/n=256-12         	      25	   9498036 ns/op	  82.80 MB/s	3532775829 FLOP/s	   6873088 peak-heap-bytes	 1638804 B/op	      22 allocs/op
+PASS
+ok  	github.com/adhitiad/gotorch/src/compute	2.941s

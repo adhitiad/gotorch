@@ -1,0 +1,11 @@
+goos: windows
+goarch: amd64
+pkg: github.com/adhitiad/gotorch/src/training
+cpu: AMD Ryzen 5 5600G with Radeon Graphics         
+BenchmarkMLPRecipeTrain-12    	     220	   2175237 ns/op	      7356 samples/s	 1474869 B/op	    6872 allocs/op
+BenchmarkMLPRecipeTrain-12    	     207	   1979221 ns/op	      8084 samples/s	 1385452 B/op	    6862 allocs/op
+BenchmarkMLPRecipeTrain-12    	     224	   2078849 ns/op	      7697 samples/s	 1501278 B/op	    6874 allocs/op
+BenchmarkMLPRecipeTrain-12    	     223	   1991990 ns/op	      8032 samples/s	 1494731 B/op	    6874 allocs/op
+BenchmarkMLPRecipeTrain-12    	     206	   1852861 ns/op	      8635 samples/s	 1377027 B/op	    6862 allocs/op
+PASS
+ok  	github.com/adhitiad/gotorch/src/training	3.673s

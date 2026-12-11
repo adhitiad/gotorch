@@ -68,7 +68,7 @@ The first experimental SIMD backend is opt-in at build time with `GOEXPERIMENT=s
 - AMD64 uses 256-bit `simd/archsimd` float32x8/float64x4 operations and is selected only when the runtime snapshot reports AVX2 (which also guarantees AVX).
 - ARM64 uses 128-bit NEON float32x4/float64x2 operations and is selected only when the runtime snapshot reports ASIMD.
 - Other architectures, builds without the experiment, and unsupported CPUs expose no SIMD backend; the default registry always retains the Pure Go reference backend.
-- The initial optimized operation set is contiguous float32/float64 add, subtract and multiply. Other operations, strided layouts, unsupported dtypes and workloads smaller than 32 elements stay on the scalar backend.
+- The optimized operation set is contiguous float32/float64 binary add/subtract/multiply/divide, unary neg/relu/exp/log, sum/mean reductions, and rank-2 matmul. Other operations, strided layouts, unsupported dtypes and workloads smaller than 32 elements stay on the scalar backend.
 - The initial storage abstraction requires staging bytes into typed slices before SIMD execution. This prioritizes safe, architecture-isolated correctness; benchmark and storage-mapping work must measure whether the staging cost is worthwhile before widening dispatch.
 - SIMD types never appear in GoTorch's public API. The Go standard-library SIMD API is experimental and is not enabled for ordinary builds.
 

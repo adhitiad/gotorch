@@ -1,0 +1,11 @@
+=== RUN   TestSmolLM2PinnedInferenceTimingT37
+    hf_checkpoint_bench_t37_test.go:76: T37SMOL load_wall_ms=5382.6 gomaxprocs=1 heap_alloc_after_load=3236684152 summary_params=134515008 summary_tensors=272
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=index_parse duration_ms=1.000
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=tensor_mapping duration_ms=0.000
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=shard_reads duration_ms=1227.664
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=conversion duration_ms=1907.689
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=binding duration_ms=608.015
+    hf_checkpoint_bench_t37_test.go:141: T37SMOL ttft_ms_runs=[2406.6096 2395.5077 2398.4586] ttft_ms_median=2398.5 gen_step_ms_runs=[2474.4793 2573.724 2669.0883 2491.6634 2626.8051 2697.1544 2472.085 2608.2814 2679.5509] gen_step_ms_median=2608.3 generated=[7042 30 7042 314]
+--- PASS: TestSmolLM2PinnedInferenceTimingT37 (38.56s)
+PASS
+ok  	github.com/adhitiad/gotorch/src/interop	38.771s

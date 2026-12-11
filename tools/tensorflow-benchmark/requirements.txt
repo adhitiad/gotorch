@@ -1,0 +1,5 @@
+# Pinned external comparison environment for the TASK_37 T37.2 harness.
+# CPU-only wheel; TensorFlow is a runtime-only local dependency and is
+# never imported by Go code or CI (same isolation rule as the PyTorch
+# harness in tools/pytorch-benchmark/).
+tensorflow==2.22.0

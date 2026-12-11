@@ -1,0 +1,147 @@
+=== RUN   TestKVCacheConstructorsRejectNegativeLayers
+--- PASS: TestKVCacheConstructorsRejectNegativeLayers (0.00s)
+=== RUN   TestBughuntKVBlockReserveOverflow
+--- PASS: TestBughuntKVBlockReserveOverflow (0.00s)
+=== RUN   TestBughuntKVBlockPartialGrantRejected
+--- PASS: TestBughuntKVBlockPartialGrantRejected (0.00s)
+=== RUN   TestBughuntKVBlockReserveDoesNotDeadlockRelease
+--- PASS: TestBughuntKVBlockReserveDoesNotDeadlockRelease (0.10s)
+=== RUN   TestBughuntSamplingRejectsNonFinite
+--- PASS: TestBughuntSamplingRejectsNonFinite (0.00s)
+=== RUN   TestBughuntSamplingRejectsTemperatureOverflow
+--- PASS: TestBughuntSamplingRejectsTemperatureOverflow (0.00s)
+=== RUN   TestBughuntKVCacheLegacyRejectsMismatchedSeqLengths
+--- PASS: TestBughuntKVCacheLegacyRejectsMismatchedSeqLengths (0.00s)
+=== RUN   TestCachePolicyBudgetWiresKVCache
+--- PASS: TestCachePolicyBudgetWiresKVCache (0.00s)
+=== RUN   TestCachePolicyBudgetExhaustedRejectsGrowth
+--- PASS: TestCachePolicyBudgetExhaustedRejectsGrowth (0.00s)
+=== RUN   TestCachePolicyValidate
+--- PASS: TestCachePolicyValidate (0.00s)
+=== RUN   TestKVCacheEvictOldest
+--- PASS: TestKVCacheEvictOldest (0.00s)
+=== RUN   TestKVCacheEvictOldestAtomic
+--- PASS: TestKVCacheEvictOldestAtomic (0.00s)
+=== RUN   TestKVCachePolicyStored
+--- PASS: TestKVCachePolicyStored (0.00s)
+=== RUN   TestGeneratorCachePolicyReject
+--- PASS: TestGeneratorCachePolicyReject (0.00s)
+=== RUN   TestGeneratorCachePolicyEvictOldest
+--- PASS: TestGeneratorCachePolicyEvictOldest (0.00s)
+=== RUN   TestGeneratorCachePolicyDefaultUnbounded
+--- PASS: TestGeneratorCachePolicyDefaultUnbounded (0.00s)
+=== RUN   TestGeneratorChunkedPrefillMatchesReference
+--- PASS: TestGeneratorChunkedPrefillMatchesReference (0.00s)
+=== RUN   TestGeneratorChunkedPrefill
+--- PASS: TestGeneratorChunkedPrefill (0.00s)
+=== RUN   TestGenerationErrorPathSamplingConfig
+--- PASS: TestGenerationErrorPathSamplingConfig (0.00s)
+=== RUN   TestGenerationErrorPathGenerate
+--- PASS: TestGenerationErrorPathGenerate (0.00s)
+=== RUN   TestGenerationErrorPathKVCache
+--- PASS: TestGenerationErrorPathKVCache (0.00s)
+=== RUN   TestGenerationErrorPathStopCondition
+--- PASS: TestGenerationErrorPathStopCondition (0.00s)
+=== RUN   TestSampleLogitsGreedyIgnoresSeed
+--- PASS: TestSampleLogitsGreedyIgnoresSeed (0.00s)
+=== RUN   TestTopPAndTopKExactness
+--- PASS: TestTopPAndTopKExactness (0.00s)
+=== RUN   TestGeneratorGuardsAndStreaming
+--- PASS: TestGeneratorGuardsAndStreaming (0.00s)
+=== RUN   TestKVCacheBoundedAppendAndSlice
+--- PASS: TestKVCacheBoundedAppendAndSlice (0.00s)
+=== RUN   TestCacheNoCacheParityGreedyAndSampled
+--- PASS: TestCacheNoCacheParityGreedyAndSampled (0.00s)
+=== RUN   TestGeneratorCacheCapacityLongContext
+--- PASS: TestGeneratorCacheCapacityLongContext (0.00s)
+=== RUN   TestKVBlockAllocatorBudgetAndSharing
+--- PASS: TestKVBlockAllocatorBudgetAndSharing (0.00s)
+=== RUN   TestKVBlockAllocatorLimit
+--- PASS: TestKVBlockAllocatorLimit (0.00s)
+=== RUN   TestTensorBlockAcquireReleaseReuse
+--- PASS: TestTensorBlockAcquireReleaseReuse (0.00s)
+=== RUN   TestTensorBlockMaxBlocksAndBudgetBeforeAlloc
+--- PASS: TestTensorBlockMaxBlocksAndBudgetBeforeAlloc (0.00s)
+=== RUN   TestTensorBlockRetainSharing
+--- PASS: TestTensorBlockRetainSharing (0.00s)
+=== RUN   TestKVBlockAllocatorClose
+--- PASS: TestKVBlockAllocatorClose (0.00s)
+=== RUN   TestTensorBlockConcurrentAcquireRelease
+--- PASS: TestTensorBlockConcurrentAcquireRelease (0.00s)
+=== RUN   TestKVCacheBudgetReserveShrinkRelease
+--- PASS: TestKVCacheBudgetReserveShrinkRelease (0.00s)
+=== RUN   TestKVCacheBudgetQueueRejectedAtConstruction
+--- PASS: TestKVCacheBudgetQueueRejectedAtConstruction (0.00s)
+=== RUN   TestBlockKVCacheAppendAndGetMatchesConcat
+--- PASS: TestBlockKVCacheAppendAndGetMatchesConcat (0.00s)
+=== RUN   TestBlockKVCacheTrySetTransactionalFailure
+--- PASS: TestBlockKVCacheTrySetTransactionalFailure (0.00s)
+=== RUN   TestBlockKVCachePrefixCloneSharingTailCOW
+--- PASS: TestBlockKVCachePrefixCloneSharingTailCOW (0.00s)
+=== RUN   TestBlockKVCacheEvictOldest
+--- PASS: TestBlockKVCacheEvictOldest (0.00s)
+=== RUN   TestBlockKVCacheCloseAndCancelReleaseLeases
+--- PASS: TestBlockKVCacheCloseAndCancelReleaseLeases (0.00s)
+=== RUN   TestBlockKVCacheBudgetExhaustionTransactional
+--- PASS: TestBlockKVCacheBudgetExhaustionTransactional (0.00s)
+=== RUN   TestBlockKVCacheConcurrentCachesSharedAllocator
+--- PASS: TestBlockKVCacheConcurrentCachesSharedAllocator (0.00s)
+=== RUN   TestGeneratorBasic
+--- PASS: TestGeneratorBasic (0.00s)
+=== RUN   TestGeneratorStopOnToken
+--- PASS: TestGeneratorStopOnToken (0.00s)
+=== RUN   TestGeneratorStopOnMaxTokens
+--- PASS: TestGeneratorStopOnMaxTokens (0.00s)
+=== RUN   TestGeneratorContextCancellation
+--- PASS: TestGeneratorContextCancellation (0.00s)
+=== RUN   TestGeneratorNilForwardFn
+--- PASS: TestGeneratorNilForwardFn (0.00s)
+=== RUN   TestSamplingConfigValidate
+--- PASS: TestSamplingConfigValidate (0.00s)
+=== RUN   TestStopOnToken
+--- PASS: TestStopOnToken (0.00s)
+=== RUN   TestStopOnMaxTokens
+--- PASS: TestStopOnMaxTokens (0.00s)
+=== RUN   TestCompositeStopCondition
+--- PASS: TestCompositeStopCondition (0.00s)
+=== RUN   TestKVCache
+--- PASS: TestKVCache (0.00s)
+=== RUN   TestPagedKVBlockTableCOW
+--- PASS: TestPagedKVBlockTableCOW (0.00s)
+=== RUN   TestKVBlockReservationForkForWrite
+--- PASS: TestKVBlockReservationForkForWrite (0.00s)
+=== RUN   TestPooledTensorBlockIsZeroedOnReuse
+--- PASS: TestPooledTensorBlockIsZeroedOnReuse (0.00s)
+=== RUN   TestCloneKVCachePreservesBudgetAccounting
+--- PASS: TestCloneKVCachePreservesBudgetAccounting (0.00s)
+=== RUN   TestPrefixCacheSemanticKeyIsolation
+--- PASS: TestPrefixCacheSemanticKeyIsolation (0.00s)
+=== RUN   TestPrefixCacheRejectsUnprovenKey
+--- PASS: TestPrefixCacheRejectsUnprovenKey (0.00s)
+=== RUN   TestPrefixCacheSemanticKeyModelRevisionIsolation
+--- PASS: TestPrefixCacheSemanticKeyModelRevisionIsolation (0.00s)
+=== RUN   TestPrefixCachePutGetIsolation
+--- PASS: TestPrefixCachePutGetIsolation (0.00s)
+=== RUN   TestPrefixCacheExactMatchAndBounds
+--- PASS: TestPrefixCacheExactMatchAndBounds (0.00s)
+=== RUN   TestPrefixCacheRejectsOffsetAndBadLength
+--- PASS: TestPrefixCacheRejectsOffsetAndBadLength (0.00s)
+=== RUN   TestPrefixCacheTokenBudget
+--- PASS: TestPrefixCacheTokenBudget (0.00s)
+=== RUN   TestPrefixCacheCanSeedGeneratorForward
+--- PASS: TestPrefixCacheCanSeedGeneratorForward (0.00s)
+=== RUN   TestGeneratorPrefixCacheReuse
+--- PASS: TestGeneratorPrefixCacheReuse (0.00s)
+=== RUN   TestPrefixCacheKeyRequiresTenant
+--- PASS: TestPrefixCacheKeyRequiresTenant (0.00s)
+=== RUN   TestGeneratorPrefixCacheDispatchIsolatesTenants
+--- PASS: TestGeneratorPrefixCacheDispatchIsolatesTenants (0.00s)
+=== RUN   TestGeneratorPartialKeyNeverFallsBackToLegacyBucket
+--- PASS: TestGeneratorPartialKeyNeverFallsBackToLegacyBucket (0.00s)
+=== RUN   TestPrefixCacheSameTokensDifferentTenantContent
+--- PASS: TestPrefixCacheSameTokensDifferentTenantContent (0.00s)
+=== RUN   TestGeneratorTracedPrefillDecode
+--- PASS: TestGeneratorTracedPrefillDecode (0.00s)
+=== RUN   TestGeneratorTracedForwardErrorAndCancel
+--- PASS: TestGeneratorTracedForwardErrorAndCancel (0.00s)
+PASS

@@ -1,0 +1,15 @@
+gotorch|const Version = "0.2.7"
+inference|BatchDecision|Key CompatibilityKey
+inference|BatchDecision|Requests []*scheduledRequest
+inference|BatchDecision|Tokens int
+inference|BatchGroup|Key CompatibilityKey
+inference|BatchGroup|Requests []*scheduledRequest
+inference|func ChunkPrefill(promptTokens []int64, chunkSize int) [][]int64
+inference|func CollectBatch(queue []*scheduledRequest, cfg ContinuousBatchConfig, keyFn func(RequestMeta) CompatibilityKey) (BatchDecision, []*scheduledRequest)
+inference|func GroupCompatible(requests []*scheduledRequest, keyFn func(RequestMeta) CompatibilityKey) []BatchGroup
+inference|func RunBatchSequential(ctx interface{ Err() error }, reqs []*scheduledRequest, run func(*scheduledRequest))
+inference|type BatchDecision struct {
+inference|type BatchGroup struct {
+training|SFTConfig|Packing bool
+transformer|func NewLMHead(name string, inDim, outDim int64, elementType dtype.DType, rng *rand.Rand) (*LMHead, error)
+transformer|func NewTokenEmbedding(name string, vocabulary, dimension int64, elementType dtype.DType, rng *rand.Rand) (*TokenEmbedding, error)

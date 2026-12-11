@@ -1,0 +1,95 @@
+=== RUN   TestSmolLM2PinnedInferenceTimingT37
+    hf_checkpoint_bench_t37_test.go:28: GOTORCH_SMOLLM2_CHECKPOINT_DIR not set; pinned SmolLM2 timing skipped
+--- SKIP: TestSmolLM2PinnedInferenceTimingT37 (0.00s)
+=== RUN   TestCheckpointLoadMetricsFromDirectory
+--- PASS: TestCheckpointLoadMetricsFromDirectory (0.01s)
+=== RUN   TestCheckpointMemoryBudgetAdmission
+=== RUN   TestCheckpointMemoryBudgetAdmission/one_byte_short_rejects_and_releases_everything
+=== RUN   TestCheckpointMemoryBudgetAdmission/exact_budget_admits_and_releases_after_load
+=== RUN   TestCheckpointMemoryBudgetAdmission/direct_builder_skeleton_admission
+--- PASS: TestCheckpointMemoryBudgetAdmission (0.00s)
+    --- PASS: TestCheckpointMemoryBudgetAdmission/one_byte_short_rejects_and_releases_everything (0.00s)
+    --- PASS: TestCheckpointMemoryBudgetAdmission/exact_budget_admits_and_releases_after_load (0.00s)
+    --- PASS: TestCheckpointMemoryBudgetAdmission/direct_builder_skeleton_admission (0.00s)
+=== RUN   TestCheckpointMemoryBudgetQueueCancellation
+--- PASS: TestCheckpointMemoryBudgetQueueCancellation (0.50s)
+=== RUN   TestCheckpointCancellationDuringConversion
+--- PASS: TestCheckpointCancellationDuringConversion (0.00s)
+=== RUN   TestCheckpointRepeatedAndConcurrentLoads
+--- PASS: TestCheckpointRepeatedAndConcurrentLoads (0.01s)
+=== RUN   TestCheckpointResolutionErrorSanitizationAndTraversal
+=== RUN   TestCheckpointResolutionErrorSanitizationAndTraversal/missing_directory_path_not_in_error
+=== RUN   TestCheckpointResolutionErrorSanitizationAndTraversal/traversal_shard_name_rejected
+=== RUN   TestCheckpointResolutionErrorSanitizationAndTraversal/missing_shard_path_not_in_error
+--- PASS: TestCheckpointResolutionErrorSanitizationAndTraversal (0.00s)
+    --- PASS: TestCheckpointResolutionErrorSanitizationAndTraversal/missing_directory_path_not_in_error (0.00s)
+    --- PASS: TestCheckpointResolutionErrorSanitizationAndTraversal/traversal_shard_name_rejected (0.00s)
+    --- PASS: TestCheckpointResolutionErrorSanitizationAndTraversal/missing_shard_path_not_in_error (0.00s)
+=== RUN   TestBuildAndLoadFromDirectorySingleFileForwardParity
+--- PASS: TestBuildAndLoadFromDirectorySingleFileForwardParity (0.01s)
+=== RUN   TestBuildAndLoadFromDirectoryShardedAndF16
+--- PASS: TestBuildAndLoadFromDirectoryShardedAndF16 (0.00s)
+=== RUN   TestBuildAndLoadFromDirectoryLayoutAndFormatRejections
+=== RUN   TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/neither_layout
+=== RUN   TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/only_pytorch_binary
+=== RUN   TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/both_layouts_ambiguous
+=== RUN   TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/index_referencing_pytorch_shard
+=== RUN   TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/truncated_payload
+--- PASS: TestBuildAndLoadFromDirectoryLayoutAndFormatRejections (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/neither_layout (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/only_pytorch_binary (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/both_layouts_ambiguous (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/index_referencing_pytorch_shard (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryLayoutAndFormatRejections/truncated_payload (0.00s)
+=== RUN   TestBuildAndLoadFromDirectoryBounds
+=== RUN   TestBuildAndLoadFromDirectoryBounds/materialized_budget_preflight
+=== RUN   TestBuildAndLoadFromDirectoryBounds/loader_total_bytes_bound
+=== RUN   TestBuildAndLoadFromDirectoryBounds/inconsistent_file_and_load_limits
+=== RUN   TestBuildAndLoadFromDirectoryBounds/cancelled_context
+--- PASS: TestBuildAndLoadFromDirectoryBounds (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryBounds/materialized_budget_preflight (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryBounds/loader_total_bytes_bound (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryBounds/inconsistent_file_and_load_limits (0.00s)
+    --- PASS: TestBuildAndLoadFromDirectoryBounds/cancelled_context (0.00s)
+=== RUN   TestSmolLM2PinnedCheckpointQualification
+    hf_checkpoint_qual_test.go:105: GOTORCH_SMOLLM2_CHECKPOINT_DIR not set; pinned checkpoint qualification skipped
+--- SKIP: TestSmolLM2PinnedCheckpointQualification (0.00s)
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/absence_rule_tied
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/absence_rule_untied
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/config_tied_without_lm_head
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/config_untied_with_lm_head
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/override_untied_wins_over_config
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/override_tied_without_lm_head
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/config_tied_with_lm_head_conflicts
+=== RUN   TestCheckpointTieExpectedKeysAndDTypePolicy/override_tied_with_lm_head_conflicts
+--- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/absence_rule_tied (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/absence_rule_untied (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/config_tied_without_lm_head (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/config_untied_with_lm_head (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/override_untied_wins_over_config (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/override_tied_without_lm_head (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/config_tied_with_lm_head_conflicts (0.00s)
+    --- PASS: TestCheckpointTieExpectedKeysAndDTypePolicy/override_tied_with_lm_head_conflicts (0.00s)
+=== RUN   TestBuildAndLoadDecoderOnlyPermissiveMode
+=== RUN   TestBuildAndLoadDecoderOnlyPermissiveMode/unexpected_tensor_ignored_only_in_permissive
+=== RUN   TestBuildAndLoadDecoderOnlyPermissiveMode/missing_tensor_still_fails_in_permissive
+=== RUN   TestBuildAndLoadDecoderOnlyPermissiveMode/manual_bias_plan_rejected_by_builder
+=== RUN   TestBuildAndLoadDecoderOnlyPermissiveMode/invalid_load_mode_rejected
+--- PASS: TestBuildAndLoadDecoderOnlyPermissiveMode (0.00s)
+    --- PASS: TestBuildAndLoadDecoderOnlyPermissiveMode/unexpected_tensor_ignored_only_in_permissive (0.00s)
+    --- PASS: TestBuildAndLoadDecoderOnlyPermissiveMode/missing_tensor_still_fails_in_permissive (0.00s)
+    --- PASS: TestBuildAndLoadDecoderOnlyPermissiveMode/manual_bias_plan_rejected_by_builder (0.00s)
+    --- PASS: TestBuildAndLoadDecoderOnlyPermissiveMode/invalid_load_mode_rejected (0.00s)
+=== RUN   TestBuildAndLoadDecoderOnlyUntiedParity
+--- PASS: TestBuildAndLoadDecoderOnlyUntiedParity (0.00s)
+=== RUN   TestBuildAndLoadDecoderOnlyTied
+--- PASS: TestBuildAndLoadDecoderOnlyTied (0.00s)
+=== RUN   TestBuildAndLoadDecoderOnlyF16Conversion
+--- PASS: TestBuildAndLoadDecoderOnlyF16Conversion (0.00s)
+=== RUN   TestBuildAndLoadDecoderOnlyErrors
+--- PASS: TestBuildAndLoadDecoderOnlyErrors (0.00s)
+=== RUN   TestBuildAndLoadMistralQwen2LayoutParity
+--- PASS: TestBuildAndLoadMistralQwen2LayoutParity (0.00s)
+PASS

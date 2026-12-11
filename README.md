@@ -50,7 +50,7 @@ Ordinary local tensor operations in GoTorch **do not require network access**. D
 
 ## Current system status and known limitations
 
-> **Last reviewed:** 9 December 2026. Current module version is `v0.2.7`. Before this roadmap synchronization, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) and [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) passed on commit `444e542`. The API compatibility gate was skipped on push; verification of the synchronized commit is recorded in [TASK_25.md](docs/internal/planning/TASK_25.md).
+> **Last reviewed:** 12 December 2026. Current module version is `v0.2.7`. [Go CI run 48741479604](https://github.com/adhitiad/gotorch/actions/runs/48741479604) and [Documentation validation 48741479750](https://github.com/adhitiad/gotorch/actions/runs/48741479750) passed on commit `c58eaf0` (native Windows/Linux AMD64/Linux ARM64 test matrix). The API compatibility gate was skipped on push (PR-only); end-to-end qualification, competitive-validation, and platform status for the TASK_32–TASK_36 capability subset is recorded in [TASK_37.md](docs/internal/planning/TASK_37.md) and its audit records.
 
 ### Verification status
 
@@ -62,18 +62,18 @@ Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/pla
 
 - [ ] **GPU:** the optional backend is a host-memory reference implementation. It does not execute kernels on a physical GPU; CUDA, ROCm, Metal and DirectML acceleration are not provided by the core.
 - [ ] **TPU / NPU:** the adapters expose reference/placement contracts only. There is no physical TPU or NPU kernel execution.
-- [ ] **SIMD:** experimental and opt-in (`GOEXPERIMENT=simd`). The documented path is limited to contiguous `float32`/`float64` add, subtract and multiply; other operations/layouts use the scalar reference path.
+- [ ] **SIMD:** experimental and opt-in (`GOEXPERIMENT=simd`). The documented path is limited to contiguous `float32`/`float64` binary add/subtract/multiply/divide, unary neg/relu/exp/log, sum/mean reductions, and rank-2 matmul; other operations/layouts use the scalar reference path.
 - [ ] **OpenBLAS:** optional and requires a configured native library. CBLAS acceleration is limited to rank-2 matrix multiplication; LAPACK coverage is limited to the documented dense solve, Cholesky and least-squares operations. It is not a general accelerator for every tensor operation.
 
 **Models and framework interoperability**
 
 - [ ] **ONNX:** only the declared IR/opset and executable operator subset is supported. Control-flow graphs, custom domains, dynamic-shape graphs, string tensors and unlisted quantization operators are rejected.
-- [ ] **GGUF:** support is bounded to documented versions, tensor types and the declared `llama`, `mistral` and `qwen2` subset. K-quant/IQ tensor families are not decoded; generation uses an incremental KV-state forward with an explicit full-recompute fallback for custom models, and there is no paged-attention kernel; batch execution is sequential by default; blanket external-framework parity is not claimed.
+- [ ] **GGUF:** support is bounded to documented versions, tensor types and the declared `llama`, `mistral` and `qwen2` subset. Among K-quant types only Q6_K is decoded (Pure Go reference decoder plus opt-in direct packed execution, TASK_36); other K-quant and IQ families are registered for block-size purposes only and are not decoded. Generation uses an incremental KV-state forward with an explicit full-recompute fallback for custom models, and there is no paged-attention kernel; batch execution is sequential by default; blanket external-framework parity is not claimed.
 - [ ] **Quantized checkpoints:** GPTQ, AWQ and EXL2 have limited dequantization components, but a complete quantized-checkpoint execution path is not claimed.
-- [ ] **Hugging Face configs:** metadata parsing, plan resolution and decoder-only Safetensors assembly are bounded to the declared `llama`/`mistral`/`qwen2` layout; one pinned SmolLM2 checkpoint is qualified locally (env-gated), and no checkpoint, tokenizer or generation support is claimed beyond that. Parsing a config alone still does not prove executability.
+- [ ] **Hugging Face configs:** metadata parsing, plan resolution and decoder-only Safetensors assembly are bounded to the declared `llama`/`mistral`/`qwen2` layout; one pinned SmolLM2 checkpoint is qualified locally (env-gated), including bounded SFT and LoRA tiers for that checkpoint, and no checkpoint, tokenizer or generation support is claimed beyond the documented subset. Parsing a config alone still does not prove executability.
 - [ ] **Artifact contract:** the shared artifact/tensor manifests and adapter registry are available with the built-in SafeTensors adapter only; GGUF, ONNX and native containers keep their existing parsers and are not yet migrated onto that contract.
 - [ ] **PyTorch:** GoTorch is not a drop-in replacement for the Python `torch.*` API. There is no embedded Python or LibTorch runtime in the core, and `.pt`, `.ckpt` and `pytorch_model.bin` are not supported by the documented import path. Python is an optional external authoring/training/export toolchain, not a runtime dependency.
-- [ ] **Rust:** the worker is an optional process adapter for a declared operation subset, not a Rust rewrite of the framework or a required dependency. Native worker and end-to-end `float64` conformance remain in the release-stabilization work.
+- [ ] **Rust:** the worker is an optional process adapter for a declared operation subset, not a Rust rewrite of the framework or a required dependency. Native worker verification and end-to-end `float64` conformance are covered by TASK_25 T25.7 and its CI job; the Pure Go CPU baseline does not depend on the worker.
 
 **Runtime, distributed execution and memory**
 
@@ -81,7 +81,7 @@ Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/pla
 - [ ] Distributed APIs do not create a production cluster by themselves. Applications must provide transport, worker membership, authentication and operational policies; test/no-op authenticators and in-memory transports are not production security.
 - [ ] In-process extensions and workflow tools are not OS sandboxes. They run with the privileges of the calling process unless the application supplies external isolation.
 - [ ] Mapped storage and materialization caches have explicit lifecycle/budget support, but eviction is not yet wired directly to KV-cache generation lifecycle. Some temporary autograd arithmetic and gradient-accumulation allocations are not included in the activation budget.
-- [ ] ONNX executor output ownership and repeated `Run`/`Close` lifecycle need dedicated regression qualification (**T25.5**). Batched ONNX MatMul currently depends on the reference backend; SIMD/OpenBLAS paths are rank-2 only and the executor does not silently fall back (**T25.6**).
+- [ ] ONNX executor lifecycle/ownership is hardened and regression-qualified (**T25.5**: per-run value stores, retained caller-owned outputs, terminal idempotent `Close`). Batched ONNX MatMul falls back explicitly to the Pure Go reference backend, counted via `FallbackCount()`, when the caller's backend does not support the invocation (**T25.6**); SIMD/OpenBLAS paths remain rank-2 only and never fall back silently.
 
 ### Release-stabilization plan
 

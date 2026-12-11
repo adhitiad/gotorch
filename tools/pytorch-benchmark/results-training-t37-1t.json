@@ -1,0 +1,49 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-11T17:16:41.965237+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "threads": 1,
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64"
+  },
+  "config": {
+    "samples": 5,
+    "target_seconds": 0.2
+  },
+  "results": [
+    {
+      "workload": "mlp-train-step-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1024,
+      "samples_ns_per_op": [
+        203649.80468201565,
+        203024.51171971826,
+        202832.42187701946,
+        203661.52343598288,
+        202791.99218720122
+      ],
+      "median_ns_per_op": 203024.51171971826,
+      "cv_percent": 0.19043240561800043,
+      "equivalence": "spec-matched shared NumPy init/data/target/loss/SGD lr with TensorFlow harness; Go has no identical-init benchmark (partially comparable)",
+      "go_equivalent": "BenchmarkMLPRecipeTrain (different workload: full recipe, data collection included)"
+    },
+    {
+      "workload": "mlp-train-step-batch1",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: InvalidCxxCompiler: Compiler: cl is not found.\n\nSet TORCHDYNAMO_VERBOSE=1 for the full Dynamo stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": null,
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "spec-matched shared NumPy init/data/target/loss/SGD lr with TensorFlow harness; Go has no identical-init benchmark (partially comparable)",
+      "go_equivalent": "BenchmarkMLPRecipeTrain (different workload: full recipe, data collection included)"
+    }
+  ]
+}

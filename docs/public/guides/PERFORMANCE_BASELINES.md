@@ -126,6 +126,39 @@ An isolated PyTorch harness (PyTorch 2.12.0+cpu, Python 3.14.5, CPU only, one th
 
 \* `torch.compile` (Inductor CPU code generation) failed on the reference Windows host for generated-kernel workloads because its compiler probe requires an MSVC toolchain that is not installed; only the matmul workloads compiled (extern BLAS path), and there compile mode was slower than eager at these sizes before counting compile time (0.11–0.22 s). Failed cases are recorded per workload in the harness JSON and must be shown wherever compile numbers are quoted. Elementwise-relu, reduction-sum, and decoder-forward rows have no Go values in the collector subset (marked n/a in the generated report); the decoder workload is shape-equivalent-approximate, not an identical architecture. PyTorch CPU matmul uses vendor BLAS, so its like-for-like Go pairing is the OpenBLAS path rather than the scalar Pure Go reference. These are single-host CPU observations at one thread count, not framework-level speed guarantees. The Go series above were collected on 2026-12-07 from a dirty maintainer tree (recorded in each artifact) and are interim snapshots; regenerate from a clean tree before quoting them as publishable baselines. No GPU comparison exists in this report (no CUDA device on the reference host).
 
+## GGUF Q6_K packed execution (TASK_36 T36.4 local measurement)
+
+An interim, single-host measurement of the Q6_K packed path (TASK_36 T36.2–T36.4) on the recorded Windows host (AMD Ryzen 5 5600G, 12 logical processors, 15.3 GB RAM, Go 1.27.4, `GOMAXPROCS=12`, no build tags). This was measured from a **dirty working tree** at HEAD `c58eaf0` plus the uncommitted TASK_36 changes, so it is **not** a TASK_28-clean baseline and does not advance the baseline artifact; regenerate from a clean tree before quoting it as one. Fixture: `qwen2.5-0.5b-instruct-q6_k.gguf` (Qwen/Qwen2.5-0.5B-Instruct-GGUF @ `9217f5db79a29953eb74d5343926648285ec7e67`, Apache-2.0, SHA-256 `2f82233630c349ccf6b8daccf48f9a7865713d9f08a2eadfa456cebe9b97c7f5`). Workload: prompt token IDs `[785 6722 315 9625 374]` ("The capital of France is"), 8 greedy tokens, one warmup run per mode, packed measured over 3 runs and dense over 1 measured run (cost), identical prompt/sequence/settings in both modes. Commands:
+
+```bash
+GOTORCH_T36_Q6K_PATH=<path.gguf> GOTORCH_T36_Q6K_MODE=packed go test ./src/inference -run TestGGUFRealQ6KPerfEvidence -v -count=1 -timeout 30m
+GOTORCH_T36_Q6K_PATH=<path.gguf> GOTORCH_T36_Q6K_MODE=dense  go test ./src/inference -run TestGGUFRealQ6KPerfEvidence -v -count=1 -timeout 30m
+GOAMD64=v1 CGO_ENABLED=0 go test ./src/compute -run=NONE -bench "BenchmarkPackedMatVecQ4_0|BenchmarkPackedMatVecQ6K" -benchtime=200ms -count=5 -benchmem
+```
+
+| Measurement (same host/method) | Packed (`PackedWeights`) | Dequantized dense (reference) |
+| --- | ---: | ---: |
+| Parse file | 2,435 ms | 2,396 ms |
+| Load/bind | 2,586 ms | 118,384 ms |
+| TTFT (median; packed n=3, dense n=1) | 1,537 ms | 66,491 ms |
+| Prefill (tracer avg) | 1,579 ms | 90,294 ms |
+| Decode (mean inter-token) | 527 ms/token (1.90 tok/s) | 75,324 ms/token (0.013 tok/s) |
+| Total request, 8 tokens (median) | 5,270 ms | 593,762 ms (single run) |
+| Sampled peak RSS (50 ms working-set sampling) | 5.72 GB | 12.56 GB (on 15.3 GB RAM; memory pressure possible) |
+| Generated tokens | `[12095 13 1084 374 279 7772 3283 304]` | identical |
+
+Isolated kernel medians (5 samples, `GOAMD64=v1 CGO_ENABLED=0`): Q6_K `PackedMatVec` at the `ffn_down` shape (in 4864, out 896) 1,686,639 ns/op, 5,576 B/op, 22 allocs/op; Q4_0 control (in 896, out 1024) 373,764 ns/op, 5,584 B/op, 22 allocs/op. Output correctness and tokens were verified before timing (packed tokens identical to the dense reference on this prompt; greedy packed outputs are prefix-identical to a pinned Ollama 0.40.15/llama.cpp raw reference on 4/4 quality prompts). These ratios are same-host observations of the tape-based float64 dense path versus the direct packed kernel on this workload, not general speed guarantees; generator-level allocation churn is high in both modes and its profiling is tracked in the TASK_36 T36.4 audit. Full method, raw logs, and caveats: `docs/internal/audit/TASK_36_AUDIT_T36.4.md`.
+
+## Cross-framework matrix and generator churn fix (2026-12-11, interim)
+
+After the Q6_K measurements above, the dominant generator allocation churn was profiled and fixed: inference leaf variables now retain instead of copy parameter tensors (`NewContextWithBorrowedLeaves`, training semantics unchanged), and RoPE buffer slicing reads only the requested range. On the same packed Q6_K checkpoint and method, decode improved from 527 ms/token (1.90 tok/s) to 263 ms/token (3.81 tok/s), TTFT median from 1,537 ms to 1,099 ms, and measured per-token allocation from 972 MB to 146 MB (−85%), with generated tokens unchanged. This remains a dirty-tree local measurement, not a clean baseline.
+
+A same-host interim matrix against other frameworks (medians; Go `GOAMD64=v1 CGO_ENABLED=0` Pure Go reference backend, PyTorch 2.12.0+cpu, Candle 0.11.1 CPU, Burn 0.19 NdArray CPU; TensorFlow not measured — not installed on this host) gives no general-workload win for GoTorch: elementwise add f32 n=65536 — Go 907,250 ns/op vs PyTorch 11,424 ns (1 thread) / Candle 54,381 ns / Burn 112,005 ns; matmul f32 64×64 — Go 227,250 ns vs Candle 7,325 ns / PyTorch 8,550 ns / Burn 22,764 ns; small MLP batch=1 — Go 58,424 ns (mixed-dtype bench, approximate pairing) vs Candle 4,792 ns / PyTorch 27,853 ns (1 thread) / Burn 29,956 ns. Per-workload verdicts, reproduction commands, and caveats (single host, timing-only for Candle/Burn, library-default threading) are recorded in `docs/internal/audit/PERF_MATRIX_20261211.md`.
+
+## Cross-framework comparison T37.2 (2026-12-11/12, interim dirty-tree)
+
+TASK_37 T37.2 supersedes the interim matrix above with retained, reproducible harnesses for all four comparison frameworks on this host (Windows AMD64, Ryzen 5 5600G, `git_dirty=true`, single host — interim measurements, not publishable clean baselines). Full per-workload tables, capability-gap matrix, and raw-artifact inventory: `docs/internal/audit/TASK_37_PERFORMANCE_T37.2.md`. Headline medians (ns/op, eager, 1 thread; GoTorch Pure Go reference backend): elementwise add n=65536 — Go 895,456 vs Candle 9,731 / PyTorch 11,034 / Burn 35,782 / TensorFlow 36,998; matmul f32 64×64 — Go 263,937 vs Candle 5,911 / PyTorch 8,580 / Burn 15,608 / TensorFlow 44,144; SmolLM2-135M pinned inference — Go load 5,383 ms / TTFT 2,399 ms vs PyTorch (transformers, float32) load 159 ms / TTFT 81 ms, with identical gated output tokens on both sides. GoTorch wins no measured W1 workload on this host; no cross-framework ranking is claimed. TensorFlow is measured (2.22.0), not omitted; decoder SFT/LoRA rows for external frameworks are recorded not-run with reasons in the audit. Platform execution distinctions for these measurements (Windows native, Linux AMD64 under WSL2, Linux ARM64 cross-build locally with committed-tree CI cited separately) are recorded in the TASK_37 T37.3 platform record (`docs/internal/audit/TASK_37_PLATFORM_T37.3.md`); the cross-platform comparability gate remains open.
+
 ## Regression gate
 
 The scheduled workflow compares each new collector artifact against the previous artifact for the same target and writes `compare-report.json` (schema `gotorch-benchmark-compare/1`) into the uploaded artifact. The gate uses the machine-readable `results.json` inputs:

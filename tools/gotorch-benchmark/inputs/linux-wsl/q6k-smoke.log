@@ -1,0 +1,4 @@
+=== RUN   TestGGUFRealQ6KPackedBindSmoke
+    gguf_q6k_test.go:664: Q6KSMOKE packedDowns=24 generatedIDs=[4 5 6]
+--- PASS: TestGGUFRealQ6KPackedBindSmoke (93.02s)
+PASS

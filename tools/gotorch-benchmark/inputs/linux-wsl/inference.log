@@ -1,0 +1,33 @@
+=== RUN   TestGGUFIncrementalMatchesFullRecomputeGreedy
+--- PASS: TestGGUFIncrementalMatchesFullRecomputeGreedy (0.02s)
+=== RUN   TestGGUFIncrementalManualForwardMatchesFullHistory
+--- PASS: TestGGUFIncrementalManualForwardMatchesFullHistory (0.00s)
+=== RUN   TestGGUFIncrementalPrefixSeedReconstruction
+--- PASS: TestGGUFIncrementalPrefixSeedReconstruction (0.00s)
+=== RUN   TestGGUFIncrementalSeededCacheRejectedForFallbackModel
+--- PASS: TestGGUFIncrementalSeededCacheRejectedForFallbackModel (0.00s)
+=== RUN   TestGGUFIncrementalStreamIsolationAndConcurrency
+--- PASS: TestGGUFIncrementalStreamIsolationAndConcurrency (0.00s)
+=== RUN   TestGGUFIncrementalEOSStopAndCancellation
+--- PASS: TestGGUFIncrementalEOSStopAndCancellation (0.00s)
+=== RUN   TestGGUFIncrementalContextLimitMidStreamTransactional
+--- PASS: TestGGUFIncrementalContextLimitMidStreamTransactional (0.00s)
+=== RUN   TestGGUFLoadQ6KReferenceForward
+--- PASS: TestGGUFLoadQ6KReferenceForward (0.00s)
+=== RUN   TestGGUFLoadQ6KPackedWeightsMatchesDense
+--- PASS: TestGGUFLoadQ6KPackedWeightsMatchesDense (0.01s)
+=== RUN   TestGGUFQ6KPackedRowFallbackDense
+--- PASS: TestGGUFQ6KPackedRowFallbackDense (0.00s)
+=== RUN   TestGGUFQ6KPackedConcurrentCancelReuse
+--- PASS: TestGGUFQ6KPackedConcurrentCancelReuse (0.00s)
+=== RUN   TestGGUFQ6KMalformedMetadataRejected
+    gguf_q6k_test.go:771: unknown type err = tensor "mystery.weight": gotorch: unsupported operation: GGML tensor type 99 is not in the supported initial subset
+    gguf_q6k_test.go:779: truncated err = gotorch: invalid tensor serialization: GGUF tensor "blk.0.ffn_down.weight" range exceeds file size
+--- PASS: TestGGUFQ6KMalformedMetadataRejected (0.00s)
+=== RUN   TestGGUFQ6KPackedResidentAccounting
+--- PASS: TestGGUFQ6KPackedResidentAccounting (0.00s)
+=== RUN   TestGGUFLoadQ6KBudgetPacked
+--- PASS: TestGGUFLoadQ6KBudgetPacked (0.00s)
+=== RUN   TestT30RepeatedLifecycle
+--- PASS: TestT30RepeatedLifecycle (0.09s)
+PASS
