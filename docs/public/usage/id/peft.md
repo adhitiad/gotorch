@@ -65,11 +65,12 @@ func main() {
 - `WrapLinear` membungkus `peft.Projector`; base tetap bisa dipakai setelah adapter dilepas/digabung.
 - `Merge` dan `Unmerge` transaksional: bobot base tidak berubah bila operasi gagal.
 - `MarshalState`/`LoadState` menyimpan parameter adapter, bukan bobot base.
+- `SetEnabled(false)` membuat forward mengembalikan output base persis; `SaveAdapterFile`/`LoadAdapterFile` menyimpan adapter secara mandiri dengan manifest berversi (identitas model dasar, target, digest) dan menolak revisi/konfigurasi tak cocok sebelum mutasi apa pun; training model-backed memakai `training.NewLoadedModelRecipeWithAdapter`.
 
 ## Batasan
 
 - IA3, prompt tuning, dan prefix tuning adalah prototipe dengan batas kontrak tersendiri; belum setara LoRA dari sisi pengujian produksi.
-- LoRA belum terintegrasi otomatis dengan UI/CLI; contoh pemakaian ada di `cmd/lora`.
+- Contoh `cmd/lora` tetap menjadi contoh Linear tunggal minimal; jalur model-backed yang terkualifikasi adalah API recipe di atas (query+value attention, jalur float32 llama TASK_32); training QLoRA tidak terintegrasi di sini.
 
 ## Lihat juga
 

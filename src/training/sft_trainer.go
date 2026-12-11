@@ -81,9 +81,34 @@ type SFTForwardFn func(ctx *nn.Context, inputIDs *tensor.Tensor) (*autograd.Vari
 // jalur eager yang sama dengan model; tidak ada backward terkompilasi.
 type SFTBatchForwardFn func(ctx *nn.Context, inputIDs *tensor.Tensor, paddingMask []int64) (*autograd.Variable, error)
 
+// SFTTrainerOption menyesuaikan SFTTrainer pada konstruksi.
+type SFTTrainerOption func(*SFTTrainer) error
+
+// WithExtraTrainableParameters menambahkan parameter di luar pohon
+// model (mis. parameter A/B LoRA pada pohon peft.Adapter) ke himpunan
+// parameter yang diskala, di-clip, dan di-step trainer. Parameter
+// bersifat borrowed: trainer tidak pernah menutup atau mengambil
+// kepemilikan; pemilik (mis. adapter) wajib menjaganya tetap hidup
+// selama trainer dipakai. Nama harus unik dan tidak boleh menunjuk
+// parameter yang sama dengan parameter pohon model; pelanggaran
+// ditolak konstruktor. Opsi boleh dipanggil beberapa kali dan
+// himpunan digabungkan.
+func WithExtraTrainableParameters(params []optim.Param) SFTTrainerOption {
+	return func(t *SFTTrainer) error {
+		t.extraParams = append(t.extraParams, params...)
+		return nil
+	}
+}
+
 // SFTTrainer adalah trainer untuk supervised fine-tuning model bahasa causal.
 // Mendukung gradient accumulation dan loss masking perhatian/padding/label
 // pada jalur eager. Checkpoint/resume disediakan lapisan recipe di atasnya.
+//
+// Parameter yang di-step adalah himpunan gabungan parameter pohon
+// model dan parameter ekstra dari WithExtraTrainableParameters;
+// pemakaian LoRA memakai jalur kedua ini (lihat LoadedModelRecipe
+// varian adapter). Parameter model tetap termasuk walau dibekukan:
+// optimizer melewati parameter tanpa gradien seperti sebelumnya.
 type SFTTrainer struct {
 	config         *SFTConfig
 	model          nn.Module
@@ -94,6 +119,7 @@ type SFTTrainer struct {
 	batchForwardFn SFTBatchForwardFn
 	callback       Callback
 	numBatches     int64
+	extraParams    []optim.Param
 	accumSteps     int
 	accumStep      int
 	// accumTokens adalah total token ter-mask pada grup akumulasi berjalan,
@@ -115,8 +141,9 @@ func NewSFTTrainer(
 	forwardFn SFTForwardFn,
 	callback Callback,
 	numBatches int64,
+	opts ...SFTTrainerOption,
 ) (*SFTTrainer, error) {
-	return buildSFTTrainer(config, model, optimizer, tape, ctx, forwardFn, nil, callback, numBatches)
+	return buildSFTTrainer(config, model, optimizer, tape, ctx, forwardFn, nil, callback, numBatches, opts...)
 }
 
 // NewSFTTrainerWithBatchForward membentuk SFTTrainer untuk jalur batch
@@ -133,8 +160,9 @@ func NewSFTTrainerWithBatchForward(
 	forwardFn SFTBatchForwardFn,
 	callback Callback,
 	numBatches int64,
+	opts ...SFTTrainerOption,
 ) (*SFTTrainer, error) {
-	return buildSFTTrainer(config, model, optimizer, tape, ctx, nil, forwardFn, callback, numBatches)
+	return buildSFTTrainer(config, model, optimizer, tape, ctx, nil, forwardFn, callback, numBatches, opts...)
 }
 
 func buildSFTTrainer(
@@ -147,6 +175,7 @@ func buildSFTTrainer(
 	batchForwardFn SFTBatchForwardFn,
 	callback Callback,
 	numBatches int64,
+	opts ...SFTTrainerOption,
 ) (*SFTTrainer, error) {
 	if config == nil {
 		return nil, fmt.Errorf("%w: config tidak boleh nil", errs.ErrInvalidArgument)
@@ -176,7 +205,7 @@ func buildSFTTrainer(
 		callback = CallbackFunc(func(ctx context.Context, hook string, args ...any) error { return nil })
 	}
 
-	return &SFTTrainer{
+	trainer := &SFTTrainer{
 		config:         config,
 		model:          model,
 		optimizer:      optimizer,
@@ -188,7 +217,54 @@ func buildSFTTrainer(
 		numBatches:     numBatches,
 		accumSteps:     config.GradientAccumulationSteps,
 		accumStep:      0,
-	}, nil
+	}
+	for _, opt := range opts {
+		if opt == nil {
+			return nil, fmt.Errorf("%w: SFTTrainerOption tidak boleh nil", errs.ErrInvalidArgument)
+		}
+		if err := opt(trainer); err != nil {
+			return nil, err
+		}
+	}
+	if err := trainer.validateExtraParams(); err != nil {
+		return nil, err
+	}
+
+	return trainer, nil
+}
+
+// validateExtraParams memeriksa parameter ekstra: wajib bernama,
+// tidak nil, unik, dan tidak menunjuk parameter yang sama dengan
+// parameter pohon model (penunjuk maupun nama).
+func (t *SFTTrainer) validateExtraParams() error {
+	if len(t.extraParams) == 0 {
+		return nil
+	}
+	modelParams := make(map[*nn.Parameter]bool)
+	modelNames := make(map[string]bool)
+	for _, named := range t.model.Parameters() {
+		modelParams[named.Parameter] = true
+		modelNames[named.Name] = true
+	}
+	seenNames := make(map[string]bool, len(t.extraParams))
+	seenParams := make(map[*nn.Parameter]bool, len(t.extraParams))
+	for _, param := range t.extraParams {
+		if param.Parameter == nil {
+			return fmt.Errorf("%w: extra trainable parameter tidak boleh nil", errs.ErrInvalidArgument)
+		}
+		if param.Name == "" {
+			return fmt.Errorf("%w: extra trainable parameter wajib bernama", errs.ErrInvalidArgument)
+		}
+		if modelParams[param.Parameter] || modelNames[param.Name] {
+			return fmt.Errorf("%w: extra trainable parameter %q sudah menjadi parameter model", errs.ErrInvalidArgument, param.Name)
+		}
+		if seenParams[param.Parameter] || seenNames[param.Name] {
+			return fmt.Errorf("%w: extra trainable parameter %q duplikat", errs.ErrInvalidArgument, param.Name)
+		}
+		seenParams[param.Parameter] = true
+		seenNames[param.Name] = true
+	}
+	return nil
 }
 
 // Train menjalankan loop pelatihan SFT jalur sampel tunggal untuk

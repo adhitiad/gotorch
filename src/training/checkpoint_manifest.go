@@ -42,6 +42,8 @@ type CheckpointManifest struct {
 	HasSchedulerState bool `json:"has_scheduler_state"`
 	// HasSamplerState melaporkan apakah state sampler direkam.
 	HasSamplerState bool `json:"has_sampler_state"`
+	// HasAdapterState melaporkan apakah state adapter LoRA direkam (v4+).
+	HasAdapterState bool `json:"has_adapter_state,omitempty"`
 	// IntegrityProtected melaporkan apakah format membawa checksum.
 	IntegrityProtected bool `json:"integrity_protected"`
 	// RunID, Rank, dan WorldSize adalah identitas terdistribusi bila ada.
@@ -73,7 +75,8 @@ func (c *Checkpoint) Manifest() CheckpointManifest {
 		HasOptimizerState:  len(c.Optimizer) > 0,
 		HasSchedulerState:  len(c.SchedulerState) > 0,
 		HasSamplerState:    len(c.SamplerState) > 0,
-		IntegrityProtected: version >= checkpointVersion,
+		HasAdapterState:    len(c.AdapterState) > 0,
+		IntegrityProtected: version >= 3,
 		RunID:              c.RunID,
 		Rank:               c.Rank,
 		WorldSize:          c.WorldSize,
@@ -98,6 +101,16 @@ func (c *Checkpoint) WithSamplerState(state []byte) *Checkpoint {
 		return nil
 	}
 	c.SamplerState = append([]byte(nil), state...)
+	return c
+}
+
+// WithAdapterState memasang state adapter LoRA terenkode (salinan)
+// dan mengembalikan checkpoint untuk pengaitan.
+func (c *Checkpoint) WithAdapterState(state []byte) *Checkpoint {
+	if c == nil {
+		return nil
+	}
+	c.AdapterState = append([]byte(nil), state...)
 	return c
 }
 

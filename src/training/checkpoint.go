@@ -5,6 +5,7 @@ package training
 import (
 	"crypto/sha256"
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
@@ -18,10 +19,11 @@ var checkpointMagic = [8]byte{'G', 'O', 'T', 'C', 'K', 'P', 'T', '0'}
 // logika migrasi di UnmarshalBinary. Versi 1 adalah layout asli (tanpa field
 // RNG draw/scheduler); versi 2 menambah skalar tersebut; versi 3 menambah
 // state scheduler/sampler, identitas terdistribusi, dan trailer checksum
-// SHA-256. MarshalBinary menulis layout sesuai Version struct (0 berarti
-// versi saat ini), sehingga versi tidak dikenal tetap termarshal dan
-// ditolak oleh UnmarshalBinary.
-const checkpointVersion uint32 = 3
+// SHA-256; versi 4 menambah state adapter LoRA (TASK_35) setelah field
+// terdistribusi dan sebelum trailer. MarshalBinary menulis layout sesuai
+// Version struct (0 berarti versi saat ini), sehingga versi tidak dikenal
+// tetap termarshal dan ditolak oleh UnmarshalBinary.
+const checkpointVersion uint32 = 4
 
 // minCheckpointVersion adalah versi format checkpoint terlama yang masih
 // dapat dibaca.
@@ -56,6 +58,18 @@ const (
 	maxSchedulerStateBytes  = 16 << 20
 	maxSamplerStateBytes    = 16 << 20
 	maxCheckpointRunIDBytes = 256
+	// maxAdapterStateBytes membatasi state adapter LoRA pada format
+	// v4. Adapter jauh lebih kecil dari bobot model penuh, tetapi
+	// batas ini menyelaraskan diri dengan pagar entri umum agar
+	// file bermusuhan tetap ditolak sebelum alokasi.
+	maxAdapterStateBytes = 8 << 30
+	// maxCheckpointRNGDrawCount membatasi fast-forward RNG saat
+	// restore (bug-hunt F5): RestoreRNGState dan rng.FromState
+	// mengonsumsi draw satu per satu, sehingga DrawCount dari file
+	// jahat (mis. MaxInt64) akan membuat resume hang efektif.
+	// 1e8 draw primitif adalah orde detik pada jalur referensi dan
+	// jauh di atas konsumsi resume yang realistis.
+	maxCheckpointRNGDrawCount = 100_000_000
 )
 
 // Checkpoint adalah snapshot lengkap dari status pelatihan: bobot model,
@@ -93,6 +107,11 @@ type Checkpoint struct {
 	// SamplerState adalah state sampler terenkode
 	// (data.StatefulSampler.MarshalState). Kosong berarti tidak direkam.
 	SamplerState []byte
+	// AdapterState adalah state adapter LoRA terenkode
+	// (peft.Adapter.MarshalState) pada format v4. Kosong berarti
+	// checkpoint bukan checkpoint training LoRA; recipe LoRA
+	// menolak checkpoint tanpa field ini saat Restore.
+	AdapterState []byte
 	// RunID adalah identitas run terdistribusi. Kosong berarti proses tunggal.
 	RunID string
 	// Rank adalah rank worker dalam world. Hanya bermakna bila WorldSize > 0.
@@ -123,14 +142,16 @@ func NewCheckpoint(epoch, step int64, learningRate float64, rngSeed int64, model
 //	+ [v2+] rngDrawCount(8) + schedulerStep(8) + schedulerLR(8)
 //	+ metadataCount(4) + metadata entries
 //	+ modelLen(8) + model + optimizerLen(8) + optimizer
-//	+ [v3] schedulerStateLen(8) + schedulerState
-//	+ [v3] samplerStateLen(8) + samplerState
-//	+ [v3] runIDLen(4) + runID + rank(4) + worldSize(4)
-//	+ [v3] sha256(seluruh byte sebelumnya)
+//	+ [v3+] schedulerStateLen(8) + schedulerState
+//	+ [v3+] samplerStateLen(8) + samplerState
+//	+ [v3+] runIDLen(4) + runID + rank(4) + worldSize(4)
+//	+ [v4+] adapterStateLen(8) + adapterState
+//	+ [v3+] sha256(seluruh byte sebelumnya)
 //
-// Field v3 hanya ditulis pada versi saat ini; menulis versi lama secara
-// eksplisit mempertahankan kompatibilitas fixture lama. Versi yang lebih
-// baru dari yang didukung tetap termarshal agar dapat ditolak pembaca.
+// Field v3 ditulis untuk semua versi >= 3 dan field adapter untuk
+// semua versi >= 4; menulis versi lama secara eksplisit
+// mempertahankan kompatibilitas fixture lama. Versi yang lebih baru
+// dari yang didukung tetap termarshal agar dapat ditolak pembaca.
 func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if c == nil {
 		return nil, errs.ErrInvalidArgument
@@ -138,12 +159,23 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if c.Model == nil {
 		return nil, fmt.Errorf("%w: model state is required", errs.ErrInvalidArgument)
 	}
+	// LR tak hingga/NaN tidak pernah valid untuk resume (bug-hunt
+	// F4); tolak saat tulis agar tidak menghasilkan file yang
+	// perilakunya bergantung pada jalur restore yang dipilih.
+	if math.IsNaN(c.LearningRate) || math.IsInf(c.LearningRate, 0) ||
+		math.IsNaN(c.SchedulerLR) || math.IsInf(c.SchedulerLR, 0) {
+		return nil, fmt.Errorf("%w: checkpoint learning rate harus finite", errs.ErrInvalidArgument)
+	}
 
 	version := c.Version
 	if version == 0 {
 		version = checkpointVersion
 	}
-	current := version == checkpointVersion
+	// Field v3 (state scheduler/sampler, identitas terdistribusi,
+	// trailer checksum) ditulis untuk semua versi >= 3, bukan hanya
+	// versi saat ini, agar fixture v3 eksplisit tetap termarshal
+	// persis seperti sebelumnya. Field adapter hanya untuk >= 4.
+	hasV3 := version >= 3
 
 	modelBytes, err := c.Model.MarshalBinary()
 	if err != nil {
@@ -155,12 +187,15 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if uint64(len(c.Optimizer)) > uint64(maxCheckpointEntryBytes) {
 		return nil, errs.ErrShapeOverflow
 	}
-	if current {
+	if hasV3 {
 		if uint64(len(c.SchedulerState)) > maxSchedulerStateBytes ||
 			uint64(len(c.SamplerState)) > maxSamplerStateBytes ||
 			uint64(len(c.RunID)) > maxCheckpointRunIDBytes {
 			return nil, errs.ErrShapeOverflow
 		}
+	}
+	if version >= 4 && uint64(len(c.AdapterState)) > maxAdapterStateBytes {
+		return nil, errs.ErrShapeOverflow
 	}
 
 	metadata := c.Metadata
@@ -189,6 +224,12 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	buffer = appendUint32(buffer, uint32(len(names)))
 	for _, name := range names {
 		value := metadata[name]
+		// Kunci/nilai kosong tidak dapat dibaca kembali
+		// (decodeString menolak panjang 0; bug-hunt F3) — tolak
+		// saat tulis, bukan menulis file yang tidak termuat.
+		if len(name) == 0 || len(value) == 0 {
+			return nil, fmt.Errorf("%w: checkpoint metadata name/value tidak boleh kosong", errs.ErrInvalidArgument)
+		}
 		if uint64(len(name)) > uint64(maxCheckpointMetadataBytes) || uint64(len(value)) > uint64(maxCheckpointMetadataBytes) {
 			return nil, errs.ErrShapeOverflow
 		}
@@ -204,7 +245,7 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	buffer = appendUint64(buffer, uint64(len(c.Optimizer)))
 	buffer = append(buffer, c.Optimizer...)
 
-	if current {
+	if hasV3 {
 		buffer = appendUint64(buffer, uint64(len(c.SchedulerState)))
 		buffer = append(buffer, c.SchedulerState...)
 		buffer = appendUint64(buffer, uint64(len(c.SamplerState)))
@@ -213,6 +254,10 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 		buffer = append(buffer, c.RunID...)
 		buffer = appendUint32(buffer, c.Rank)
 		buffer = appendUint32(buffer, c.WorldSize)
+		if version >= 4 {
+			buffer = appendUint64(buffer, uint64(len(c.AdapterState)))
+			buffer = append(buffer, c.AdapterState...)
+		}
 		checksum := sha256.Sum256(buffer)
 		buffer = append(buffer, checksum[:]...)
 	}

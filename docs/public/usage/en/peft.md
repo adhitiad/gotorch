@@ -62,14 +62,18 @@ func main() {
 
 - `Freeze`/`Unfreeze` accept an optional name pattern; without a pattern they apply to the whole module.
 - `TrainableParameters` returns only parameters with `RequiresGrad == true`.
-- `WrapLinear` wraps `peft.Projector`; the base remains usable after the adapter is removed/merged.
+- `WrapLinear` wraps `peft.Projector`; the base remains usable after the adapter is merged.
 - `Merge` and `Unmerge` are transactional: base weights are unchanged if the operation fails.
 - `MarshalState`/`LoadState` store adapter parameters, not base weights.
+- `SetEnabled(false)` on a wrapper or the whole `Adapter` makes forward return exactly the base output; enabled state is independent of merged state. There is no adapter dropout (forward does not branch on train/eval mode).
+- `InjectLoRAIntoDecoderOnly` wraps selected decoder projectors atomically (default query+value), records each wrapper's logical target, rank, and alpha, and rejects adapter/base dtype mismatches before any swap. `RemoveLoRAFromDecoderOnly` restores the original linear layers transactionally; removal is terminal for that adapter instance.
+- `SaveAdapterFile`/`LoadAdapterFile` persist an adapter independently of the base checkpoint (versioned manifest with base model ID/revision, architecture, targets, digests) and reject incompatible revisions or configurations before mutating the live model.
+- Model-backed LoRA training uses `training.NewLoadedModelRecipeWithAdapter` with the existing `SFTTrainer` (adapter parameters bind through `WithExtraTrainableParameters`); training checkpoints are format v4 and carry the adapter state. See the PEFT contracts in [Neural Networks](../../api/NEURAL_NETWORKS.md).
 
 ## Limitations
 
 - IA3, prompt tuning, and prefix tuning are prototypes with their own contract limits; they are not yet equivalent to LoRA in production testing.
-- LoRA is not automatically integrated with a UI/CLI; see `cmd/lora` for a usage example.
+- `cmd/lora` remains a minimal single-Linear example; the qualified model-backed path is the recipe API above, scoped to query+value attention on the TASK_32 llama-family float32 eager route. QLoRA training is not integrated here; see `src/quantization.QLoRALayer` for the quantized composition.
 
 ## See also
 

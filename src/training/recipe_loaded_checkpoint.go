@@ -41,7 +41,10 @@ func (r *LoadedModelRecipe) Checkpoint(path string) error {
 }
 
 func (r *LoadedModelRecipe) saveCheckpoint(path string, epoch int64) error {
-	params := optim.Parameters(r.model)
+	params, err := r.checkpointParams()
+	if err != nil {
+		return err
+	}
 	modelState, err := nn.StateDictOf(r.model)
 	if err != nil {
 		return err
@@ -80,6 +83,15 @@ func (r *LoadedModelRecipe) saveCheckpoint(path string, epoch int64) error {
 	if samplerBytes != nil {
 		checkpoint.WithSamplerState(samplerBytes)
 	}
+	if r.adapter != nil {
+		adapterBytes, err := r.adapter.MarshalState()
+		if err != nil {
+			return err
+		}
+		// Format v4 (versi saat ini) membawa field ini; NewCheckpoint
+		// sudah menandai versi saat ini.
+		checkpoint.AdapterState = adapterBytes
+	}
 	r.appendIdentityMetadata(checkpoint)
 	return checkpoint.Save(path)
 }
@@ -101,6 +113,18 @@ func (r *LoadedModelRecipe) appendIdentityMetadata(checkpoint *Checkpoint) {
 	checkpoint.WithMetadata("optimizer", r.opt.Name())
 	checkpoint.WithMetadata("accumulation_steps", strconv.Itoa(r.cfg.GradientAccumulationSteps))
 	checkpoint.WithMetadata("schema_version", data.InstructionSchemaVersion)
+	if r.adapter != nil {
+		checkpoint.WithMetadata("adapter_name", r.adapter.Name())
+		targets := make([]string, 0)
+		for _, wrapper := range r.adapter.Wrappers() {
+			target := wrapper.LogicalTarget()
+			if target == "" {
+				target = wrapper.Name()
+			}
+			targets = append(targets, target)
+		}
+		checkpoint.WithMetadata("lora_targets", strings.Join(targets, ","))
+	}
 }
 
 // Restore memulihkan resep dari checkpoint v3 di path. Identitas
@@ -125,7 +149,15 @@ func (r *LoadedModelRecipe) Restore(path string) error {
 	if err := r.validateCheckpointIdentity(result.Checkpoint); err != nil {
 		return err
 	}
-	if err := result.RestoreAll(r.model, r.opt, optim.Parameters(r.model), r.sched, r.sampler); err != nil {
+	params, err := r.checkpointParams()
+	if err != nil {
+		return err
+	}
+	if r.adapter != nil {
+		if err := r.restoreAdapter(result, params); err != nil {
+			return err
+		}
+	} else if err := result.RestoreAll(r.model, r.opt, params, r.sched, r.sampler); err != nil {
 		return err
 	}
 	r.gen = result.RestoreRNG()
@@ -164,6 +196,45 @@ func (r *LoadedModelRecipe) validateCheckpointIdentity(checkpoint *Checkpoint) e
 		if err != nil || vocab != r.model.ResolvedConfig().VocabularySize {
 			return fmt.Errorf("%w: checkpoint vocab_size %q does not match model vocabulary %d", errs.ErrInvalidArgument, vocabText, r.model.ResolvedConfig().VocabularySize)
 		}
+	}
+	return nil
+}
+
+// restoreAdapter memulihkan state adapter dan komponen lain untuk
+// recipe LoRA. Urutan: validasi payload adapter tanpa mutasi,
+// snapshot adapter hidup, LoadState adapter, lalu RestoreAll.
+// Kegagalan LoadState atau RestoreAll mengembalikan adapter ke
+// snapshot; RestoreAll menangani rollback komponennya sendiri.
+// Checkpoint tanpa state adapter (v4 kosong atau versi < 4) ditolak
+// eksplisit sebelum mutasi apa pun.
+func (r *LoadedModelRecipe) restoreAdapter(result *ResumeResult, params []optim.Param) error {
+	checkpoint := result.Checkpoint
+	if len(checkpoint.AdapterState) == 0 {
+		return fmt.Errorf("%w: checkpoint tidak memiliki state adapter LoRA", errs.ErrInvalidArgument)
+	}
+	for _, wrapper := range r.adapter.Wrappers() {
+		if !wrapper.IsEnabled() {
+			return fmt.Errorf("%w: LoRA wrapper %q nonaktif saat restore", errs.ErrInvalidState, wrapper.Name())
+		}
+		if wrapper.IsMerged() {
+			return fmt.Errorf("%w: LoRA wrapper %q merged saat restore", errs.ErrInvalidState, wrapper.Name())
+		}
+	}
+	if err := validateAdapterStateBytes(r.adapter, checkpoint.AdapterState); err != nil {
+		return err
+	}
+	snapshot, err := r.adapter.MarshalState()
+	if err != nil {
+		return err
+	}
+	rollback := func() { _ = r.adapter.LoadState(snapshot) }
+	if err := r.adapter.LoadState(checkpoint.AdapterState); err != nil {
+		rollback()
+		return err
+	}
+	if err := result.RestoreAll(r.model, r.opt, params, r.sched, r.sampler); err != nil {
+		rollback()
+		return err
 	}
 	return nil
 }

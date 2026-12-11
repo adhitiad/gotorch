@@ -65,11 +65,12 @@ func main() {
 - `WrapLinear` は `peft.Projector` をラップします。ベースはアダプタの解除・結合後も使用できます。
 - `Merge` と `Unmerge` はトランザクション的です。操作が失敗してもベースの重みは変化しません。
 - `MarshalState` / `LoadState` はアダプタのパラメータを保存し、ベースの重みは保存しません。
+- `SetEnabled(false)` はフォワードでベース出力のみを返します。`SaveAdapterFile` / `LoadAdapterFile` はバージョン付きマニフェスト（ベースモデル ID/リビジョン、アーキテクチャ、ターゲット、ダイジェスト）でアダプタを独立に保存し、互換性のないリビジョンや設定を変更前に拒否します。モデルベースの学習には `training.NewLoadedModelRecipeWithAdapter` を使用します。
 
 ## 制限
 
 - IA3、prompt tuning、prefix tuning はそれぞれ独自の契約上の制限を持つプロトタイプです。テストや本番運用の面で LoRA と同等ではありません。
-- LoRA は UI/CLI と自動連携していません。使用例は `cmd/lora` にあります。
+- `cmd/lora` は最小の単一 Linear 例のままです。認定されたモデルベースの経路は上記のレシピ API であり（TASK_32 llama 系 float32 の query+value attention）、QLoRA 学習はここには統合されていません。
 
 ## 関連項目
 

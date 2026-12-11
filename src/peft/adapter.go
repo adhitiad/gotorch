@@ -60,6 +60,36 @@ func (a *Adapter) Wrappers() []*LoRALinear {
 	return result
 }
 
+// IsEnabled melaporkan apakah semua wrapper aktif. Adapter kosong
+// (tanpa wrapper) melaporkan true secara vakum; pemanggil yang
+// bergantung pada keberadaan wrapper memeriksa Wrappers sendiri.
+func (a *Adapter) IsEnabled() bool {
+	if a == nil {
+		return false
+	}
+	for _, wrapper := range a.Wrappers() {
+		if !wrapper.IsEnabled() {
+			return false
+		}
+	}
+	return true
+}
+
+// SetEnabled mengaktifkan atau menonaktifkan semua wrapper adapter.
+// Saat nonaktif semua wrapper berperilaku base-only di Forward tanpa
+// mengubah flag merged maupun bobot base.
+func (a *Adapter) SetEnabled(enabled bool) error {
+	if a == nil || a.ModuleBase == nil {
+		return errs.ErrInvalidArgument
+	}
+	for _, wrapper := range a.Wrappers() {
+		if err := wrapper.SetEnabled(enabled); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Merge menyatukan semua adapter. Jika satu gagal, yang sudah menyatu dikembalikan.
 func (a *Adapter) Merge() error {
 	return a.setMerged(true)
@@ -177,6 +207,24 @@ func (a *Adapter) LoadState(data []byte) error {
 		_ = value.Close()
 		if err != nil {
 			return err
+		}
+	}
+	// Himpunan nama payload harus sama persis dengan parameter adapter
+	// hidup (bug-hunt F2): LoadStateDict hanya mengiterasi entri yang
+	// ada, sehingga payload subset tanpa pemeriksaan ini akan
+	// mempertahankan parameter basi — dan bila flag merge=1, delta
+	// basi itu ikut terlipat ke bobot base pada Fase 3. Ditolak di
+	// sini, sebelum mutasi Fase 1 apa pun.
+	liveNames := make(map[string]bool)
+	for _, named := range a.Parameters() {
+		liveNames[named.Name] = true
+	}
+	if len(filtered.Names()) != len(liveNames) {
+		return fmt.Errorf("%w: adapter payload memiliki %d tensor, adapter hidup %d", errs.ErrInvalidArgument, len(filtered.Names()), len(liveNames))
+	}
+	for _, name := range filtered.Names() {
+		if !liveNames[name] {
+			return fmt.Errorf("%w: adapter payload berisi tensor asing %q", errs.ErrInvalidArgument, name)
 		}
 	}
 	// Rekonsiliasi state merge secara nyata terhadap base target:

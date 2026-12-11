@@ -65,11 +65,12 @@ func main() {
 - `WrapLinear` 包装 `peft.Projector`；adapter 卸载/合并后基础层仍可使用。
 - `Merge` 和 `Unmerge` 是事务性的：操作失败时基础权重不变。
 - `MarshalState`/`LoadState` 保存的是 adapter 参数，而不是基础权重。
+- `SetEnabled(false)` 使前向只返回基础输出；`SaveAdapterFile`/`LoadAdapterFile` 用版本化 manifest（基础模型 ID/修订、架构、目标、摘要）独立保存 adapter，并在任何变更前拒绝不兼容的修订或配置；模型级训练使用 `training.NewLoadedModelRecipeWithAdapter`。
 
 ## 限制
 
 - IA3、prompt tuning 和 prefix tuning 是原型，有各自的契约限制；在测试完备性上尚未达到 LoRA 水平。
-- LoRA 尚未自动集成到 UI/CLI；使用示例见 `cmd/lora`。
+- `cmd/lora` 仍只是最小的单 Linear 示例；合格的模型级路径是上述 recipe API（TASK_32 llama 系列 float32 的 query+value attention），QLoRA 训练未在此集成。
 
 ## 参见
 

@@ -43,7 +43,7 @@ fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged())
 
 ## Batasan
 
-- Contoh tidak menyimpan state adapter ke disk dan tidak memakai `training.SFTTrainer`.
+- Contoh tidak menyimpan state adapter ke disk dan tidak memakai `training.SFTTrainer`; training LoRA model-backed dan file adapter mandiri adalah API library (`training.NewLoadedModelRecipeWithAdapter`, `peft.SaveAdapterFile`), bukan flag pada executable ini.
 - Tidak ada integrasi QLoRA di executable ini; lihat `src/quantization.QLoRALayer`.
 - Loss dan output bergantung pada seed tetap, bukan data nyata.
 

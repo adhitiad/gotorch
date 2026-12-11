@@ -13,6 +13,7 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
 	"github.com/adhitiad/gotorch/src/optim"
+	"github.com/adhitiad/gotorch/src/peft"
 	"github.com/adhitiad/gotorch/src/rng"
 	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
@@ -41,8 +42,14 @@ type LoadedModelIdentity struct {
 // oleh recipe. Forward/backward memakai jalur eager model yang sama
 // dengan training biasa; tidak ada backward terkompilasi yang diklaim.
 type LoadedModelRecipe struct {
-	cfg          RecipeConfig
-	model        *transformer.DecoderOnlyModel
+	cfg   RecipeConfig
+	model *transformer.DecoderOnlyModel
+	// adapter adalah adapter LoRA borrowed pada varian
+	// NewLoadedModelRecipeWithAdapter; nil pada recipe biasa.
+	// Recipe tidak pernah menutup adapter; pemanggil menjaganya
+	// tetap hidup dan tidak mengubah status merge/enabled-nya
+	// selama recipe dipakai.
+	adapter      *peft.Adapter
 	tokenizer    data.Tokenizer
 	identity     LoadedModelIdentity
 	tape         *autograd.Tape
@@ -166,7 +173,15 @@ func (r *LoadedModelRecipe) buildTrainer(numBatches int64) error {
 	hook := newEpochHookCallback(r.callback, r.onEpochEnd, func(ctx context.Context, result *TrainResult) {
 		r.lastResult = result
 	})
-	trainer, err := NewSFTTrainerWithBatchForward(&sftCfg, r.model, r.opt, r.tape, r.ctx, forwardFn, hook, numBatches)
+	var trainerOpts []SFTTrainerOption
+	if r.adapter != nil {
+		params, perr := r.adapterParams()
+		if perr != nil {
+			return perr
+		}
+		trainerOpts = append(trainerOpts, WithExtraTrainableParameters(params))
+	}
+	trainer, err := NewSFTTrainerWithBatchForward(&sftCfg, r.model, r.opt, r.tape, r.ctx, forwardFn, hook, numBatches, trainerOpts...)
 	if err != nil {
 		return err
 	}

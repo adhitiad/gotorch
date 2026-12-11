@@ -25,7 +25,7 @@ func decodeString(data []byte, offset int) (string, int, error) {
 	}
 	length := int(binary.LittleEndian.Uint32(data[offset:]))
 	offset += 4
-	if length < 1 || length > len(data)-offset {
+	if length < 1 || length > maxCheckpointMetadataBytes || length > len(data)-offset {
 		return "", 0, errs.ErrInvalidSerialization
 	}
 	name := string(data[offset : offset+length])

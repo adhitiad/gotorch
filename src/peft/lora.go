@@ -14,6 +14,21 @@ import (
 )
 
 // LoRAConfig mengonfigurasi adapter low-rank.
+//
+// Kontrak eksplisit:
+//   - Rank wajib positif dan tidak melebihi dimensi masukan/keluaran base.
+//   - Alpha adalah pembilang skala; nilai 0 berarti alpha=rank (skala 1).
+//     Alpha negatif, NaN, atau Inf ditolak. Skala efektif adalah
+//     alpha/rank, disimpan sebagai LoRALinear.Scale.
+//   - DType adalah dtype parameter A/B. Nilai Invalid berarti Float64
+//     (default NewLoRALinear); jalur injeksi decoder menurunkan dtype
+//     base bila DType tidak diisi. Dtype selain Float32/Float64 ditolak.
+//   - RNG wajib non-nil dan dipakai untuk inisialisasi A; B selalu nol
+//     sehingga adapter baru tidak mengubah output base.
+//
+// Dropout tidak didukung LoRAConfig (tidak ada field-nya): modul yang
+// dibungkus tetap menjalankan dropout miliknya sendiri sesuai mode
+// train/eval nn.Module, tetapi tidak ada dropout khusus jalur adapter.
 type LoRAConfig struct {
 	Rank  int64
 	Alpha float64
@@ -30,6 +45,20 @@ type LoRALinear struct {
 	Scale  float64
 	mu     sync.RWMutex
 	merged bool
+	// enabled menonaktifkan jalur adapter di Forward (output = output
+	// base). Default true. Status ini independen dari merged: adapter
+	// yang merged selalu berperilaku base-only karena delta sudah ada
+	// di bobot base.
+	enabled bool
+	// rank dan alpha adalah konfigurasi efektif yang disimpan eksplisit
+	// (alpha sudah diresolusi: 0 pada input menjadi rank) agar manifest
+	// persistensi tidak perlu menurunkan keduanya dari Scale.
+	rank  int64
+	alpha float64
+	// logicalTarget adalah nama logis proyektor pada model hasil
+	// injeksi (mis. "layers.0.attention.query"); kosong untuk wrapper
+	// manual WrapLinear/NewLoRALinear di luar jalur injeksi.
+	logicalTarget string
 }
 
 // NewLoRALinear membuat adapter LoRA untuk base yang diberikan.
@@ -41,6 +70,10 @@ func NewLoRALinear(name string, base Projector, config LoRAConfig) (*LoRALinear,
 	if base == nil || config.Rank <= 0 || config.Rank > base.InputDim() || config.Rank > base.OutputDim() || config.RNG == nil {
 		_ = module.Close()
 		return nil, fmt.Errorf("%w: invalid LoRA configuration for %q", errs.ErrInvalidArgument, name)
+	}
+	if config.Alpha < 0 || math.IsNaN(config.Alpha) || math.IsInf(config.Alpha, 0) {
+		_ = module.Close()
+		return nil, fmt.Errorf("%w: invalid LoRA alpha %v for %q", errs.ErrInvalidArgument, config.Alpha, name)
 	}
 	elementType := config.DType
 	if elementType == dtype.Invalid {
@@ -82,7 +115,74 @@ func NewLoRALinear(name string, base Projector, config LoRAConfig) (*LoRALinear,
 		A:          a,
 		B:          b,
 		Scale:      alpha / float64(config.Rank),
+		enabled:    true,
+		rank:       config.Rank,
+		alpha:      alpha,
 	}, nil
+}
+
+// Rank mengembalikan rank efektif adapter.
+func (l *LoRALinear) Rank() int64 {
+	if l == nil {
+		return 0
+	}
+	return l.rank
+}
+
+// Alpha mengembalikan alpha efektif adapter (0 pada konfigurasi input
+// sudah diresolusi menjadi rank oleh NewLoRALinear).
+func (l *LoRALinear) Alpha() float64 {
+	if l == nil {
+		return 0
+	}
+	return l.alpha
+}
+
+// LogicalTarget mengembalikan nama logis proyektor hasil injeksi ke
+// model (mis. "layers.0.attention.query"). Wrapper manual di luar
+// jalur injeksi mengembalikan string kosong.
+func (l *LoRALinear) LogicalTarget() string {
+	if l == nil {
+		return ""
+	}
+	return l.logicalTarget
+}
+
+// DType mengembalikan dtype parameter A/B; Invalid bila parameter
+// tidak tersedia (mis. sudah ditutup).
+func (l *LoRALinear) DType() dtype.DType {
+	if l == nil || l.A == nil || l.A.Value() == nil {
+		return dtype.Invalid
+	}
+	metadata, err := l.A.Value().Metadata()
+	if err != nil {
+		return dtype.Invalid
+	}
+	return metadata.DType()
+}
+
+// IsEnabled melaporkan apakah jalur delta adapter aktif di Forward.
+func (l *LoRALinear) IsEnabled() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.enabled
+}
+
+// SetEnabled mengaktifkan atau menonaktifkan jalur delta adapter.
+// Saat nonaktif, Forward mengembalikan output base apa adanya dan
+// tidak mengikat A/B pada tape. Status ini independen dari merge:
+// memanggil SetEnabled tidak mengubah bobot base maupun flag merged.
+func (l *LoRALinear) SetEnabled(enabled bool) error {
+	if l == nil {
+		return errs.ErrInvalidArgument
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.enabled = enabled
+	return nil
 }
 
 func isFloat(elementType dtype.DType) bool {
@@ -150,7 +250,8 @@ func (l *LoRALinear) IsMerged() bool {
 	return l.merged
 }
 
-// Forward menghitung base(x) + scale * xAB, atau base(x) saat sudah di-merge.
+// Forward menghitung base(x) + scale * xAB, atau base(x) saat sudah
+// di-merge atau adapter dinonaktifkan lewat SetEnabled(false).
 func (l *LoRALinear) Forward(ctx *nn.Context, input *autograd.Variable) (*autograd.Variable, error) {
 	if l == nil || l.Base == nil || ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
@@ -164,8 +265,9 @@ func (l *LoRALinear) Forward(ctx *nn.Context, input *autograd.Variable) (*autogr
 	}
 	l.mu.RLock()
 	merged := l.merged
+	enabled := l.enabled
 	l.mu.RUnlock()
-	if merged {
+	if merged || !enabled {
 		return baseOutput, nil
 	}
 	aVariable, err := ctx.Variable(l.A)

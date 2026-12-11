@@ -43,7 +43,7 @@ fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged())
 
 ## 限制
 
-- 示例不将 adapter 状态保存到磁盘，也不使用 `training.SFTTrainer`。
+- 示例不将 adapter 状态保存到磁盘，也不使用 `training.SFTTrainer`；模型级 LoRA 训练和独立 adapter 文件是库 API（`training.NewLoadedModelRecipeWithAdapter`、`peft.SaveAdapterFile`），不是本可执行程序的标志。
 - 本可执行程序未集成 QLoRA；参见 `src/quantization.QLoRALayer`。
 - 损失和输出依赖固定种子，而非真实数据。
 

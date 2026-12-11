@@ -43,7 +43,7 @@ fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged())
 
 ## 制限
 
-- この例はアダプタ状態をディスクに保存せず、`training.SFTTrainer` も使用しません。
+- この例はアダプタ状態をディスクに保存せず、`training.SFTTrainer` も使用しません。モデルベースの LoRA 学習と独立したアダプタファイルはライブラリ API（`training.NewLoadedModelRecipeWithAdapter`、`peft.SaveAdapterFile`）であり、この実行可能ファイルのフラグではありません。
 - この実行可能ファイルには QLoRA の統合はありません。`src/quantization.QLoRALayer` を参照してください。
 - 損失と出力は固定シードに依存しており、実データによるものではありません。
 

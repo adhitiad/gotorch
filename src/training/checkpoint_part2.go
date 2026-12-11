@@ -44,10 +44,10 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 		return fmt.Errorf("%w: checkpoint version %d, supported %d..%d", errs.ErrUnsupportedSerializationVersion, version, minCheckpointVersion, checkpointVersion)
 	}
 
-	// Versi saat ini terverifikasi integritasnya sebelum field apa pun
+	// Versi >= 3 terverifikasi integritasnya sebelum field apa pun
 	// dipercaya: trailer 32 byte terakhir adalah SHA-256 seluruh payload.
 	body := data
-	if version == checkpointVersion {
+	if version >= 3 {
 		if len(data) < minV2Len+sha256.Size {
 			return errs.ErrInvalidSerialization
 		}
@@ -64,6 +64,9 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	offset += 8
 	step := int64(binary.LittleEndian.Uint64(body[offset:]))
 	offset += 8
+	if epoch < 0 || step < 0 {
+		return fmt.Errorf("%w: checkpoint epoch/step negatif: %d/%d", errs.ErrInvalidSerialization, epoch, step)
+	}
 	learningRate := math.Float64frombits(binary.LittleEndian.Uint64(body[offset:]))
 	offset += 8
 	rngSeed := int64(binary.LittleEndian.Uint64(body[offset:]))
@@ -139,10 +142,10 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	copy(optimizer, body[offset:offset+int(optimizerLength)])
 	offset += int(optimizerLength)
 
-	var schedulerState, samplerState []byte
+	var schedulerState, samplerState, adapterState []byte
 	var runID string
 	var rank, worldSize uint32
-	if version == checkpointVersion {
+	if version >= 3 {
 		var err error
 		schedulerState, offset, err = decodeBoundedBytes(body, offset, maxSchedulerStateBytes)
 		if err != nil {
@@ -172,6 +175,13 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 		}
 		worldSize = binary.LittleEndian.Uint32(body[offset:])
 		offset += 4
+		if version >= 4 {
+			var err error
+			adapterState, offset, err = decodeBoundedBytes(body, offset, maxAdapterStateBytes)
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	if offset != len(body) {
@@ -190,6 +200,7 @@ func (c *Checkpoint) UnmarshalBinary(data []byte) error {
 	c.Optimizer = optimizer
 	c.SchedulerState = schedulerState
 	c.SamplerState = samplerState
+	c.AdapterState = adapterState
 	c.RunID = runID
 	c.Rank = rank
 	c.WorldSize = worldSize

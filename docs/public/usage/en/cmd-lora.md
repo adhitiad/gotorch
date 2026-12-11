@@ -43,7 +43,7 @@ fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged())
 
 ## Limitations
 
-- The example does not save adapter state to disk and does not use `training.SFTTrainer`.
+- The example does not save adapter state to disk and does not use `training.SFTTrainer`; model-backed LoRA training and standalone adapter files are library APIs (`training.NewLoadedModelRecipeWithAdapter`, `peft.SaveAdapterFile`), not flags on this executable.
 - There is no QLoRA integration in this executable; see `src/quantization.QLoRALayer`.
 - Loss and output depend on fixed seeds, not real data.
 

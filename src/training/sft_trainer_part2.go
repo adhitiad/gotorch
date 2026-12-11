@@ -240,12 +240,15 @@ func (t *SFTTrainer) requireAnyGradient() error {
 	return fmt.Errorf("%w: no trainable parameter received a gradient (forward disconnected from parameters)", errs.ErrNoGradient)
 }
 
-// getParameters mengembalikan semua parameter model sebagai optim.Param.
+// getParameters mengembalikan parameter pohon model diikuti
+// parameter ekstra (mis. A/B LoRA) sebagai optim.Param, untuk
+// scaling, clipping, dan optimizer step.
 func (t *SFTTrainer) getParameters() []optim.Param {
-	params := make([]optim.Param, 0)
+	params := make([]optim.Param, 0, len(t.extraParams))
 	for _, named := range t.model.Parameters() {
 		params = append(params, optim.Param{Name: named.Name, Parameter: named.Parameter})
 	}
+	params = append(params, t.extraParams...)
 	return params
 }
 

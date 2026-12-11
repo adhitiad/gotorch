@@ -21,9 +21,16 @@ type InjectLoRAOptions struct {
 	Targets []string
 	Rank    int64
 	// Alpha adalah skala LoRA; 0 berarti alpha=rank (konvensi NewLoRALinear).
+	// Nilai negatif/NaN/Inf ditolak sebelum model dimutasi.
 	Alpha float64
+	// DType adalah dtype parameter A/B. Kosong (Invalid) berarti dtype
+	// base proyektor yang dibungkus. Nilai yang berbeda dari dtype base
+	// ditolak pada fase persiapan, sebelum swap apa pun.
 	DType dtype.DType
-	RNG   *rand.Rand
+	// RNG dipakai untuk inisialisasi A secara berurutan menurut urutan
+	// target. Nil berarti nn.NewRNG(1) (default deterministik yang
+	// terdokumentasi, bukan RNG kriptografis/global).
+	RNG *rand.Rand
 	// KeepBaseTrainable=false (default) membekukan seluruh parameter
 	// pohon model (termasuk bobot base yang dibungkus) sehingga hanya
 	// parameter A/B adapter yang trainable; A/B berada di pohon Adapter,
@@ -99,7 +106,6 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 	if rng == nil {
 		rng = nn.NewRNG(1)
 	}
-	loraConfig := LoRAConfig{Rank: opts.Rank, Alpha: opts.Alpha, DType: opts.DType, RNG: rng}
 
 	// Kumpulkan slot proyektor dengan kunci logisnya.
 	type planned struct {
@@ -120,37 +126,9 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 	seenWrapperNames := make(map[string]bool)
 	report := &InjectReport{}
 	for index, block := range model.Blocks {
-		slots := []injectSlot{}
-		attnBase := block.Attention.ModuleBase
-		slots = append(slots,
-			injectSlot{logical: fmt.Sprintf("layers.%d.attention.query", index), parent: attnBase,
-				get: func() Projector { return block.Attention.Query }, set: func(p Projector) { block.Attention.Query = p }},
-			injectSlot{logical: fmt.Sprintf("layers.%d.attention.key", index), parent: attnBase,
-				get: func() Projector { return block.Attention.Key }, set: func(p Projector) { block.Attention.Key = p }},
-			injectSlot{logical: fmt.Sprintf("layers.%d.attention.value", index), parent: attnBase,
-				get: func() Projector { return block.Attention.Value }, set: func(p Projector) { block.Attention.Value = p }},
-			injectSlot{logical: fmt.Sprintf("layers.%d.attention.output", index), parent: attnBase,
-				get: func() Projector { return block.Attention.Output }, set: func(p Projector) { block.Attention.Output = p }},
-		)
-		switch ff := block.FeedForwardModule.(type) {
-		case *transformer.FeedForward:
-			slots = append(slots,
-				injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.first", index), parent: ff.ModuleBase,
-					get: func() Projector { return ff.First }, set: func(p Projector) { ff.First = p }},
-				injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.second", index), parent: ff.ModuleBase,
-					get: func() Projector { return ff.Second }, set: func(p Projector) { ff.Second = p }},
-			)
-		case *transformer.SwiGLU:
-			slots = append(slots,
-				injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.gate", index), parent: ff.ModuleBase,
-					get: func() Projector { return ff.Gate }, set: func(p Projector) { ff.Gate = p }},
-				injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.up", index), parent: ff.ModuleBase,
-					get: func() Projector { return ff.Up }, set: func(p Projector) { ff.Up = p }},
-				injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.down", index), parent: ff.ModuleBase,
-					get: func() Projector { return ff.Down }, set: func(p Projector) { ff.Down = p }},
-			)
-		default:
-			return failPlans(fmt.Errorf("%w: block %d feed-forward module %T is not supported for LoRA injection", errs.ErrUnsupportedOperation, index, block.FeedForwardModule))
+		slots, err := blockInjectSlots(block, index)
+		if err != nil {
+			return failPlans(err)
 		}
 		for _, slot := range slots {
 			matched, err := matchTargets(slot.logical, targets)
@@ -164,6 +142,18 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 			if !ok || linear == nil {
 				return failPlans(fmt.Errorf("%w: projector %s is %T, not *nn.Linear", errs.ErrUnsupportedOperation, slot.logical, slot.get()))
 			}
+			// Dtype A/B harus sama dengan dtype base: diuji di fase
+			// persiapan sebelum wrapper dibuat/swap apa pun. Bila
+			// opts.DType kosong, dtype base yang dipakai.
+			baseDType := linearBaseDType(linear)
+			effectiveDType := opts.DType
+			if effectiveDType == dtype.Invalid {
+				effectiveDType = baseDType
+			}
+			if opts.DType != dtype.Invalid && baseDType != dtype.Invalid && opts.DType != baseDType {
+				return failPlans(fmt.Errorf("%w: projector %s base dtype %s != LoRA dtype %s", errs.ErrUnsupportedDType, slot.logical, baseDType, opts.DType))
+			}
+			loraConfig := LoRAConfig{Rank: opts.Rank, Alpha: opts.Alpha, DType: effectiveDType, RNG: rng}
 			// Nama wrapper harus unik dalam submodule layer adapter;
 			// duplikat (mis. proyektor yang sama dipakai dua slot) akan
 			// gagal di tengah fase swap dan meninggalkan injeksi parsial,
@@ -177,6 +167,7 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 			if err != nil {
 				return failPlans(fmt.Errorf("inject %s: %w", slot.logical, err))
 			}
+			wrapper.logicalTarget = slot.logical
 			plans = append(plans, planned{slot: slot, linear: linear, wrapper: wrapper})
 			report.Injected = append(report.Injected, slot.logical)
 		}
@@ -197,7 +188,10 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 	}
 	for _, named := range adapter.Parameters() {
 		for layer := range neededLayers {
-			if strings.HasPrefix(named.Name, fmt.Sprintf("layer%d.", layer)) {
+			// Nama parameter terqualifikasi penuh diawali nama akar
+			// adapter (mis. "adapter.layer1.query.a"); tanpa prefix
+			// itu pemeriksaan ini tidak pernah cocok.
+			if strings.HasPrefix(named.Name, adapter.Name()+"."+fmt.Sprintf("layer%d.", layer)) {
 				return failPlans(fmt.Errorf("%w: adapter already contains wrappers for layer %d (parameter %q)", errs.ErrUnsupportedOperation, layer, named.Name))
 			}
 		}
@@ -219,32 +213,57 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 	// tukar field proyektor. Wrapper tidak diregistrasi ulang pada pohon
 	// model (base Linear tetap anak pohon model, sehingga StateDict model
 	// tetap memuat bobot base; A/B hidup di pohon Adapter).
+	//
+	// Kegagalan di fase ini (bug-hunt F1) wajib rollback: slot yang
+	// sudah tertukar dikembalikan ke linear asalnya, daftar wrapper
+	// adapter dipotong kembali ke panjang semula, dan semua wrapper
+	// rencana ditutup — tidak ada injeksi parsial yang tertinggal
+	// (submodul layer yang terlanjur terdaftar di pohon adapter
+	// tetap ada sebagai modul kosong; preflight nama terqualifikasi
+	// di atas tetap menolak layer yang sama pada percobaan berikut).
+	adapter.mu.Lock()
+	originalWrapperCount := len(adapter.wrappers)
+	adapter.mu.Unlock()
+	var swapped []planned
+	failSwap := func(err error) (*InjectReport, error) {
+		for _, done := range swapped {
+			done.slot.set(done.linear)
+		}
+		adapter.mu.Lock()
+		adapter.wrappers = adapter.wrappers[:originalWrapperCount]
+		adapter.mu.Unlock()
+		for _, plan := range plans {
+			_ = plan.wrapper.Close()
+		}
+		return nil, err
+	}
 	subByLayer := make(map[int]*nn.ModuleBase)
 	for _, plan := range plans {
 		var blockIndex int
 		if _, err := fmt.Sscanf(plan.slot.logical, "layers.%d.", &blockIndex); err != nil {
-			return nil, err
+			return failSwap(err)
 		}
 		sub, ok := subByLayer[blockIndex]
 		if !ok {
 			var err error
 			sub, err = nn.NewModule(fmt.Sprintf("layer%d", blockIndex))
 			if err != nil {
-				return nil, err
+				return failSwap(err)
 			}
 			if err := adapter.RegisterModule(sub); err != nil {
 				_ = sub.Close()
-				return nil, err
+				return failSwap(err)
 			}
 			subByLayer[blockIndex] = sub
 		}
 		if err := sub.RegisterModule(plan.wrapper); err != nil {
-			return nil, err
+			return failSwap(err)
 		}
 		adapter.mu.Lock()
 		adapter.wrappers = append(adapter.wrappers, plan.wrapper)
 		adapter.mu.Unlock()
 		plan.slot.set(plan.wrapper)
+		swapped = append(swapped, plan)
 		if plan.linear.Weight != nil {
 			_ = plan.linear.Weight.SetRequiresGrad(false)
 		}
@@ -254,8 +273,64 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 	}
 	if !opts.KeepBaseTrainable {
 		if err := Freeze(model); err != nil {
-			return nil, err
+			return failSwap(err)
 		}
 	}
 	return report, nil
+}
+
+// blockInjectSlots membangun slot proyektor satu blok dekoder
+// dengan nama logisnya. Dipakai bersama jalur injeksi dan pelepasan
+// (RemoveLoRAFromDecoderOnly) agar daftar slot tidak pernah divergen.
+func blockInjectSlots(block *transformer.CausalDecoderBlock, index int) ([]injectSlot, error) {
+	slots := []injectSlot{}
+	attnBase := block.Attention.ModuleBase
+	slots = append(slots,
+		injectSlot{logical: fmt.Sprintf("layers.%d.attention.query", index), parent: attnBase,
+			get: func() Projector { return block.Attention.Query }, set: func(p Projector) { block.Attention.Query = p }},
+		injectSlot{logical: fmt.Sprintf("layers.%d.attention.key", index), parent: attnBase,
+			get: func() Projector { return block.Attention.Key }, set: func(p Projector) { block.Attention.Key = p }},
+		injectSlot{logical: fmt.Sprintf("layers.%d.attention.value", index), parent: attnBase,
+			get: func() Projector { return block.Attention.Value }, set: func(p Projector) { block.Attention.Value = p }},
+		injectSlot{logical: fmt.Sprintf("layers.%d.attention.output", index), parent: attnBase,
+			get: func() Projector { return block.Attention.Output }, set: func(p Projector) { block.Attention.Output = p }},
+	)
+	switch ff := block.FeedForwardModule.(type) {
+	case *transformer.FeedForward:
+		slots = append(slots,
+			injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.first", index), parent: ff.ModuleBase,
+				get: func() Projector { return ff.First }, set: func(p Projector) { ff.First = p }},
+			injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.second", index), parent: ff.ModuleBase,
+				get: func() Projector { return ff.Second }, set: func(p Projector) { ff.Second = p }},
+		)
+	case *transformer.SwiGLU:
+		slots = append(slots,
+			injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.gate", index), parent: ff.ModuleBase,
+				get: func() Projector { return ff.Gate }, set: func(p Projector) { ff.Gate = p }},
+			injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.up", index), parent: ff.ModuleBase,
+				get: func() Projector { return ff.Up }, set: func(p Projector) { ff.Up = p }},
+			injectSlot{logical: fmt.Sprintf("layers.%d.feed_forward.down", index), parent: ff.ModuleBase,
+				get: func() Projector { return ff.Down }, set: func(p Projector) { ff.Down = p }},
+		)
+	default:
+		return nil, fmt.Errorf("%w: block %d feed-forward module %T is not supported for LoRA injection", errs.ErrUnsupportedOperation, index, block.FeedForwardModule)
+	}
+	return slots, nil
+}
+
+// linearBaseDType mengembalikan dtype bobot base (bias sebagai
+// cadangan). Nilai Invalid berarti tidak dapat ditentukan (parameter
+// tidak ada atau sudah ditutup); pemanggil memperlakukannya sebagai
+// "tidak diketahui" dan membiarkan validasi dtype LoRA yang biasa.
+func linearBaseDType(linear *nn.Linear) dtype.DType {
+	for _, parameter := range []*nn.Parameter{linear.Weight, linear.Bias} {
+		if parameter == nil || parameter.Value() == nil {
+			continue
+		}
+		metadata, err := parameter.Value().Metadata()
+		if err == nil {
+			return metadata.DType()
+		}
+	}
+	return dtype.Invalid
 }
