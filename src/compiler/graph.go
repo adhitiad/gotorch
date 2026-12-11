@@ -92,6 +92,8 @@ const (
 	OpReshape     OpType = "reshape"     // reshape to attr shape (exact target, no -1)
 	OpConv2D      OpType = "conv2d"      // NCHW cross-correlation (attr stride/padding/dilation/groups)
 	OpSoftmax     OpType = "softmax"     // softmax over attr axis (default last)
+	OpGather      OpType = "gather"      // embedding-style row lookup: out[i...] = table[indices[i...]]
+	OpConcat      OpType = "concat"      // join two tensors along attr axis (attr axis): dims equal except axis, summed there
 )
 
 // Value is a typed, shaped tensor value flowing between graph nodes.

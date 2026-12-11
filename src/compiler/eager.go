@@ -16,8 +16,8 @@ import (
 //
 // Supported ops: the compute-backed elementwise/nary ops dispatched in
 // runEagerNode (add/sub/mul/div, matmul, relu/sigmoid/tanh/exp/log/sqrt,
-// reductions, transpose, reshape, conv2d, softmax), the fused ops, and the
-// placeholder/constant/output markers. Inputs must be provided for
+// reductions, transpose, reshape, conv2d, softmax, concat), the fused ops,
+// the custom gather op, and the placeholder/constant/output markers. Inputs must be provided for
 // placeholder values; constant values are read from graph constant storage
 // when available. Tensor ownership: on success only returned output tensors
 // stay open (intermediates and seeded constants owned by this call are
@@ -150,8 +150,18 @@ func runEagerNode(ctx context.Context, g *Graph, n *Node, values map[ValueID]*te
 		}
 		values[n.Outputs[0].ID] = inTensors[0]
 		return nil
+	case OpGather:
+		if len(inTensors) != 2 || len(n.Outputs) != 1 {
+			return fmt.Errorf("%w: gather node %d expects 2 inputs and 1 output", errs.ErrInvalidArgument, n.ID)
+		}
+		result, err := gatherRowsTensor(inTensors[0], inTensors[1])
+		if err != nil {
+			return fmt.Errorf("node %d (%s): %w", n.ID, n.Op, err)
+		}
+		values[n.Outputs[0].ID] = result
+		return nil
 	case OpAdd, OpSub, OpMul, OpDiv, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt, OpMatMul,
-		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
+		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax, OpConcat,
 		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
 		"fused_elementwise_chain", "fused_matmul_relu":
 		// Fused ops memakai kernel reference tereksekusi yang sama dengan

@@ -279,7 +279,7 @@ func kernelSpecFromNode(n *Node, dt dtype.DType, layout tensor.Layout) compute.K
 		if perm, present, err := nodeAttrIntSlice(n, AttrPerm); err == nil && present {
 			spec.Axes = perm
 		}
-	case OpSoftmax:
+	case OpSoftmax, OpConcat:
 		if axis, present, err := nodeAttrInt(n, AttrAxis); err == nil && present {
 			spec.Axes = []int{axis}
 		}

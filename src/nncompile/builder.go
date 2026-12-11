@@ -47,11 +47,18 @@ type Builder struct {
 	err       error
 	outputs   []compiler.ValueID
 	linearUse map[*nn.Linear]bool
+	// seededParams memetakan *nn.Parameter yang nilai graph-nya sudah
+	// dibuat sebagai ParameterInput seeded (oleh LowerInputs kontrak
+	// decoder) ke value tersebut. ConstantParameter mengembalikan
+	// value seeded ini alih-alih snapshot konstanta, sehingga graph
+	// yang dapat dipakai ulang antar-eksekusi tidak pernah membekukan
+	// nilai parameter sebagai konstanta waktu kompilasi (T33.4).
+	seededParams map[*nn.Parameter]*compiler.Value
 }
 
 // NewBuilder membuat Builder baru atas graph bernama name.
 func NewBuilder(name string) *Builder {
-	return &Builder{graph: compiler.NewGraph(name), linearUse: make(map[*nn.Linear]bool)}
+	return &Builder{graph: compiler.NewGraph(name), linearUse: make(map[*nn.Linear]bool), seededParams: make(map[*nn.Parameter]*compiler.Value)}
 }
 
 // Graph mengembalikan graph yang sedang dibangun (masih dapat diubah
@@ -94,6 +101,23 @@ func (b *Builder) Input(dt dtype.DType, shape []int64) *compiler.Value {
 	return value
 }
 
+// IndexInput menambahkan input kontrol indeks int64 (mis. token ID
+// untuk embedding gather yang diturunkan di tahap berikutnya). Input
+// biasa tetap khusus float32/float64 lewat Input; metode ini secara
+// eksplisit hanya untuk nilai indeks, dengan shape statis yang sama
+// dengan Input. Nilai yang dihasilkan adalah input eksternal tanpa
+// produser dan tidak ditandai sebagai parameter.
+func (b *Builder) IndexInput(shape []int64) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	value, err := b.graph.AddValue(dtype.Int64, shape)
+	if err != nil {
+		return b.fail(err)
+	}
+	return value
+}
+
 // ParameterInput menambahkan placeholder eksternal yang DITANDAI sebagai
 // parameter (MarkParameter). Ini memberikan kepemilikan input pada
 // pemanggil: nilai tensor sesungguhnya disematkan per eksekusi lewat
@@ -110,17 +134,52 @@ func (b *Builder) ParameterInput(dt dtype.DType, shape []int64) *compiler.Value 
 	return value
 }
 
+// registerSeededParameter mencatat bahwa value graph parameter sudah
+// dibuat sebagai input seeded oleh pemanggil (LowerInputs). Panggilan
+// ConstantParameter berikutnya untuk parameter yang sama mengembalikan
+// value seeded tersebut, bukan snapshot konstanta baru.
+func (b *Builder) registerSeededParameter(parameter *nn.Parameter, value *compiler.Value) {
+	if b == nil || parameter == nil || value == nil {
+		return
+	}
+	if b.seededParams == nil {
+		b.seededParams = make(map[*nn.Parameter]*compiler.Value)
+	}
+	b.seededParams[parameter] = value
+}
+
 // ConstantParameter menurunkan parameter nn sebagai konstanta graph:
 // snapshot nilai parameter saat ini disalin (defensif) ke tabel konstanta
 // graph. Nilai TIDAK ditandai sebagai parameter, sehingga pass/fusion
 // memperlakukannya immutable. Snapshot tidak berubah ketika parameter
 // eager diperbarui kemudian; turunkan ulang untuk nilai baru.
+//
+// Pengecualian kontrak decoder (T33.4): bila parameter sudah
+// didaftarkan sebagai input seeded lewat registerSeededParameter
+// (LowerInputs), fungsi ini mengembalikan value seeded tersebut
+// sehingga graph terkompilasi yang dipakai ulang tidak menangkap
+// nilai runtime sebagai konstanta waktu kompilasi; dtype/shape value
+// seeded harus sama persis dengan parameter dan diperiksa di sini.
 func (b *Builder) ConstantParameter(parameter *nn.Parameter) *compiler.Value {
 	if !b.ready() {
 		return nil
 	}
 	if parameter == nil {
 		return b.fail(fmt.Errorf("%w: nil nn parameter", errs.ErrInvalidArgument))
+	}
+	if seeded, ok := b.seededParams[parameter]; ok {
+		current := parameter.Value()
+		if current == nil {
+			return b.fail(fmt.Errorf("%w: seeded parameter %q is closed", errs.ErrInvalidState, parameter.Name()))
+		}
+		meta, err := current.Metadata()
+		if err != nil {
+			return b.fail(err)
+		}
+		if seeded.DType != meta.DType() || !equalInt64Slices(seeded.Shape, meta.Shape().Dims()) {
+			return b.fail(fmt.Errorf("%w: seeded value for parameter %q has dtype/shape %s/%v, parameter is %s/%v", errs.ErrInvalidArgument, parameter.Name(), seeded.DType, seeded.Shape, meta.DType(), meta.Shape().Dims()))
+		}
+		return seeded
 	}
 	dt, shape, values, err := snapshotParameterValues(parameter)
 	if err != nil {
@@ -323,6 +382,35 @@ func (b *Builder) Softmax(a *compiler.Value) *compiler.Value {
 		compiler.AttrAxis: rank - 1,
 	}, a)
 	return node
+}
+
+// Gather merekam lookup baris embedding: table [vocab, dim] float32/
+// float64 dan indices int64 berbentuk apa pun menghasilkan tensor
+// berbentuk indices.shape ++ [dim]. Indeks di luar rentang gagal saat
+// eksekusi dengan ErrOutOfBounds sebelum output dialokasikan.
+func (b *Builder) Gather(table, indices *compiler.Value) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if !b.checkValue(table, "gather table") || !b.checkValue(indices, "gather indices") {
+		return nil
+	}
+	return b.apply(compiler.OpGather, table, indices)
+}
+
+// Concat merekam penggabungan dua tensor di sepanjang axis (attr axis
+// wajib, negatif dihitung dari akhir): dtype dan semua dimensi selain
+// axis harus sama, dimensi axis dijumlahkan. Dipakai lowering KV untuk
+// mematerialisasi tensor key/value kontigu [cached, baru] di dalam
+// graph; itu bukan kernel paged-attention.
+func (b *Builder) Concat(a, c *compiler.Value, axis int) *compiler.Value {
+	if !b.ready() {
+		return nil
+	}
+	if !b.checkValue(a, "concat input 0") || !b.checkValue(c, "concat input 1") {
+		return nil
+	}
+	return b.applyAttrs(compiler.OpConcat, compiler.NodeAttrs{compiler.AttrAxis: axis}, a, c)
 }
 
 func (b *Builder) applyAttrs(op compiler.OpType, attrs compiler.NodeAttrs, inputs ...*compiler.Value) *compiler.Value {
@@ -825,9 +913,14 @@ func (b *Builder) Build() (*compiler.Graph, error) {
 
 // SeedParameterInputs membuat peta input graph dari nilai parameter
 // saat ini untuk value yang ditandai ParameterInput (atau placeholder
-// apa pun yang disediakan pemanggil lewat mapping). Peta mengikuti
-// kontrak SetInputValue engine: pemanggil tetap pemilik tensor yang
-// disematkan dan harus menutupnya sendiri setelah eksekusi selesai.
+// apa pun yang disediakan pemanggil lewat mapping). Kepemilikan:
+// tensor di dalam peta adalah pinjaman (borrowed) dari parameter —
+// handle yang sama persis dengan param.Value() — sehingga pemanggil
+// TIDAK boleh menutupnya dan engine tidak pernah menutup input
+// pemanggil; parameter tetap dimiliki modul pemiliknya dan hanya
+// pemilik itulah yang menutupnya. Setiap panggilan meminjam nilai
+// parameter saat ini, sehingga mutasi parameter antar-eksekusi
+// teramati oleh eksekusi berikutnya pada graph yang sama.
 func SeedParameterInputs(graph *compiler.Graph, params map[compiler.ValueID]*nn.Parameter) (map[compiler.ValueID]any, error) {
 	if graph == nil {
 		return nil, fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
@@ -860,7 +953,11 @@ func SupportedOps() []string {
 		"nn.RMSNorm (composed mean-square/sqrt/div)",
 		"transformer.MultiHeadAttention (MHA only, no RoPE, causal/padding mask)",
 		"transformer.FeedForward (gelu_tanh only) / SwiGLU",
-		"transformer.EncoderBlock (selected block; decoder/full model not supported)",
+		"transformer.EncoderBlock (selected block)",
+		"transformer.CausalDecoderBlock / DecoderOnlyModel (full-forward specialization via DecoderLoweringContract; GQA+RoPE included)",
+		"transformer.CausalDecoderBlockWithKV / DecoderModelWithKV + CompiledDecoderSession (incremental KV steps; transactional transformer.KVState reuse; decoder parameters seeded per run, never snapshotted as graph constants; default pipeline optimization opt-in via DecoderSessionOptions.Optimize)",
+		"compiler gather (token embedding row lookup via Gather; int64 indices)",
+		"compiler concat (two-input join along axis via Concat; KV materialization)",
 		"transformer.LearnedPositionEmbedding (table slice + add)",
 		"nn.BiasAdd (via add)",
 		"nn.Softmax",

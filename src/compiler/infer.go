@@ -481,6 +481,180 @@ func inferSoftmax(n *Node) (*InferenceResult, error) {
 	return res, nil
 }
 
+// inferGather infers embedding-style row lookup: input 0 is a rank-2
+// float32/float64 table [vocab, dim], input 1 is int64 indices of any
+// rank, and the output shape is indices shape followed by the table's
+// row dimension, with the table dtype.
+func inferGather(n *Node) (*InferenceResult, error) {
+	if len(n.Inputs) != 2 {
+		return nil, fmt.Errorf("%w: node %d op %q expects 2 inputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(n.Inputs))
+	}
+	table := n.Inputs[0]
+	indices := n.Inputs[1]
+	if table.DType == dtype.Invalid {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, table.ID)
+	}
+	if table.Shape == nil {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, table.ID)
+	}
+	if indices.DType == dtype.Invalid {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, indices.ID)
+	}
+	if indices.Shape == nil {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, indices.ID)
+	}
+	if table.DType != dtype.Float32 && table.DType != dtype.Float64 {
+		return nil, fmt.Errorf("%w: node %d op %q table dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, n.ID, n.Op, table.DType)
+	}
+	if indices.DType != dtype.Int64 {
+		return nil, fmt.Errorf("%w: node %d op %q indices dtype %s, want int64", errs.ErrUnsupportedDType, n.ID, n.Op, indices.DType)
+	}
+	if len(table.Shape) != 2 {
+		return nil, fmt.Errorf("%w: node %d op %q table rank %d, want 2", errs.ErrInvalidShape, n.ID, n.Op, len(table.Shape))
+	}
+	out := make([]int64, 0, len(indices.Shape)+1)
+	out = append(out, indices.Shape...)
+	out = append(out, table.Shape[1])
+	numel := int64(1)
+	for _, dim := range out {
+		if dim < 0 {
+			return nil, fmt.Errorf("%w: node %d op %q has negative output dimension %d", errs.ErrInvalidArgument, n.ID, n.Op, dim)
+		}
+		if dim > 0 && numel > math.MaxInt64/dim {
+			return nil, fmt.Errorf("%w: node %d op %q output element count overflows", errs.ErrShapeOverflow, n.ID, n.Op)
+		}
+		numel *= dim
+	}
+	return &InferenceResult{DType: table.DType, Shape: out}, nil
+}
+
+func validateGatherOp(n *Node) error {
+	_, err := inferGather(n)
+	return err
+}
+
+// concatAxis menormalisasi attr axis terhadap rank dan memeriksa
+// rentangnya. Axis negatif dihitung dari akhir, sama seperti kontrak
+// compute normalizeAxis.
+func concatAxis(n *Node, rank int) (int, error) {
+	axis, present, err := nodeAttrInt(n, AttrAxis)
+	if err != nil {
+		return 0, fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, err)
+	}
+	if !present {
+		return 0, fmt.Errorf("%w: node %d op %q requires attr %q", errs.ErrInvalidArgument, n.ID, n.Op, AttrAxis)
+	}
+	normalized := axis
+	if normalized < 0 {
+		normalized += rank
+	}
+	if normalized < 0 || normalized >= rank {
+		return 0, fmt.Errorf("%w: node %d op %q axis %d out of range for rank %d", errs.ErrInvalidArgument, n.ID, n.Op, axis, rank)
+	}
+	return normalized, nil
+}
+
+// concatOutputShape menghitung shape hasil concat dua input yang
+// shape-nya diketahui: rank dan semua dimensi selain axis harus sama,
+// dimensi axis dijumlahkan dengan pemeriksaan overflow.
+func concatOutputShape(n *Node, aShape, bShape []int64) ([]int64, error) {
+	if len(aShape) != len(bShape) {
+		return nil, fmt.Errorf("%w: node %d op %q input rank mismatch: %d vs %d", errs.ErrInvalidShape, n.ID, n.Op, len(aShape), len(bShape))
+	}
+	axis, err := concatAxis(n, len(aShape))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]int64, len(aShape))
+	copy(out, aShape)
+	for dim := range aShape {
+		if dim == axis {
+			continue
+		}
+		if aShape[dim] != bShape[dim] {
+			return nil, fmt.Errorf("%w: node %d op %q dimension %d mismatch: %d vs %d (only axis %d may differ)", errs.ErrInvalidShape, n.ID, n.Op, dim, aShape[dim], bShape[dim], axis)
+		}
+	}
+	if aShape[axis] > 0 && bShape[axis] > math.MaxInt64-aShape[axis] {
+		return nil, fmt.Errorf("%w: node %d op %q concat axis dimension overflows", errs.ErrShapeOverflow, n.ID, n.Op)
+	}
+	out[axis] = aShape[axis] + bShape[axis]
+	if _, err := valueNumel(out); err != nil {
+		return nil, fmt.Errorf("%w: node %d op %q: %v", errs.ErrShapeOverflow, n.ID, n.Op, err)
+	}
+	return out, nil
+}
+
+// inferConcat infers two-input concatenation along the required axis attr:
+// both inputs must share dtype and rank, all dimensions except the axis
+// must match, and the axis dimension is summed.
+func inferConcat(n *Node) (*InferenceResult, error) {
+	if len(n.Inputs) != 2 {
+		return nil, fmt.Errorf("%w: node %d op %q expects 2 inputs, got %d", errs.ErrInvalidArgument, n.ID, n.Op, len(n.Inputs))
+	}
+	a, b := n.Inputs[0], n.Inputs[1]
+	if a.DType == dtype.Invalid {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, a.ID)
+	}
+	if b.DType == dtype.Invalid {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown dtype", errs.ErrInvalidArgument, n.ID, b.ID)
+	}
+	if a.Shape == nil {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, a.ID)
+	}
+	if b.Shape == nil {
+		return nil, fmt.Errorf("%w: node %d input %d has unknown shape", errs.ErrInvalidArgument, n.ID, b.ID)
+	}
+	if a.DType != b.DType {
+		return nil, fmt.Errorf("%w: node %d op %q input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
+	}
+	out, err := concatOutputShape(n, a.Shape, b.Shape)
+	if err != nil {
+		return nil, err
+	}
+	return &InferenceResult{DType: a.DType, Shape: out}, nil
+}
+
+func validateConcatOp(n *Node) error {
+	if len(n.Inputs) != 2 || len(n.Outputs) != 1 {
+		return fmt.Errorf("%w: node %d (%s) expects 2 inputs and 1 output", errs.ErrInvalidArgument, n.ID, n.Op)
+	}
+	a, b, out := n.Inputs[0], n.Inputs[1], n.Outputs[0]
+	if knownDType(a.DType) && knownDType(b.DType) && a.DType != b.DType {
+		return fmt.Errorf("%w: node %d (%s) input dtype mismatch: %v vs %v", errs.ErrInvalidArgument, n.ID, n.Op, a.DType, b.DType)
+	}
+	if knownDType(out.DType) && knownDType(a.DType) && out.DType != a.DType {
+		return fmt.Errorf("%w: node %d (%s) output dtype mismatch: got %v want %v", errs.ErrInvalidArgument, n.ID, n.Op, out.DType, a.DType)
+	}
+	if !knownShape(a.Shape) || !knownShape(b.Shape) {
+		// Rank belum diketahui: rentang axis divalidasi penuh pada
+		// inferensi; hanya kehadiran/tipe attr yang ditegakkan di sini.
+		_, present, attrErr := nodeAttrInt(n, AttrAxis)
+		if attrErr != nil {
+			return fmt.Errorf("%w: node %d (%s): %v", errs.ErrInvalidArgument, n.ID, n.Op, attrErr)
+		}
+		if !present {
+			return fmt.Errorf("%w: node %d op %q requires attr %q", errs.ErrInvalidArgument, n.ID, n.Op, AttrAxis)
+		}
+		return nil
+	}
+	want, err := concatOutputShape(n, a.Shape, b.Shape)
+	if err != nil {
+		return err
+	}
+	if knownShape(out.Shape) {
+		if len(out.Shape) != len(want) {
+			return fmt.Errorf("%w: node %d (%s) output rank mismatch: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, len(out.Shape), len(want))
+		}
+		for i := range want {
+			if out.Shape[i] != want[i] {
+				return fmt.Errorf("%w: node %d (%s) output shape mismatch at dim %d: got %d want %d", errs.ErrInvalidArgument, n.ID, n.Op, i, out.Shape[i], want[i])
+			}
+		}
+	}
+	return nil
+}
+
 // InferGraph infers the dtype/shape of every node output without mutating g.
 // It validates structural/arity contracts, runs inference against a private
 // clone, then validates the fully inferred clone with ValidateSemantics. The

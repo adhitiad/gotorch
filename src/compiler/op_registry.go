@@ -196,6 +196,24 @@ func init() {
 		Infer:    inferSoftmax,
 		Validate: validateSoftmaxOp,
 	})
+	register(OpSchema{
+		Op: OpGather, MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes:   []dtype.DType{dtype.Float32, dtype.Float64, dtype.Int64},
+		SameInputDType:    false,
+		SameOutputDTypeAs: 0,
+		Attrs:             map[string]string{AttrSideEffect: "bool"},
+		Infer:             inferGather,
+		Validate:          validateGatherOp,
+	})
+	register(OpSchema{
+		Op: OpConcat, MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes:   floatIRDTypes,
+		SameInputDType:    true,
+		SameOutputDTypeAs: 0,
+		Attrs:             map[string]string{AttrSideEffect: "bool", AttrAxis: "int"},
+		Infer:             inferConcat,
+		Validate:          validateConcatOp,
+	})
 	// Fused add+relu is elementwise: relu(a+b) has the same dtype/shape as a
 	// and b. Fused matmul+relu follows matmul shape rules instead.
 	register(OpSchema{

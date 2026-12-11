@@ -120,8 +120,10 @@ func (e *CPUExecutor) Execute(ctx context.Context, step *ExecutionStep, inputs m
 		return e.executeConstant(step, inputs, outputs)
 	case OpPlaceholder, OpOutput:
 		return e.executePassthrough(step, inputs, outputs)
+	case OpGather:
+		return e.executeGather(step, inputs, outputs)
 	case OpAdd, OpSub, OpMul, OpDiv, OpMatMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt,
-		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
+		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax, OpConcat,
 		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
 		"fused_elementwise_chain", "fused_matmul_relu":
 		// Fused ops dispatch langsung ke kernel reference tereksekusi
@@ -397,7 +399,8 @@ func isComputeOp(op string) bool {
 		compute.OpNeg, compute.OpExp, compute.OpLog, compute.OpReLU,
 		compute.OpSigmoid, compute.OpTanh, compute.OpSqrt,
 		compute.OpSum, compute.OpMean, compute.OpSumAxes, compute.OpMeanAxes,
-		compute.OpMatMul, compute.OpTranspose, compute.OpReshape, compute.OpConv2D, compute.OpSoftmax:
+		compute.OpMatMul, compute.OpTranspose, compute.OpReshape, compute.OpConv2D, compute.OpSoftmax,
+		compute.OpConcat:
 		return true
 	default:
 		return false

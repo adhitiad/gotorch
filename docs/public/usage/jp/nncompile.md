@@ -29,13 +29,13 @@ func main {
 	if err != nil {
 	panic(err)
 	}
-	defer layer.Close
+	defer layer.Close()
 
 	b := nncompile.NewBuilder("fc")
 	x := b.Input(dtype.Float64, []int64{2, 3})
 	y := b.Linear(layer, x)
 	b.Output(y)
-	graph, err := b.Build
+	graph, err := b.Build()
 	if err != nil {
 	panic(err)
 	}
@@ -44,13 +44,13 @@ func main {
 	if err != nil {
 	panic(err)
 	}
-	defer xt.Close
-	outs, err := compiler.RunCPU(context.Background, graph, map[compiler.ValueID]any{x.ID: xt})
+	defer xt.Close()
+	outs, err := compiler.RunCPU(context.Background(), graph, map[compiler.ValueID]any{x.ID: xt})
 	if err != nil {
 	panic(err)
 	}
 	for _, out := range outs {
-	defer out.Close
+	defer out.Close()
 	fmt.Println(out)
 	}
 }
