@@ -19,12 +19,11 @@ import (
 )
 
 const (
-	serverName        = "gotorch-docs"
-	serverVersion     = "0.1.0"
-	defaultProtocol   = "2025-03-26"
-	maxLineBytes      = 10 << 20
-	maxSearchHits     = 50
-	mcpProtocolHeader = "Mcp-Protocol-Version"
+	serverName      = "gotorch-docs"
+	serverVersion   = "0.1.0"
+	defaultProtocol = "2025-03-26"
+	maxLineBytes    = 10 << 20
+	maxSearchHits   = 50
 )
 
 // Server menangani pesan JSON-RPC MCP di atas katalog dokumentasi.

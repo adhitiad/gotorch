@@ -26,21 +26,17 @@ import (
 // model decoder-only (llama/mistral/qwen2-style).
 const (
 	ggufKeyArchitecture    = "general.architecture"
-	ggufKeyVocabSize       = "llama.vocab_size"
 	ggufKeyEmbeddingLength = "llama.embedding_length"
 	ggufKeyBlockCount      = "llama.block_count"
 	ggufKeyHeadCount       = "llama.attention.head_count"
 	ggufKeyHeadCountKV     = "llama.attention.head_count_kv"
 	ggufKeyContextLength   = "llama.context_length"
-	ggufKeyRopeTheta       = "llama.rope.theta"
-	ggufKeyRopeDim         = "llama.rope.dimension_count"
 	ggufKeyBosTokenId      = "tokenizer.ggml.bos_token_id"
 	ggufKeyEosTokenId      = "tokenizer.ggml.eos_token_id"
 	ggufKeyUnknownTokenId  = "tokenizer.ggml.unknown_token_id"
 	ggufKeyPaddingTokenId  = "tokenizer.ggml.padding_token_id"
 	ggufKeyTokenizerModel  = "tokenizer.ggml.model"
 	ggufKeyTokenList       = "tokenizer.ggml.tokens"
-	ggufKeyTokenScores     = "tokenizer.ggml.scores"
 	ggufKeyTokenMerges     = "tokenizer.ggml.merges"
 )
 

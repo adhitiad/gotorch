@@ -36,7 +36,6 @@ const (
 	maxResourceIDBytes  = 256
 	maxDetails          = 16
 	maxDetailValueBytes = 256
-	hashHexBytes        = 64
 )
 
 // ErrIntegrityMismatch dikembalikan Verify bila rantai hash tidak
