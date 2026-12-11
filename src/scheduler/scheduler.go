@@ -294,9 +294,16 @@ func (s *Scheduler) notifyError(err error) {
 
 // Close menghentikan penerimaan kerja dan menunggu pengurasan seluruh antrean.
 // Pemanggilan ulang aman dan mengembalikan hasil penutupan pertama.
+// Close tidak boleh dipanggil sinkron dari dalam task yang sedang berjalan
+// (ctx task ditandai workerKey dan ditolak di sini, karena shutdown menunggu
+// worker yang justru menunggu shutdown) maupun dari callback OnError yang
+// juga berjalan di goroutine worker — jalankan dari goroutine lain.
 func (s *Scheduler) Close(ctx context.Context) error {
 	if s == nil || isNil(ctx) {
 		return errs.ErrInvalidArgument
+	}
+	if isWorker, _ := ctx.Value(workerKey{}).(bool); isWorker {
+		return fmt.Errorf("%w: scheduler Close cannot be called from a worker task", errs.ErrInvalidState)
 	}
 	s.once.Do(func() { go s.shutdown() })
 	select {

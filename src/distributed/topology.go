@@ -269,7 +269,7 @@ func BuildTopologyFromEnv(env map[string]string) (*Topology, error) {
 		return nil, err
 	}
 
-	nodes := make([]Node, 0, identity.NumNodes)
+	nodePtrs := make([]*Node, 0, identity.NumNodes)
 	nodeMap := make(map[string]*Node)
 
 	// Buat node untuk setiap NodeID yang unik
@@ -287,7 +287,7 @@ func BuildTopologyFromEnv(env map[string]string) (*Topology, error) {
 				Workers:  make([]Worker, 0, identity.WorkersPerNode),
 			}
 			nodeMap[nodeID] = node
-			nodes = append(nodes, *node)
+			nodePtrs = append(nodePtrs, node)
 		}
 
 		worker := Worker{
@@ -298,6 +298,12 @@ func BuildTopologyFromEnv(env map[string]string) (*Topology, error) {
 		node.Workers = append(node.Workers, worker)
 	}
 
+	// Salin dari pointer setelah semua worker terpasang; menyalin Node
+	// saat pembuatan akan menghasilkan Nodes dengan Workers kosong.
+	nodes := make([]Node, 0, len(nodePtrs))
+	for _, node := range nodePtrs {
+		nodes = append(nodes, *node)
+	}
 	return &Topology{
 		WorldSize:      identity.WorldSize,
 		NumNodes:       identity.NumNodes,

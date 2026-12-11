@@ -289,6 +289,9 @@ type StaticTokenAuthenticator struct {
 
 // Authenticate memeriksa kredensial terhadap peta token.
 func (a StaticTokenAuthenticator) Authenticate(_ context.Context, credential string) (WorkerIdentity, error) {
+	if strings.TrimSpace(credential) == "" {
+		return WorkerIdentity{}, fmt.Errorf("%w: invalid worker credential", ErrWorkerUnauthorized)
+	}
 	var matched WorkerIdentity
 	found := false
 	for token, id := range a.Tokens {

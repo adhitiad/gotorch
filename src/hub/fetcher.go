@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -61,6 +62,12 @@ type Fetcher struct {
 	Auth     AuthAdapter
 	Policy   FetchPolicy
 	Progress ProgressSink
+
+	// mu menserialkan Fetch pada satu Fetcher: Fetch memakai path cache
+	// tetap (artifact.partial/artifact.bin) per ref, jadi panggilan
+	// konkuren untuk ref yang sama tanpa serialisasi saling merusak
+	// file parsial/final yang sama. Fetcher berbeda tetap paralel.
+	mu sync.Mutex
 }
 
 // NewFetcher membuat Fetcher dan memvalidasi kebijakan.
@@ -83,6 +90,8 @@ func (f *Fetcher) Fetch(ctx context.Context, req FetchRequest) (FetchResult, err
 	if f == nil || f.Source == nil {
 		return FetchResult{}, fmt.Errorf("%w: nil hub fetcher or source", errs.ErrInvalidArgument)
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if err := f.Policy.Validate(); err != nil {
 		return FetchResult{}, err
 	}

@@ -64,13 +64,24 @@ func NewFeedForward(name string, config FeedForwardConfig) (*FeedForward, error)
 		_ = base.Close()
 		return nil, err
 	}
+	// Registrasi segera per anak (lihat NewEncoderBlock).
 	first, err := nn.NewLinear("first", nn.LinearConfig{In: config.ModelDim, Out: config.HiddenDim, DType: elementType, RNG: rng, WeightStorage: firstStorage})
 	if err != nil {
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(first); err != nil {
+		_ = first.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	activation, err := newFeedForwardActivation(config.Activation)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(activation); err != nil {
+		_ = activation.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -84,11 +95,10 @@ func NewFeedForward(name string, config FeedForwardConfig) (*FeedForward, error)
 		_ = base.Close()
 		return nil, err
 	}
-	for _, child := range []nn.Module{first, activation, second} {
-		if err := base.RegisterModule(child); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
+	if err := base.RegisterModule(second); err != nil {
+		_ = second.Close()
+		_ = base.Close()
+		return nil, err
 	}
 	return &FeedForward{ModuleBase: base, First: first, Activation: activation, Second: second}, nil
 }
@@ -156,8 +166,14 @@ func NewSwiGLU(name string, config FeedForwardConfig) (*SwiGLU, error) {
 		}
 		return nn.NewLinear(suffix, linearConfig)
 	}
+	// Registrasi segera per anak (lihat NewEncoderBlock).
 	gate, err := makeLinear("gate", config.ModelDim, config.HiddenDim)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(gate); err != nil {
+		_ = gate.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -166,8 +182,18 @@ func NewSwiGLU(name string, config FeedForwardConfig) (*SwiGLU, error) {
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(up); err != nil {
+		_ = up.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	down, err := makeLinear("down", config.HiddenDim, config.ModelDim)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(down); err != nil {
+		_ = down.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -176,11 +202,10 @@ func NewSwiGLU(name string, config FeedForwardConfig) (*SwiGLU, error) {
 		_ = base.Close()
 		return nil, err
 	}
-	for _, child := range []nn.Module{gate, up, down, activation} {
-		if err := base.RegisterModule(child); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
+	if err := base.RegisterModule(activation); err != nil {
+		_ = activation.Close()
+		_ = base.Close()
+		return nil, err
 	}
 	return &SwiGLU{ModuleBase: base, Gate: gate, Up: up, Down: down, Activation: activation}, nil
 }

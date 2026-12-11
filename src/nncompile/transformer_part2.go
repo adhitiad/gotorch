@@ -289,7 +289,14 @@ func (b *Builder) multiHeadAttentionCore(attn *transformer.MultiHeadAttention, q
 			}
 		} else {
 			if attn.Causal {
-				causalValues := make([]float64, int(queryLength*keyLength))
+				maskElems, maskErr := checkedDecoderMul(queryLength, keyLength)
+				if maskErr != nil {
+					return b.fail(maskErr)
+				}
+				if maskElems > maxBucketedMaskElements {
+					return b.fail(fmt.Errorf("%w: decoder causal mask elements %d exceeds limit %d", errs.ErrResourceExhausted, maskElems, maxBucketedMaskElements))
+				}
+				causalValues := make([]float64, int(maskElems))
 				for queryIndex := int64(0); queryIndex < queryLength; queryIndex++ {
 					for keyIndex := int64(0); keyIndex < keyLength; keyIndex++ {
 						if keyIndex > queryIndex {
@@ -299,7 +306,7 @@ func (b *Builder) multiHeadAttentionCore(attn *transformer.MultiHeadAttention, q
 				}
 				// Masker kausal per batch identik; broadcast dari satu batch
 				// menutupi semua batch melalui aturan broadcast elementwise.
-				causalMask := b.addConstantValues(query.DType, []int64{1, 1, queryLength, keyLength}, causalValues[:int(queryLength*keyLength)])
+				causalMask := b.addConstantValues(query.DType, []int64{1, 1, queryLength, keyLength}, causalValues[:int(maskElems)])
 				if causalMask == nil {
 					return nil
 				}
@@ -314,7 +321,18 @@ func (b *Builder) multiHeadAttentionCore(attn *transformer.MultiHeadAttention, q
 			}
 		}
 	} else if attn.Causal || len(hostPaddingMask) > 0 {
-		maskValues := make([]float64, int(batch*queryLength*keyLength))
+		maskElems, maskErr := checkedDecoderMul(queryLength, keyLength)
+		if maskErr != nil {
+			return b.fail(maskErr)
+		}
+		maskElems, maskErr = checkedDecoderMul(batch, maskElems)
+		if maskErr != nil {
+			return b.fail(maskErr)
+		}
+		if maskElems > maxBucketedMaskElements {
+			return b.fail(fmt.Errorf("%w: decoder attention mask elements %d exceeds limit %d", errs.ErrResourceExhausted, maskElems, maxBucketedMaskElements))
+		}
+		maskValues := make([]float64, int(maskElems))
 		for batchIndex := int64(0); batchIndex < batch; batchIndex++ {
 			for queryIndex := int64(0); queryIndex < queryLength; queryIndex++ {
 				for keyIndex := int64(0); keyIndex < keyLength; keyIndex++ {

@@ -21,6 +21,13 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 	if ctx == nil {
 		return nil, nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
+	// Referensi sesi per panggilan: Close menolak selama ada sesi aktif
+	// dan AcquireSession menolak sesudah closed, sehingga pembacaan
+	// m.model/m.file di bawah tidak berlomba dengan penulisan nil Close.
+	if err := m.AcquireSession(); err != nil {
+		return nil, nil, err
+	}
+	defer m.ReleaseSession()
 	if len(inputIDs) == 0 {
 		return nil, nil, fmt.Errorf("%w: empty input token ids", errs.ErrInvalidArgument)
 	}
@@ -43,7 +50,11 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 
 	tape := autograd.NewTape()
 	defer tape.Close()
-	nnCtx, err := nn.NewContext(tape)
+	// Leaf borrowed: parameter inferensi tidak berubah selama forward,
+	// jadi salinan per langkah atas seluruh bobot (termasuk embedding)
+	// dihindari; tape tetap ditutup per panggilan agar node tidak
+	// menumpuk antar langkah.
+	nnCtx, err := nn.NewContextWithBorrowedLeaves(tape)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -245,11 +256,21 @@ func (l *GGUFModelLoader) buildTokenizer(desc *ModelDescriptor) (data.Tokenizer,
 		return nil, err
 	}
 	merges := make([]ggufMergeRule, 0, len(rawMerges))
+	seenMerges := make(map[[2]string]struct{}, len(rawMerges))
 	for i, rule := range rawMerges {
 		parts := strings.Split(rule, " ")
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			return nil, fmt.Errorf("%w: malformed GGUF merge rule %d %q (want \"left right\")", errs.ErrUnsupportedTokenizer, i, rule)
 		}
+		// Duplikat dibuang (pertama yang dipertahankan): aturan yang sama
+		// tidak dapat cocok lagi setelah penerapan pertamanya, tetapi
+		// berkas tak tepercaya dapat memuat ratusan ribu duplikat untuk
+		// memaksa pemindaian ulang per aturan pada setiap Encode.
+		key := [2]string{parts[0], parts[1]}
+		if _, dup := seenMerges[key]; dup {
+			continue
+		}
+		seenMerges[key] = struct{}{}
 		merges = append(merges, ggufMergeRule{left: parts[0], right: parts[1], rank: i})
 	}
 

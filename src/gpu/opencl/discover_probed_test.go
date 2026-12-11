@@ -33,6 +33,7 @@ func TestDiscoverProbedMapsDevices(t *testing.T) {
 }
 
 func TestDiscoverProbedNilContext(t *testing.T) {
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := DiscoverProbed(nil); err == nil {
 		t.Fatal("expected error")
 	}

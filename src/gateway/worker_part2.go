@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 func (r *statusRecorder) WriteHeader(status int) {
@@ -57,6 +58,48 @@ func (h *workerHandler) decode(w http.ResponseWriter, r *http.Request, dst any) 
 	return true
 }
 
+// validateChatRequest menegakkan batas yang sama dengan handler gateway
+// pada permukaan worker: handler ini dapat dijangkau langsung tanpa router,
+// jadi prompt kosong/terlalu besar dan max_tokens di luar rentang ditolak
+// sebelum menyentuh backend.
+func (h *workerHandler) validateChatRequest(w http.ResponseWriter, req workerChatRequest) bool {
+	if strings.TrimSpace(req.Prompt) == "" {
+		writeWorkerError(w, http.StatusBadRequest, "invalid_request")
+		return false
+	}
+	if len(req.Prompt) > h.cfg.MaxPromptBytes {
+		writeWorkerError(w, http.StatusRequestEntityTooLarge, "request_too_large")
+		return false
+	}
+	if req.MaxTokens < 1 || req.MaxTokens > h.cfg.MaxTokensCap {
+		writeWorkerError(w, http.StatusBadRequest, "invalid_max_tokens")
+		return false
+	}
+	return true
+}
+
+func (h *workerHandler) validateEmbedRequest(w http.ResponseWriter, req workerEmbedRequest) bool {
+	if len(req.Inputs) == 0 {
+		writeWorkerError(w, http.StatusBadRequest, "invalid_request")
+		return false
+	}
+	if len(req.Inputs) > h.cfg.MaxEmbedInputs {
+		writeWorkerError(w, http.StatusRequestEntityTooLarge, "request_too_large")
+		return false
+	}
+	for _, input := range req.Inputs {
+		if strings.TrimSpace(input) == "" {
+			writeWorkerError(w, http.StatusBadRequest, "invalid_request")
+			return false
+		}
+		if len(input) > h.cfg.MaxEmbedInputBytes {
+			writeWorkerError(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			return false
+		}
+	}
+	return true
+}
+
 func (h *workerHandler) handleChat(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeWorkerError(w, http.StatusMethodNotAllowed, "method_not_allowed")
@@ -68,6 +111,9 @@ func (h *workerHandler) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var req workerChatRequest
 	if !h.decode(w, r, &req) {
+		return
+	}
+	if !h.validateChatRequest(w, req) {
 		return
 	}
 	text, usage, err := h.cfg.Chat.Generate(r.Context(), req.Prompt, req.MaxTokens)
@@ -90,6 +136,9 @@ func (h *workerHandler) handleChatStream(w http.ResponseWriter, r *http.Request)
 	}
 	var req workerChatRequest
 	if !h.decode(w, r, &req) {
+		return
+	}
+	if !h.validateChatRequest(w, req) {
 		return
 	}
 	flusher, ok := w.(http.Flusher)
@@ -135,6 +184,9 @@ func (h *workerHandler) handleEmbed(w http.ResponseWriter, r *http.Request) {
 	}
 	var req workerEmbedRequest
 	if !h.decode(w, r, &req) {
+		return
+	}
+	if !h.validateEmbedRequest(w, req) {
 		return
 	}
 	vectors, err := h.cfg.Embed.Embed(r.Context(), req.Inputs)

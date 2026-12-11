@@ -218,6 +218,7 @@ func TestFormatDatasetNilReceiver(t *testing.T) {
 
 func TestFormatDatasetNilContext(t *testing.T) {
 	formatter, _ := NewDatasetFormatter([]string{"id"}, []string{"id"})
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := FormatDataset(nil, &sliceDataset{}, formatter); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context accepted: %v", err)
 	}

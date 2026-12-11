@@ -56,6 +56,16 @@ func (b *ReferenceCPUBackend) executeSoftmax(ctx context.Context, spec KernelSpe
 	if dimSize == 0 {
 		return nil
 	}
+	if dimSize > stagedMaxElements {
+		return errs.ErrResourceExhausted
+	}
+	// Penjaga aliasing keluaran sama seperti kernel generik lain: slice
+	// dibaca penuh lalu ditulis per slice, sehingga keluaran yang
+	// beralias geser di atas input yang sama akan mengotori slice input
+	// yang belum dibaca.
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return errs.ErrInvalidArgument
+	}
 	slices := int64(1)
 	for d, size := range inDims {
 		if d != axis {

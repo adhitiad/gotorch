@@ -351,6 +351,7 @@ func TestRegisterRejectsNilContext(t *testing.T) {
 		ID: "cred-nil-ctx", TenantID: "tenant-a", SubjectID: "key-1",
 		Kind: credential.KindAPIKey,
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if err := p.Register(nil, meta, "valid-external-secret-123"); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Register nil context err=%v, ingin ErrInvalidArgument", err)
 	}

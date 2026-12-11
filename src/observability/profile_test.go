@@ -28,6 +28,7 @@ func TestCaptureProfileHeapAndGoroutine(t *testing.T) {
 
 func TestCaptureProfileValidationAndCancel(t *testing.T) {
 	var buf bytes.Buffer
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if err := CaptureProfile(nil, ProfileKindHeap, 0, &buf); err == nil {
 		t.Fatal("ctx nil harus ditolak")
 	}

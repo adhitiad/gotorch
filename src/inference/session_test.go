@@ -200,6 +200,7 @@ func TestSubmitNilContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSession: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := s.Submit(nil, 1); err == nil {
 		t.Fatal("Submit with nil context should be rejected")
 	}

@@ -88,6 +88,42 @@ func (s *EnrollmentService) RotateWorkerCredential(ctx context.Context, presente
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Verifikasi ulang di bawah lock tulis: autentikasi di luar lock bisa
+	// basi oleh rotasi/revokasi konkuren. Secret yang disajikan harus
+	// masih menjadi secret aktif dari credential yang sama dan record
+	// enrollment-nya masih berlaku; bila tidak, tidak ada rotasi yang
+	// dilakukan (menghindari respons sukses berisi secret yang sudah mati).
+	recheckKey := enrollmentKey(binding.ClusterID, binding.GroupID, binding.InstanceID)
+	recheckRecord, enrolledOK := s.byInstance[recheckKey]
+	recheckAuth, recheckErr := s.credentials.Authenticate(ctx, presentedSecret)
+	switch {
+	case !enrolledOK || recheckRecord.Revoked || recheckRecord.CredentialID != binding.CredentialID:
+		s.emit(EnrollmentAuditEvent{
+			Time: s.now(), Action: "fleet.rotate",
+			ClusterID: binding.ClusterID, GroupID: binding.GroupID, InstanceID: binding.InstanceID,
+			TrustDomain: binding.TrustDomain, TenantID: string(binding.TenantID), CredentialID: binding.CredentialID,
+			Outcome: "error", Reason: "rotate-stale-binding",
+		})
+		return credential.IssuedCredential{}, fmt.Errorf("%w: %w: worker enrollment changed during rotation", ErrEnrollmentDenied, errs.ErrUnauthorized)
+	case recheckErr != nil:
+		return credential.IssuedCredential{}, recheckErr
+	case recheckAuth.ViaPreviousSecret || recheckAuth.Credential.ID != binding.CredentialID:
+		s.emit(EnrollmentAuditEvent{
+			Time: s.now(), Action: "fleet.rotate",
+			ClusterID: binding.ClusterID, GroupID: binding.GroupID, InstanceID: binding.InstanceID,
+			TrustDomain: binding.TrustDomain, TenantID: string(binding.TenantID), CredentialID: binding.CredentialID,
+			Outcome: "error", Reason: "rotate-stale-secret",
+		})
+		return credential.IssuedCredential{}, fmt.Errorf("%w: %w: worker secret changed during rotation", ErrEnrollmentDenied, errs.ErrUnauthorized)
+	case !recheckRecord.ExpiresAt.IsZero() && !s.now().Before(recheckRecord.ExpiresAt):
+		s.emit(EnrollmentAuditEvent{
+			Time: s.now(), Action: "fleet.rotate",
+			ClusterID: binding.ClusterID, GroupID: binding.GroupID, InstanceID: binding.InstanceID,
+			TrustDomain: binding.TrustDomain, TenantID: string(binding.TenantID), CredentialID: binding.CredentialID,
+			Outcome: "error", Reason: "rotate-expired",
+		})
+		return credential.IssuedCredential{}, fmt.Errorf("%w: %w: worker credential expired", credential.ErrCredentialExpired, ErrEnrollmentDenied)
+	}
 	issued, err := s.credentials.Rotate(ctx, binding.CredentialID)
 	if err != nil {
 		s.emit(EnrollmentAuditEvent{

@@ -313,6 +313,13 @@ func (s *Server) beginCall(ctx context.Context, state *connState, assemblies map
 		s.dispatch(ctx, state, header, payload)
 		return nil
 	}
+	// Batasi assembly chunked yang tertunda per koneksi: semaphore
+	// dispatch hanya ditekan setelah assembly selesai, jadi tanpa
+	// batas ini peer terautentikasi dapat menumpuk assembly yang tidak
+	// pernah selesai (masing-masing menahan chunk pertama) tanpa batas.
+	if len(assemblies) >= s.limits.MaxConcurrentCalls {
+		return s.failConn(state, header.RequestID, newError(CodeResourceExhausted, "too many in-flight chunked assemblies"))
+	}
 	assemblies[header.RequestID] = &messageAssembler{header: header, buf: append([]byte(nil), payload...), nextSeq: 1}
 	return nil
 }

@@ -32,9 +32,31 @@ type sseWriter struct {
 	max     int64
 	bytes   int64
 	tooBig  bool
+	// ctx stream: pembatalannya memasang deadline tulis lampau lewat
+	// ResponseController sehingga write yang menggantung pada klien
+	// lambat terlepas, bukan mengunci produser/relay selamanya.
+	ctx       context.Context
+	watchOnce sync.Once
+}
+
+func (s *sseWriter) armWriteDeadlineWatcher() {
+	if s.ctx == nil {
+		return
+	}
+	s.watchOnce.Do(func() {
+		context.AfterFunc(s.ctx, func() {
+			_ = http.NewResponseController(s.w).SetWriteDeadline(time.Unix(0, 1))
+		})
+	})
 }
 
 func (s *sseWriter) writeEvent(event string, value any) error {
+	s.armWriteDeadlineWatcher()
+	if s.ctx != nil {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
+	}
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -52,6 +74,12 @@ func (s *sseWriter) writeEvent(event string, value any) error {
 }
 
 func (s *sseWriter) writeDone() error {
+	s.armWriteDeadlineWatcher()
+	if s.ctx != nil {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
+	}
 	_, err := fmt.Fprint(s.w, "data: [DONE]\n\n")
 	if err == nil {
 		s.flusher.Flush()
@@ -76,7 +104,7 @@ func (s *Server) serveChatStream(w http.ResponseWriter, r *http.Request, ctx con
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	sw := &sseWriter{w: w, flusher: flusher, max: s.cfg.MaxResponseBytes}
+	sw := &sseWriter{w: w, flusher: flusher, max: s.cfg.MaxResponseBytes, ctx: ctx}
 	// ID dan waktu chunk diisi lewat pembungkus emit agar sseWriter tetap
 	// generik terhadap isi.
 	baseID := "chatcmpl-" + requestID(r)

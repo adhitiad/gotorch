@@ -127,11 +127,33 @@ func (s *BatchSession) batchWorker() {
 	for {
 		select {
 		case <-s.stopping:
-			// Proses sisa batch sebelum keluar
+			// Proses batch berjalan, lalu kuras antrean yang sudah
+			// diterima sebelum keluar (seperti Session.worker):
+			// berhenti memilih stopping secara acak terhadap reqCh
+			// yang siap akan menghilangkan pekerjaan terantre secara
+			// senyap dan pemanggilnya menggantung selamanya.
 			if len(batch) > 0 {
 				s.processBatch(batch)
+				batch = batch[:0]
 			}
-			return
+			for {
+				select {
+				case req, ok := <-s.reqCh:
+					if !ok {
+						return
+					}
+					batch = append(batch, req)
+					if len(batch) >= s.config.MaxBatchSize {
+						s.processBatch(batch)
+						batch = batch[:0]
+					}
+				default:
+					if len(batch) > 0 {
+						s.processBatch(batch)
+					}
+					return
+				}
+			}
 		case req, ok := <-s.reqCh:
 			if !ok {
 				if len(batch) > 0 {
@@ -257,6 +279,10 @@ func (s *BatchSession) Submit(ctx context.Context, input any) (<-chan *Result, e
 		return nil, err
 	}
 
+	// Pemeriksaan status dan enqueue dalam satu pegangan s.mu (meniru
+	// Session.Submit): Stop mengubah status juga di bawah mu, sehingga
+	// enqueue yang berhasil selalu mendahului penutupan stopping dan
+	// pasti ditemukan drain batchWorker.
 	s.mu.Lock()
 	if s.status != SessionStatusRunning {
 		s.mu.Unlock()
@@ -264,17 +290,19 @@ func (s *BatchSession) Submit(ctx context.Context, input any) (<-chan *Result, e
 	}
 	s.nextID++
 	id := s.nextID
-	s.mu.Unlock()
 
 	resultCh := make(chan *Result, 1)
 	req := BatchRequest{ID: id, Input: input, Result: resultCh}
 
 	select {
 	case s.reqCh <- req:
+		s.mu.Unlock()
 		return resultCh, nil
 	case <-ctx.Done():
+		s.mu.Unlock()
 		return nil, ctx.Err()
 	case <-s.stopping:
+		s.mu.Unlock()
 		return nil, fmt.Errorf("%w: sesi sedang berhenti", errs.ErrInvalidState)
 	}
 }

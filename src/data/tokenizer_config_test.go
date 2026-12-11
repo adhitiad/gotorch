@@ -202,6 +202,7 @@ func TestTokenizerConfigValidate(t *testing.T) {
 	}
 
 	// Nil context.
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if err := cfg.Validate(nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for nil context, got %v", err)
 	}

@@ -31,9 +31,21 @@ func packedGGMLTypeOf(t interop.GGMLType) (compute.PackedGGMLType, bool) {
 		return compute.PackedGGMLQ8_0, true
 	case interop.GGMLTypeQ8_1:
 		return compute.PackedGGMLQ8_1, true
+	case interop.GGMLTypeQ6_K:
+		return compute.PackedGGMLQ6_K, true
 	default:
 		return 0, false
 	}
+}
+
+// packedRowEligible melaporkan apakah panjang satu baris (elemen per baris
+// logis) habis dibagi ukuran blok tipe packed sehingga tensor boleh
+// diikat sebagai packed. Tensor yang tidak eligible (mis. baris Q6_K yang
+// bukan kelipatan 256 walau total elemennya kelipatan) sengaja jatuh ke
+// jalur dense eksplisit, bukan menggagalkan load.
+func packedRowEligible(ptype compute.PackedGGMLType, rowElems int64) bool {
+	_, err := compute.PackedRowBytes(ptype, rowElems)
+	return err == nil
 }
 
 type packedSlot struct {
@@ -73,7 +85,7 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 		if biasName != "" {
 			_, hasBias = l.file.Tensor(biasName)
 		}
-		if ptype, isQuantized := packedGGMLTypeOf(info.Type); isQuantized && l.options.PackedWeights {
+		if ptype, isQuantized := packedGGMLTypeOf(info.Type); isQuantized && l.options.PackedWeights && packedRowEligible(ptype, inDim) {
 			packedBytes, err := l.file.TensorBytes(tensorName)
 			if err != nil {
 				return nil, false, fmt.Errorf("tensor %q: %w", tensorName, err)
@@ -117,7 +129,7 @@ func (l *GGUFModelLoader) bindPackedWeights(model *transformer.DecoderOnlyModel,
 						fileDims[i] = int64(d)
 					}
 					paramShapes := paramShapesByName(model)
-					if logical := bindDimsForParam(fileDims, paramShapes[actualEmb]); dimsMatch(logical, paramShapes[actualEmb]) {
+					if logical := bindDimsForParam(fileDims, paramShapes[actualEmb]); dimsMatch(logical, paramShapes[actualEmb]) && packedRowEligible(ptype, logical[1]) {
 						packedBytes, err := l.file.TensorBytes("token_embd.weight")
 						if err != nil {
 							return nil, nil, fmt.Errorf("tensor %q: %w", "token_embd.weight", err)

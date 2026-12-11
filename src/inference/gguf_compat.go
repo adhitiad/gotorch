@@ -165,7 +165,7 @@ func BuildQuantizedCompatibilityManifest(platform string) (QuantizedCompatibilit
 	// Entri GGUF per arsitektur dan tipe yang dapat didekode. Parity
 	// terhadap framework eksternal tidak diklaim: evidence yang ada adalah
 	// golden sintetis self-consistency.
-	ggufEvidence := []string{"TestGGUFLoadAndForward", "TestGGUFLoadRejectsMissingTensor", "TestGGUFGeneratorForwardUsesFullHistory", "TestGGUFIncrementalMatchesFullRecomputeGreedy", "TestGGUFIncrementalManualForwardMatchesFullHistory", "TestGGUFIncrementalPrefixSeedReconstruction"}
+	ggufEvidence := []string{"TestGGUFLoadAndForward", "TestGGUFLoadRejectsMissingTensor", "TestGGUFGeneratorForwardUsesFullHistory", "TestGGUFIncrementalMatchesFullRecomputeGreedy", "TestGGUFIncrementalManualForwardMatchesFullHistory", "TestGGUFIncrementalPrefixSeedReconstruction", "TestQ6KGoldenDyadicBlocks", "TestGGUFLoadQ6KReferenceForward"}
 	for _, arch := range SupportedGGUFArchitectures() {
 		for _, ggmlType := range interop.GGMLTypes() {
 			manifest.Entries = append(manifest.Entries, QuantizedCompatibilityEntry{
@@ -237,7 +237,7 @@ func BuildQuantizedCompatibilityManifest(platform string) (QuantizedCompatibilit
 	manifest.Entries = append(manifest.Entries, onnxEntries...)
 
 	manifest.Unsupported = []string{
-		"gguf Q2_K/Q3_K/Q4_K/Q5_K/Q6_K/Q8_K: size-registered only, no decoder in the executable subset",
+		"gguf Q2_K/Q3_K/Q4_K/Q5_K/Q8_K: size-registered only, no decoder in the executable subset",
 		"gguf IQ-family tensor types: not registered",
 		"onnx int4/uint4 quantization (including int4 DynamicQuantizeLinear/MatMulInteger variants): not supported",
 		"onnx QLinearConv/QLinearMatMul/QLinearGlobalAveragePool and other QOperators outside the closed registry: rejected",

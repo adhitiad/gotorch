@@ -152,12 +152,17 @@ func (r *KVBlockReservation) Bytes() int64 {
 }
 
 // AddRef menambah referensi sharing (block sharing). Bukan COW tensor data.
+// Reservasi yang sudah terlepas penuh (refs==0) tidak dapat dihidupkan
+// kembali: AddRef menjadi no-op agar pelepasan berikutnya tidak
+// mengurangkan used dua kali (seperti TensorBlock.Retain yang menolak).
 func (r *KVBlockReservation) AddRef() {
 	if r == nil || r.alloc == nil {
 		return
 	}
 	r.alloc.mu.Lock()
-	r.refs++
+	if r.refs > 0 {
+		r.refs++
+	}
 	r.alloc.mu.Unlock()
 }
 

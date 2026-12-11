@@ -254,7 +254,12 @@ func runRegistryManifestValidate(args []string) (any, cli.ErrorCode, error) {
 	if fs.NArg() != 0 || *path == "" {
 		return nil, cli.CodeInvalidArgument, errors.New("registry manifest-validate requires --manifest")
 	}
-	data, err := os.ReadFile(*path)
+	manifestFile, err := os.Open(*path)
+	if err != nil {
+		return nil, cli.CodeExecution, err
+	}
+	defer manifestFile.Close()
+	data, err := io.ReadAll(io.LimitReader(manifestFile, registry.MaxManifestFileBytes+1))
 	if err != nil {
 		return nil, cli.CodeExecution, err
 	}

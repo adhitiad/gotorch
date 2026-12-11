@@ -183,12 +183,14 @@ func TestWordPieceValidation(t *testing.T) {
 	if err := tokenizer.Train([]string{"a"}, 200); err != nil {
 		t.Fatalf("Train: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := tokenizer.Encode(nil, "a"); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("encode context nil: %v", err)
 	}
 	if _, err := tokenizer.Encode(canceled, "a"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("encode context dibatalkan: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := tokenizer.Decode(nil, []int64{1}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("decode context nil: %v", err)
 	}
@@ -260,6 +262,7 @@ func TestWordPieceEncodeBatchValidation(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := tokenizer.EncodeBatch(nil, []string{"a"}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("encode batch context nil: %v", err)
 	}

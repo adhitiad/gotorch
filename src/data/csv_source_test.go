@@ -86,6 +86,7 @@ func TestCSVSourceNilContext(t *testing.T) {
 		t.Fatalf("NewCSVSource: %v", err)
 	}
 	defer source.Close()
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := source.Next(nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context accepted: %v", err)
 	}

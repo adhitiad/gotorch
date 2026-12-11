@@ -31,8 +31,16 @@ func (c *KVCache) TrySet(layer int, key, value *tensor.Tensor) error {
 	if c.maxSeqLen > 0 && seqLen > c.maxSeqLen {
 		return fmt.Errorf("%w: sequence length %d exceeds cache capacity %d", errs.ErrInvalidArgument, seqLen, c.maxSeqLen)
 	}
-	if _, err := sequenceLengthOf(value); err != nil {
+	// Hanya panjang sequence yang wajib sama antara K dan V di mode
+	// legacy: bentuk trailing K/V boleh berbeda faktorisasi (concat
+	// per-tensor divalidasi checkConcatCompatible), tetapi SliceRange
+	// mengasumsikan sequence K/V sama panjang.
+	valueSeq, err := sequenceLengthOf(value)
+	if err != nil {
 		return err
+	}
+	if valueSeq != seqLen {
+		return fmt.Errorf("%w: cache layer %d key length %d differs from value length %d", errs.ErrInvalidShape, layer, seqLen, valueSeq)
 	}
 	var newRes *memory.Reservation
 	if c.budget != nil {
@@ -82,6 +90,17 @@ func (c *KVCache) Append(layer int, key, value *tensor.Tensor) error {
 	}
 	if key == nil || value == nil {
 		return fmt.Errorf("%w: cache key/value must not be nil", errs.ErrInvalidArgument)
+	}
+	keySeq, err := sequenceLengthOf(key)
+	if err != nil {
+		return err
+	}
+	valueSeq, err := sequenceLengthOf(value)
+	if err != nil {
+		return err
+	}
+	if valueSeq != keySeq {
+		return fmt.Errorf("%w: cache layer %d key length %d differs from value length %d", errs.ErrInvalidShape, layer, keySeq, valueSeq)
 	}
 	entry := c.layers[layer]
 	if entry == nil || entry.Key == nil {

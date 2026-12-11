@@ -15,6 +15,7 @@ func TestDiscoverChecksContextAndConfig(t *testing.T) {
 	if _, err := gpu.Discover(canceled, testConfig()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled discovery error = %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := gpu.Discover(nil, testConfig()); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context error = %v", err)
 	}

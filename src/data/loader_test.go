@@ -120,6 +120,7 @@ func TestNewDataLoaderValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDataLoader: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := loader.Iterate(nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Iterate dengan context nil = %v", err)
 	}
@@ -128,6 +129,7 @@ func TestNewDataLoaderValidation(t *testing.T) {
 		t.Fatalf("Iterate: %v", err)
 	}
 	defer iterator.Close()
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := iterator.Next(nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Next dengan context nil = %v", err)
 	}

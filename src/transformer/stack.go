@@ -111,8 +111,14 @@ func NewCausalDecoderBlock(name string, config BlockConfig) (*CausalDecoderBlock
 	}
 	attentionConfig := config.Attention
 	attentionConfig.Causal = true
+	// Registrasi segera per anak (lihat NewEncoderBlock).
 	attention, err := NewMultiHeadAttention("attention", attentionConfig)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(attention); err != nil {
+		_ = attention.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -121,8 +127,18 @@ func NewCausalDecoderBlock(name string, config BlockConfig) (*CausalDecoderBlock
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(norm1); err != nil {
+		_ = norm1.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(norm2); err != nil {
+		_ = norm2.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -131,11 +147,10 @@ func NewCausalDecoderBlock(name string, config BlockConfig) (*CausalDecoderBlock
 		_ = base.Close()
 		return nil, err
 	}
-	for _, child := range []nn.Module{attention, norm1, feedForward, norm2} {
-		if err := base.RegisterModule(child); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
+	if err := base.RegisterModule(feedForward); err != nil {
+		_ = feedForward.Close()
+		_ = base.Close()
+		return nil, err
 	}
 	return &CausalDecoderBlock{
 		ModuleBase:        base,

@@ -70,6 +70,7 @@ func TestSliceSourceValidation(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	source := NewSliceSource(sourceSamples(t))
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := source.Next(nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Next context nil = %v", err)
 	}
@@ -152,6 +153,7 @@ func (s failingSource) Close() error { return nil }
 
 func TestNewSourceDatasetValidation(t *testing.T) {
 	var nilSource *SliceSource
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := NewSourceDataset(nil, NewSliceSource(nil), 1); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("context nil = %v", err)
 	}

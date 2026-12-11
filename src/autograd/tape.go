@@ -107,6 +107,38 @@ func (t *Tape) NewVariable(value *tensor.Tensor, requiresGrad bool) (*Variable, 
 	return &Variable{tape: t, id: id}, nil
 }
 
+// NewVariableBorrowed mencatat leaf yang menahan (retain) handle storage
+// value alih-alih menyalin dalam (Copy seperti NewVariable). Hanya aman
+// bila isi value tidak dimutasi selama tape hidup (forward inferensi
+// dengan parameter stabil); tape melepaskan retain saat Close sama
+// seperti jalur salinan. Nilai yang dibaca dari leaf selalu terkini
+// terhadap storage yang sama.
+func (t *Tape) NewVariableBorrowed(value *tensor.Tensor, requiresGrad bool) (*Variable, error) {
+	if t == nil || value == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	metadata, err := value.Metadata()
+	if err != nil {
+		return nil, err
+	}
+	if requiresGrad && !isDifferentiable(metadata.DType()) {
+		return nil, fmt.Errorf("%w: gradients require float32 or float64, got %s", errs.ErrInvalidArgument, metadata.DType())
+	}
+	snapshot, err := value.Retain()
+	if err != nil {
+		return nil, err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := t.mutableLocked(); err != nil {
+		_ = snapshot.Close()
+		return nil, err
+	}
+	id := len(t.nodes)
+	t.nodes = append(t.nodes, &graphNode{value: snapshot, requiresGrad: requiresGrad})
+	return &Variable{tape: t, id: id}, nil
+}
+
 // RegisterOperation registers a custom differentiable operation on this Tape.
 // Names are local to the Tape; duplicate and empty names are rejected.
 func (t *Tape) RegisterOperation(operation Operation) error {

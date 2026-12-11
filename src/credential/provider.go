@@ -202,7 +202,19 @@ func (p *StaticProvider) insert(meta Credential, secret string) error {
 	if _, exists := p.records[meta.ID]; exists {
 		return fmt.Errorf("%w: credential %q already exists", errs.ErrInvalidArgument, meta.ID)
 	}
-	p.records[meta.ID] = &storedRecord{meta: meta.Clone(), currentHash: hashSecret(secret)}
+	// Secret tidak boleh dipakai ulang antar-credential: hash yang sama
+	// pada dua record membuat autentikasi ambigu (record terakhir yang
+	// menang), sehingga pendaftaran kedua ditolak fail-closed.
+	newHash := hashSecret(secret)
+	for id, rec := range p.records {
+		if len(rec.currentHash) == sha256.Size && subtle.ConstantTimeCompare(newHash, rec.currentHash) == 1 {
+			return fmt.Errorf("%w: credential secret already registered by %q", errs.ErrInvalidArgument, id)
+		}
+		if len(rec.previousHash) == sha256.Size && subtle.ConstantTimeCompare(newHash, rec.previousHash) == 1 {
+			return fmt.Errorf("%w: credential secret already registered by %q", errs.ErrInvalidArgument, id)
+		}
+	}
+	p.records[meta.ID] = &storedRecord{meta: meta.Clone(), currentHash: newHash}
 	p.order = append(p.order, meta.ID)
 	return nil
 }
@@ -235,6 +247,12 @@ func (p *StaticProvider) Authenticate(ctx context.Context, presentedSecret strin
 		currentOK := len(rec.currentHash) == sha256.Size && subtle.ConstantTimeCompare(presentedHash, rec.currentHash) == 1
 		previousOK := len(rec.previousHash) == sha256.Size && !rec.previousValidUntil.IsZero() && now.Before(rec.previousValidUntil) && subtle.ConstantTimeCompare(presentedHash, rec.previousHash) == 1
 		if currentOK || previousOK {
+			if matched != nil && matched != rec {
+				// Defensif fail-closed: dua credential cocok dengan secret
+				// yang sama (harusnya dicegah insert) tidak pernah
+				// diatribusikan diam-diam ke yang terakhir.
+				return Authenticated{}, unauthenticated(ErrCredentialInvalid, "ambiguous credential")
+			}
 			matched = rec
 			viaPrevious = previousOK && !currentOK
 		}
@@ -319,60 +337,4 @@ func (p *StaticProvider) revokeTenant(tenant identity.TenantID) []Credential {
 		}
 	}
 	return revoked
-}
-
-// Rotate menerbitkan secret baru untuk credential yang ada.
-// Secret lama tetap valid selama jendela overlap provider, lalu
-// ditolak. Credential yang dicabut atau kedaluwarsa tidak dapat
-// dirotasi; terbitkan ulang sebagai gantinya.
-func (p *StaticProvider) Rotate(ctx context.Context, credentialID string) (IssuedCredential, error) {
-	if err := checkContext(ctx); err != nil {
-		return IssuedCredential{}, err
-	}
-	if err := identity.ValidateID(credentialID, "credential ID", maxIDBytes); err != nil {
-		return IssuedCredential{}, err
-	}
-	secret, err := randomSecret()
-	if err != nil {
-		return IssuedCredential{}, err
-	}
-	meta, err := p.rotate(credentialID, secret, p.now())
-	if err != nil {
-		return IssuedCredential{}, err
-	}
-	p.emit(ctx, ActionCredentialRotate, meta)
-	return IssuedCredential{Credential: meta, secret: secret}, nil
-}
-
-// rotate menukar hash secret aktif dan mengembalikan metadata tanpa
-// memanggil recorder di bawah p.mu.
-func (p *StaticProvider) rotate(credentialID, secret string, now time.Time) (Credential, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	rec, ok := p.records[credentialID]
-	if !ok {
-		return Credential{}, unauthenticated(ErrCredentialInvalid, "unknown credential")
-	}
-	if rec.revoked || rec.meta.Revoked {
-		return Credential{}, unauthenticated(ErrCredentialRevoked, "credential revoked")
-	}
-	if rec.meta.Expired(now) {
-		return Credential{}, unauthenticated(ErrCredentialExpired, "credential expired")
-	}
-	rec.previousHash = rec.currentHash
-	rec.previousValidUntil = now.Add(p.rotationOverlap)
-	rec.currentHash = hashSecret(secret)
-	return rec.meta.Clone(), nil
-}
-
-// Records mengembalikan snapshot metadata semua credential
-// terdaftar tanpa secret atau hash.
-func (p *StaticProvider) Records() []Credential {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := make([]Credential, 0, len(p.order))
-	for _, id := range p.order {
-		out = append(out, p.records[id].meta.Clone())
-	}
-	return out
 }

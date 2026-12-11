@@ -14,6 +14,18 @@ import (
 
 var docLanguages = []string{"en", "id", "jp", "zh"}
 
+// knownDocLanguage melaporkan apakah lang termasuk bahasa dokumentasi
+// yang dikenal. Nilai di luar daftar (termasuk nilai berisi pemisah
+// path seperti "../..") ditolak sebelum nilai itu dipakai menyusun path.
+func knownDocLanguage(lang string) bool {
+	for _, candidate := range docLanguages {
+		if lang == candidate {
+			return true
+		}
+	}
+	return false
+}
+
 // Catalog adalah akses baca-saja ke pohon dokumentasi repo.
 type Catalog struct {
 	Root string
@@ -225,14 +237,7 @@ func (c *Catalog) PackageDocs(name, lang string) (string, error) {
 	if lang == "" {
 		lang = "en"
 	}
-	known := false
-	for _, candidate := range docLanguages {
-		if lang == candidate {
-			known = true
-			break
-		}
-	}
-	if !known {
+	if !knownDocLanguage(lang) {
 		return "", fmt.Errorf("unsupported language %q (want en, id, jp, or zh)", lang)
 	}
 	path := filepath.Join(c.Root, "docs", "public", "usage", lang, name+".md")
@@ -267,6 +272,9 @@ func (c *Catalog) SearchDocs(query, lang string, limit int) ([]SearchHit, error)
 	}
 	if lang == "" {
 		lang = "en"
+	}
+	if !knownDocLanguage(lang) {
+		return nil, fmt.Errorf("unsupported language %q (want en, id, jp, or zh)", lang)
 	}
 	if limit <= 0 || limit > 50 {
 		limit = 50
@@ -349,42 +357,4 @@ func (c *Catalog) Skills() ([]SkillInfo, error) {
 	}
 	sort.Slice(skills, func(i, j int) bool { return skills[i].Name < skills[j].Name })
 	return skills, nil
-}
-
-func parseSkillFrontmatter(content string) (name, description string) {
-	lines := strings.Split(content, "\n")
-	inFrontmatter := false
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "---" {
-			if !inFrontmatter {
-				inFrontmatter = true
-				continue
-			}
-			break
-		}
-		if !inFrontmatter {
-			continue
-		}
-		if strings.HasPrefix(trimmed, "name:") {
-			name = strings.TrimSpace(strings.TrimPrefix(trimmed, "name:"))
-		}
-		if strings.HasPrefix(trimmed, "description:") {
-			description = strings.TrimSpace(strings.TrimPrefix(trimmed, "description:"))
-		}
-	}
-	return name, description
-}
-
-// SkillDocs mengembalikan isi satu SKILL.md berdasarkan nama direktori skill.
-func (c *Catalog) SkillDocs(name string) (string, error) {
-	if !isSimpleName(name) {
-		return "", fmt.Errorf("invalid skill name %q", name)
-	}
-	path := filepath.Join(c.Root, ".agents", "skills", name, "SKILL.md")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("skill %q not found", name)
-	}
-	return string(data), nil
 }

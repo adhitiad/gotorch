@@ -12,7 +12,9 @@ import (
 // offset+RequiredBytes tensor, yaitu rentang strided penuh — bukan
 // ukuran packed logis, yang lebih kecil untuk tensor non-contiguous).
 // Storage baru di-retain oleh tensor ini;
-// handle lama dilepas setelah penukaran berhasil. Pointer tensor tetap sama,
+// handle lama dilepas setelah penukaran berhasil; bila pelepasan handle
+// lama gagal, penukaran tetap berlaku dan error pelepasan dikembalikan.
+// Pointer tensor tetap sama,
 // sehingga pemegang pointer lama (mis. parameter modul) melihat storage
 // baru — nilai yang belum termaterialisasi pada storage lazy baru akan
 // dimaterialisasi saat akses baca berikutnya.
@@ -45,6 +47,11 @@ func (t *Tensor) ReplaceStorage(replacement storage.Storage) error {
 	}
 	old := t.storage
 	t.storage = retained
-	_ = old.Release()
+	if err := old.Release(); err != nil {
+		// Penukaran tetap berlaku (tensor kini memakai storage baru);
+		// kegagalan melepas handle lama dilaporkan, bukan ditelan, agar
+		// kebocoran handle sumber daya tidak sunyi.
+		return fmt.Errorf("tensor: release replaced storage: %w", err)
+	}
 	return nil
 }

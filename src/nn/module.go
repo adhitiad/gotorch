@@ -320,6 +320,17 @@ func (m *ModuleBase) IsTraining() bool {
 	return m.training
 }
 
+// IsClosed melaporkan apakah modul sudah ditutup. Akses terkurung lock
+// yang sama dengan Close sehingga aman dibaca konkuren dengan Close.
+func (m *ModuleBase) IsClosed() bool {
+	if m == nil {
+		return true
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.closed
+}
+
 // Close menutup anak, parameter, dan buffer dalam urutan terbalik.
 func (m *ModuleBase) Close() error {
 	if m == nil {

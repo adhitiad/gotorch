@@ -278,5 +278,6 @@ func (r *Reservation) Shrink(amount int64) error {
 	if r.requested < 0 {
 		r.requested = 0
 	}
+	b.wakeWaitersLocked()
 	return nil
 }

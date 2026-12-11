@@ -76,6 +76,11 @@ func checkConcatCompatible(a, b *tensor.Tensor) (dtype.DType, []int64, int64, in
 	if len(aDims) != len(bDims) || aDims[0] != bDims[0] {
 		return dtype.Invalid, nil, 0, 0, 0, fmt.Errorf("%w: cache tensor shapes %v and %v are not concat-compatible", errs.ErrInvalidShape, aDims, bDims)
 	}
+	for dim := 2; dim < len(aDims); dim++ {
+		if aDims[dim] != bDims[dim] {
+			return dtype.Invalid, nil, 0, 0, 0, fmt.Errorf("%w: cache tensor shapes %v and %v are not concat-compatible", errs.ErrInvalidShape, aDims, bDims)
+		}
+	}
 	block := int64(1)
 	for _, d := range aDims[2:] {
 		block *= d

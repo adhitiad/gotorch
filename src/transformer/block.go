@@ -98,8 +98,16 @@ func NewEncoderBlock(name string, config BlockConfig) (*EncoderBlock, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Anak diregistrasi segera setelah dibuat agar base.Close() pada
+	// jalur gagal berikutnya benar-benar menutup mereka (registrasi
+	// tertunda di akhir membocorkan anak yang sudah dibuat).
 	attention, err := NewMultiHeadAttention("attention", config.Attention)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(attention); err != nil {
+		_ = attention.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -108,8 +116,18 @@ func NewEncoderBlock(name string, config BlockConfig) (*EncoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(norm1); err != nil {
+		_ = norm1.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	norm2, err := newNorm("norm2", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(norm2); err != nil {
+		_ = norm2.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -118,11 +136,10 @@ func NewEncoderBlock(name string, config BlockConfig) (*EncoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
-	for _, child := range []nn.Module{attention, norm1, feedForward, norm2} {
-		if err := base.RegisterModule(child); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
+	if err := base.RegisterModule(feedForward); err != nil {
+		_ = feedForward.Close()
+		_ = base.Close()
+		return nil, err
 	}
 	return &EncoderBlock{
 		ModuleBase:        base,
@@ -194,8 +211,14 @@ func NewDecoderBlock(name string, config BlockConfig) (*DecoderBlock, error) {
 	selfConfig.Causal = true
 	crossConfig := config.Attention
 	crossConfig.Causal = false
+	// Registrasi segera per anak (lihat NewEncoderBlock).
 	selfAttention, err := NewMultiHeadAttention("self_attention", selfConfig)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(selfAttention); err != nil {
+		_ = selfAttention.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -204,8 +227,18 @@ func NewDecoderBlock(name string, config BlockConfig) (*DecoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(crossAttention); err != nil {
+		_ = crossAttention.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	norm1, err := newNorm("norm1", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(norm1); err != nil {
+		_ = norm1.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -214,8 +247,18 @@ func NewDecoderBlock(name string, config BlockConfig) (*DecoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(norm2); err != nil {
+		_ = norm2.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	norm3, err := newNorm("norm3", config.Norm, config.Attention.ModelDim, config.Attention.DType, config.NormEpsilon)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(norm3); err != nil {
+		_ = norm3.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -224,11 +267,10 @@ func NewDecoderBlock(name string, config BlockConfig) (*DecoderBlock, error) {
 		_ = base.Close()
 		return nil, err
 	}
-	for _, child := range []nn.Module{selfAttention, crossAttention, norm1, norm2, feedForward, norm3} {
-		if err := base.RegisterModule(child); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
+	if err := base.RegisterModule(feedForward); err != nil {
+		_ = feedForward.Close()
+		_ = base.Close()
+		return nil, err
 	}
 	return &DecoderBlock{
 		ModuleBase:     base,
@@ -307,6 +349,7 @@ func NewEncoderStack(name string, config BlockConfig, layers int) (*Stack, error
 			return nil, err
 		}
 		if err := base.RegisterModule(block); err != nil {
+			_ = block.Close()
 			_ = base.Close()
 			return nil, err
 		}

@@ -41,40 +41,50 @@ type DirectLinear struct {
 }
 
 // NewDirectLinear membuat layer direct dari tensor bobot [in, out].
-// Kepemilikan tensor berpindah ke modul (Close menutupnya).
+// Kepemilikan tensor berpindah ke modul pada panggilan ini (Close
+// menutupnya pada jalur sukses); pada setiap jalur error konstruktor
+// menutup tensor bobot sebelum mengembalikan error, sehingga tidak ada
+// jalur yang membocorkannya. Close tensor idempoten, jadi pemanggil
+// yang juga menutupnya pada error tidak berbahaya.
 func NewDirectLinear(name string, config DirectLinearConfig) (*DirectLinear, error) {
-	if err := validateName(name); err != nil {
+	fail := func(err error) (*DirectLinear, error) {
+		if config.Weight != nil {
+			_ = config.Weight.Close()
+		}
 		return nil, err
 	}
+	if err := validateName(name); err != nil {
+		return fail(err)
+	}
 	if config.In <= 0 || config.Out <= 0 {
-		return nil, fmt.Errorf("%w: direct linear %q needs positive In and Out", errs.ErrInvalidShape, name)
+		return fail(fmt.Errorf("%w: direct linear %q needs positive In and Out", errs.ErrInvalidShape, name))
 	}
 	if config.Registry == nil {
-		return nil, fmt.Errorf("%w: direct linear %q needs a compute registry", errs.ErrInvalidArgument, name)
+		return fail(fmt.Errorf("%w: direct linear %q needs a compute registry", errs.ErrInvalidArgument, name))
 	}
 	if config.Weight == nil {
-		return nil, fmt.Errorf("%w: direct linear %q needs a weight tensor", errs.ErrInvalidArgument, name)
+		return fail(fmt.Errorf("%w: direct linear %q needs a weight tensor", errs.ErrInvalidArgument, name))
 	}
 	outDType := config.DType
 	if outDType == dtype.Invalid {
 		outDType = dtype.Float32
 	}
 	if outDType != dtype.Float32 && outDType != dtype.Float64 {
-		return nil, fmt.Errorf("%w: direct linear %q dtype %s unsupported", errs.ErrUnsupportedDType, name, outDType)
+		return fail(fmt.Errorf("%w: direct linear %q dtype %s unsupported", errs.ErrUnsupportedDType, name, outDType))
 	}
 	meta, err := config.Weight.Metadata()
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	if meta.DType() != outDType {
-		return nil, fmt.Errorf("%w: direct linear %q weight dtype %s, want %s", errs.ErrUnsupportedDType, name, meta.DType(), outDType)
+		return fail(fmt.Errorf("%w: direct linear %q weight dtype %s, want %s", errs.ErrUnsupportedDType, name, meta.DType(), outDType))
 	}
 	if dims := meta.Shape().Dims(); len(dims) != 2 || dims[0] != config.In || dims[1] != config.Out {
-		return nil, fmt.Errorf("%w: direct linear %q weight shape %v, want [%d %d]", errs.ErrInvalidShape, name, dims, config.In, config.Out)
+		return fail(fmt.Errorf("%w: direct linear %q weight shape %v, want [%d %d]", errs.ErrInvalidShape, name, dims, config.In, config.Out))
 	}
 	base, err := NewModule(name)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	layer := &DirectLinear{
 		ModuleBase: base,
@@ -91,12 +101,12 @@ func NewDirectLinear(name string, config DirectLinearConfig) (*DirectLinear, err
 		})
 		if err != nil {
 			_ = base.Close()
-			return nil, err
+			return fail(err)
 		}
 		if err := base.RegisterParameter("bias", bias); err != nil {
 			_ = bias.Close()
 			_ = base.Close()
-			return nil, err
+			return fail(err)
 		}
 		layer.Bias = bias
 	}

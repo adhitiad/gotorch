@@ -97,8 +97,15 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		}
 		return nn.NewLinear(suffix, linearConfig)
 	}
+	// Registrasi segera per proyeksi agar kegagalan pembuatan berikutnya
+	// menutup proyeksi yang sudah jadi lewat base.Close().
 	queryProjection, err := makeLinear("query", config.ModelDim, queryHeads*config.HeadDim, config.Bias)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(queryProjection); err != nil {
+		_ = queryProjection.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -107,8 +114,18 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		_ = base.Close()
 		return nil, err
 	}
+	if err := base.RegisterModule(keyProjection); err != nil {
+		_ = keyProjection.Close()
+		_ = base.Close()
+		return nil, err
+	}
 	valueProjection, err := makeLinear("value", config.ModelDim, kvHeads*config.HeadDim, config.Bias)
 	if err != nil {
+		_ = base.Close()
+		return nil, err
+	}
+	if err := base.RegisterModule(valueProjection); err != nil {
+		_ = valueProjection.Close()
 		_ = base.Close()
 		return nil, err
 	}
@@ -117,11 +134,10 @@ func NewMultiHeadAttention(name string, config AttentionConfig) (*MultiHeadAtten
 		_ = base.Close()
 		return nil, err
 	}
-	for _, child := range []nn.Module{queryProjection, keyProjection, valueProjection, outputProjection} {
-		if err := base.RegisterModule(child); err != nil {
-			_ = base.Close()
-			return nil, err
-		}
+	if err := base.RegisterModule(outputProjection); err != nil {
+		_ = outputProjection.Close()
+		_ = base.Close()
+		return nil, err
 	}
 	var rotary *RotaryEmbedding
 	if config.Position == "rope" {

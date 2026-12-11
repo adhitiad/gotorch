@@ -131,7 +131,7 @@ func TestQualificationRevocationAndOversizeBody(t *testing.T) {
 			operatorID = record.ID
 		}
 	}
-	manager := f.plane.Credentials.(credential.Manager)
+	manager := f.plane.Credentials
 	if err := manager.Revoke(ctx, operatorID); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestQualificationControllerRestartBoundedRecovery(t *testing.T) {
 	// Restart controller: layanan baru di atas DesiredStore dan
 	// credential manager yang sama (mensimulasikan store durable dan
 	// secret manager eksternal yang selamat dari restart).
-	provider := f.plane.Credentials.(credential.Manager)
+	provider := f.plane.Credentials
 	enrollments2, err := fleet.NewEnrollmentService(provider, f.store, fleet.EnrollmentOptions{
 		TrustDomains: map[string]identity.TenantID{"prod.example": "tenant-a"},
 		WorkerTTL:    time.Hour, Now: f.clock.Now,

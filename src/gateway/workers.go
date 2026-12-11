@@ -310,11 +310,22 @@ func (d *Directory) transition(ctx context.Context, credential, workerID, modelI
 			return err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	current, ok := d.records[dirKey(workerID, modelID)]
 	if !ok || current.descriptor.Digest() != desc.Digest() || !validTransition(current.state, to) {
 		d.mu.Unlock()
 		return fmt.Errorf("%w: registration changed during transition", errs.ErrInvalidState)
+	}
+	// Lease dapat kedaluwarsa selama verifikasi yang lambat: periksa
+	// ulang di bawah lock kedua agar transisi tidak berhasil pada lease
+	// yang sudah mati (heartbeat berikutnya akan menghapus record).
+	if !d.now().Before(current.leaseUntil) {
+		delete(d.records, dirKey(workerID, modelID))
+		d.mu.Unlock()
+		return fmt.Errorf("%w: worker %q model %q lease expired", ErrWorkerNotRegistered, workerID, modelID)
 	}
 	current.state = to
 	d.mu.Unlock()

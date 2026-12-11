@@ -138,6 +138,12 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOpt
 	if err != nil {
 		return nil, err
 	}
+	// Filter tenant mendahului reranker: konten tenant lain tidak boleh
+	// pernah masuk ke reranker (model pihak ketiga dapat membocorkan
+	// keberadaan/teks lewat skor/urutan) dan tidak membuang slot topK.
+	if tenantScoped {
+		hits = filterHitsByTenant(hits, tenant)
+	}
 	if opts.Rerank && r.Reranker != nil {
 		reranked, err := r.Reranker.Rerank(runCtx, query, hits)
 		if err != nil {
@@ -147,9 +153,6 @@ func (r *Retriever) Retrieve(ctx context.Context, query string, opts RetrieveOpt
 		if len(hits) > topK {
 			hits = hits[:topK]
 		}
-	}
-	if tenantScoped {
-		hits = filterHitsByTenant(hits, tenant)
 	}
 	return hits, nil
 }

@@ -22,6 +22,10 @@ type Context struct {
 
 	budget    *memory.Budget
 	allocator storage.Allocator
+	// borrowLeaves membuat leaf parameter lewat retain, bukan Copy:
+	// hanya untuk forward inferensi yang parameternya stabil selama
+	// forward (lihat NewContextWithBorrowedLeaves).
+	borrowLeaves bool
 }
 
 // NewContext membuat Context untuk tape yang diberikan.
@@ -30,6 +34,22 @@ func NewContext(tape *autograd.Tape) (*Context, error) {
 		return nil, errs.ErrInvalidArgument
 	}
 	return &Context{Tape: tape, variables: make(map[*Parameter]*autograd.Variable)}, nil
+}
+
+// NewContextWithBorrowedLeaves membuat Context inferensi yang leaf
+// parameternya menahan handle storage alih-alih menyalin setiap
+// parameter per Variable. Semantik salinan NewVariable dipertahankan
+// untuk pelatihan (parameter berubah antar langkah oleh optimizer);
+// mode ini hanya benar bila parameter tidak dimutasi selama forward
+// (inferensi/generasi). Tanpa mode ini, forward inferensi per langkah
+// menyalin seluruh parameter (termasuk embedding) setiap kali.
+func NewContextWithBorrowedLeaves(tape *autograd.Tape) (*Context, error) {
+	ctx, err := NewContext(tape)
+	if err != nil {
+		return nil, err
+	}
+	ctx.borrowLeaves = true
+	return ctx, nil
 }
 
 // NewContextWithBudget membuat Context dengan budget memori: output op
@@ -135,7 +155,13 @@ func (c *Context) Variable(parameter *Parameter) (*autograd.Variable, error) {
 	if value == nil {
 		return nil, errs.ErrInvalidState
 	}
-	variable, err := c.Tape.NewVariable(value, parameter.RequiresGrad())
+	var variable *autograd.Variable
+	var err error
+	if c.borrowLeaves {
+		variable, err = c.Tape.NewVariableBorrowed(value, parameter.RequiresGrad())
+	} else {
+		variable, err = c.Tape.NewVariable(value, parameter.RequiresGrad())
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -27,7 +27,12 @@ func createParameter(name string, elementType dtype.DType, dims []int64, rng *ra
 		_ = value.Close()
 		return nil, err
 	}
-	return NewParameter(name, value, true)
+	// NewParameter menyimpan salinan independen (Copy) dari value, jadi
+	// tensor sumber ini selalu ditutup pemanggilnya di sini pada kedua
+	// jalur (sukses dan gagal) agar tidak bocor.
+	param, err := NewParameter(name, value, true)
+	_ = value.Close()
+	return param, err
 }
 
 // LinearConfig mengonfigurasi layer Linear.

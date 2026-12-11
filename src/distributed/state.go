@@ -86,6 +86,11 @@ type Member struct {
 	JoinedAt time.Time
 	// LastSeen is the last time the worker was observed alive.
 	LastSeen time.Time
+
+	// lastHeartbeatSeq/heartbeatSeqSeen melacak sequence heartbeat
+	// terakhir yang diterima untuk menolak replay lama (sequence mundur).
+	lastHeartbeatSeq uint64
+	heartbeatSeqSeen bool
 }
 
 // Membership tracks the set of workers in one world epoch.

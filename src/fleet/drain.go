@@ -204,9 +204,9 @@ func (c *RolloutCoordinator) UpdateDrainLoad(ctx context.Context, clusterID, gro
 	case DrainStateTimedOutFailed:
 		record.CurrentSessions = load.Active
 		record.CurrentStreaming = load.Streaming
-		if load.total() == 0 {
-			record.SessionsCleaned = true
-		}
+		// Flag dibersihkan kembali bila sesi muncul lagi: gate
+		// ReleaseResources/retire tidak boleh lolos oleh flag basi.
+		record.SessionsCleaned = load.total() == 0
 	case DrainStateCompleted:
 		if load.total() > 0 {
 			return DrainRecord{}, fmt.Errorf("%w: sessions reappeared on drained instance %q", errs.ErrInvalidState, instanceID)

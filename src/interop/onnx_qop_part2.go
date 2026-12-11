@@ -104,6 +104,9 @@ func (e *ONNXExecutor) executeQLinearAdd(ctx context.Context, node *ONNXNode, in
 		return err
 	}
 	outDims := outShape.Dims()
+	if err := e.checkOutputElements(outDims); err != nil {
+		return err
+	}
 	outNumel := 1
 	for _, d := range outDims {
 		outNumel *= int(d)

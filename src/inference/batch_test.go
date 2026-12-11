@@ -100,6 +100,66 @@ func TestBatchSessionStartStop(t *testing.T) {
 	}
 }
 
+// TestBatchSessionStopDrainsQueuedRequests mempin perbaikan bug-hunt:
+// request yang sudah diterima dan terantre saat Stop dipanggil harus
+// tetap diselesaikan (batch berjalan + drain reqCh), bukan ditinggalkan
+// menggantung selamanya pada result channel-nya.
+func TestBatchSessionStopDrainsQueuedRequests(t *testing.T) {
+	gate := make(chan struct{})
+	entered := make(chan struct{})
+	var enterOnce sync.Once
+	infer := func(ctx context.Context, requests []BatchRequest) (BatchResult, error) {
+		enterOnce.Do(func() { close(entered) })
+		<-gate
+		return batchSumInfer(ctx, requests)
+	}
+	cfg := DefaultBatchConfig()
+	cfg.MaxBatchSize = 1
+	cfg.MaxWaitTime = time.Hour // jangan flush oleh timer selama tes
+	s, err := NewBatchSession(cfg, infer)
+	if err != nil {
+		t.Fatalf("NewBatchSession: %v", err)
+	}
+	ctx := context.Background()
+	if err := s.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer s.Close()
+
+	ch1, err := s.Submit(ctx, 1)
+	if err != nil {
+		t.Fatalf("Submit 1: %v", err)
+	}
+	<-entered // worker kini di dalam infer, menahan batch pertama
+	ch2, err := s.Submit(ctx, 2)
+	if err != nil {
+		t.Fatalf("Submit 2: %v", err)
+	}
+	ch3, err := s.Submit(ctx, 3)
+	if err != nil {
+		t.Fatalf("Submit 3: %v", err)
+	}
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- s.Stop() }()
+	close(gate)
+	if err := <-stopDone; err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	for i, ch := range []<-chan *Result{ch1, ch2, ch3} {
+		select {
+		case res := <-ch:
+			if res.Err != nil {
+				t.Fatalf("request %d err=%v", i+1, res.Err)
+			}
+			if res.Data != (i+1)*2 {
+				t.Fatalf("request %d data=%v want %d", i+1, res.Data, (i+1)*2)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("request %d terantre ditinggalkan Stop tanpa hasil", i+1)
+		}
+	}
+}
+
 // TestBatchSubmitBasic menguji Submit dasar.
 func TestBatchSubmitBasic(t *testing.T) {
 	s, err := NewBatchSession(DefaultBatchConfig(), batchSumInfer)
@@ -192,6 +252,7 @@ func TestBatchSubmitNilContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewBatchSession: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := s.Submit(nil, 1); err == nil {
 		t.Fatal("Submit with nil context should be rejected")
 	}

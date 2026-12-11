@@ -159,6 +159,7 @@ func TestContextPropagation(t *testing.T) {
 	if got := CorrelationFromContext(ctx); !got.IsZero() {
 		t.Fatalf("absen=%+v want kosong", got)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if got := CorrelationFromContext(nil); !got.IsZero() {
 		t.Fatalf("ctx nil=%+v want kosong", got)
 	}
@@ -178,6 +179,7 @@ func TestContextPropagation(t *testing.T) {
 	if got := TraceContextFromContext(ctx3); got != tc {
 		t.Fatalf("trace=%+v want %+v", got, tc)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := WithCorrelation(nil, c); err == nil {
 		t.Fatal("ctx nil harus ditolak")
 	}

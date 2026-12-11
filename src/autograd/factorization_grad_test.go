@@ -249,6 +249,30 @@ func TestGradcheckQR(t *testing.T) {
 	}
 }
 
+// SVD pada dimensi kosong (n=0) tidak boleh panic di backward/JVP
+// gap factor; forward dan backward atasnya adalah no-op bernilai nol.
+func TestSVDEmptyBackwardNoPanic(t *testing.T) {
+	input := factorizationInput(t, dtype.Float64, []int64{3, 0}, []float64{})
+	defer input.Close()
+	tape := NewTape()
+	defer tape.Close()
+	v, err := tape.NewVariable(input, true)
+	if err != nil {
+		t.Fatalf("NewVariable: %v", err)
+	}
+	u, _, _, err := tape.SVD(v)
+	if err != nil {
+		t.Fatalf("SVD kosong forward: %v", err)
+	}
+	loss, err := tape.Sum(u)
+	if err != nil {
+		t.Fatalf("Sum: %v", err)
+	}
+	if err := tape.Backward(context.Background(), loss); err != nil {
+		t.Fatalf("Backward SVD kosong: %v", err)
+	}
+}
+
 func TestGradcheckSVD(t *testing.T) {
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 		dt := dt

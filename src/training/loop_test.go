@@ -41,6 +41,7 @@ func TestEvalLoopNilContext(t *testing.T) {
 	loop, _ := NewEvalLoop(1, func(ctx context.Context, batchIndex int64) (float64, error) {
 		return 0.5, nil
 	}, nil)
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := loop.Run(nil); err == nil {
 		t.Fatal("nil context should be rejected")
 	}

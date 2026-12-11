@@ -233,6 +233,9 @@ func BidirectionalMask(n int) [][]bool {
 // Semua elemen true (semua token dihitung loss) kecuali yang disebutkan dalam
 // excludeIndices.
 func LossMask(n int, excludeIndices ...int) []bool {
+	if n <= 0 {
+		return nil
+	}
 	mask := make([]bool, n)
 	for i := 0; i < n; i++ {
 		mask[i] = true

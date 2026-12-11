@@ -197,12 +197,14 @@ func TestByteTokenizerValidation(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := tokenizer.Encode(nil, "a"); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Encode context nil: %v", err)
 	}
 	if _, err := tokenizer.Encode(canceled, "a"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Encode context dibatalkan: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := tokenizer.Decode(nil, []int64{7}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Decode context nil: %v", err)
 	}
@@ -291,6 +293,7 @@ func TestByteTokenizerEncodeBatchValidation(t *testing.T) {
 	tokenizer := NewByteTokenizer()
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := tokenizer.EncodeBatch(nil, []string{"a"}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("EncodeBatch context nil: %v", err)
 	}

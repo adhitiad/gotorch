@@ -281,6 +281,9 @@ func SegmentAudio(data AudioData, segmentFrames, hopFrames int, padFinal bool) (
 			if !padFinal {
 				break
 			}
+			if int64(segmentFrames) > int64(math.MaxInt)/int64(data.Channels) {
+				return nil, fmt.Errorf("%w: audio segment sample count overflows int", errs.ErrInvalidArgument)
+			}
 			seg := make([]float32, segmentFrames*data.Channels)
 			copy(seg, data.Samples[start*int64(data.Channels):])
 			segments = append(segments, AudioSegment{StartFrame: start, SampleRate: data.SampleRate, Channels: data.Channels, Samples: seg})

@@ -224,6 +224,7 @@ func TestTrainNilContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTrainer: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := trainer.Train(nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("nil context: %v", err)
 	}

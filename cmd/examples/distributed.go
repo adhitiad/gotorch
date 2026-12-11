@@ -25,7 +25,7 @@ func runDistributed(out io.Writer) error {
 		Epoch:     1,
 	}
 	if err := identity.Validate(); err != nil {
-		return fmt.Errorf("Validate identity: %w", err)
+		return fmt.Errorf("validate identity: %w", err)
 	}
 	world := distributed.WorldID{
 		RunID:     distributed.RunID(identity.RunID),
@@ -35,13 +35,13 @@ func runDistributed(out io.Writer) error {
 	membership := distributed.NewMembership(world)
 	added, err := membership.Register(identity)
 	if err != nil {
-		return fmt.Errorf("Register local identity: %w", err)
+		return fmt.Errorf("register local identity: %w", err)
 	}
 	peer := identity
 	peer.WorkerID = "worker-1"
 	peer.Rank = 1
 	if _, err := membership.Register(peer); err != nil {
-		return fmt.Errorf("Register peer identity: %w", err)
+		return fmt.Errorf("register peer identity: %w", err)
 	}
 	fmt.Fprintf(out, "stage=1 run=%s worker=%s rank=%d world=%d added=%t members=%d version=%d\n",
 		identity.RunID, identity.WorkerID, identity.Rank, identity.WorldSize,
@@ -49,7 +49,7 @@ func runDistributed(out io.Writer) error {
 
 	limits := distributed.DefaultResourceLimits()
 	if err := limits.Validate(); err != nil {
-		return fmt.Errorf("Validate limits: %w", err)
+		return fmt.Errorf("validate limits: %w", err)
 	}
 	transport := distributed.NewNoopTransport(4)
 	defer transport.Close()
@@ -93,7 +93,7 @@ func runDistributed(out io.Writer) error {
 	parameters := []float32{1, 2, 3, 4, 5, 6, 7, 8}
 	optimizerState := []float32{0.1, 0.2, 0.3, 0.4}
 	if err := shards.Shard(parameters, optimizerState); err != nil {
-		return fmt.Errorf("Shard: %w", err)
+		return fmt.Errorf("shard: %w", err)
 	}
 	local := shards.LocalShards()
 	fmt.Fprintf(out, "stage=4 version=%d local_parameters=%v local_optimizer=%v\n",

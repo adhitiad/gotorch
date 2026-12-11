@@ -15,6 +15,15 @@ type authenticatedKey struct{}
 // hasilnya lewat AuthenticatedFromContext; identity principal yang
 // sama juga tersedia lewat identity.PrincipalFromContext bila
 // pemanggil menyimpannya secara terpisah.
+// cloneAuthenticated menyalin bagian mutable hasil autentikasi
+// (principal dan metadata credential) agar penyimpanan/pengambilan
+// konteks terisolasi dari mutasi pemanggil.
+func cloneAuthenticated(a Authenticated) Authenticated {
+	a.Principal = a.Principal.Clone()
+	a.Credential = a.Credential.Clone()
+	return a
+}
+
 func WithAuthenticated(ctx context.Context, a Authenticated) (context.Context, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
@@ -22,7 +31,7 @@ func WithAuthenticated(ctx context.Context, a Authenticated) (context.Context, e
 	if err := a.Validate(); err != nil {
 		return nil, err
 	}
-	return context.WithValue(ctx, authenticatedKey{}, a), nil
+	return context.WithValue(ctx, authenticatedKey{}, cloneAuthenticated(a)), nil
 }
 
 // AuthenticatedFromContext mengembalikan hasil autentikasi dari
@@ -32,7 +41,10 @@ func AuthenticatedFromContext(ctx context.Context) (Authenticated, bool) {
 		return Authenticated{}, false
 	}
 	a, ok := ctx.Value(authenticatedKey{}).(Authenticated)
-	return a, ok
+	if !ok {
+		return Authenticated{}, false
+	}
+	return cloneAuthenticated(a), true
 }
 
 // RequireAuthenticated mengembalikan hasil autentikasi kontekstual

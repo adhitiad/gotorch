@@ -136,6 +136,10 @@ func (p *LocalProvider) ImportRemoteManifest(ctx context.Context, sourceByArtifa
 	if err := os.MkdirAll(filepath.Dir(finalAbs), 0o755); err != nil {
 		return res, fmt.Errorf("create model dir: %w", err)
 	}
+	// Sama seperti import lokal: tandai pending sebelum rename terlihat
+	// agar GC konkuren mempertahankan direktori sampai Publish selesai.
+	p.markPendingImport(finalRel)
+	defer p.clearPendingImport(finalRel)
 	if err := os.Rename(stageAbs, finalAbs); err != nil {
 		return res, fmt.Errorf("publish staged import: %w", err)
 	}

@@ -104,6 +104,7 @@ func TestTransformChainValidation(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := empty.Apply(nil, traceSample(t)); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("context nil = %v", err)
 	}
@@ -159,6 +160,7 @@ func TestTransformFuncAndRequireFields(t *testing.T) {
 	if _, err := required.Apply(context.Background(), Sample{}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("field hilang diterima: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := required.Apply(nil, traceSample(t)); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("context nil = %v", err)
 	}

@@ -282,6 +282,7 @@ func TestDatasetNormalizerValidation(t *testing.T) {
 			mustSample(t, map[string]any{"x": float64(1)}),
 		},
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := normalizer.NormalizeDataset(nil, dataset); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context accepted: %v", err)
 	}

@@ -61,7 +61,11 @@ func (t *HuggingFaceByteLevelTokenizer) Encode(ctx context.Context, text string)
 				pieces = splitHFDigitPieces(pieces, stage.individualDigits)
 			case hfStageByteLevel:
 				for _, piece := range pieces {
-					for _, symbol := range t.byteLevelPretoken(piece, stage.useRegex) {
+					symbols, err := t.byteLevelPretoken(ctx, piece, stage.useRegex)
+					if err != nil {
+						return nil, err
+					}
+					for _, symbol := range symbols {
 						tokenID, tokenText, emit, err := t.lookupSymbol(symbol)
 						if err != nil {
 							return nil, err

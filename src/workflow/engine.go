@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -189,7 +190,12 @@ func (e *Engine) execute(ctx context.Context, def *Definition, input any, opts R
 		}
 		st.emitTerminal(run.Status)
 		state := st.snapshot(def, run.Status)
-		_ = saveCheckpoint(state)
+		if cerr := saveCheckpoint(state); cerr != nil {
+			// Kegagalan menyimpan checkpoint tidak boleh hilang diam-diam:
+			// pemanggil menerima error asli digabung error checkpoint agar
+			// tidak mengira state tersebut dapat di-resume.
+			return run, state, errors.Join(err, fmt.Errorf("save checkpoint: %w", cerr))
+		}
 		return run, state, err
 	}
 	pause := func() (*Run, *RunState, error) {
@@ -314,7 +320,9 @@ func (e *Engine) execute(ctx context.Context, def *Definition, input any, opts R
 	run.Status = RunCompleted
 	finalState := st.snapshot(def, RunCompleted)
 	if opts.CheckpointStore != nil {
-		_ = opts.CheckpointStore.Delete(ctx, tenantID, run.ID)
+		if err := opts.CheckpointStore.Delete(ctx, tenantID, run.ID); err != nil {
+			return run, finalState, fmt.Errorf("delete checkpoint: %w", err)
+		}
 	}
 	st.emitTerminal(RunCompleted)
 	return run, finalState, nil

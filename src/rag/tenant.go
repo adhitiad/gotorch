@@ -70,13 +70,17 @@ func retrieveTenantScope(ctx context.Context, filters map[string]string) (map[st
 }
 
 // filterHitsByTenant membuang hit yang metadata tenant_id-nya
-// jelas milik tenant lain. Ini defense in depth di belakang filter
+// bukan milik tenant principal, termasuk hit tanpa tenant_id sama
+// sekali (fail-closed): record tanpa metadata tenant tidak dapat
+// dibuktikan milik principal, jadi tidak boleh lolos hanya karena
+// store mengabaikan filter. Ini defense in depth di belakang filter
 // store: store yang mengabaikan filter tidak dapat membocorkan
 // hit lintas tenant ke principal.
 func filterHitsByTenant(hits []SearchHit, tenant identity.TenantID) []SearchHit {
 	out := make([]SearchHit, 0, len(hits))
 	for _, hit := range hits {
-		if hitTenant, ok := hit.Metadata["tenant_id"]; ok && identity.TenantID(hitTenant) != tenant {
+		hitTenant, ok := hit.Metadata["tenant_id"]
+		if !ok || identity.TenantID(hitTenant) != tenant {
 			continue
 		}
 		out = append(out, hit)

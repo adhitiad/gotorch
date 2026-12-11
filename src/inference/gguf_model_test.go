@@ -29,6 +29,7 @@ func TestGGUFModelLoaderLoadRejectsNilContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewGGUFModelLoader: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := l.Load(nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context: got %v, want ErrInvalidArgument", err)
 	}

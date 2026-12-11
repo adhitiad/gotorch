@@ -190,6 +190,7 @@ func TestONNXExecutorRejectsNilContext(t *testing.T) {
 		t.Fatalf("NewONNXExecutor: %v", err)
 	}
 	defer executor.Close()
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := executor.Run(nil, nil); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context: got %v, want ErrInvalidArgument", err)
 	}

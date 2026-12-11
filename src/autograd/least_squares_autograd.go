@@ -114,10 +114,9 @@ func leastSquaresBackward(_ context.Context, gradOutput *tensor.Tensor, inputs [
 			da[i*n+j] = -sum
 		}
 	}
-	bDims := []int64{int64(m)}
-	if cols > 1 {
-		bDims = []int64{int64(m), int64(cols)}
-	}
+	// Bentuk gradB mengikuti bentuk asli B (bdims), termasuk B rank-2
+	// satu kolom [m,1] yang sebelumnya keliru dipaksa menjadi [m].
+	bDims := append([]int64(nil), bdims...)
 	gradB, err := numberTensor(dt, db, bDims...)
 	if err != nil {
 		return nil, err

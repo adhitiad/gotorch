@@ -72,12 +72,14 @@ func TestMemoryCacheValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewMemoryCache: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, _, err := cache.Get(nil, "a"); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Get context nil = %v", err)
 	}
 	if err := cache.Put(canceled, "a", 1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Put context dibatalkan = %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if err := cache.Delete(nil, "a"); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("Delete context nil = %v", err)
 	}

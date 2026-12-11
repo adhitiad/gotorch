@@ -163,7 +163,11 @@ func (t *ggufTokenizer) Encode(ctx context.Context, text string) (*data.Encoding
 			continue
 		}
 		units := t.initialUnits(segment.text, segment.start)
-		units = t.applyMerges(units)
+		merged, err := t.applyMerges(ctx, units)
+		if err != nil {
+			return nil, err
+		}
+		units = merged
 		for _, unit := range units {
 			ids = append(ids, unit.id)
 			tokens = append(tokens, t.idToToken[unit.id])

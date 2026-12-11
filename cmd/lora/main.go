@@ -48,7 +48,7 @@ func run(ctx context.Context) error {
 	}
 	// Bekukan base: semua parameter base tidak memerlukan gradien.
 	if err := peft.Freeze(base); err != nil {
-		return fmt.Errorf("Freeze: %w", err)
+		return fmt.Errorf("freeze: %w", err)
 	}
 
 	// Buat adapter LoRA dan bungkus base.
@@ -96,7 +96,7 @@ func run(ctx context.Context) error {
 		-1.0, 0.75, -0.25, 0.5,
 	}); err != nil {
 		inputTensor.Close()
-		return fmt.Errorf("Write: %w", err)
+		return fmt.Errorf("write: %w", err)
 	}
 	inputVar, err := tape.NewVariable(inputTensor, false)
 	if err != nil {
@@ -107,16 +107,16 @@ func run(ctx context.Context) error {
 	// Forward melalui LoRA (base + delta B@A).
 	outVar, err := lora.Forward(ctxNn, inputVar)
 	if err != nil {
-		return fmt.Errorf("Forward: %w", err)
+		return fmt.Errorf("forward: %w", err)
 	}
 	outTensor, err := outVar.Value()
 	if err != nil {
-		return fmt.Errorf("Value: %w", err)
+		return fmt.Errorf("value: %w", err)
 	}
 	outVals, err := tensor.Read[float32](outTensor)
 	outTensor.Close()
 	if err != nil {
-		return fmt.Errorf("Read: %w", err)
+		return fmt.Errorf("read: %w", err)
 	}
 
 	// Loss sederhana: jumlah kuadrat output.

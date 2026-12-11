@@ -46,7 +46,7 @@ func runInference(out io.Writer) error {
 	}
 	if err := session.Start(ctx); err != nil {
 		_ = session.Close()
-		return fmt.Errorf("Start: %w", err)
+		return fmt.Errorf("start: %w", err)
 	}
 	fmt.Fprintf(out, "stage=1 status=%s workers=2 queue=4\n", session.Status())
 
@@ -60,7 +60,7 @@ func runInference(out io.Writer) error {
 		resultCh, err := session.Submit(ctx, values)
 		if err != nil {
 			_ = session.Close()
-			return fmt.Errorf("Submit %d: %w", i+1, err)
+			return fmt.Errorf("submit %d: %w", i+1, err)
 		}
 		results = append(results, resultCh)
 	}
@@ -84,7 +84,7 @@ func runInference(out io.Writer) error {
 
 	if err := session.Stop(); err != nil {
 		_ = session.Close()
-		return fmt.Errorf("Stop: %w", err)
+		return fmt.Errorf("stop: %w", err)
 	}
 	if err := session.Close(); err != nil {
 		return fmt.Errorf("Close: %w", err)

@@ -107,6 +107,7 @@ func (m *RewardModel) GetReward(ctx *nn.Context, input *autograd.Variable) (floa
 	if err != nil {
 		return 0, err
 	}
+	defer rewardTensor.Close()
 	values, err := tensor.Read[float32](rewardTensor)
 	if err != nil {
 		return 0, err

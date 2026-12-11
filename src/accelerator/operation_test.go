@@ -143,6 +143,7 @@ func TestOperationPolicyAndBeginOperation(t *testing.T) {
 		t.Fatalf("bounded context is done: %v", bounded.Err())
 	}
 
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	_, _, err = accelerator.BeginOperation(nil, valid)
 	wantError(t, err, errs.ErrInvalidArgument)
 	var typedNilContext *stubContext

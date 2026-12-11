@@ -139,6 +139,9 @@ func (l *PackedLinear) Forward(ctx *Context, input *autograd.Variable) (*autogra
 	if l == nil || l.ModuleBase == nil || ctx == nil || ctx.Tape == nil || input == nil {
 		return nil, errs.ErrInvalidArgument
 	}
+	if l.IsClosed() {
+		return nil, fmt.Errorf("%w: packed linear %q is closed", errs.ErrInvalidState, l.Name())
+	}
 	inputData, err := variableData(input)
 	if err != nil {
 		return nil, err
@@ -160,7 +163,7 @@ func (l *PackedLinear) Forward(ctx *Context, input *autograd.Variable) (*autogra
 	}
 
 	batch := inputData.dims[0]
-	outValues := make([]float64, 0)
+	outValues := make([]float64, 0, int(batch*l.Out))
 	rowF32 := make([]float32, int(l.In))
 	for row := int64(0); row < batch; row++ {
 		base := row * l.In

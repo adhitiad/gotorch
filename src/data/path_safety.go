@@ -142,7 +142,11 @@ func safeExtractTar(tr *tar.Reader, destDir string, limits ExtractLimits) error 
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o750); err != nil {
+			resolvedDir, err := resolveContainedPath(destDir, target)
+			if err != nil {
+				return fmt.Errorf("archive entry %q: %w", name, err)
+			}
+			if err := os.MkdirAll(resolvedDir, 0o750); err != nil {
 				return fmt.Errorf("create dir %q: %w", name, err)
 			}
 		case tar.TypeReg:
@@ -155,7 +159,7 @@ func safeExtractTar(tr *tar.Reader, destDir string, limits ExtractLimits) error 
 			if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 				return fmt.Errorf("create parent dir for %q: %w", name, err)
 			}
-			n, err := writeExtractedFile(target, tr, limits.MaxEntryBytes)
+			n, err := writeExtractedFile(destDir, target, tr, limits.MaxEntryBytes)
 			if err != nil {
 				return fmt.Errorf("extract %q: %w", name, err)
 			}
@@ -197,7 +201,11 @@ func SafeExtractZip(srcPath, destDir string, limits ExtractLimits) error {
 				if err != nil {
 					return err
 				}
-				if err := os.MkdirAll(target, 0o750); err != nil {
+				resolvedDir, err := resolveContainedPath(destDir, target)
+				if err != nil {
+					return fmt.Errorf("archive entry %q: %w", name, err)
+				}
+				if err := os.MkdirAll(resolvedDir, 0o750); err != nil {
 					return fmt.Errorf("create dir %q: %w", name, err)
 				}
 			}
@@ -221,7 +229,7 @@ func SafeExtractZip(srcPath, destDir string, limits ExtractLimits) error {
 		if err != nil {
 			return fmt.Errorf("open zip entry %q: %w", name, err)
 		}
-		n, copyErr := writeExtractedFile(target, rc, limits.MaxEntryBytes)
+		n, copyErr := writeExtractedFile(destDir, target, rc, limits.MaxEntryBytes)
 		closeErr := rc.Close()
 		if copyErr != nil {
 			return fmt.Errorf("extract %q: %w", name, copyErr)
@@ -247,7 +255,42 @@ func ensureDestDir(destDir string) error {
 	return nil
 }
 
-func writeExtractedFile(target string, r io.Reader, maxBytes int64) (int64, error) {
+// resolveContainedPath menyelesaikan symlink pada direktori induk target
+// dan memastikan hasil resolusinya tetap di dalam destDir yang juga
+// terselesaikan. Pemeriksaan SafeJoin saja bersifat leksikal dan dapat
+// ditembus symlink yang sudah ada di dalam destDir (pola yang sama
+// dengan LocalObjectStore.Open). Sisa risiko TOCTOU antara resolusi dan
+// pembukaan berkas dicatat: pertahanan penuh memerlukan registered
+// open per komponen yang spesifik platform.
+func resolveContainedPath(destDir, target string) (string, error) {
+	resolvedDest, err := filepath.EvalSymlinks(destDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve destination %q: %w", destDir, err)
+	}
+	parent := filepath.Dir(target)
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		return "", fmt.Errorf("create parent dir: %w", err)
+	}
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", fmt.Errorf("resolve parent dir %q: %w", parent, err)
+	}
+	rel, err := filepath.Rel(resolvedDest, resolvedParent)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: extracted path %q escapes destination", errs.ErrInvalidArgument, target)
+	}
+	return filepath.Join(resolvedParent, filepath.Base(target)), nil
+}
+
+func writeExtractedFile(destDir, target string, r io.Reader, maxBytes int64) (int64, error) {
+	resolvedTarget, err := resolveContainedPath(destDir, target)
+	if err != nil {
+		return 0, err
+	}
+	target = resolvedTarget
+	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return 0, fmt.Errorf("%w: extracted target %q is a symlink", errs.ErrInvalidArgument, target)
+	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return 0, err
 	}

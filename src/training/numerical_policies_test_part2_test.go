@@ -87,6 +87,7 @@ func TestNNContextFromContextMissing(t *testing.T) {
 	if got := NNContextFromContext(context.Background()); got != nil {
 		t.Fatalf("NNContextFromContext polos = %v, want nil", got)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if got := NNContextFromContext(nil); got != nil {
 		t.Fatalf("NNContextFromContext nil = %v, want nil", got)
 	}

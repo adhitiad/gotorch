@@ -14,8 +14,11 @@ func TestRateLimiterTokenBucket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !limiter.Allow() || !limiter.Allow() {
-		t.Fatal("burst tokens must be available")
+	if !limiter.Allow() {
+		t.Fatal("first burst token must be available")
+	}
+	if !limiter.Allow() {
+		t.Fatal("second burst token must be available")
 	}
 	if limiter.Allow() {
 		t.Fatal("empty bucket must reject")

@@ -170,8 +170,15 @@ func PreprocessImage(ctx context.Context, img image.Image, opts ImagePreprocessO
 		channels = 1
 		mode = "gray"
 	}
-	elements := int64(dstW) * int64(dstH) * int64(channels)
-	if elements > math.MaxInt {
+	// validate() hanya memeriksa hasil kali W*H; faktor kanal wajib ikut
+	// diperiksa agar hasil kali penuh tidak wrap negatif melewati cek
+	// batas int di bawah.
+	pixelsWH := int64(dstW) * int64(dstH)
+	if pixelsWH > math.MaxInt64/int64(channels) {
+		return Sample{}, fmt.Errorf("%w: image element count overflows int64", errs.ErrInvalidArgument)
+	}
+	elements := pixelsWH * int64(channels)
+	if elements < 0 || elements > math.MaxInt {
 		return Sample{}, fmt.Errorf("%w: image element count %d exceeds int range", errs.ErrInvalidArgument, elements)
 	}
 	pixels := make([]float32, int(elements))

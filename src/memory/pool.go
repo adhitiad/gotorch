@@ -146,16 +146,19 @@ func (p *Pool) Allocate(ctx context.Context, size int64) (storage.Storage, error
 	if p.closed {
 		return reject(ErrPoolClosed)
 	}
-	if size > maxInt64-p.allocatedBytes {
+	// Pemakaian ulang buffer cache tidak menambah allocatedBytes (byte-nya
+	// sudah terhitung), jadi pemeriksaan batas total hanya berlaku untuk
+	// alokasi baru — periksa cache lebih dulu.
+	allocation, reused := p.takeLocked(size)
+	if !reused && size > maxInt64-p.allocatedBytes {
 		p.rejected++
 		return reject(ErrMemoryLimit)
 	}
-	if p.config.MaxTotalBytes > 0 && size > p.config.MaxTotalBytes-p.allocatedBytes {
+	if !reused && p.config.MaxTotalBytes > 0 && size > p.config.MaxTotalBytes-p.allocatedBytes {
 		p.rejected++
 		return reject(ErrMemoryLimit)
 	}
 
-	allocation, reused := p.takeLocked(size)
 	if !reused {
 		allocation = &poolAllocation{
 			data:        make([]byte, int(size)),

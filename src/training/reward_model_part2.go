@@ -121,6 +121,7 @@ func scalarFromVar(v *autograd.Variable) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
+	defer t.Close()
 	vals, err := tensor.Read[float32](t)
 	if err != nil {
 		return 0, err

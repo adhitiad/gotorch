@@ -188,6 +188,32 @@ func (s *EnrollmentService) Enroll(ctx context.Context, config BootstrapConfig, 
 		if record.Revoked {
 			return deny("revoked", fmt.Errorf("%w: instance %q enrollment was revoked", ErrEnrollmentRevoked, record.InstanceID))
 		}
+		// Replay idempoten tidak melewati autentikasi: secret bootstrap
+		// yang sudah dirotasi/dicabut provider, binding yang berubah,
+		// trust domain yang dicabut, atau record kedaluwarsa harus tetap
+		// ditolak persis seperti enrollment baru.
+		auth, err := s.credentials.Authenticate(ctx, presentedSecret)
+		if err != nil {
+			return deny("unauthenticated", fmt.Errorf("%w: %w", ErrEnrollmentDenied, err))
+		}
+		if auth.ViaPreviousSecret {
+			return deny("stale-secret", fmt.Errorf("%w: %w: rotated-out bootstrap secret is not accepted", ErrEnrollmentDenied, errs.ErrUnauthorized))
+		}
+		if err := auth.Validate(); err != nil {
+			return deny("binding", fmt.Errorf("%w: %w", ErrEnrollmentDenied, err))
+		}
+		tenant, trustOK := s.trustDomains[record.TrustDomain]
+		if !trustOK {
+			return deny("unknown-trust-domain", fmt.Errorf("%w: %w: trust domain %q is not permitted", ErrEnrollmentDenied, errs.ErrUnauthorized, record.TrustDomain))
+		}
+		cred := auth.Credential
+		if cred.Kind != credential.KindService || cred.WorkerID != config.InstanceID ||
+			cred.TenantID != tenant || !cred.AllowsAction(ActionFleetEnroll) {
+			return deny("binding", fmt.Errorf("%w: %w: bootstrap credential is not bound to this instance, tenant, and enroll action", ErrEnrollmentDenied, errs.ErrUnauthorized))
+		}
+		if !record.ExpiresAt.IsZero() && !now.Before(record.ExpiresAt) {
+			return deny("expired", fmt.Errorf("%w: enrollment %q expired", ErrEnrollmentDenied, record.InstanceID))
+		}
 		s.emit(EnrollmentAuditEvent{
 			Time: now, Action: "fleet.enroll", RequestID: requestID,
 			ClusterID: record.ClusterID, GroupID: record.GroupID, InstanceID: record.InstanceID,

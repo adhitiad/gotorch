@@ -24,7 +24,7 @@ func t18pbVarint(value uint64) []byte {
 }
 
 func t18pbVarintField(field int, value uint64) []byte {
-	buf := t18pbVarint(uint64(field<<3) | 0) // wire varint = 0
+	buf := t18pbVarint(uint64(field << 3)) // wire varint = 0
 	return append(buf, t18pbVarint(value)...)
 }
 
@@ -122,10 +122,9 @@ func t18float32Raw(values ...float32) []byte {
 func buildT18QDQModelONNX(t *testing.T) []byte {
 	t.Helper()
 
-	// ONNX type codes: Float32=1, Uint8=2, Int8=3.
+	// ONNX type codes: Float32=1, Int8=3.
 	const (
 		onnxFloat32 = 1
-		onnxUint8   = 2
 		onnxInt8    = 3
 	)
 

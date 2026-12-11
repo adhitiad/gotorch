@@ -70,9 +70,12 @@ func (t *ggufTokenizer) initialUnits(text string, base int64) []ggufBPEUnit {
 	return nil
 }
 
-func (t *ggufTokenizer) applyMerges(units []ggufBPEUnit) []ggufBPEUnit {
+func (t *ggufTokenizer) applyMerges(ctx context.Context, units []ggufBPEUnit) ([]ggufBPEUnit, error) {
 	current := units
 	for _, rule := range t.merges {
+		if err := checkGGUFContext(ctx); err != nil {
+			return nil, err
+		}
 		var next []ggufBPEUnit
 		for i := 0; i < len(current); i++ {
 			if i+1 < len(current) && current[i].id == rule.left && current[i+1].id == rule.right {
@@ -87,7 +90,7 @@ func (t *ggufTokenizer) applyMerges(units []ggufBPEUnit) []ggufBPEUnit {
 			break
 		}
 	}
-	return current
+	return current, nil
 }
 
 // parseGGUFByteFallbackToken mengurai token byte fallback SPM "<0xXX>".

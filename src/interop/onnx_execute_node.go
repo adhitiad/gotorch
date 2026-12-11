@@ -42,6 +42,12 @@ func (e *ONNXExecutor) executeNode(ctx context.Context, node *ONNXNode) error {
 			return fmt.Errorf("%w: operator %q atribut %q tidak diizinkan oleh registry", errs.ErrUnsupportedOperation, node.OpType, name)
 		}
 	}
+	// Semua kernel executor mengasumsikan sekurang-kurangnya satu output;
+	// node tanpa output ditolak di sini sebelum dispatch mana pun
+	// menyentuh node.Outputs[0].
+	if len(node.Outputs) == 0 {
+		return fmt.Errorf("%w: node %q operator %q tidak memiliki output", errs.ErrInvalidArgument, node.Name, node.OpType)
+	}
 
 	switch entry.KernelKind {
 	case ONNXKernelQDQQuantize:

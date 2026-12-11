@@ -256,6 +256,16 @@ type WorkerHandlerConfig struct {
 	Embed        EmbedBackend
 	Token        string
 	MaxBodyBytes int64
+	// MaxPromptBytes membatasi prompt chat yang diterima handler worker;
+	// nol berarti default gateway (64 KiB). Handler worker dapat dijangkau
+	// langsung tanpa router, jadi batasnya ditegakkan di sini juga.
+	MaxPromptBytes int
+	// MaxTokensCap adalah cap keras max_tokens request worker (default 1024).
+	MaxTokensCap int
+	// MaxEmbedInputs membatasi jumlah input embedding (default 128).
+	MaxEmbedInputs int
+	// MaxEmbedInputBytes membatasi byte per input embedding (default 64 KiB).
+	MaxEmbedInputBytes int
 	// Tracer, bila diisi, merekam span server worker.rpc per request
 	// setelah autentikasi token lolos. Konteks trace dari header masuk
 	// tetap diteruskan ke backend meski tracer nil.
@@ -265,6 +275,18 @@ type WorkerHandlerConfig struct {
 func (c WorkerHandlerConfig) withDefaults() WorkerHandlerConfig {
 	if c.MaxBodyBytes == 0 {
 		c.MaxBodyBytes = 1 << 20
+	}
+	if c.MaxPromptBytes == 0 {
+		c.MaxPromptBytes = 64 << 10
+	}
+	if c.MaxTokensCap == 0 {
+		c.MaxTokensCap = 1024
+	}
+	if c.MaxEmbedInputs == 0 {
+		c.MaxEmbedInputs = 128
+	}
+	if c.MaxEmbedInputBytes == 0 {
+		c.MaxEmbedInputBytes = 64 << 10
 	}
 	return c
 }
@@ -278,8 +300,9 @@ func NewWorkerHandler(cfg WorkerHandlerConfig) (http.Handler, error) {
 		return nil, fmt.Errorf("%w: worker handler needs at least one backend", errs.ErrInvalidArgument)
 	}
 	cfg = cfg.withDefaults()
-	if cfg.MaxBodyBytes < 0 {
-		return nil, fmt.Errorf("%w: worker handler max body bytes must be non-negative", errs.ErrInvalidArgument)
+	if cfg.MaxBodyBytes < 0 || cfg.MaxPromptBytes < 0 || cfg.MaxTokensCap < 0 ||
+		cfg.MaxEmbedInputs < 0 || cfg.MaxEmbedInputBytes < 0 {
+		return nil, fmt.Errorf("%w: worker handler limits must be non-negative", errs.ErrInvalidArgument)
 	}
 	h := &workerHandler{cfg: cfg}
 	mux := http.NewServeMux()

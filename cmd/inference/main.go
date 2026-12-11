@@ -115,7 +115,7 @@ func run(ctx context.Context) error {
 		-1.0, 0.75, -0.25, 0.5,
 	}); err != nil {
 		inputTensor.Close()
-		return fmt.Errorf("Write: %w", err)
+		return fmt.Errorf("write: %w", err)
 	}
 	inputVar, err := tape.NewVariable(inputTensor, false)
 	if err != nil {
@@ -130,12 +130,12 @@ func run(ctx context.Context) error {
 
 	outputTensor, err := outputVar.Value()
 	if err != nil {
-		return fmt.Errorf("Value: %w", err)
+		return fmt.Errorf("value: %w", err)
 	}
 	values, err := tensor.Read[float32](outputTensor)
 	outputTensor.Close()
 	if err != nil {
-		return fmt.Errorf("Read: %w", err)
+		return fmt.Errorf("read: %w", err)
 	}
 
 	fmt.Println("Inference output (2 samples x 1 logit):")

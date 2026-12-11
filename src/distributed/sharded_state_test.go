@@ -274,6 +274,7 @@ func TestShardedStateManagerGatherBoundsAndFailures(t *testing.T) {
 	if _, err := missing.Gather(cancelled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled gather should fail, got %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := missing.Gather(nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("nil context should fail, got %v", err)
 	}

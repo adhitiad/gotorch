@@ -74,6 +74,7 @@ func TestErrorPathRunNilArgs(t *testing.T) {
 	spec := KernelSpec{Operation: OpAdd, DType: dtype.Float64, Layout: tensor.LayoutContiguous}
 	call := Invocation{Outputs: []Argument{float64Arg(t, 1)}}
 
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if err := Run(nil, backend, spec, call); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil ctx: %v", err)
 	}

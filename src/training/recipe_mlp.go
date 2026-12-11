@@ -61,7 +61,27 @@ func NewMLPRegressor(cfg RecipeConfig, inputDim, hiddenDim int64, loader *data.D
 	}
 
 	tape := autograd.NewTape()
+	// Modul yang sudah dibuat sebelum titik gagal wajib ditutup fail:
+	// model sekuensial menutup fc1/relu/fc2 sebagai anaknya, jadi bila
+	// model belum terbentuk anak-anaknya ditutup satu per satu.
+	var fc1Mod, reluMod, fc2Mod, modelMod, mseMod nn.Module
 	fail := func(err error) (*MLPRegressor, error) {
+		if mseMod != nil {
+			_ = mseMod.Close()
+		}
+		if modelMod != nil {
+			_ = modelMod.Close()
+		} else {
+			if fc2Mod != nil {
+				_ = fc2Mod.Close()
+			}
+			if reluMod != nil {
+				_ = reluMod.Close()
+			}
+			if fc1Mod != nil {
+				_ = fc1Mod.Close()
+			}
+		}
 		_ = tape.Close()
 		return nil, err
 	}
@@ -76,24 +96,29 @@ func NewMLPRegressor(cfg RecipeConfig, inputDim, hiddenDim int64, loader *data.D
 	if err != nil {
 		return fail(err)
 	}
+	fc1Mod = fc1
 	relu, err := nn.NewReLU("relu")
 	if err != nil {
 		return fail(err)
 	}
+	reluMod = relu
 	fc2, err := nn.NewLinear("fc2", nn.LinearConfig{
 		In: hiddenDim, Out: 1, DType: dtype.Float64, Bias: true, RNG: initRNG,
 	})
 	if err != nil {
 		return fail(err)
 	}
+	fc2Mod = fc2
 	model, err := newMLPSequential("mlp", fc1, relu, fc2)
 	if err != nil {
 		return fail(err)
 	}
+	modelMod = model
 	mse, err := nn.NewMSELoss("mse", nn.ReductionMean)
 	if err != nil {
 		return fail(err)
 	}
+	mseMod = mse
 	optimizer, err := cfg.BuildOptimizer()
 	if err != nil {
 		return fail(err)

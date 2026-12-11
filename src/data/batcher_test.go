@@ -208,6 +208,7 @@ func TestBatcherValidation(t *testing.T) {
 	if !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("collate nil diterima: %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, ctxErr := DefaultCollate(nil, nil, nil); !errors.Is(ctxErr, errs.ErrInvalidArgument) {
 		t.Fatalf("DefaultCollate context nil: %v", ctxErr)
 	}

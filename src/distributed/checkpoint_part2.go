@@ -189,6 +189,12 @@ func (m *CheckpointManager) RecoverForRank(rank uint32) (*DistributedCheckpoint,
 	if err != nil {
 		return nil, fmt.Errorf("load checkpoint for rank %d: %w", rank, err)
 	}
+	// Identitas isi checkpoint wajib cocok dengan yang diminta (nama file
+	// saja tidak cukup: berkas bernama rank lain dapat berisi shard lain).
+	if checkpoint.Rank != rank || checkpoint.Batch != latest || checkpoint.WorldSize != m.worldSize {
+		return nil, fmt.Errorf("%w: checkpoint %q identity rank=%d batch=%d worldSize=%d does not match requested rank=%d batch=%d worldSize=%d",
+			errs.ErrInvalidArgument, latestPath, checkpoint.Rank, checkpoint.Batch, checkpoint.WorldSize, rank, latest, m.worldSize)
+	}
 	return checkpoint, nil
 }
 

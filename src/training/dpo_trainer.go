@@ -236,6 +236,10 @@ func (t *DPOTrainer) Train(ctx context.Context, samples []DPOSample) (*TrainResu
 				}
 				result.Error = err
 				epochResult.Error = err
+				// Buang kelompok akumulasi parsial agar gradien sisa
+				// tidak mencemari Train berikutnya.
+				t.accumStep = 0
+				_ = t.tape.ZeroGrad()
 				break
 			}
 			if err := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, nil); err != nil {
@@ -271,12 +275,21 @@ func (t *DPOTrainer) trainStep(ctx context.Context, sample DPOSample) (float64, 
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	// Context baru per langkah (lihat SFTTrainer.trainStep).
-	stepCtx, err := nn.NewContext(t.tape)
-	if err != nil {
-		return 0, err
+	// Satu context per kelompok akumulasi (pola SFTTrainer.trainStep):
+	// semua micro-batch dalam kelompok berbagi leaf parameter yang sama
+	// sehingga gradiennya terakumulasi pada leaf yang sama dan terbaca
+	// t.ctx di akhir kelompok. Context per micro-batch akan membuat
+	// hanya micro-batch terakhir yang terbaca optimizer.
+	if t.accumStep == 0 {
+		if err := t.tape.ZeroGrad(); err != nil {
+			return 0, err
+		}
+		groupCtx, err := nn.NewContext(t.tape)
+		if err != nil {
+			return 0, err
+		}
+		t.ctx = groupCtx
 	}
-	t.ctx = stepCtx
 	chosenIDs := append(append([]int64{}, sample.PromptIDs...), sample.ChosenIDs...)
 	rejectedIDs := append(append([]int64{}, sample.PromptIDs...), sample.RejectedIDs...)
 	if len(chosenIDs) > t.config.MaxSeqLength {

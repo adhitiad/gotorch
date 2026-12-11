@@ -84,7 +84,7 @@ func runMLPRecipe(out io.Writer) error {
 
 	result, err := recipe.Train(ctx)
 	if err != nil {
-		return fmt.Errorf("Train: %w", err)
+		return fmt.Errorf("train: %w", err)
 	}
 	firstLoss := result.EpochResults[0].Loss
 	lastLoss := result.EpochResults[len(result.EpochResults)-1].Loss
@@ -92,7 +92,7 @@ func runMLPRecipe(out io.Writer) error {
 
 	evalResult, err := recipe.Evaluate(ctx)
 	if err != nil {
-		return fmt.Errorf("Evaluate: %w", err)
+		return fmt.Errorf("evaluate: %w", err)
 	}
 	fmt.Fprintf(out, "stage=2 eval_loss=%.4f decreased=%v\n", evalResult.Loss, lastLoss < firstLoss)
 
@@ -103,7 +103,7 @@ func runMLPRecipe(out io.Writer) error {
 	defer os.RemoveAll(dir)
 	checkpointPath := filepath.Join(dir, "mlp.bin")
 	if err := recipe.Checkpoint(checkpointPath); err != nil {
-		return fmt.Errorf("Checkpoint: %w", err)
+		return fmt.Errorf("checkpoint: %w", err)
 	}
 
 	restored, err := training.NewMLPRegressor(cfg, 1, 8, loader, sampler, nil)
@@ -112,11 +112,11 @@ func runMLPRecipe(out io.Writer) error {
 	}
 	defer restored.Close()
 	if err := restored.Restore(checkpointPath); err != nil {
-		return fmt.Errorf("Restore: %w", err)
+		return fmt.Errorf("restore: %w", err)
 	}
 	restoredEval, err := restored.Evaluate(ctx)
 	if err != nil {
-		return fmt.Errorf("Evaluate restored: %w", err)
+		return fmt.Errorf("evaluate restored: %w", err)
 	}
 	fmt.Fprintf(out, "stage=3 resumed=true restored_eval_loss=%.4f\n", restoredEval.Loss)
 	return nil
@@ -183,7 +183,7 @@ func runTransformerRecipe(out io.Writer) error {
 
 	result, err := recipe.Train(ctx)
 	if err != nil {
-		return fmt.Errorf("Train: %w", err)
+		return fmt.Errorf("train: %w", err)
 	}
 	firstLoss := result.EpochResults[0].Loss
 	lastLoss := result.EpochResults[len(result.EpochResults)-1].Loss
@@ -191,7 +191,7 @@ func runTransformerRecipe(out io.Writer) error {
 
 	evalResult, err := recipe.Evaluate(ctx)
 	if err != nil {
-		return fmt.Errorf("Evaluate: %w", err)
+		return fmt.Errorf("evaluate: %w", err)
 	}
 	fmt.Fprintf(out, "stage=2 eval_loss=%.4f\n", evalResult.Loss)
 	return nil

@@ -72,11 +72,11 @@ func runBackend(out io.Writer) error {
 	}
 	decision, err := reg.Explain(spec, call)
 	if err != nil {
-		return fmt.Errorf("Explain: %w", err)
+		return fmt.Errorf("explain: %w", err)
 	}
 	fmt.Fprintf(out, "stage=2 op=add selected=%s fallback=%t\n", decision.Selected, decision.Fallback)
 	if err := reg.Execute(ctx, spec, call); err != nil {
-		return fmt.Errorf("Execute: %w", err)
+		return fmt.Errorf("execute: %w", err)
 	}
 	values, err := tensor.Read[float32](outT)
 	if err != nil {

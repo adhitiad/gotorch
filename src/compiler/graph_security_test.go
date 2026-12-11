@@ -104,7 +104,8 @@ func TestGraphIDIsStableAndUnique(t *testing.T) {
 	if first.GraphID() == second.GraphID() {
 		t.Fatalf("two graphs received the same ID %d", first.GraphID())
 	}
-	if first.GraphID() != first.GraphID() {
+	firstID := first.GraphID()
+	if firstID != first.GraphID() {
 		t.Fatal("GraphID changed between calls")
 	}
 	var nilGraph *Graph

@@ -183,7 +183,7 @@ func TestControlRotatedOutTokenRejected(t *testing.T) {
 			operatorID = record.ID
 		}
 	}
-	manager := provider.(credential.Manager)
+	manager := provider
 	if _, err := manager.Rotate(ctx, operatorID); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package data
 
 import (
+	"context"
 	"math"
 	"unicode"
 )
@@ -43,7 +44,7 @@ func splitHFDigitPieces(pieces []hfTextPiece, individual bool) []hfTextPiece {
 	return result
 }
 
-func (t *HuggingFaceByteLevelTokenizer) byteLevelPretoken(piece hfTextPiece, useRegex bool) []hfSymbol {
+func (t *HuggingFaceByteLevelTokenizer) byteLevelPretoken(ctx context.Context, piece hfTextPiece, useRegex bool) ([]hfSymbol, error) {
 	subSpans := [][2]int64{{0, int64(len(piece.text))}}
 	if useRegex {
 		subSpans = splitHFByteLevelRegex(piece.text)
@@ -60,14 +61,21 @@ func (t *HuggingFaceByteLevelTokenizer) byteLevelPretoken(piece hfTextPiece, use
 				end:   base + int64(i) + 1,
 			})
 		}
-		symbols = append(symbols, t.applyHFBPE(byteSymbols)...)
+		merged, err := t.applyHFBPE(ctx, byteSymbols)
+		if err != nil {
+			return nil, err
+		}
+		symbols = append(symbols, merged...)
 	}
-	return symbols
+	return symbols, nil
 }
 
-func (t *HuggingFaceByteLevelTokenizer) applyHFBPE(symbols []hfSymbol) []hfSymbol {
+func (t *HuggingFaceByteLevelTokenizer) applyHFBPE(ctx context.Context, symbols []hfSymbol) ([]hfSymbol, error) {
 	current := append([]hfSymbol(nil), symbols...)
 	for len(current) >= 2 {
+		if err := checkContext(ctx); err != nil {
+			return nil, err
+		}
 		bestRank := math.MaxInt
 		bestLeft := -1
 		for i := 0; i+1 < len(current); i++ {
@@ -92,7 +100,7 @@ func (t *HuggingFaceByteLevelTokenizer) applyHFBPE(symbols []hfSymbol) []hfSymbo
 		}
 		current = next
 	}
-	return current
+	return current, nil
 }
 
 // splitHFByteLevelRegex memecah teks menurut pola GPT-2 yang dipakai

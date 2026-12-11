@@ -17,12 +17,22 @@ type ggufStreamState struct {
 	kvState  *transformer.KVState
 	history  []int64
 	mirrored int64 // panjang state yang sudah tercermin ke generation cache
+	// broken menandai stream yang mengalami error setelah state KV
+	// terlanjur maju (mirror/normalisasi gagal): pemakaian ulang stream
+	// yang sama akan mengonsumsi token dua kali, jadi stream diracuni
+	// dan langkah berikutnya wajib gagal sebelum menyentuh state.
+	broken bool
 }
 
 func (s *ggufStreamState) close() {
 	if s != nil && s.kvState != nil {
 		_ = s.kvState.Close()
 	}
+}
+
+func (s *ggufStreamState) poison() {
+	s.broken = true
+	s.close()
 }
 
 // cacheLayers mengembalikan jumlah layer cache untuk Generator bila model
@@ -65,21 +75,31 @@ func (g *GGUFGenerator) newStreamState(cache *generation.KVCache) (*ggufStreamSt
 // ada, full-recompute bila tidak (model non-inkremental).
 func (g *GGUFGenerator) stepStream(ctx context.Context, stream *ggufStreamState, inputIDs []int64, cache *generation.KVCache) (*tensor.Tensor, *generation.KVCache, error) {
 	if stream.kvState != nil {
+		if stream.broken {
+			return nil, nil, fmt.Errorf("%w: generation stream failed earlier and cannot be reused", errs.ErrInvalidState)
+		}
 		if err := g.checkStepLimits(cache, stream.kvState.Len(), int64(len(inputIDs))); err != nil {
 			return nil, nil, err
 		}
-		km := g.model.(kvStateModel)
+		km, ok := g.model.(kvStateModel)
+		if !ok {
+			return nil, nil, fmt.Errorf("%w: incremental stream requires a KV-state model", errs.ErrInvalidState)
+		}
 		logits, err := km.forwardWithKVState(ctx, inputIDs, stream.kvState)
 		if err != nil {
 			return nil, nil, err
 		}
 		normalized, err := normalizeGenerationLogits(logits)
 		if err != nil {
+			// State KV sudah maju oleh forward yang sukses; me-retry
+			// stream yang sama akan mengonsumsi token dua kali.
+			stream.poison()
 			return nil, nil, err
 		}
 		if cache != nil {
 			mirrored, err := mirrorKVStateToCache(cache, stream.kvState, stream.mirrored)
 			if err != nil {
+				stream.poison()
 				_ = normalized.Close()
 				return nil, nil, fmt.Errorf("mirror KV state to generation cache: %w", err)
 			}

@@ -60,6 +60,7 @@ func TestModelRuntimeValidation(t *testing.T) {
 		t.Fatal("expected nil backend error")
 	}
 	rt, _ := NewModelRuntime(testIdentity(), testCaps(), testLimits(), be)
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if err := rt.Load(nil); err == nil {
 		t.Fatal("expected nil ctx error")
 	}

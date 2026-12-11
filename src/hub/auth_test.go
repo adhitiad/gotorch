@@ -44,7 +44,7 @@ func TestAuthMaterialRedactsFormatting(t *testing.T) {
 		fmt.Sprint(material),
 		fmt.Sprintf("%v", material),
 		fmt.Sprintf("%#v", material),
-		fmt.Sprintf("%s", material),
+		material.String(),
 	} {
 		if strings.Contains(rendered, "super-secret") {
 			t.Fatalf("formatted auth material leaked the token: %q", rendered)
@@ -92,6 +92,7 @@ func TestTokenAdapterRequiresProviderAndPinnedRef(t *testing.T) {
 	if _, err := adapter.Authorize(context.Background(), ArtifactRef{Provider: "p", Model: "m", Revision: "latest"}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("mutable revision error = %v", err)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := adapter.Authorize(nil, newHubTestRef("r1")); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context error = %v", err)
 	}

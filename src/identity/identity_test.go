@@ -190,6 +190,7 @@ func TestWithPrincipalRejectsInvalid(t *testing.T) {
 	if _, err := identity.WithPrincipal(context.Background(), identity.Principal{}); err == nil {
 		t.Fatal("principal nol harus ditolak WithPrincipal")
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := identity.WithPrincipal(nil, validClient()); err == nil {
 		t.Fatal("ctx nil harus ditolak")
 	}

@@ -3,9 +3,30 @@ package serving
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 )
+
+var errServingResponseTooLarge = errors.New("serving: response exceeds configured limit")
+
+// limitedBuffer membatasi byte yang benar-benar disimpan saat encoding:
+// begitu batas terlampaui, Write gagal dan buffer tidak menumbuh lagi,
+// sehingga peak memory encoding dibatasi limit (bukan ukuran penuh
+// nilai yang di-encode). Limit <= 0 berarti tanpa batas penyimpanan.
+type limitedBuffer struct {
+	bytes.Buffer
+	limit    int64
+	exceeded bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if b.limit > 0 && int64(b.Buffer.Len())+int64(len(p)) > b.limit {
+		b.exceeded = true
+		return 0, errServingResponseTooLarge
+	}
+	return b.Buffer.Write(p)
+}
 
 // sanitizeRequestID menerima hanya ID ASCII yang terlihat dan berukuran wajar,
 // sehingga nilai dari klien tidak dapat menyuntikkan baris log baru.
@@ -59,8 +80,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeJSONLimited(w http.ResponseWriter, status int, v any, limit int64) {
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(v); err != nil {
+	buf := &limitedBuffer{limit: limit}
+	if err := json.NewEncoder(buf).Encode(v); err != nil {
+		if buf.exceeded {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "response too large"})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "encode response"})
 		return
 	}

@@ -120,9 +120,23 @@ func (r *Router) executeStream(ctx context.Context, cand *candidate, j *job) (Ro
 				relayDone <- nil
 				return
 			}
-			if err := req.Emit(delta); err != nil {
-				pipeCancel()
-				relayDone <- err
+			// Emit berjalan di goroutine sendiri dengan select terhadap
+			// pipeCtx: Emit pemanggil yang menggantung pada write lambat
+			// tidak lagi mengunci executeStream/slot worker selamanya.
+			// (Emit bawaan SSE kini juga dibatasi deadline tulis, jadi
+			// goroutine yang terblokir di sini hanya tersisa untuk Emit
+			// kustom yang mengabaikan konteks.)
+			emitErr := make(chan error, 1)
+			go func(d string) { emitErr <- req.Emit(d) }(delta)
+			select {
+			case err := <-emitErr:
+				if err != nil {
+					pipeCancel()
+					relayDone <- err
+					return
+				}
+			case <-pipeCtx.Done():
+				relayDone <- pipeCtx.Err()
 				return
 			}
 		}

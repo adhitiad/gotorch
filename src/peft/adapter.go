@@ -227,6 +227,35 @@ func (a *Adapter) LoadState(data []byte) error {
 			return fmt.Errorf("%w: adapter payload berisi tensor asing %q", errs.ErrInvalidArgument, name)
 		}
 	}
+	// Pravalidasi mergeability semua wrapper SEBELUM mutasi apa pun:
+	// bila payload menuntut keadaan merged, setiap wrapper wajib dapat
+	// di-merge sekarang (base LinearLike dengan bobot terakses, bentuk
+	// cocok, A/B hidup). Tanpa ini, kegagalan merge di Fase 3 terjadi
+	// setelah parameter A/B lama sudah tertimpa payload.
+	if values[0] == 1 {
+		for _, wrapper := range a.Wrappers() {
+			linear, ok := wrapper.Base.(LinearLike)
+			if !ok || linear.WeightParameter() == nil {
+				return fmt.Errorf("%w: LoRA merge requires a linear base with weight access", errs.ErrUnsupportedOperation)
+			}
+			weightValue := linear.WeightParameter().Value()
+			if weightValue == nil {
+				return errs.ErrInvalidState
+			}
+			metadata, err := weightValue.Metadata()
+			if err != nil {
+				return err
+			}
+			dims := metadata.Shape().Dims()
+			if len(dims) != 2 || dims[0] != wrapper.OutputDim() || dims[1] != wrapper.InputDim() {
+				return errs.ErrGradientShapeMismatch
+			}
+			if wrapper.A.Value() == nil || wrapper.B.Value() == nil {
+				return errs.ErrInvalidState
+			}
+		}
+	}
+
 	// Rekonsiliasi state merge secara nyata terhadap base target:
 	// mengeset flag saja (perilaku lama) membuat Forward melewati
 	// jalur LoRA pada base yang belum pernah menerima delta (atau
@@ -236,9 +265,11 @@ func (a *Adapter) LoadState(data []byte) error {
 	// Fase 1: unmerge semua wrapper yang sedang merged agar delta
 	// LAMA terlepas dari base sebelum parameter LoRA ditimpa.
 	wrappers := a.Wrappers()
+	wasMerged := make(map[*LoRALinear]bool, len(wrappers))
 	unmerged := make([]*LoRALinear, 0, len(wrappers))
 	for _, wrapper := range wrappers {
 		if wrapper.IsMerged() {
+			wasMerged[wrapper] = true
 			if err := wrapper.Unmerge(); err != nil {
 				for index := len(unmerged) - 1; index >= 0; index-- {
 					_ = unmerged[index].Merge()
@@ -262,6 +293,23 @@ func (a *Adapter) LoadState(data []byte) error {
 			if err := wrapper.Merge(); err != nil {
 				for index := len(mergedNow) - 1; index >= 0; index-- {
 					_ = mergedNow[index].Unmerge()
+				}
+				// Pulihkan juga status merge wrapper yang semula merged
+				// (Fase 1 melepasnya) dan belum sempat di-merge ulang.
+				for _, original := range wrappers {
+					if !wasMerged[original] {
+						continue
+					}
+					already := false
+					for _, done := range mergedNow {
+						if done == original {
+							already = true
+							break
+						}
+					}
+					if !already {
+						_ = original.Merge()
+					}
 				}
 				return err
 			}

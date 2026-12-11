@@ -13,9 +13,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -48,8 +50,19 @@ func main() {
 		if token == "" {
 			token = strings.TrimSpace(os.Getenv("GOTORCH_MCP_TOKEN"))
 		}
+		// Transport HTTP tanpa token hanya aman di loopback: alamat
+		// non-loopback wajib token (seperti cmd/gateway untuk plaintext).
+		if token == "" && !isLoopbackAddr(*httpAddr) {
+			log.Fatalf("gotorch-mcp: refusing unauthenticated HTTP on non-loopback address %s; set GOTORCH_MCP_TOKEN or -token, or bind loopback", *httpAddr)
+		}
 		log.Printf("gotorch-mcp: serving docs from %s on http://%s/mcp", catalog.Root, *httpAddr)
-		if err := http.ListenAndServe(*httpAddr, server.HTTPHandler(token)); err != nil {
+		srv := &http.Server{
+			Addr:              *httpAddr,
+			Handler:           server.HTTPHandler(token),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		if err := srv.ListenAndServe(); err != nil {
 			log.Fatalf("gotorch-mcp: http serve: %v", err)
 		}
 		return
@@ -57,4 +70,18 @@ func main() {
 	if err := server.ServeStdio(ctx, os.Stdin, os.Stdout); err != nil {
 		log.Fatalf("gotorch-mcp: stdio serve: %v", err)
 	}
+}
+
+// isLoopbackAddr melaporkan apakah alamat dengar HTTP menunjuk ke
+// loopback saja. Host kosong (":8080") berarti semua antarmuka dan
+// karenanya bukan loopback.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return host == "localhost"
 }

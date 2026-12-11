@@ -98,6 +98,9 @@ func (e *PackedEmbedding) Forward(ctx *Context, tokens *autograd.Variable) (*aut
 	if e == nil || e.ModuleBase == nil || ctx == nil || ctx.Tape == nil || tokens == nil {
 		return nil, errs.ErrInvalidArgument
 	}
+	if e.IsClosed() {
+		return nil, fmt.Errorf("%w: packed embedding %q is closed", errs.ErrInvalidState, e.Name())
+	}
 	tokenValue, err := tokens.Value()
 	if err != nil {
 		return nil, err

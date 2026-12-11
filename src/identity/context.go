@@ -73,7 +73,13 @@ func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 		return Principal{}, false
 	}
 	p, ok := ctx.Value(principalKey{}).(Principal)
-	return p, ok
+	if !ok {
+		return Principal{}, false
+	}
+	// Salinan per pengambilan: mutasi pemanggil atas Roles/Attributes
+	// tidak mengotori principal yang tersimpan di konteks untuk
+	// pembaca lain (janji isolasi WithPrincipal berlaku dua arah).
+	return p.Clone(), true
 }
 
 // RequestContextFromContext mengembalikan request context dari
@@ -83,7 +89,11 @@ func RequestContextFromContext(ctx context.Context) (RequestContext, bool) {
 		return RequestContext{}, false
 	}
 	rc, ok := ctx.Value(requestContextKey{}).(RequestContext)
-	return rc, ok
+	if !ok {
+		return RequestContext{}, false
+	}
+	rc.Principal = rc.Principal.Clone()
+	return rc, true
 }
 
 // RequirePrincipal mengembalikan principal kontekstual tervalidasi

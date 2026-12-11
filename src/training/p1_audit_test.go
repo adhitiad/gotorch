@@ -53,6 +53,7 @@ func TestOptimizerTrainerRunValidation(t *testing.T) {
 		t.Fatalf("NewOptimizerTrainer: %v", err)
 	}
 
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := trainer.Run(nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("nil ctx: %v", err)
 	}

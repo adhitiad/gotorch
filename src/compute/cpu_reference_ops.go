@@ -174,6 +174,9 @@ func (b *ReferenceCPUBackend) executeReduceAxes(ctx context.Context, spec Kernel
 	if err != nil {
 		return err
 	}
+	if outNumel > stagedMaxElements {
+		return fmt.Errorf("%w: reduction output %d elements exceeds staged limit %d", errs.ErrResourceExhausted, outNumel, stagedMaxElements)
+	}
 	if spec.Operation == OpMeanAxes {
 		den := int64(1)
 		for _, ax := range normAxes {
@@ -311,6 +314,9 @@ func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec Ker
 	rows := aDims[len(aDims)-2]
 	cols := bDims[len(bDims)-1]
 	inner := aDims[len(aDims)-1]
+	if cols > stagedMaxElements {
+		return fmt.Errorf("%w: batched matmul output columns %d exceeds staged limit %d", errs.ErrResourceExhausted, cols, stagedMaxElements)
+	}
 	return b.parallelFor(ctx, batchCount, func(start, end int64) error {
 		aRaw := make([]byte, width)
 		bRaw := make([]byte, width)

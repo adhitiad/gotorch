@@ -287,7 +287,28 @@ func idemPayload(req RouteRequest) string {
 }
 
 func (r *Router) executeIdempotent(ctx context.Context, req RouteRequest, stream bool) (RouteResult, error) {
-	key := req.TenantID + "|" + req.ModelID + "|" + string(req.Task) + "|" + req.IdempotencyKey + "|" + idemPayload(req) + fmt.Sprint(req.MaxTokens)
+	// Kunci mencakup setiap field request yang mengubah routing atau
+	// hasil (sesi, platform, kuantisasi, operator wajib, batas konteks);
+	// tanpa itu, retry dengan kunci sama tetapi kendala berbeda akan
+	// mengembalikan hasil cache dari request ber-kendala lain.
+	var keyBuilder strings.Builder
+	writeKeyField := func(field string) {
+		fmt.Fprintf(&keyBuilder, "%d:%s\x00", len(field), field)
+	}
+	writeKeyField(req.TenantID)
+	writeKeyField(req.ModelID)
+	writeKeyField(string(req.Task))
+	writeKeyField(req.IdempotencyKey)
+	writeKeyField(req.SessionID)
+	writeKeyField(req.Platform)
+	writeKeyField(req.Quantization)
+	writeKeyField(fmt.Sprint(req.MinContextLimit))
+	for _, op := range req.RequiredOperators {
+		writeKeyField(op)
+	}
+	writeKeyField(idemPayload(req))
+	writeKeyField(fmt.Sprint(req.MaxTokens))
+	key := keyBuilder.String()
 
 	r.idemMu.Lock()
 	if entry, ok := r.idem[key]; ok {

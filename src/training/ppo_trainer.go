@@ -315,6 +315,10 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 				}
 				result.Error = err
 				epochResult.Error = err
+				// Buang kelompok akumulasi parsial agar gradien sisa
+				// tidak mencemari Train berikutnya.
+				t.accumStep = 0
+				_ = t.tape.ZeroGrad()
 				break
 			}
 

@@ -260,6 +260,9 @@ func (e *ONNXExecutor) executeMatMulInteger(ctx context.Context, node *ONNXNode,
 	}
 	m, k, n := int(aDims[0]), int(aDims[1]), int(bDims[1])
 
+	if err := e.checkOutputElements([]int64{int64(m), int64(n)}); err != nil {
+		return err
+	}
 	outValues := make([]int32, m*n)
 	for i := 0; i < m; i++ {
 		for j := 0; j < n; j++ {

@@ -30,6 +30,10 @@ func (m *ggufLoadedModel) forwardWithKVState(ctx context.Context, inputIDs []int
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
+	if err := m.AcquireSession(); err != nil {
+		return nil, err
+	}
+	defer m.ReleaseSession()
 	if len(inputIDs) == 0 {
 		return nil, fmt.Errorf("%w: empty input token ids", errs.ErrInvalidArgument)
 	}
@@ -47,7 +51,7 @@ func (m *ggufLoadedModel) forwardWithKVState(ctx context.Context, inputIDs []int
 	}
 	tape := autograd.NewTape()
 	defer tape.Close()
-	nnCtx, err := nn.NewContext(tape)
+	nnCtx, err := nn.NewContextWithBorrowedLeaves(tape)
 	if err != nil {
 		return nil, err
 	}
@@ -71,17 +75,29 @@ func (m *ggufLoadedModel) forwardWithKVState(ctx context.Context, inputIDs []int
 }
 
 func (m *ggufLoadedModel) kvStateLayers() int {
-	if m == nil || m.model == nil {
+	if m == nil {
 		return 0
 	}
-	return int(m.model.ResolvedConfig().Layers)
+	m.bindMu.Lock()
+	model := m.model
+	m.bindMu.Unlock()
+	if model == nil {
+		return 0
+	}
+	return int(model.ResolvedConfig().Layers)
 }
 
 func (m *ggufLoadedModel) kvGeometry() (int64, int64) {
-	if m == nil || m.model == nil {
+	if m == nil {
 		return 0, 0
 	}
-	return kvGeometryOf(m.model.ResolvedConfig())
+	m.bindMu.Lock()
+	model := m.model
+	m.bindMu.Unlock()
+	if model == nil {
+		return 0, 0
+	}
+	return kvGeometryOf(model.ResolvedConfig())
 }
 
 // kvGeometryOf menurunkan jumlah KV heads dan head dim dari ModelConfig

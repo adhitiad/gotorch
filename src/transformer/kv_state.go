@@ -300,24 +300,35 @@ func sliceBufferRange(buffer *nn.Buffer, start, length int64) ([]float64, error)
 		return nil, errs.ErrInvalidState
 	}
 	pairs := dims[1]
-	offset := int(start * pairs)
 	count := int(length * pairs)
+	// Baca hanya rentang yang diminta lewat view Narrow: membaca seluruh
+	// tensor (tabel RoPE sebesar maxSeqLen) untuk satu posisi adalah
+	// sumber churn alokasi dominan pada decode inkremental.
+	view, err := value.Narrow(0, start, length)
+	if err != nil {
+		return nil, err
+	}
+	defer view.Close()
 	if metadata.DType() == dtype.Float64 {
-		values, err := tensor.Read[float64](value)
-		if err != nil || len(values) < offset+count {
+		values, err := tensor.Read[float64](view)
+		if err != nil {
+			return nil, err
+		}
+		if len(values) != count {
 			return nil, errs.ErrInvalidState
 		}
-		out := make([]float64, count)
-		copy(out, values[offset:offset+count])
-		return out, nil
+		return values, nil
 	}
-	items, err := tensor.Read[float32](value)
-	if err != nil || len(items) < offset+count {
+	items, err := tensor.Read[float32](view)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) != count {
 		return nil, errs.ErrInvalidState
 	}
 	values := make([]float64, count)
 	for index := 0; index < count; index++ {
-		values[index] = float64(items[offset+index])
+		values[index] = float64(items[index])
 	}
 	return values, nil
 }

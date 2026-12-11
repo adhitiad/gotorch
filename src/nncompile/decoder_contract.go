@@ -59,6 +59,37 @@ func (a DecoderArchitectureSpec) Validate() error {
 			return fmt.Errorf("%w: decoder architecture %s must be positive", errs.ErrInvalidArgument, dim.name)
 		}
 	}
+	// Batas atas rekayasa: dimensi tak terbatas membuat
+	// ExpectedParameterShapes/LowerInputs membangun map/slice sebesar
+	// jumlah layer sebelum pemeriksaan bentuk apa pun dapat gagal.
+	// Batas ini jauh di atas model nyata mana pun saat ini.
+	const (
+		maxDecoderLayers     = 4096
+		maxDecoderVocabulary = 1 << 24
+		maxDecoderHiddenDim  = 1 << 20
+		maxDecoderHeads      = 1 << 15
+		maxDecoderHeadDim    = 1 << 16
+		maxDecoderSeqLen     = 1 << 24
+	)
+	dimCaps := []struct {
+		name  string
+		value int64
+		cap   int64
+	}{
+		{"layers", a.Layers, maxDecoderLayers},
+		{"vocabulary_size", a.VocabularySize, maxDecoderVocabulary},
+		{"hidden_dim", a.HiddenDim, maxDecoderHiddenDim},
+		{"intermediate_dim", a.IntermediateDim, maxDecoderHiddenDim},
+		{"query_heads", a.QueryHeads, maxDecoderHeads},
+		{"kv_heads", a.KVHeads, maxDecoderHeads},
+		{"head_dim", a.HeadDim, maxDecoderHeadDim},
+		{"max_seq_len", a.MaxSeqLen, maxDecoderSeqLen},
+	}
+	for _, dim := range dimCaps {
+		if dim.value > dim.cap {
+			return fmt.Errorf("%w: decoder architecture %s %d exceeds limit %d", errs.ErrInvalidArgument, dim.name, dim.value, dim.cap)
+		}
+	}
 	if a.HiddenDim/a.HeadDim != a.QueryHeads || a.HiddenDim%a.HeadDim != 0 {
 		return fmt.Errorf("%w: decoder architecture hidden_dim %d must equal query_heads*head_dim (%d*%d)", errs.ErrInvalidArgument, a.HiddenDim, a.QueryHeads, a.HeadDim)
 	}

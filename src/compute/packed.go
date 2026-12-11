@@ -12,8 +12,8 @@ import (
 
 // PackedGGMLType mengidentifikasi tipe block GGML yang dapat dikonsumsi
 // kernel packed. Nilai numeriknya mengikuti spesifikasi GGUF/interop GGML
-// persis (F32=0, F16=1, Q4_0=2, Q4_1=3, Q5_0=6, Q5_1=7, Q8_0=8, Q8_1=9);
-// tipe K yang tidak dapat didekode subset awal tidak ada di sini dan
+// persis (F32=0, F16=1, Q4_0=2, Q4_1=3, Q5_0=6, Q5_1=7, Q8_0=8, Q8_1=9,
+// Q6_K=14 sejak TASK_36 T36.2); tipe K lain tidak ada di sini dan
 // ditolak sebagai unsupported.
 type PackedGGMLType uint32
 
@@ -26,6 +26,7 @@ const (
 	PackedGGMLQ5_1 PackedGGMLType = 7
 	PackedGGMLQ8_0 PackedGGMLType = 8
 	PackedGGMLQ8_1 PackedGGMLType = 9
+	PackedGGMLQ6_K PackedGGMLType = 14
 )
 
 type packedTypeInfo struct {
@@ -46,6 +47,7 @@ var packedTypeInfos = map[PackedGGMLType]packedTypeInfo{
 	PackedGGMLQ5_1: {name: "Q5_1", blockElems: 32, blockBytes: 24},
 	PackedGGMLQ8_0: {name: "Q8_0", blockElems: 32, blockBytes: 34},
 	PackedGGMLQ8_1: {name: "Q8_1", blockElems: 32, blockBytes: 36},
+	PackedGGMLQ6_K: {name: "Q6_K", blockElems: 256, blockBytes: 210},
 }
 
 // String mengembalikan nama kanonik tipe packed untuk diagnostik.
@@ -100,7 +102,9 @@ func PackedDot(input []float32, typ PackedGGMLType, packedRow []byte) (float64, 
 		return 0, fmt.Errorf("%w: packed row is %d bytes, want %d", errs.ErrInvalidArgument, len(packedRow), wantBytes)
 	}
 	var total float64
-	var blockValues [32]float32
+	// Buffer satu blok terbesar (Q6_K 256); tipe blok-32 hanya memakai
+	// irisan depannya sehingga semantik/akumulasi tipe lama tidak berubah.
+	var blockValues [256]float32
 	for start := int64(0); start < int64(len(input)); start += info.blockElems {
 		blockStart := start / info.blockElems * info.blockBytes
 		segment := blockValues[:info.blockElems]
@@ -310,6 +314,8 @@ func decodePackedBlock(typ PackedGGMLType, block []byte, out []float32) error {
 		for i := 0; i < 32; i++ {
 			out[i] = scale*float32(int8(block[4+i])) + minimum
 		}
+	case PackedGGMLQ6_K:
+		return decodePackedQ6KBlock(block, out)
 	}
 	return nil
 }

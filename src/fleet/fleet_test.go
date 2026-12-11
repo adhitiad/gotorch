@@ -222,6 +222,7 @@ func TestStoreDesiredFencing(t *testing.T) {
 	if again.Groups[0].Replicas == 99 {
 		t.Fatal("mutasi salinan desired mengubah isi store")
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := store.PutDesired(nil, validDesired()); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("ctx nil: err = %v", err)
 	}

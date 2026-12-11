@@ -141,7 +141,7 @@ func TestEvaluateBatchCompatibilityInvalidRequests(t *testing.T) {
 
 func TestBatchCompatibleQuantTypesUseRegistry(t *testing.T) {
 	// Semua tipe decodable dari registry GGML harus kompatibel; tipe
-	// size-only (K-quants) harus tidak kompatibel.
+	// size-only (K-quants selain Q6_K sejak TASK_36 T36.1) tidak kompatibel.
 	set := batchCompatibleQuantTypes()
 	for _, typ := range interop.GGMLTypes() {
 		if _, ok := set[strings.ToUpper(typ.String())]; !ok {

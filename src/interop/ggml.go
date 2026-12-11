@@ -25,9 +25,10 @@ const (
 	GGMLTypeQ5_1 GGMLType = 7
 	GGMLTypeQ8_0 GGMLType = 8
 	GGMLTypeQ8_1 GGMLType = 9
-	// Tipe K berikut hanya terdaftar untuk perhitungan ukuran byte agar
-	// parser GGUF dapat mengenumerasi file nyata; mereka tidak dapat
-	// didekode oleh subset awal ini.
+	// Tipe K berikut terdaftar untuk perhitungan ukuran byte agar parser
+	// GGUF dapat mengenumerasi file nyata. Q6_K dapat didekode sejak
+	// TASK_36 T36.1 (decoder referensi di ggml_q6k.go); sisanya tetap
+	// ukuran-saja tanpa decoder pada subset ini.
 	GGMLTypeQ2_K GGMLType = 10
 	GGMLTypeQ3_K GGMLType = 11
 	GGMLTypeQ4_K GGMLType = 12
@@ -56,7 +57,7 @@ var ggmlTypeInfos = map[GGMLType]ggmlTypeInfo{
 	GGMLTypeQ3_K: {name: "Q3_K", blockElems: 256, blockBytes: 110},
 	GGMLTypeQ4_K: {name: "Q4_K", blockElems: 256, blockBytes: 144},
 	GGMLTypeQ5_K: {name: "Q5_K", blockElems: 256, blockBytes: 176},
-	GGMLTypeQ6_K: {name: "Q6_K", blockElems: 256, blockBytes: 210},
+	GGMLTypeQ6_K: {name: "Q6_K", blockElems: 256, blockBytes: 210, decodable: true},
 	GGMLTypeQ8_K: {name: "Q8_K", blockElems: 256, blockBytes: 292},
 }
 
@@ -85,6 +86,7 @@ func GGMLTypes() []GGMLType {
 	return []GGMLType{
 		GGMLTypeF32, GGMLTypeF16, GGMLTypeQ4_0, GGMLTypeQ4_1,
 		GGMLTypeQ5_0, GGMLTypeQ5_1, GGMLTypeQ8_0, GGMLTypeQ8_1,
+		GGMLTypeQ6_K,
 	}
 }
 
@@ -346,6 +348,8 @@ func decodeGGMLBlock(typ GGMLType, block []byte, out []float32) error {
 		for i := 0; i < 32; i++ {
 			out[i] = scale*float32(int8(block[4+i])) + minimum
 		}
+	case GGMLTypeQ6_K:
+		return decodeQ6KBlock(block, out)
 	}
 	return nil
 }

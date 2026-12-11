@@ -304,6 +304,12 @@ func (b *ReferenceCPUBackend) executeMatMulContiguous(ctx context.Context, spec 
 	if !ok {
 		return b.executeMatMulGeneric(ctx, spec, call, out, applyRelu)
 	}
+	// Keluaran staged dibatasi ambang yang sama dengan input: di atasnya
+	// jalur generik streaming menangani tanpa materialisasi penuh, dan
+	// produk m*n tidak pernah dialokasikan sebelum batas terperiksa.
+	if m < 0 || n < 0 || (m > 0 && n > stagedMaxElements/m) {
+		return b.executeMatMulGeneric(ctx, spec, call, out, applyRelu)
+	}
 	outCount := m * n
 	outVals := make([]float64, outCount)
 	err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {

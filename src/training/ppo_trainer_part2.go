@@ -60,12 +60,20 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	// Context baru per langkah (lihat SFTTrainer.trainStep).
-	stepCtx, err := nn.NewContext(t.tape)
-	if err != nil {
-		return 0, err
+	// Satu context per kelompok akumulasi (pola SFTTrainer.trainStep):
+	// micro-batch dalam kelompok berbagi leaf parameter yang sama
+	// sehingga gradien policy/value terakumulasi dan terbaca t.ctx di
+	// akhir kelompok, bukan hanya micro-batch terakhir.
+	if t.accumStep == 0 {
+		if err := t.tape.ZeroGrad(); err != nil {
+			return 0, err
+		}
+		groupCtx, err := nn.NewContext(t.tape)
+		if err != nil {
+			return 0, err
+		}
+		t.ctx = groupCtx
 	}
-	t.ctx = stepCtx
 
 	if len(sample.ResponseIDs) == 0 {
 		return 0, fmt.Errorf("%w: ppo sample response ids must not be empty", errs.ErrInvalidArgument)

@@ -156,6 +156,15 @@ func sampleLogits(values []float64, cfg SamplingConfig, rng *rand.Rand) (int64, 
 			scaled[i] *= invTemp
 		}
 	}
+	// Skala temperatur dapat meng-overflow logit finite menjadi
+	// +/-Inf/NaN (temperatur mungil): itu kegagalan eksplisit, bukan
+	// distribusi degenerat yang diam-diam memilih token terakhir.
+	// -Inf yang memang berasal dari input tetap sah (probabilitas 0).
+	for i, v := range scaled {
+		if math.IsNaN(v) || (math.IsInf(v, 0) && !math.IsInf(values[i], 0)) {
+			return 0, 0, fmt.Errorf("%w: sampling logits overflow after temperature scaling", errs.ErrInvalidArgument)
+		}
+	}
 	if cfg.TopK > 0 && cfg.TopK < len(scaled) {
 		applyTopK(scaled, cfg.TopK)
 	}

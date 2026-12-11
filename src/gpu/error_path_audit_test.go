@@ -21,6 +21,7 @@ func testGpuConfig() gpu.Config {
 // TestGpuNewTransfererNilContext memastikan NewTransferer menolak konteks nol
 // sebelum melakukan discovery.
 func TestGpuNewTransfererNilContext(t *testing.T) {
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := gpu.NewTransferer(nil, testGpuConfig()); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context: %v", err)
 	}
@@ -73,6 +74,7 @@ func TestGpuTransfererNilReceiver(t *testing.T) {
 
 // TestGpuDiscoverNilContext memastikan Discover menolak konteks nol.
 func TestGpuDiscoverNilContext(t *testing.T) {
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := gpu.Discover(nil, testGpuConfig()); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context: %v", err)
 	}

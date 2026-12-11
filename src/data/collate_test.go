@@ -198,6 +198,7 @@ func TestInstructionCollateValidation(t *testing.T) {
 		t.Fatalf("length mismatch accepted: %v", err)
 	}
 	// Nil context.
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := collate.Collate(nil, []Sample{mustSample(t, map[string]any{"instruction": "in", "output": "out"})}, []int64{0}); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("nil context accepted: %v", err)
 	}

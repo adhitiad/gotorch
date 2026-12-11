@@ -118,6 +118,9 @@ func svdDecomposition(input *tensor.Tensor) (u, s, vt []float64, dt dtype.DType,
 // svdGapFactor memvalidasi singular value terpisah dan mengembalikan
 // F_ij = 1/(s_j^2 - s_i^2) untuk i != j.
 func svdGapFactor(s []float64, n int, dt dtype.DType) ([]float64, error) {
+	if n == 0 {
+		return []float64{}, nil
+	}
 	scale := s[0]
 	if scale <= 0 {
 		return nil, fmt.Errorf("%w: SVD gradient requires positive singular values", errs.ErrInvalidState)

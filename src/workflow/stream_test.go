@@ -93,6 +93,7 @@ func TestStreamCancelUnblocks(t *testing.T) {
 	if result.Run == nil || result.Run.Status != RunCancelled {
 		t.Fatalf("run=%+v want cancelled", result.Run)
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := NewEngine().Stream(nil, def, nil, RunOptions{}, 0); err == nil {
 		t.Fatal("ctx nil harus error")
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
@@ -174,10 +175,31 @@ func forEachGradient(ctx *nn.Context, parameters []optim.Param, fn func(values [
 // transformGradients membaca gradien setiap parameter, menerapkan fn pada
 // salinan nilainya, lalu menulisnya kembali dengan dtype dan bentuk asli
 // gradien. Parameter tanpa gradien dilewati.
+//
+// Transformasi bersifat dua fase: semua gradien dibaca dan dihitung
+// lebih dulu tanpa mutasi; bila pembacaan/penghitungan gagal pada
+// parameter mana pun, tidak ada gradien yang berubah. Fase penulisan
+// memulihkan gradien asli (dari salinan nilai fase satu) bila SetGrad
+// gagal di tengah, sehingga kegagalan tidak meninggalkan sebagian
+// parameter setengah tertransformasi.
 func transformGradients(ctx *nn.Context, parameters []optim.Param, fn func(values []float64)) error {
+	type pendingGrad struct {
+		variable *autograd.Variable
+		original []float64
+		dtype    dtype.DType
+		dims     []int64
+		scaled   *tensor.Tensor
+	}
+	pending := make([]pendingGrad, 0, len(parameters))
+	closeUncommitted := func(from int) {
+		for _, p := range pending[from:] {
+			_ = p.scaled.Close()
+		}
+	}
 	for _, p := range parameters {
 		variable, err := ctx.Variable(p.Parameter)
 		if err != nil {
+			closeUncommitted(0)
 			return err
 		}
 		grad, err := variable.Grad()
@@ -185,28 +207,52 @@ func transformGradients(ctx *nn.Context, parameters []optim.Param, fn func(value
 			if err == errs.ErrNoGradient {
 				continue
 			}
+			closeUncommitted(0)
 			return err
 		}
 		metadata, err := grad.Metadata()
 		if err != nil {
 			grad.Close()
+			closeUncommitted(0)
 			return err
 		}
 		values, err := readFloatValues(grad)
 		grad.Close()
 		if err != nil {
+			closeUncommitted(0)
 			return err
 		}
+		original := append([]float64(nil), values...)
 		fn(values)
 		scaled, err := tensorFromFloatValues(values, metadata.DType(), metadata.Shape().Dims())
 		if err != nil {
+			closeUncommitted(0)
 			return err
 		}
+		pending = append(pending, pendingGrad{
+			variable: variable, original: original,
+			dtype: metadata.DType(), dims: append([]int64(nil), metadata.Shape().Dims()...),
+			scaled: scaled,
+		})
+	}
+	applied := 0
+	for _, p := range pending {
 		// SetGrad takes ownership of scaled; do not close it here.
-		if err := variable.SetGrad(scaled); err != nil {
-			scaled.Close()
+		if err := p.variable.SetGrad(p.scaled); err != nil {
+			p.scaled.Close()
+			for _, done := range pending[:applied] {
+				restored, rerr := tensorFromFloatValues(done.original, done.dtype, done.dims)
+				if rerr != nil {
+					continue
+				}
+				if serr := done.variable.SetGrad(restored); serr != nil {
+					restored.Close()
+				}
+			}
+			closeUncommitted(applied + 1)
 			return err
 		}
+		applied++
 	}
 	return nil
 }

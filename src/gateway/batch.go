@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -52,6 +53,7 @@ func (c BatcherConfig) Validate() error {
 
 type batchItem struct {
 	input string
+	ctx   context.Context
 	done  chan batchResult
 }
 
@@ -100,7 +102,7 @@ func (b *EmbedBatcher) EmbedOne(ctx context.Context, input string) ([]float64, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	item := &batchItem{input: input, done: make(chan batchResult, 1)}
+	item := &batchItem{input: input, ctx: ctx, done: make(chan batchResult, 1)}
 
 	b.mu.Lock()
 	if len(b.pending) >= b.cfg.MaxPending {
@@ -248,9 +250,28 @@ func (b *EmbedBatcher) runBatch(items []*batchItem) {
 	for i, item := range items {
 		inputs[i] = item.input
 	}
-	// Context background: satu pemanggil yang pergi tidak boleh membatalkan
-	// hasil item lain dalam batch yang sama.
-	vectors, err := b.backend.Embed(context.Background(), inputs)
+	// Konteks batch: nilai dari konteks pemanggil pertama tanpa
+	// pembatalannya; batch hanya dibatalkan bila SEMUA pemanggil dalam
+	// batch sudah pergi (AfterFunc per item ctx). Satu pemanggil yang
+	// pergi tidak membatalkan hasil item lain, tetapi backend yang
+	// menggantung selamanya tidak lagi mengunci runMu tanpa batas.
+	batchCtx, cancelBatch := context.WithCancel(context.WithoutCancel(items[0].ctx))
+	defer cancelBatch()
+	var remaining int32 = int32(len(items))
+	stops := make([]func() bool, 0, len(items))
+	for _, item := range items {
+		stops = append(stops, context.AfterFunc(item.ctx, func() {
+			if atomic.AddInt32(&remaining, -1) == 0 {
+				cancelBatch()
+			}
+		}))
+	}
+	defer func() {
+		for _, stop := range stops {
+			stop()
+		}
+	}()
+	vectors, err := b.backend.Embed(batchCtx, inputs)
 	if err != nil {
 		for _, item := range items {
 			item.done <- batchResult{err: err}

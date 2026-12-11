@@ -71,7 +71,7 @@ func runTraining(out io.Writer) error {
 	}
 	result, err := loop.Run(ctx)
 	if err != nil {
-		return fmt.Errorf("Run: %w", err)
+		return fmt.Errorf("run: %w", err)
 	}
 	if result.FinalLoss > trainingMaxLoss {
 		return fmt.Errorf("final loss %g exceeds tolerance %g", result.FinalLoss, trainingMaxLoss)
@@ -86,7 +86,7 @@ func runTraining(out io.Writer) error {
 	}
 	if err := state.Put("weight", weightTensor); err != nil {
 		weightTensor.Close()
-		return fmt.Errorf("Put weight: %w", err)
+		return fmt.Errorf("put weight: %w", err)
 	}
 	weightTensor.Close()
 	biasTensor, err := tensor.From([]float32{bias}, 1)
@@ -95,7 +95,7 @@ func runTraining(out io.Writer) error {
 	}
 	if err := state.Put("bias", biasTensor); err != nil {
 		biasTensor.Close()
-		return fmt.Errorf("Put bias: %w", err)
+		return fmt.Errorf("put bias: %w", err)
 	}
 	biasTensor.Close()
 
@@ -114,7 +114,7 @@ func runTraining(out io.Writer) error {
 
 	resume, err := training.NewResumeManager(checkpointPath).Resume()
 	if err != nil {
-		return fmt.Errorf("Resume: %w", err)
+		return fmt.Errorf("resume: %w", err)
 	}
 	if !resume.Resumed || resume.Checkpoint == nil {
 		return fmt.Errorf("checkpoint was not restored")
@@ -142,12 +142,12 @@ func runTraining(out io.Writer) error {
 func readFloat32State(state *nn.StateDict, name string) (float32, error) {
 	value, err := state.Get(name)
 	if err != nil {
-		return 0, fmt.Errorf("Get %s: %w", name, err)
+		return 0, fmt.Errorf("get %s: %w", name, err)
 	}
 	defer value.Close()
 	values, err := tensor.Read[float32](value)
 	if err != nil {
-		return 0, fmt.Errorf("Read %s: %w", name, err)
+		return 0, fmt.Errorf("read %s: %w", name, err)
 	}
 	if len(values) != 1 {
 		return 0, fmt.Errorf("state %s has %d values, expected 1", name, len(values))

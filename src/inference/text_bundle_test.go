@@ -151,6 +151,7 @@ func TestLoadTextModelBundleRequiresTokenizerAlgorithm(t *testing.T) {
 	if _, err := LoadTextModelBundle(context.Background(), dir, TextBundleOptions{}); err == nil {
 		t.Fatal("missing tokenizer algorithm must be rejected")
 	}
+	//lint:ignore SA1012 nil context is the behavior under test (must be rejected)
 	if _, err := LoadTextModelBundle(nil, dir, TextBundleOptions{TokenizerAlgorithm: data.TokenizerAlgorithmByte}); err == nil {
 		t.Fatal("nil context must be rejected")
 	}

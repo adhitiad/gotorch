@@ -55,6 +55,16 @@ func TestBuildQuantizedCompatibilityManifest(t *testing.T) {
 		t.Fatal("training-compatible must not be claimed for inference runtime")
 	}
 
+	// Q6_K (TASK_36 T36.1): entri hanya untuk tipe terpilih, executable
+	// lewat jalur dekuantisasi referensi, tanpa klaim parity.
+	q6k := find("gguf", "llama", "Q6_K")
+	if q6k == nil {
+		t.Fatal("missing gguf llama Q6_K entry")
+	}
+	if !q6k.Levels.Executable || q6k.Levels.ParityVerified {
+		t.Fatalf("q6k levels = %+v, want executable without parity claim", q6k.Levels)
+	}
+
 	mmi := find("onnx-qoperator", "graph-subset", "int8-matmul-integer")
 	if mmi == nil {
 		t.Fatal("missing onnx MatMulInteger entry")
@@ -68,6 +78,9 @@ func TestBuildQuantizedCompatibilityManifest(t *testing.T) {
 		if !strings.Contains(joinedUnsupported, want) {
 			t.Fatalf("unsupported list missing %q: %v", want, manifest.Unsupported)
 		}
+	}
+	if strings.Contains(joinedUnsupported, "Q6_K: size-registered") {
+		t.Fatalf("Q6_K must no longer be listed as size-only: %v", manifest.Unsupported)
 	}
 }
 

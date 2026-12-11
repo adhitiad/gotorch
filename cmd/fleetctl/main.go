@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -105,9 +106,28 @@ func isLoopbackURL(raw string) bool {
 
 func dispatch(ctx context.Context, client *Client, tokenEnv string, args []string, stdout, stderr io.Writer) int {
 	command, rest := args[0], args[1:]
+	// clusterPath menyusun path request dengan escaping per subsegmen:
+	// pemisah "/" yang memang dimaksudkan sebagai subpath statis (prefix,
+	// "deployment/history") tetap dipertahankan, sedangkan nilai buatan
+	// pemanggil (ID cluster/group/instance dari argumen CLI atau berkas
+	// enroll) tidak dapat lolos keluar dari segmennya melalui karakter
+	// khusus URL maupun segmen "." / "..".
 	clusterPath := func(prefix string, parts ...string) string {
 		segments := append([]string{prefix}, parts...)
-		return "/" + strings.Join(segments, "/")
+		escaped := make([]string, 0, len(segments))
+		for _, segment := range segments {
+			for _, sub := range strings.Split(segment, "/") {
+				switch sub {
+				case ".":
+					escaped = append(escaped, "%2E")
+				case "..":
+					escaped = append(escaped, "%2E%2E")
+				default:
+					escaped = append(escaped, url.PathEscape(sub))
+				}
+			}
+		}
+		return "/" + strings.Join(escaped, "/")
 	}
 	requireToken := func() bool {
 		if client.Token == "" {
