@@ -929,7 +929,7 @@ These are detailed workstreams beyond the P0–P28 phase map. They do not create
 | TASK_30 | Incremental LLM inference, KV-cache integration and real-checkpoint qualification | P1 | [TASK_30.md](TASK_30.md) |
 | TASK_31 | Separate-host distributed runtime, gateway and fleet qualification — loopback readiness T31.0–T31.6 recorded 2026-12-10; independent-host runs pending (no gate closed) | P1 | [TASK_31.md](TASK_31.md) |
 | TASK_32 | Bounded SafeTensors/Hugging Face checkpoint assembly — **completed** (T32.0–T32.5; pinned SmolLM2 qualification locally env-gated, native CI green on `066ef30`) | P0 | [TASK_32.md](TASK_32.md) · [T32.0 audit](../audit/TASK_32_AUDIT_T32.0.md) |
-| TASK_33 | Decoder-only Transformer lowering in the existing compiler/runtime | P1 | [TASK_33.md](TASK_33.md) |
+| TASK_33 | Decoder-only Transformer lowering in the existing compiler/runtime — **completed 2026-12-11** (T33.0–T33.5; native CI green on `5fa1fee`, Go CI 48680439872; compiled decoder path classified functional but not faster than eager) | P1 | [TASK_33.md](TASK_33.md) |
 | TASK_34 | Model-backed native causal-language-model SFT using existing training/data components | P0 | [TASK_34.md](TASK_34.md) |
 | TASK_35 | Model-backed LoRA training, adapter persistence, merge, and inference lifecycle | P1 | [TASK_35.md](TASK_35.md) |
 | TASK_36 | One justified GGUF K-quant extension beyond existing direct packed formats | P1 | [TASK_36.md](TASK_36.md) |
