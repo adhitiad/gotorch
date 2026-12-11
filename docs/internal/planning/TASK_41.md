@@ -26,6 +26,9 @@ GPTQ/AWQ tensors may be stored inside SafeTensors. Storage container and quantiz
 | GPTQ | Bit width, group size, qweight packing/layout, scales, zero points, g_idx/act-order, symmetry and producer variants |
 | AWQ | Bit width, group size, packed weights, scales, zero-point convention, tensor permutation/layout and producer variants |
 | EXL2 | Variable-bit allocation, group/block layout, packed data, scales, quantization metadata and producer variants |
+| FP8 (E4M3/E5M2) | Distinct formats only (no generic FP8 promise, per TASK_4 policy): variant, per-tensor/block scaling metadata where the producer requires it, saturation and NaN/Inf rules, and storage token (`F8_E4M3`/`F8_E5M2` in SafeTensors, `FLOAT8*` in ONNX) |
+| MXFP4 | OCP microscaling format: E2M1 elements, 32-element groups, shared power-of-two scale per group, exact packed layout and producer variant (e.g. gpt-oss class checkpoints) |
+| NVFP4 | Two-level scaling (16-element groups with FP8 E4M3 micro-scales): specification and reference dequantization only until the optional hardware track provides real execution evidence |
 | Other methods | Add only with exact specification, reference implementation, fixtures and separate subtask |
 
 ## 4. Work breakdown
@@ -83,6 +86,15 @@ GPTQ/AWQ tensors may be stored inside SafeTensors. Storage container and quantiz
 - [ ] Publish format × architecture × dtype × backend matrix.
 
 **Acceptance:** no blanket GPTQ/AWQ/EXL2 claim; only verified combinations are published.
+
+### T41.6 — FP8 and MXFP4 quantized variants (planned; no support claimed)
+
+- [ ] Pin the exact specifications and fixtures before coding: OCP FP8 (E4M3/E5M2) semantics with scaling/saturation rules, and the OCP microscaling (MX) specification for MXFP4 group layout and shared-scale encoding, each with license/provenance and at least one pinned redistributable checkpoint or fixture per variant.
+- [ ] Implement bounded Pure Go reference dequantization for the selected FP8 variants and for MXFP4 as distinct formats (no generic FP8 dtype, no reinterpretation of MXFP4 as the existing blocked FP4 quantization from TASK_4, whose per-block scales are not microscaling exponents).
+- [ ] Differential-test decoding against independent references, covering saturation, NaN/Inf encodings, subnormals, scale edge cases, partial groups and malformed metadata; storage-token admission (SafeTensors `F8_*`, ONNX `FLOAT8*`) lands only together with this decoding evidence and the TASK_39 storage layer.
+- [ ] Treat NVFP4 as specification/reference-dequantization work only; any execution claim waits for the optional hardware track with real device evidence.
+
+**Acceptance:** pinned specification fixtures decode with declared tolerances before allocation, unsupported variants fail explicitly, and no FP8/MXFP4 support is published in matrices until the corresponding decoding (and, for execution claims, T41.4-style assembly) evidence exists. Until then FP8 and MXFP4 remain unsupported/not declared, consistent with `TASK_4_DTYPE_MATRIX.md` section 5.
 
 ## 5. Non-goals
 

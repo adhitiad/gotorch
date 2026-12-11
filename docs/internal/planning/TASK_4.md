@@ -167,6 +167,15 @@ The detailed published contracts and compatibility matrices take precedence over
 
 **Acceptance:** main CI and relevant platform checks pass, numerical tolerance tables are published, and no unverified API is described as supported.
 
+### T4.11 — TF32 rounding semantics (planned; no TF32 support claimed)
+
+- [ ] Decide TF32 representation before implementing anything: TF32 is a compute rounding mode (round inputs to 1/8/10, accumulate in FP32), not a storage dtype in any current file format. Record whether GoTorch models it as a matmul/compute option only, with no new `dtype.DType` and no serialization token, unless a published format specification requires otherwise (ADR required for a new dtype).
+- [ ] If adopted, implement Pure Go reference semantics first: round-to-nearest-even mantissa truncation to 10 bits (with NaN/Inf/signed-zero handling matching FP32 rules), FP32 accumulation, and differential tests against an independent oracle computation.
+- [ ] Publish format-specific tolerances and coverage declarations for TF32-mode operations separately from FP32; do not infer TF32 support from FP32 storage or from BF16/FP16 reference kernels.
+- [ ] Keep SIMD/BLAS/GPU tensor-core claims out of scope until separately measured on real targets; CPU reference semantics must not be marketed as tensor-core acceleration.
+
+**Acceptance:** a recorded representation decision, differential golden tests for rounding/overflow/NaN/Inf, and published tolerance/coverage entries exist before any TF32 support is claimed. Until then TF32 remains unsupported and undeclared, consistent with the FP8 policy in `TASK_4_DTYPE_MATRIX.md` section 5.
+
 ## 5. Dependencies and mapping
 
 | Downstream workstream                  | Required TASK_4 output                                                                |

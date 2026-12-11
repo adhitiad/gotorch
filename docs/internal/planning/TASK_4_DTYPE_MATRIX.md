@@ -86,7 +86,7 @@
 
 - Tidak ada dtype FP8 generik di `dtype.DType` saat ini.
 - FP8 **tidak boleh** ditambahkan sebagai janji generik tunggal. Jika/ketika diimplementasikan, harus sebagai format berbeda dengan metadata eksplisit (mis. E4M3/E5M2 atau format vendor), skala, aturan saturasi/NaN/Inf, dan kontrak serialization/versioning.
-- Sampai kontrak itu ada, status FP8 adalah **unsupported / not declared**.
+- Sampai kontrak itu ada, status FP8 adalah **unsupported / not declared**. Rencana implementasi format-format berbeda tersebut dicatat sebagai TASK_41 T41.6 (termasuk MXFP4 sebagai varian microscaling tersendiri, bukan FP4 blocked yang sudah ada dari TASK_4); pencatatan rencana ini tidak mengubah status unsupported.
 
 ## 6. Complex/string policy
 

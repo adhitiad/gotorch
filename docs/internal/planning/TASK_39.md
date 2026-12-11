@@ -41,6 +41,7 @@ ONNX protobuf and external tensor data remain graph/model exchange concerns owne
 - [ ] Preserve parser limits and diagnostics.
 - [ ] Define single-file, multi-file and indexed-shard resolution with deterministic ordering and duplicate rejection.
 - [ ] Preserve tensor metadata and aliases without unnecessary materialization.
+- [ ] Extend GGUF tensor decoding to BF16 as a distinct GGML type (pinned upstream ggml enumeration and block layout): register the type, decode BF16 bits to Float32 reference values with golden fixtures covering NaN/Inf/signed zero, and keep it separate from F16. This is storage decoding only; it does not add BF16 as a model compute target and does not absorb TASK_36 K-quant work.
 
 **Acceptance:** current format regression tests and common adapter conformance pass.
 
