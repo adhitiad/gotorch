@@ -241,8 +241,10 @@ func TestT34LoadedFailedSaveLeavesNoPartialFile(t *testing.T) {
 	if err := recipe.Checkpoint(badPath); err == nil {
 		t.Fatal("save ke path tidak valid diterima")
 	}
-	if _, err := os.Stat(badPath); !os.IsNotExist(err) {
-		t.Fatalf("file parsial tersisa di %s: %v", badPath, err)
+	// Stat harus gagal: ENOENT di Windows, ENOTDIR di Linux (jalur
+	// melewati berkas biasa). Keberhasilan stat berarti file terbit parsial.
+	if _, err := os.Stat(badPath); err == nil {
+		t.Fatalf("file parsial tersisa di %s", badPath)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
