@@ -1,10 +1,10 @@
 # TASK_34 Qualification Record — T34.5 End-to-End Native SFT
 
 > **Qualification date:** 2026-12-11
-> **Repository:** `adhitiad/gotorch`, tree atop `35538e308aaa375a42037005f2cf9816e40b8f29` plus the uncommitted T34.0–T34.5 changes
+> **Repository:** `adhitiad/gotorch`, commits `9ea46bf` (feat) + `c9cbd67` (docs) + `0a5a34c` (CI fix) atop `35538e3`, pushed to `main`
 > **Stable package baseline:** `v0.2.7`
 > **Host:** AMD Ryzen 5 5600G (6 cores / 12 threads), 16,424,173,568 B RAM, Windows NT 10.0.28000.0 (amd64), Go 1.27.4 windows/amd64
-> **Status:** T34.5 qualification executed locally on the declared CI tier. The pinned-real-checkpoint tier is env-gated and was **not** executed in this environment (fixture absent); the GitHub Actions native matrix was **not** run in this session (no push was authorized) and remains the release gate on push — see §5.
+> **Status:** T34.5 qualification executed locally on the declared CI tier and subsequently confirmed by the GitHub Actions native matrix (Go CI run 48720542740, all jobs green on commit `0a5a34c`; Documentation validation green on the same push sequence). The pinned-real-checkpoint tier is env-gated and was **not** executed in this environment (fixture absent) — see §5.
 
 ## 1. Declared support boundary for this qualification
 
@@ -65,7 +65,7 @@ From `TestT34StepMemoryRecording` (tiny 2-layer fixture, same host/library): per
 | Cross-builds | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build ./...`, `GOOS=windows GOARCH=amd64` | PASS (exit 0 each) |
 | CLI help | `go run ./cmd/sft -h` | prints flags, exit 0 |
 | Real SmolLM2 SFT | `TestT34SmolLM2PinnedTrainingQualification` | **SKIPPED** (env unset) — compile/vet verified only |
-| GitHub native CI matrix | — | **Not run in this session** (no push authorized). The repository CI (Windows/Linux AMD64 + Linux ARM64, race, SIMD/BLAS jobs) remains the release gate on push. |
+| GitHub native CI matrix | `gh run view 48720542740` (push of `0a5a34c`) | **PASS** — all jobs green: test windows/amd64, linux/amd64, linux/arm64; SIMD experiments on all three platforms; accelerator contracts; OpenBLAS benchmark; Rust worker; version consistency. The first push (run 48719808122) failed only on `TestT34LoadedFailedSaveLeavesNoPartialFile`, whose `os.IsNotExist` assertion is Windows-specific (Linux stat through a regular file returns ENOTDIR); fixed portably in `0a5a34c`. Documentation validation for the feat/docs pushes succeeded (run 48719808159). |
 | Docs validation | `.github/scripts/validate-docs.ps1` | PASS |
 
 ## 6. Support-matrix and documentation alignment
@@ -82,7 +82,7 @@ From `TestT34StepMemoryRecording` (tiny 2-layer fixture, same host/library): per
 - Loss masking, gradient propagation, optimizer updates, frozen-parameter behavior covered by tests: **proven** (T34.2/T34.3 suites).
 - Checkpoint save/load/resume validated against uninterrupted reference: **proven bit-identically** (T34.4).
 - Builds/runs without Python or a foreign runtime in the core path: **proven** by the Go-only CLI/test runs and `CGO_ENABLED=0` cross-builds.
-- Public support matrix states exact model/data-template/dtype/optimizer/platform boundary: **done** (§1, §6) with the two residuals above (real-tier execution and native CI) explicitly recorded rather than claimed.
+- Public support matrix states exact model/data-template/dtype/optimizer/platform boundary: **done** (§1, §6) with the real-tier execution residual above explicitly recorded rather than claimed (native CI is green per §5).
 
 ## 8. Post-qualification bug sweep (same-day follow-up)
 
