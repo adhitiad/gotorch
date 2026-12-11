@@ -213,8 +213,15 @@ func (b *RemoteBackend) executeRemote(ctx context.Context, invocation Invocation
 	if err := outputs[0].Validate(); err != nil {
 		return err
 	}
-	if _, err := want.Storage.WriteAt(outputs[0].Data, want.Offset); err != nil {
+	// Hasil tulis parsial tanpa error adalah kegagalan, bukan sukses:
+	// sisa output akan basi secara senyap. Cek jumlah byte seperti jalur
+	// baca di readArgumentBytes.
+	n, err := want.Storage.WriteAt(outputs[0].Data, want.Offset)
+	if err != nil {
 		return fmt.Errorf("write remote result: %w", err)
+	}
+	if n != len(outputs[0].Data) {
+		return fmt.Errorf("%w: short write %d of %d bytes", errs.ErrInternal, n, len(outputs[0].Data))
 	}
 	return nil
 }

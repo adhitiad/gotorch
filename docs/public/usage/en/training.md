@@ -19,13 +19,13 @@ import (
 	"github.com/adhitiad/gotorch/src/training"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 	config, err := training.NewConfig(2, 0.01)
 	if err != nil {
  panic(err)
 	}
-	metrics := training.NewMetricSet(training.NewLossMetric)
+	metrics := training.NewMetricSet(training.NewLossMetric())
 
 	step := func(ctx context.Context, epoch int, batchIndex int64) (float64, error) {
  return 1.0/float64(batchIndex+1) - float64(epoch)*0.01, nil
@@ -40,13 +40,13 @@ func main {
 	}
 	fmt.Println(result.EpochsCompleted, result.FinalLoss, metrics.Values)
 
-	state := nn.NewStateDict
-	defer state.Close
+	state := nn.NewStateDict()
+	defer state.Close()
 	checkpoint := training.NewCheckpoint(1, 10, 0.01, 42, state)
 	if err := checkpoint.Validate; err != nil {
  panic(err)
 	}
-	data, err := checkpoint.MarshalBinary
+	data, err := checkpoint.MarshalBinary()
 	if err != nil {
  panic(err)
 	}

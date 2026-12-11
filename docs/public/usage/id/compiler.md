@@ -19,7 +19,7 @@ import (
 	"github.com/adhitiad/gotorch/src/dtype"
 )
 
-func main {
+func main() {
 	graph := compiler.NewGraph("contoh")
 	left, err := graph.AddValue(dtype.Float32, []int64{2, 2})
 	if err != nil {
@@ -52,14 +52,14 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	fmt.Println(plan.Len, memoryPlan.PeakBytes, memoryPlan.MaxAllocators)
+	fmt.Println(plan.Len(), memoryPlan.PeakBytes, memoryPlan.MaxAllocators)
 
 	results, err := compiler.InferGraph(graph)
 	if err != nil {
  panic(err)
 	}
-	fmt.Println(len(results), graph.SortedNodeIDs)
-	_ = context.Background
+	fmt.Println(len(results), graph.SortedNodeIDs())
+	_ = context.Background()
 }
 ```
 

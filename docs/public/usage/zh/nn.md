@@ -20,9 +20,9 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	tape := autograd.NewTape
-	defer tape.Close
+func main() {
+	tape := autograd.NewTape()
+	defer tape.Close()
 
 	ctx, err := nn.NewContext(tape)
 	if err != nil {
@@ -38,7 +38,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer fc.Close
+	defer fc.Close()
 
 	inputTensor, err := tensor.From([]float32{0.5, -0.5}, 1, 2)
 	if err != nil {
@@ -53,11 +53,11 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	outTensor, err := output.Value
+	outTensor, err := output.Value()
 	if err != nil {
  panic(err)
 	}
-	defer outTensor.Close
+	defer outTensor.Close()
 	values, err := tensor.Read[float32](outTensor)
 	if err != nil {
  panic(err)

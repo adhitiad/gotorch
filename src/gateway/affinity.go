@@ -60,8 +60,6 @@ func (r *Router) recordAffinityLocked(tenantID, sessionID, modelID, workerID str
 	for len(r.affinity) > r.cfg.AffinityMaxEntries && len(r.affinityOrder) > 0 {
 		oldest := r.affinityOrder[0]
 		r.affinityOrder = r.affinityOrder[1:]
-		if _, live := r.affinity[oldest]; live {
-			delete(r.affinity, oldest)
-		}
+		delete(r.affinity, oldest)
 	}
 }

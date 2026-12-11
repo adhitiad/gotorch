@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"fmt"
 	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -52,7 +53,10 @@ func convOutputDims(xDims, wDims []int64, params convParams) ([]int64, bool) {
 	if len(xDims) != 4 || len(wDims) != 4 {
 		return nil, false
 	}
-	if params.groups < 1 || xDims[1]%params.groups != 0 || wDims[1] < 1 {
+	if params.groups < 1 || xDims[1]%params.groups != 0 || wDims[1] < 1 || wDims[0]%params.groups != 0 {
+		return nil, false
+	}
+	if wDims[1] > math.MaxInt64/params.groups {
 		return nil, false
 	}
 	if xDims[1] != wDims[1]*params.groups {
@@ -193,6 +197,9 @@ func (b *ReferenceCPUBackend) executeConv2D(ctx context.Context, spec KernelSpec
 				return writeStageFloats(out, spec.DType, outVals)
 			}
 		}
+	}
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return fmt.Errorf("%w: in-place aliased conv output is not supported on the generic path; use a separate output storage", errs.ErrInvalidArgument)
 	}
 	return b.parallelFor(ctx, count, func(start, end int64) error {
 		xRaw := make([]byte, width)

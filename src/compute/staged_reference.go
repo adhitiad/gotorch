@@ -24,13 +24,19 @@ func readStageFloats(arg Argument, dt dtype.DType) ([]float64, bool) {
 		return nil, false
 	}
 	width := dtBytes(dt)
-	raw := make([]byte, int(count)*width)
 	if count == 0 {
 		return []float64{}, true
 	}
-	n, err := arg.Storage.ReadAt(raw, arg.Offset)
-	if err != nil || int64(n) != int64(len(raw)) {
-		return nil, false
+	// Fast-path langsung: decode dari slice pinjaman storage tanpa copy
+	// staging []byte terlebih dulu. Hasil decode identik karena
+	// decodeFloat yang sama; kegagalan jalur langsung jatuh ke salinan.
+	raw, direct := directSpan(arg, count*int64(width))
+	if !direct {
+		raw = make([]byte, int(count)*width)
+		n, err := arg.Storage.ReadAt(raw, arg.Offset)
+		if err != nil || int64(n) != int64(len(raw)) {
+			return nil, false
+		}
 	}
 	vals := make([]float64, count)
 	for i := int64(0); i < count; i++ {
@@ -47,16 +53,26 @@ func readStageFloats(arg Argument, dt dtype.DType) ([]float64, bool) {
 // []float64 tambahan (T28.3): kernel mendecode per elemen langsung dari
 // byte mentah, sehingga hanya satu alokasi per operand. Nilai yang
 // dihasilkan identik dengan readStageFloats karena decodeFloat yang sama.
+//
+// Bila storage mendukung DirectAccess, slice yang dikembalikan adalah
+// pinjaman atas storage itu sendiri (tanpa copy) dan hanya boleh dipakai
+// selama pemanggilan Execute yang sedang berjalan, sebelum penulisan
+// output apa pun ke storage yang mungkin beralias — semua pemakai saat
+// ini memenuhi syarat itu (jalur elementwise contiguous membaca tuntas
+// sebelum WriteAt output, kecuali penjaga aliasing menulis langsung).
 func readStageRaw(arg Argument, dt dtype.DType) ([]byte, bool) {
 	count, err := arg.Metadata.Numel()
 	if err != nil || count > stagedMaxElements {
 		return nil, false
 	}
 	width := dtBytes(dt)
-	raw := make([]byte, int(count)*width)
 	if count == 0 {
+		return []byte{}, true
+	}
+	if raw, direct := directSpan(arg, count*int64(width)); direct {
 		return raw, true
 	}
+	raw := make([]byte, int(count)*width)
 	n, err := arg.Storage.ReadAt(raw, arg.Offset)
 	if err != nil || int64(n) != int64(len(raw)) {
 		return nil, false
@@ -66,6 +82,17 @@ func readStageRaw(arg Argument, dt dtype.DType) ([]byte, bool) {
 
 func writeStageFloats(arg Argument, dt dtype.DType, vals []float64) error {
 	width := dtBytes(dt)
+	// Fast-path langsung: encode langsung ke slice pinjaman storage output
+	// tanpa buffer mentah perantara. Pemakai helper ini selalu menulis
+	// setelah seluruh pembacaan input selesai (matmul/conv terstage).
+	if len(vals) > 0 {
+		if span, direct := directSpan(arg, int64(len(vals))*int64(width)); direct {
+			for i, v := range vals {
+				encodeFloat(dt, v, span[i*width:(i+1)*width])
+			}
+			return nil
+		}
+	}
 	raw := make([]byte, len(vals)*width)
 	for i, v := range vals {
 		encodeFloat(dt, v, raw[i*width:(i+1)*width])
@@ -180,7 +207,30 @@ func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, 
 	for i, in := range call.Inputs {
 		inputDims[i] = in.Metadata.Shape().Dims()
 	}
-	outRaw := make([]byte, int(count)*width)
+	// Penulisan langsung ke storage output bila didukung dan tidak
+	// beralias dengan input mana pun; selain itu buffer mentah + WriteAt
+	// seperti jalur lama (semantik alias in-place tetap dipertahankan).
+	// Penjaga terdiri dari dua lapis: identitas handle storage, dan —
+	// otoritatif — tumpang tindih span memori dengan input pinjaman mana
+	// pun (handle retain-saudara atas alokasi yang sama lolos lapis
+	// pertama tetapi tertangkap di sini).
+	outRaw, directOut := directSpan(out, count*int64(width))
+	if directOut && aliasesAnyInput(out, call) {
+		directOut = false
+		outRaw = nil
+	}
+	if directOut {
+		for i, in := range call.Inputs {
+			if borrowedSpanOverlaps(in, int64(len(raws[i])), outRaw) {
+				directOut = false
+				outRaw = nil
+				break
+			}
+		}
+	}
+	if !directOut {
+		outRaw = make([]byte, int(count)*width)
+	}
 	isBinary := len(call.Inputs) == 2
 	err := b.parallelFor(ctx, count, func(start, end int64) error {
 		var coordsStack [8]int64
@@ -217,7 +267,7 @@ func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	if len(outRaw) == 0 {
+	if directOut || len(outRaw) == 0 {
 		return nil
 	}
 	n, err := out.Storage.WriteAt(outRaw, out.Offset)

@@ -14,8 +14,8 @@ go run ./cmd/sft
 示例演示的主流程如下：
 
 ```go
-tape := autograd.NewTape
-defer tape.Close
+tape := autograd.NewTape()
+defer tape.Close()
 
 ctx, err := nn.NewContext(tape)
 if err != nil {
@@ -29,7 +29,7 @@ optimizer, err := optim.NewSGD(optim.SGDConfig{LearningRate: 0.01})
 if err != nil {
 	return err
 }
-defer optimizer.Close
+defer optimizer.Close()
 ```
 
 ## 契约

@@ -33,12 +33,26 @@ Thumbs.db
 .env.*
 !.env.example
 
+# Test fixtures are local scratch data by default; the pinned fixtures
+# inventoried in docs/release/TEST_FIXTURES.md stay visible to git so new
+# fuzz seeds/regression files in those directories are not silently ignored.
 /src/**/testdata/
-# Exception: the pinned Python-produced fixture consumed by
-# src/registry/polyglot_fixture_test.go must stay tracked.
+!/src/data/testdata/
+!/src/data/testdata/**
+!/src/distributed/testdata/
+!/src/distributed/testdata/**
+!/src/quantization/testdata/
+!/src/quantization/testdata/**
+!/src/ragged/testdata/
+!/src/ragged/testdata/**
 !/src/registry/testdata/
-!/src/registry/testdata/polyglot-python/
-!/src/registry/testdata/polyglot-python/**
+!/src/registry/testdata/**
+!/src/sparse/testdata/
+!/src/sparse/testdata/**
+!/src/tensor/testdata/
+!/src/tensor/testdata/**
+!/src/training/testdata/
+!/src/training/testdata/**
 
 # Planning/audit records under docs/internal/ are versioned in this
 # repository on purpose (evidence chain for task/gate claims); see

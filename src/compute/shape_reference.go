@@ -2,6 +2,9 @@ package compute
 
 import (
 	"context"
+	"fmt"
+
+	"github.com/adhitiad/gotorch/src/errs"
 )
 
 // transposeShapeOK memvalidasi permutasi Axes: panjang sama dengan rank,
@@ -24,6 +27,9 @@ func transposeShapeOK(spec KernelSpec, inDims, outDims []int64) bool {
 }
 
 func (b *ReferenceCPUBackend) executeTranspose(ctx context.Context, spec KernelSpec, call Invocation, out Argument) error {
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return fmt.Errorf("%w: in-place aliased transpose output is not supported; use a separate output storage", errs.ErrInvalidArgument)
+	}
 	inDims := call.Inputs[0].Metadata.Shape().Dims()
 	inStrides := call.Inputs[0].Metadata.Strides()
 	outDims := out.Metadata.Shape().Dims()
@@ -71,6 +77,9 @@ func (b *ReferenceCPUBackend) executeTranspose(ctx context.Context, spec KernelS
 }
 
 func (b *ReferenceCPUBackend) executeReshape(ctx context.Context, spec KernelSpec, call Invocation, out Argument) error {
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return fmt.Errorf("%w: in-place aliased reshape output is not supported; use a separate output storage", errs.ErrInvalidArgument)
+	}
 	inDims := call.Inputs[0].Metadata.Shape().Dims()
 	inStrides := call.Inputs[0].Metadata.Strides()
 	outDims := out.Metadata.Shape().Dims()

@@ -55,6 +55,12 @@ func (b *Builder) causalDecoderBlock(block *transformer.CausalDecoderBlock, inpu
 	if kvOut != nil && inputs.PaddingMask != nil {
 		return b.fail(fmt.Errorf("%w: padding mask is not supported with KV-cache decoder lowering", errs.ErrUnsupportedOperation))
 	}
+	if kvOut != nil && inputs.AttentionMask != nil && len(inputs.KVKeys) == 0 {
+		return b.fail(fmt.Errorf("%w: bucketed attention mask requires cached KV inputs (decode specialization)", errs.ErrInvalidArgument))
+	}
+	if kvOut == nil && inputs.AttentionMask != nil {
+		return b.fail(fmt.Errorf("%w: bucketed attention mask is not supported without KV-cache lowering; use CausalDecoderBlockWithKV", errs.ErrUnsupportedOperation))
+	}
 	swiglu, ok := block.FeedForwardModule.(*transformer.SwiGLU)
 	if !ok {
 		return b.fail(fmt.Errorf("%w: causal decoder feed-forward type %T has no lowering (want *transformer.SwiGLU)", errs.ErrUnsupportedOperation, block.FeedForwardModule))
@@ -75,7 +81,13 @@ func (b *Builder) causalDecoderBlock(block *transformer.CausalDecoderBlock, inpu
 			}
 			cachedKey, cachedValue = inputs.KVKeys[layerIndex], inputs.KVValues[layerIndex]
 		}
-		attended, fullKey, fullValue = b.DecoderAttentionWithKV(block.Attention, normalized, cachedKey, cachedValue, inputs.RopeCosine, inputs.RopeSine)
+		if inputs.AttentionMask != nil {
+			// Jalur terbucket (ADR-0022): masker lengkap dari inputs
+			// menggantikan masker kausal bake-in di setiap layer.
+			attended, fullKey, fullValue = b.DecoderAttentionWithKVAndAttentionMask(block.Attention, normalized, cachedKey, cachedValue, inputs.RopeCosine, inputs.RopeSine, inputs.AttentionMask)
+		} else {
+			attended, fullKey, fullValue = b.DecoderAttentionWithKV(block.Attention, normalized, cachedKey, cachedValue, inputs.RopeCosine, inputs.RopeSine)
+		}
 	} else {
 		attended = b.DecoderAttention(block.Attention, normalized, normalized, normalized, inputs.PaddingMask, inputs.RopeCosine, inputs.RopeSine)
 	}
@@ -166,6 +178,12 @@ func (b *Builder) decoderModelCore(model *transformer.DecoderOnlyModel, contract
 	if withKV {
 		if inputs.PaddingMask != nil || contract.Specialization.HasPaddingMask {
 			return b.fail(fmt.Errorf("%w: padding mask is not supported with KV-cache decoder lowering", errs.ErrUnsupportedOperation))
+		}
+		if inputs.AttentionMask != nil && contract.Specialization.KVCapacity <= 0 {
+			return b.fail(fmt.Errorf("%w: bucketed attention mask input requires a bucketed specialization (kv_capacity > 0, ADR-0022)", errs.ErrInvalidArgument))
+		}
+		if inputs.AttentionMask == nil && contract.Specialization.KVCapacity > 0 {
+			return b.fail(fmt.Errorf("%w: bucketed specialization requires the attention mask graph input from LowerInputs", errs.ErrInvalidArgument))
 		}
 		if contract.Specialization.IsDecode() {
 			if len(inputs.KVKeys) != len(model.Blocks) || len(inputs.KVValues) != len(model.Blocks) {

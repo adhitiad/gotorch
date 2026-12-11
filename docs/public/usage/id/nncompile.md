@@ -24,7 +24,7 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	layer, err := nn.NewLinear("fc", nn.LinearConfig{In: 3, Out: 2, DType: dtype.Float64, Bias: true})
 	if err != nil {
 	panic(err)

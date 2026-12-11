@@ -103,14 +103,15 @@ func firstOutputValues(outputs map[compiler.ValueID]*tensor.Tensor) ([]float32, 
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for _, id := range ids {
-		vals, err := tensor.Read[float32](outputs[id])
-		if err != nil {
-			return nil, 0, err
-		}
-		return vals, id, nil
+	if len(ids) == 0 {
+		return nil, 0, fmt.Errorf("no output tensor")
 	}
-	return nil, 0, fmt.Errorf("no output tensor")
+	id := ids[0]
+	vals, err := tensor.Read[float32](outputs[id])
+	if err != nil {
+		return nil, 0, err
+	}
+	return vals, id, nil
 }
 
 func equalFloat32Slice(a, b []float32) bool {

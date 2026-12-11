@@ -2,9 +2,7 @@ package compute
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -61,16 +59,60 @@ type registeredKernel struct {
 
 // Registry selects the first compatible backend in deterministic precedence
 // order (explicit precedence ascending, registration sequence breaks ties).
+//
+// Lock discipline (bug hunt CP-4): mu protects registry state only and is
+// NEVER held while calling arbitrary backend callbacks (Supports/Name/
+// Kind/Close). Execute paths register in-flight work after selection and
+// Close waits for that work to drain before closing backends, so a
+// backend selected just before Close is never executed after it closes.
 type Registry struct {
-	mu       sync.RWMutex
-	entries  []registeredKernel
-	names    map[string]struct{}
-	nextSeq  int
-	closed   bool
-	closeErr error
+	mu           sync.RWMutex
+	entries      []registeredKernel
+	names        map[string]struct{}
+	nextSeq      int
+	closed       bool
+	closeErr     error
+	closeMu      sync.Mutex
+	inflight     int
+	inflightCond *sync.Cond
 }
 
-func NewRegistry() *Registry { return &Registry{names: make(map[string]struct{})} }
+func NewRegistry() *Registry {
+	r := &Registry{names: make(map[string]struct{})}
+	r.inflightCond = sync.NewCond(&r.mu)
+	return r
+}
+
+// ensureInflightCondLocked lazily initializes the drain condition for
+// zero-value registries. Caller must hold mu (write lock).
+func (r *Registry) ensureInflightCondLocked() {
+	if r.inflightCond == nil {
+		r.inflightCond = sync.NewCond(&r.mu)
+	}
+}
+
+// beginInflight marks one registry-mediated execution as in flight. It
+// fails if the registry started closing after selection, closing the
+// select->execute window in which Close could free the backend first.
+func (r *Registry) beginInflight() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ensureInflightCondLocked()
+	if r.closed {
+		return fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
+	}
+	r.inflight++
+	return nil
+}
+
+func (r *Registry) endInflight() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.inflight--
+	if r.inflight == 0 && r.inflightCond != nil {
+		r.inflightCond.Broadcast()
+	}
+}
 
 func validKernelName(name string) bool {
 	if name == "" || len(name) > 128 {
@@ -242,12 +284,17 @@ func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference
 	if err := call.Validate(); err != nil {
 		return nil, decision, err
 	}
+	// Snapshot entri di bawah lock, lalu panggil callback backend
+	// (Name/Kind/Supports) TANPA memegang lock: backend yang memanggil
+	// balik registry dari Supports tidak lagi deadlock.
 	r.mu.RLock()
-	defer r.mu.RUnlock()
 	if r.closed {
+		r.mu.RUnlock()
 		return nil, decision, fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
 	}
-	entries := r.entries
+	entries := make([]registeredKernel, len(r.entries))
+	copy(entries, r.entries)
+	r.mu.RUnlock()
 	if usePreference {
 		entries = orderedByPreference(entries, preferred)
 	}
@@ -281,6 +328,10 @@ func (r *Registry) Execute(ctx context.Context, spec KernelSpec, call Invocation
 	if err != nil {
 		return err
 	}
+	if err := r.beginInflight(); err != nil {
+		return err
+	}
+	defer r.endInflight()
 	return Run(ctx, backend, spec, call)
 }
 
@@ -300,71 +351,9 @@ func (r *Registry) ExecuteWithBackendPreference(ctx context.Context, preferred B
 	if err != nil {
 		return err
 	}
+	if err := r.beginInflight(); err != nil {
+		return err
+	}
+	defer r.endInflight()
 	return Run(ctx, backend, spec, call)
-}
-
-// Close prevents new dispatch, closes registered backends in reverse order, and
-// releases the registry's backend references. Backends without a Close() error
-// method require no additional lifecycle action. It waits for each backend's own
-// Close implementation to drain in-flight work. Repeated calls return the first
-// close result without closing backends again.
-func (r *Registry) Close() error {
-	if r == nil {
-		return errs.ErrInvalidArgument
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		return r.closeErr
-	}
-	var closeErrors []error
-	for i := len(r.entries) - 1; i >= 0; i-- {
-		backend := r.entries[i].backend
-		r.entries[i].backend = nil
-		closer, ok := backend.(interface{ Close() error })
-		if !ok {
-			continue
-		}
-		name := backend.Name()
-		if err := closer.Close(); err != nil {
-			closeErrors = append(closeErrors, fmt.Errorf("close backend %q: %w", name, err))
-		}
-	}
-	r.entries = nil
-	r.names = nil
-	r.closeErr = errors.Join(closeErrors...)
-	r.closed = true
-	return r.closeErr
-}
-
-// Backends returns registered backend names in selection (precedence) order.
-// It returns nil once the registry is closed because Close releases the
-// backend references.
-func (r *Registry) Backends() []string {
-	if r == nil {
-		return nil
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.closed {
-		return nil
-	}
-	names := make([]string, len(r.entries))
-	for i, entry := range r.entries {
-		names[i] = entry.backend.Name()
-	}
-	return names
-}
-
-func nilInterface(value any) bool {
-	if value == nil {
-		return true
-	}
-	v := reflect.ValueOf(value)
-	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return v.IsNil()
-	default:
-		return false
-	}
 }

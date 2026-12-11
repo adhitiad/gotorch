@@ -15,9 +15,9 @@ import (
 	"github.com/adhitiad/gotorch/src/machine"
 )
 
-func main {
+func main() {
 	if err := machine.Check(); err != nil {
-		return err
+		panic(err)
 	}
 }
 ```

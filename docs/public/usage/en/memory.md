@@ -18,21 +18,21 @@ import (
 	"github.com/adhitiad/gotorch/src/memory"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 
-	pool, err := memory.NewPool(memory.DefaultPoolConfig)
+	pool, err := memory.NewPool(memory.DefaultPoolConfig())
 	if err != nil {
  panic(err)
 	}
-	defer pool.Close
+	defer pool.Close()
 
 	handle, err := pool.Allocate(ctx, 1024)
 	if err != nil {
  panic(err)
 	}
 	fmt.Println(handle.Size, pool.Stats)
-	if err := handle.Release; err != nil {
+	if err := handle.Release(); err != nil {
  panic(err)
 	}
 
@@ -40,22 +40,22 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer arena.Close
+	defer arena.Close()
 
 	scratch, err := arena.Allocate(ctx, 64)
 	if err != nil {
  panic(err)
 	}
 	fmt.Println(scratch.Size, arena.Stats)
-	if err := scratch.Release; err != nil {
+	if err := scratch.Release(); err != nil {
  panic(err)
 	}
-	if err := arena.Reset; err != nil {
+	if err := arena.Reset(); err != nil {
  panic(err)
 	}
 
-	workspace := memory.NewWorkspace
-	defer workspace.Close
+	workspace := memory.NewWorkspace()
+	defer workspace.Close()
 	if _, err := workspace.Add("tmp", 2048); err != nil {
  panic(err)
 	}

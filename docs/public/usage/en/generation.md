@@ -21,9 +21,9 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	ctx := context.Background
-	config := generation.DefaultSamplingConfig
+func main() {
+	ctx := context.Background()
+	config := generation.DefaultSamplingConfig()
 	config.Temperature = 0.7
 	config.TopK = 4
 	config.Seed = 7
@@ -32,7 +32,7 @@ func main {
 	}
 
 	cache := generation.NewKVCache(2)
-	defer cache.Close
+	defer cache.Close()
 
 	generator := generation.NewGenerator(
  func(ctx context.Context, inputIDs []int64, c *generation.KVCache) (*tensor.Tensor, *generation.KVCache, error) {
@@ -56,7 +56,7 @@ func main {
 	for _, result := range results {
  fmt.Println(result.TokenID, result.Token, result.LogProb)
 	}
-	fmt.Println("cache entries:", cache.Len) // 0 karena forwardFn contoh tidak mengisi cache
+	fmt.Println("cache entries:", cache.Len()) // 0 karena forwardFn contoh tidak mengisi cache
 }
 ```
 

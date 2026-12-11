@@ -20,15 +20,15 @@ import (
 	"github.com/adhitiad/gotorch/src/storage"
 )
 
-func main {
-	ctx := context.Background
-	allocator := storage.NewHeapAllocator
+func main() {
+	ctx := context.Background()
+	allocator := storage.NewHeapAllocator()
 
 	handle, err := allocator.Allocate(ctx, 8)
 	if err != nil {
  panic(err)
 	}
-	defer handle.Release
+	defer handle.Release()
 
 	if _, err := handle.WriteAt([]byte{1, 2, 3, 4}, 0); err != nil {
  panic(err)
@@ -41,15 +41,15 @@ func main {
 
 	fmt.Println(storage.ValidateRange(8, 6, 4) != nil) // true: melewati batas
 
-	retained, err := handle.Retain
+	retained, err := handle.Retain()
 	if err != nil {
  panic(err)
 	}
-	defer retained.Release
-	if err := handle.Release; err == nil {
+	defer retained.Release()
+	if err := handle.Release(); err == nil {
  fmt.Println("handle pertama dilepaskan")
 	}
-	if err := handle.Release; !errors.Is(err, errs.ErrStorageReleased) {
+	if err := handle.Release(); !errors.Is(err, errs.ErrStorageReleased) {
  fmt.Println("unexpected error:", err)
 	}
 }

@@ -19,8 +19,8 @@ import (
 	"github.com/adhitiad/gotorch/src/inference"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 
 	session, err := inference.NewSession(2, 4, func(ctx context.Context, input any) (any, error) {
  value, ok := input.(int)
@@ -35,7 +35,7 @@ func main {
 	if err := session.Start(ctx); err != nil {
  panic(err)
 	}
-	defer session.Close
+	defer session.Close()
 
 	results, err := session.Submit(ctx, 7)
 	if err != nil {
@@ -43,13 +43,13 @@ func main {
 	}
 	result := <-results
 	fmt.Println(result.ID, result.Data, result.Err)
-	fmt.Println(session.Status, session.IsRunning, session.Stats)
+	fmt.Println(session.Status, session.IsRunning(), session.Stats)
 
 	if err := session.Stop; err != nil {
  panic(err)
 	}
 
-	config := inference.DefaultBatchConfig
+	config := inference.DefaultBatchConfig()
 	if err := config.Validate; err != nil {
  panic(err)
 	}
@@ -59,7 +59,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer batch.Close
+	defer batch.Close()
 	fmt.Println(batch.Status)
 }
 ```
@@ -84,12 +84,12 @@ func main {
 
 - `ModelRuntime` manages the `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed` lifecycle, in-flight/queue limits, workspace accounting, cancellation, and identity/capability snapshots.
 - `TextGenerator` runs offline token generation over an injected `ForwardFn`.
-- `LoadTextModelBundle` loads a declared decoder-only GoTorch/Hugging Face bundle end-to-end (manifest/config/generation metadata, strict safetensors weights, tokenizer assets) and returns a ready `TextGenerator`. Optional `TextBundleOptions.Quantize` applies post-load weight-only quantization to decoder-only Linear projectors (using quantized kernels). The current bundle path runs full forward over the token history (no internal transformer KV-cache reuse) and rejects `CacheEvictionOldest`; cache/context limits are still enforced.
+- `LoadTextModelBundle` loads a declared decoder-only GoTorch/Hugging Face bundle end-to-end (manifest/config/generation metadata, strict safetensors weights, tokenizer assets) and returns a ready `TextGenerator`. Optional `TextBundleOptions.Quantize` applies post-load weight-only quantization to decoder-only Linear projectors (using quantized kernels). The bundle path uses an incremental KV-state forward and mirrors per-stream state into `generation.KVCache`; it rejects `CacheEvictionOldest` because absolute positions cannot shift, while cache/context limits remain enforced.
 - `RequestScheduler` provides bounded FIFO request admission with maximum wait and cancellation.
 - `ResolveServingPlan` selects a `compute.Backend` from an explicit `BackendPolicy`, validates unsupported operations, records fallback reasons, and classifies diagnostics (`cpu_reference`, `cpu_simd`, `cpu_blas`, `gpu_reference`, `real_device`). `gpu_reference` is a host-memory reference path and is never reported as hardware accelerated.
 - `ArtifactFingerprint` and `ArtifactCache` provide deterministic model/shape/backend fingerprints and a bounded metadata cache.
 
-These APIs are experimental: bundle loading is limited to the declared decoder-only interop subset, compiled execution artifacts are not cached, and backend/quantization speedups are not claimed.
+These APIs are experimental: bundle loading is limited to the declared decoder-only interop subset, the bundle path executes eagerly without the compiler cache, and backend/quantization speedups are not claimed.
 
 ## Model compatibility matrix (evidence-backed)
 

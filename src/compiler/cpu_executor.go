@@ -3,11 +3,10 @@ package compiler
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/compute"
-	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -17,6 +16,9 @@ import (
 //
 // The executor is safe for sequential use by one ExecutionEngine.Run call. It
 // does not retain tensor values after Execute returns beyond writing outputs.
+// Dengan MemoryPlan terlampir (WithMemoryPlan), executor juga menahan
+// template storage per slot allocator sampai Close; handle yang diserahkan
+// ke engine adalah retain independen atas storage tersebut.
 type CPUExecutor struct {
 	plan      *ExecutionPlan
 	registry  *compute.Registry
@@ -25,6 +27,20 @@ type CPUExecutor struct {
 	// nol berarti tanpa batas. Workspace adalah scratch internal kernel
 	// yang hidup hanya selama satu panggilan Execute.
 	workspaceBudget int64
+	// memPlan, slots, dan remaining adalah keadaan reuse slot MemoryPlan
+	// (cpu_executor_slots.go); slotMu melindungi semuanya. slotPool adalah
+	// pool template (slot_template_pool.go): milik executor sendiri
+	// (slotPoolOwned) atau bersama milik Session; heldTemplates mencatat
+	// kunci yang sedang disewa executor ini dari pool.
+	memPlan       *MemoryPlan
+	slotMu        sync.Mutex
+	slots         map[int64]*slotBuffer
+	slotCaps      map[int64]slotCapacity
+	remaining     map[ValueID]int
+	slotPool      *slotTemplatePool
+	slotPoolOwned bool
+	heldTemplates map[slotTemplateKey]struct{}
+	stepIndexByID map[NodeID]int
 }
 
 // WithMaxWorkspaceBytes menetapkan batas workspace per-invocation dan
@@ -86,9 +102,15 @@ func (e *CPUExecutor) LoadConstants(g *Graph) error {
 	return nil
 }
 
-// Close releases constant tensors loaded by LoadConstants.
+// Close releases constant tensors loaded by LoadConstants and any slot
+// templates held for MemoryPlan reuse. Handles already handed to an engine
+// keep their own retains and stay valid.
 func (e *CPUExecutor) Close() error {
-	if e == nil || e.constants == nil {
+	if e == nil {
+		return nil
+	}
+	e.releaseSlotTemplates()
+	if e.constants == nil {
 		return nil
 	}
 	var firstErr error
@@ -104,7 +126,17 @@ func (e *CPUExecutor) Close() error {
 	return firstErr
 }
 
+// Execute menjalankan satu step; setelah sukses, pembukuan lease slot
+// diperbarui (consumer step ini selesai).
 func (e *CPUExecutor) Execute(ctx context.Context, step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) error {
+	err := e.executeStep(ctx, step, inputs, outputs)
+	if err == nil {
+		e.noteStepConsumed(step)
+	}
+	return err
+}
+
+func (e *CPUExecutor) executeStep(ctx context.Context, step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) error {
 	if e == nil || e.plan == nil || e.registry == nil {
 		return fmt.Errorf("%w: nil cpu executor", errs.ErrInvalidArgument)
 	}
@@ -201,7 +233,7 @@ func (e *CPUExecutor) executeComputeOp(ctx context.Context, step *ExecutionStep,
 		}
 		inTensors = append(inTensors, t)
 	}
-	outTensor, err := e.allocOutput(step)
+	outTensor, err := e.allocDispatchOutput(step)
 	if err != nil {
 		return err
 	}
@@ -334,90 +366,4 @@ func (e *CPUExecutor) runCompute(ctx context.Context, spec compute.KernelSpec, p
 	// urutan precedence registry menjadi fallback deterministik bila
 	// invokasi konkret tidak didukung backend pilihan.
 	return e.registry.ExecuteWithBackendPreference(ctx, preferred, spec, call)
-}
-
-// ExplainStep mengembalikan keputusan dispatch registry untuk invokasi
-// konkret satu step tanpa mengeksekusinya. Output tensor dialokasikan
-// sementara dari metadata plan dan dilepas sebelum kembali. Keputusan
-// memakai preferensi backend step yang sama dengan jalur eksekusi.
-func (e *CPUExecutor) ExplainStep(step *ExecutionStep, inputs map[ValueID]any) (compute.DispatchDecision, error) {
-	if e == nil || e.plan == nil || e.registry == nil {
-		return compute.DispatchDecision{}, fmt.Errorf("%w: nil cpu executor", errs.ErrInvalidArgument)
-	}
-	if step == nil {
-		return compute.DispatchDecision{}, fmt.Errorf("%w: nil step", errs.ErrInvalidArgument)
-	}
-	inTensors := make([]*tensor.Tensor, 0, len(step.Inputs))
-	for _, inID := range step.Inputs {
-		v, ok := inputs[inID]
-		if !ok {
-			return compute.DispatchDecision{}, fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID)
-		}
-		t, ok := v.(*tensor.Tensor)
-		if !ok {
-			return compute.DispatchDecision{}, fmt.Errorf("%w: step %d input %d is not *tensor.Tensor", errs.ErrInvalidArgument, step.ID, inID)
-		}
-		inTensors = append(inTensors, t)
-	}
-	outTensor, err := e.allocOutput(step)
-	if err != nil {
-		return compute.DispatchDecision{}, err
-	}
-	defer outTensor.Close()
-	if err := e.validateProducedTensors(step, inTensors, outTensor); err != nil {
-		return compute.DispatchDecision{}, fmt.Errorf("step %d (%s): %w", step.ID, step.Op, err)
-	}
-	spec, call, err := e.buildKernelCall(stepKernelSpec(step), inTensors, outTensor)
-	if err != nil {
-		return compute.DispatchDecision{}, err
-	}
-	if err := ValidateKernelArguments(spec, call); err != nil {
-		return compute.DispatchDecision{}, err
-	}
-	return e.registry.ExplainWithBackendPreference(step.Backend, spec, call)
-}
-
-func tensorArgument(t *tensor.Tensor) (compute.Argument, error) {
-	meta, err := t.Metadata()
-	if err != nil {
-		return compute.Argument{}, err
-	}
-	st, offset, err := t.Storage()
-	if err != nil {
-		return compute.Argument{}, err
-	}
-	if st == nil {
-		return compute.Argument{}, fmt.Errorf("%w: nil storage", errs.ErrInvalidState)
-	}
-	_ = storage.Storage(st)
-	return compute.Argument{Metadata: meta, Storage: st, Offset: offset}, nil
-}
-
-func isComputeOp(op string) bool {
-	switch op {
-	case compute.OpAdd, compute.OpSub, compute.OpMul, compute.OpDiv,
-		compute.OpNeg, compute.OpExp, compute.OpLog, compute.OpReLU,
-		compute.OpSigmoid, compute.OpTanh, compute.OpSqrt,
-		compute.OpSum, compute.OpMean, compute.OpSumAxes, compute.OpMeanAxes,
-		compute.OpMatMul, compute.OpTranspose, compute.OpReshape, compute.OpConv2D, compute.OpSoftmax,
-		compute.OpConcat:
-		return true
-	default:
-		return false
-	}
-}
-
-func constantTensor(dt dtype.DType, shape []int64, data []float64) (*tensor.Tensor, error) {
-	switch dt {
-	case dtype.Float32:
-		values := make([]float32, len(data))
-		for i, v := range data {
-			values[i] = float32(v)
-		}
-		return tensor.From[float32](values, shape...)
-	case dtype.Float64:
-		return tensor.From[float64](append([]float64(nil), data...), shape...)
-	default:
-		return nil, fmt.Errorf("%w: constant tensor dtype %v not supported by CPU executor", errs.ErrUnsupportedDType, dt)
-	}
 }

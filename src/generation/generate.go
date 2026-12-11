@@ -194,7 +194,6 @@ func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop 
 				}
 				if end+g.PrefillChunkSize >= len(inputIDs) {
 					inputIDs = append([]int64(nil), inputIDs[end:]...)
-					prefillChunked = true
 					break
 				}
 			}

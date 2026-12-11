@@ -21,9 +21,9 @@ import (
 	"github.com/adhitiad/gotorch/src/transformer"
 )
 
-func main {
-	tape := autograd.NewTape
-	defer tape.Close
+func main() {
+	tape := autograd.NewTape()
+	defer tape.Close()
 	ctx, err := nn.NewContext(tape)
 	if err != nil {
  panic(err)
@@ -33,11 +33,11 @@ func main {
 	}
 
 	rng := nn.NewRNG(11)
-	embedding, err := transformer.NewTokenEmbedding("tokens", 16, 8, dtype.Float32, rng)
+	embedding, err := transformer.NewTokenEmbedding("tokens", 16, 8, dtype.Float32, rng, false)
 	if err != nil {
  panic(err)
 	}
-	defer embedding.Close
+	defer embedding.Close()
 
 	attention, err := transformer.NewMultiHeadAttention("attn", transformer.AttentionConfig{
  ModelDim: 8, QueryHeads: 2, KeyValueHeads: 1, HeadDim: 4,
@@ -46,7 +46,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer attention.Close
+	defer attention.Close()
 
 	tokenTensor, err := tensor.From([]int64{1, 2}, 1, 2)
 	if err != nil {
@@ -64,12 +64,16 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	result, err := output.Value
+	result, err := output.Value()
 	if err != nil {
  panic(err)
 	}
-	defer result.Close
-	fmt.Println(result.Metadata)
+	defer result.Close()
+	metadata, err := result.Metadata()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(metadata)
 }
 ```
 

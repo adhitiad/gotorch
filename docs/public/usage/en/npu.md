@@ -16,13 +16,14 @@ import (
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/npu"
+	"github.com/adhitiad/gotorch/src/platform"
 )
 
-func main {
+func main() {
 	// Register the NPU adapter explicitly
-	registry := accelerator.NewAdapterRegistry()
+	registry := &accelerator.AdapterRegistry{}
 	if err := registry.Register(npu.NPURegistration()); err != nil {
-		return err
+		panic(err)
 	}
 
 	// Discover NPU devices with opt-in build tag
@@ -32,7 +33,7 @@ func main {
 	}
 	result, err := registry.Discover(context.Background(), opts)
 	if err != nil {
-		return err
+		panic(err)
 	}
 	_ = result
 }

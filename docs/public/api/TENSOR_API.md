@@ -12,7 +12,7 @@ matrix, err := tensor.From([]float32{
 if err != nil {
 	return err
 }
-defer matrix.Close
+defer matrix.Close()
 ```
 `NewTensor(dtype, dimensions...)` allocates zero-initialized contiguous storage. `NewTensorWithAllocator` accepts a caller-provided allocator. `From[T]` and `FromWithAllocator[T]` allocate and copy fixed-width typed values. With no dimensions, one input element creates a rank-zero scalar. A zero-sized dimension creates an empty tensor.
 
@@ -60,19 +60,19 @@ transposed, err := matrix.Transpose
 if err != nil {
 	return err
 }
-defer transposed.Close
+defer transposed.Close()
 
 row, err := matrix.Narrow(0, 0, 1)
 if err != nil {
 	return err
 }
-defer row.Close
+defer row.Close()
 
 column, err := matrix.Select(1, 1)
 if err != nil {
 	return err
 }
-defer column.Close
+defer column.Close()
 ```
 - `Slice(axis, start, end, step)` uses an end-exclusive range and requires `step > 0`.
 - `Narrow(axis, start, length)` is a unit-step slice.
@@ -96,17 +96,17 @@ For non-overlapping strided views such as ordinary transposes and slices, `Write
 ## Copy and contiguous conversion
 
 ```go
-dense, err := transposed.Contiguous
+dense, err := transposed.Contiguous()
 if err != nil {
 	return err
 }
-defer dense.Close
+defer dense.Close()
 
-independent, err := matrix.Copy
+independent, err := matrix.Copy()
 if err != nil {
 	return err
 }
-defer independent.Close
+defer independent.Close()
 ```
 Both operations produce independent row-major storage. They copy even if the source is already contiguous. Mutating the returned tensor never changes the source.
 

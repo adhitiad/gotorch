@@ -17,12 +17,12 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	t, err := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
 	if err != nil {
  panic(err)
 	}
-	defer t.Close
+	defer t.Close()
 
 	values, err := tensor.Read[float32](t)
 	if err != nil {
@@ -38,19 +38,19 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer row.Close
+	defer row.Close()
 
 	transposed, err := t.Transpose(0, 1)
 	if err != nil {
  panic(err)
 	}
-	defer transposed.Close
+	defer transposed.Close()
 
-	metadata, err := t.Metadata
+	metadata, err := t.Metadata()
 	if err != nil {
  panic(err)
 	}
-	fmt.Println(metadata.Shape, metadata.Strides, metadata.IsContiguous)
+	fmt.Println(metadata.Shape, metadata.Strides, metadata.IsContiguous())
 }
 ```
 

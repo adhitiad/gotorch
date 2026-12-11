@@ -73,6 +73,42 @@ func NewTensorWithAllocator(allocator storage.Allocator, elementType dtype.DType
 	return &Tensor{metadata: metadata, storage: handle}, nil
 }
 
+// NewTensorFromStorage creates a contiguous tensor over an existing storage
+// handle at a byte offset, without allocating new storage. The tensor's
+// logical span (offset + required bytes) must fit inside the handle.
+//
+// Ownership: transferred — the supplied handle's ownership moves to the
+// returned tensor, which releases exactly that handle on Close. On error the
+// handle stays with the caller. Callers that must keep their own handle alive
+// pass handle.Retain() and drop the returned tensor independently; the shared
+// allocation then lives until the last handle is released. The tensor is
+// retained-shared with respect to other handles over the same allocation:
+// writes through one handle are visible through the others.
+func NewTensorFromStorage(handle storage.Storage, offset int64, elementType dtype.DType, dimensions ...int64) (*Tensor, error) {
+	if nilDependency(handle) {
+		return nil, errs.ErrInvalidArgument
+	}
+	if offset < 0 {
+		return nil, fmt.Errorf("%w: storage offset %d must not be negative", errs.ErrInvalidArgument, offset)
+	}
+	dimensionsShape, err := shape.New(dimensions...)
+	if err != nil {
+		return nil, err
+	}
+	metadata, err := NewMetadata(elementType, dimensionsShape)
+	if err != nil {
+		return nil, err
+	}
+	size, err := metadata.RequiredBytes()
+	if err != nil {
+		return nil, err
+	}
+	if err := storage.ValidateRange(handle.Size(), offset, size); err != nil {
+		return nil, fmt.Errorf("tensor: storage span: %w", err)
+	}
+	return &Tensor{metadata: metadata, storage: handle, offset: offset}, nil
+}
+
 // Metadata returns the immutable descriptor for this tensor.
 func (t *Tensor) Metadata() (Metadata, error) {
 	if t == nil {

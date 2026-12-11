@@ -1,10 +1,10 @@
 # `interop` 包
 
-> 状态：`部分实现` — 兼容性矩阵（the interoperability matrix）、Safetensors（the Safetensors reader and writer）、带版本的原生格式（the native container）、ONNX 导入/导出（ONNX import and export）、一致性测试与限制文档（byte-level fixtures and the compatibility boundary）、Hugging Face config（Hugging Face metadata parsing）以及 Safetensors 分片索引（sharded weight loading）可用；模型 manifest 和 Go 原生转换工作流（compatibility manifests and the direct Go workflow）仍在规划中 · 导入路径：`github.com/adhitiad/gotorch/src/interop`
+> 状态：`Implemented（已实现）` — 兼容性矩阵、Safetensors/原生/ONNX 交换、Hugging Face 元数据与分片权重加载、decoder-only 组装与模型 bundle 导出/加载、兼容性 manifest，以及带 SafeTensors 适配器的共享 artifact/tensor manifest 均可用 · 导入路径：`github.com/adhitiad/gotorch/src/interop`
 
 ## 概述
 
-`interop` 定义已知格式、算子/dtype 矩阵、资源限制、Safetensors 读写器、带版本的原生格式、ONNX 导入/导出以及 Hugging Face config 解析器。所有外部文件都按不可信数据处理，并使用显式限制读取。
+`interop` 定义已知格式、算子/dtype 矩阵、资源限制、Safetensors 读写器、带版本的原生格式、ONNX 导入/导出、Hugging Face config 解析器，以及由格式适配器实现的共享模型 artifact 契约。所有外部文件都按不可信数据处理，并使用显式限制读取。
 
 ## 可用用法
 
@@ -22,11 +22,11 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	if err := interop.ValidateMatrix; err != nil {
+func main() {
+	if err := interop.ValidateMatrix(); err != nil {
  panic(err)
 	}
-	fmt.Println(interop.Summary)
+	fmt.Println(interop.Summary())
 
 	if err := interop.ValidateDType(interop.FormatSafetensors, "F32"); err != nil {
  panic(err)
@@ -34,14 +34,14 @@ func main {
 	mapping, ok := interop.LookupOperator("Add", 13)
 	fmt.Println(ok, mapping.Status, mapping.SupportsDType(dtype.Float32))
 
-	limits := interop.DefaultSafetensorsLimits
+	limits := interop.DefaultSafetensorsLimits()
 	weight, err := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
 	if err != nil {
  panic(err)
 	}
-	defer weight.Close
+	defer weight.Close()
 
-	path := filepath.Join(os.TempDir, "gotorch-contoh.safetensors")
+	path := filepath.Join(os.TempDir(), "gotorch-contoh.safetensors")
 	entries := []interop.SafetensorsWriteEntry{{Name: "fc.weight", Tensor: weight}}
 	if err := interop.WriteSafetensorsFile(path, entries, map[string]string{"format": "contoh"}, limits); err != nil {
  panic(err)
@@ -52,12 +52,12 @@ func main {
  panic(err)
 	}
 	meta, found := file.Metadata("fc.weight")
-	fmt.Println(file.Names, meta, found)
+	fmt.Println(file.Names(), meta, found)
 	restored, err := file.Tensor("fc.weight")
 	if err != nil {
  panic(err)
 	}
-	defer restored.Close
+	defer restored.Close()
 
 	var limitErr *interop.ResourceLimitError
 	small := limits
@@ -84,18 +84,18 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	model, err := interop.NewONNXModel(8, 13, "contoh")
 	if err != nil {
  panic(err)
 	}
-	defer model.Close
+	defer model.Close()
 
 	weight, err := tensor.From([]float32{2, 3}, 2)
 	if err != nil {
  panic(err)
 	}
-	defer weight.Close
+	defer weight.Close()
 	if err := model.SetInitializer("w", weight); err != nil {
  panic(err)
 	}
@@ -113,17 +113,17 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	path := filepath.Join(os.TempDir, "gotorch-contoh.onnx")
+	path := filepath.Join(os.TempDir(), "gotorch-contoh.onnx")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
  panic(err)
 	}
 
-	imported, err := interop.ImportONNX(path, interop.DefaultONNXLimits)
+	imported, err := interop.ImportONNX(path, interop.DefaultONNXLimits())
 	if err != nil {
  panic(err)
 	}
-	defer imported.Close
-	exportPath := filepath.Join(os.TempDir, "gotorch-contoh-ekspor.onnx")
+	defer imported.Close()
+	exportPath := filepath.Join(os.TempDir(), "gotorch-contoh-ekspor.onnx")
 	if err := interop.ExportONNX(exportPath, imported); err != nil {
  panic(err)
 	}
@@ -143,23 +143,22 @@ func main {
 - `NewONNXModel`、`SetInitializer`、`AddInput`、`AddOutput`、`AddNode`、`MarshalONNX`、`ImportONNX` 和 `ExportONNX` 可用，使用 `ONNXLimits` 与显式限制。
 - `ReadHuggingFaceConfigFile`、`ParseHuggingFaceConfig` 和 `ResolveHuggingFacePlan` 将 config/generation 元数据映射到已注册架构。
 - `ParseSafetensorsIndex`、`ReadSafetensorsIndexFile` 和 `LoadSafetensorsWeights` 提供 Safetensors 分片索引与带限制的权重加载，包含缺失/意外键诊断和确定性映射。
+- `BuildAndLoadDecoderOnlyModel`、`BuildAndLoadDecoderOnlyModelFromDirectory`、`ExportDecoderOnlyModel` 和 `LoadModelBundle` 针对声明的 llama/mistral/qwen2 布局组装并往返 decoder-only 模型 bundle（config、权重、tokenizer 资源、可选 LoRA 适配器、`model-manifest.json`）。
+- `ParseModelCompatibilityManifest`、`ReadModelCompatibilityManifestFile` 和 `VerifyManifestFixtures` 解析并校验版本化兼容性 manifest（`ManifestVersion = 2`），并使用带摘要校验的一致性 fixture。
+- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact` 和 `InspectArtifact` 通过 `ArtifactAdapterRegistry` 实现共享 artifact 契约（`ArtifactSchemaVersion = 1`），首个内置适配器为 `NewDefaultSafetensorsArtifactAdapter`。
 
-## 计划中的契约（compatibility manifests and the direct Go workflow）
+## 模型 bundle、manifest 与 artifact 契约
 
-`the project checklist` 中仍为 `[ ]` 的任务：compatibility manifests 模型 manifest、the direct Go workflow Go 原生转换工作流。当前 commit 中这两项尚无稳定的公开 API。
-
-以下示例在当前 commit 中**尚不可用 / 无法编译**（假设性代码）。请勿复制到生产代码。
-
-```go
-// BELUM TERSEDIA / TIDAK DAPAT DIKOMPILASI — kontrak rencana compatibility manifests and the direct Go workflow.
-// manifest, err := interop.NewModelManifest("...", nil)
-// if err := interop.ConvertGoNative(manifest, outputDir); err != nil { return err }
-```
+- `ExportDecoderOnlyModel(plan, model, dir, ExportOptions)` 写出可重新加载的 bundle：`config.json`、`generation_config.json`、`model.safetensors`、请求的 tokenizer 资源以及 `model-manifest.json`。`LoadModelBundle(ctx, dir, injectOpts)` 校验 manifest，据此重建分片索引，严格加载权重，并在 bundle 内含 LoRA 适配器时重新注入。往返一致性由使用 GoTorch 自身 writer 写出的合成 checkpoint 测试覆盖。
+- `ParseModelCompatibilityManifest` 和 `ReadModelCompatibilityManifestFile` 接受契约版本 `2` 的封闭 manifest 子集；`VerifyManifestFixtures` 要求每个声明的一致性维度都有带摘要校验的 fixture，不匹配时返回 `interop.ErrIntegrityMismatch`。registry 状态保持 `experimental`，因此 manifest 不能声明 `supported`。
+- `DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact` 和 `InspectArtifact` 通过 `ArtifactAdapterRegistry` 解析适配器。该契约是增量的：`SafetensorsArtifactAdapter` 是首个适配器，不声称新的格式支持或通用适配器覆盖。
 
 ## 限制
 
 - ONNX 矩阵条目为 `StatusExperimental`；该状态表示映射覆盖范围，不保证完整的数值一致性。
 - 不支持从其他格式自动转换权重；分片加载只接受经过校验的 Safetensors。
+- decoder-only 组装与模型 bundle 导出/加载仅限 `llama`/`mistral`/`qwen2` 布局且保持 `experimental`；只有固定版本的单个 SmolLM2 checkpoint 在环境开关后于本地完成资格验证，不声称该子集之外的 checkpoint、tokenizer 或 generation 支持。
+- 共享 artifact 契约目前只有 SafeTensors 适配器；GGUF、ONNX 和原生容器继续使用各自的解析器，尚未迁移到该契约。
 - 来自不可信来源的文件仍必须由应用校验 checksum 和限制。
 
 ## 参见

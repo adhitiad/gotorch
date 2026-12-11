@@ -4,7 +4,7 @@
 
 This page documents the Go-native path for exchanging model artifacts. The path uses `src/interop` for formats and compatibility metadata, `src/data` for tokenizer assets, `src/tensor` for tensor values, and `src/nn` for named state. No Python export script, external converter, CGo binding or vendor SDK is required for any workflow below.
 
-A workflow ends at validated metadata, named tensors, a graph description, or a serialized artifact. It does not execute a model, construct a full module stack, bind arbitrary parameter names to constructors, or prove numerical equality with another framework. Support is reported per architecture/config, tokenizer assets, weight layout, dtype and declared operator at a declared opset. See [Model Interoperability](MODEL_INTEROP.md) for the source-of-truth registries.
+A workflow ends at validated metadata, named tensors, a constructed decoder-only model, a graph description, a serialized artifact, or a reloadable model bundle. It does not execute arbitrary models, bind arbitrary parameter names to constructors, or prove numerical equality with another framework. Support is reported per architecture/config, tokenizer assets, weight layout, dtype and declared operator at a declared opset. See [Model Interoperability](MODEL_INTEROP.md) for the source-of-truth registries.
 
 ## Rules for every workflow
 
@@ -24,12 +24,12 @@ The examples are runnable as `Example` tests in `src/interop/workflow_example_te
 dir := "/models/llama-local"
 manifest, err := interop.ReadModelCompatibilityManifestFile(
  filepath.Join(dir, interop.ManifestFileName),
- interop.DefaultManifestLimits,
+ interop.DefaultManifestLimits(),
 )
 if err != nil {
  return err
 }
-if err := interop.VerifyManifestFixtures(manifest, dir, interop.DefaultManifestLimits); err != nil {
+if err := interop.VerifyManifestFixtures(manifest, dir, interop.DefaultManifestLimits()); err != nil {
  return err
 }
 if manifest.Status == interop.StatusPlanned || manifest.Status == interop.StatusUnsupported {
@@ -45,7 +45,7 @@ if manifest.Status == interop.StatusPlanned || manifest.Status == interop.Status
 ```go
 cfg, err := interop.ReadHuggingFaceConfigFile(
  filepath.Join(dir, interop.HuggingFaceConfigFileName),
- interop.DefaultHuggingFaceLimits,
+ interop.DefaultHuggingFaceLimits(),
 )
 if err != nil {
  return err
@@ -54,7 +54,7 @@ if err != nil {
 var generation *interop.HuggingFaceGenerationMetadata
 genPath := filepath.Join(dir, interop.HuggingFaceGenerationFileName)
 if _, err := os.Stat(genPath); err == nil {
- generation, err = interop.ReadHuggingFaceGenerationFile(genPath, interop.DefaultHuggingFaceLimits)
+ generation, err = interop.ReadHuggingFaceGenerationFile(genPath, interop.DefaultHuggingFaceLimits())
  if err != nil {
  return err
  }
@@ -88,7 +88,7 @@ Read the index, choose explicit source names and translate them with a pure dete
 ```go
 index, err := interop.ReadSafetensorsIndexFile(
  filepath.Join(dir, interop.SafetensorsIndexFileName),
- interop.DefaultSafetensorsIndexLimits,
+ interop.DefaultSafetensorsIndexLimits(),
 )
 if err != nil {
  return err
@@ -109,19 +109,25 @@ state, diagnostics, err := interop.LoadSafetensorsWeights(ctx, dir, index,
  Strict: true,
  ExpectedDType: plan.DType,
  },
- interop.DefaultSafetensorsLoadLimits,
+ interop.DefaultSafetensorsLoadLimits(),
 )
 if err != nil {
  return err
 }
-defer state.Close
+defer state.Close()
 _ = diagnostics // empty when Strict is true
 ```
 The loader processes shards and names in sorted order, one shard at a time. It checks the index `total_size` before opening shards and rejects unsafe shard basenames. `Strict: true` turns missing, unexpected, unmapped or duplicate keys into `*interop.WeightKeyError`; without strict mode the same facts are returned as sorted diagnostics. The result is a named tensor set, not a model. `nn.LoadStateDict` remains available when a module already exists and its parameter names match the state.
 
 For a single file, `ReadSafetensorsFile(path, interop.DefaultSafetensorsLimits)` exposes `Names`, `Metadata`, `Bytes` and `Tensor`. The sharded writer is not part of this slice: `WriteSafetensorsFile` emits one deterministic file.
 
-## 4. Convert Go tensors through Safetensors and native containers
+## 4. Build and round-trip a decoder-only model bundle
+
+For the declared `llama`/`mistral`/`qwen2` layout, a validated plan and a checkpoint directory become a constructed model instead of a named tensor set. `BuildAndLoadDecoderOnlyModelFromDirectory(ctx, plan, dir, opts)` resolves the single-file or sharded layout from headers only, runs the materialization preflight, constructs the model and strict-loads every parameter; missing, unexpected, unmapped or shape-mismatched tensors fail the whole build and return no model. `BuildAndLoadDecoderOnlyModel(ctx, plan, dir, index, opts)` is the same builder over an index you resolved yourself. Loaded parameters are owning copies, so the checkpoint files may be closed or deleted after a successful build.
+
+`ExportDecoderOnlyModel(plan, model, dir, opts)` writes a reloadable bundle: regenerated `config.json`, `generation_config.json`, `model.safetensors` under Hugging Face keys, requested tokenizer assets and `model-manifest.json`. `LoadModelBundle(ctx, dir, injectOpts)` re-parses the manifest and config, rebuilds the shard index from the manifest, strict-loads the weights and re-injects a LoRA adapter when the bundle contains one. Mixed parameter dtypes and quantized projectors are rejected because the bundle stores dense weights. Round-trip parity is verified with synthetic checkpoints written by GoTorch's own writer; no downloaded checkpoint or Python step is involved. Other architecture families remain metadata mappings and claim no model construction or weight binding.
+
+## 5. Convert Go tensors through Safetensors and native containers
 
 Go tensors can be written and read without an export script. The native wrapper adds version and integrity metadata around the existing `nn.StateDict` binary format.
 
@@ -130,10 +136,10 @@ value, err := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
 if err != nil {
  return err
 }
-defer value.Close
+defer value.Close()
 
-state := nn.NewStateDict
-defer state.Close
+state := nn.NewStateDict()
+defer state.Close()
 if err := state.Put("layer.0.weight", value); err != nil { // Put copies the tensor
  return err
 }
@@ -141,29 +147,29 @@ if err := state.Put("layer.0.weight", value); err != nil { // Put copies the ten
 if err := interop.WriteSafetensorsFile("model.safetensors",
  []interop.SafetensorsWriteEntry{{Name: "layer.0.weight", Tensor: value}},
  nil,
- interop.DefaultSafetensorsLimits,
+ interop.DefaultSafetensorsLimits(),
 ); err != nil {
  return err
 }
 
 if err := interop.WriteNativeStateFile("state.gotmodel", state,
- map[string]string{"source": "go"}, interop.DefaultNativeLimits); err != nil {
+ map[string]string{"source": "go"}, interop.DefaultNativeLimits()); err != nil {
  return err
 }
 
-native, err := interop.ReadNativeFile("state.gotmodel", interop.DefaultNativeLimits)
+native, err := interop.ReadNativeFile("state.gotmodel", interop.DefaultNativeLimits())
 if err != nil {
  return err
 }
-restored, err := native.StateDict
+restored, err := native.StateDict()
 if err != nil {
  return err
 }
-defer restored.Close
+defer restored.Close()
 ```
 `ReadNativeFile` verifies the header and payload SHA-256 digests before returning a payload. A mismatch returns `interop.ErrIntegrityMismatch`; the digest detects corruption and is not authentication. Check `native.Kind` and `native.PayloadVersion` when reading foreign files. `training.Checkpoint` uses `WriteNativeCheckpointFile` and `NativeFile.Checkpoint` with the same container.
 
-## 5. Build and exchange an ONNX graph in Go
+## 6. Build and exchange an ONNX graph in Go
 
 `NewONNXModel` builds a graph from an explicit IR version and default-domain opset. `AddNode` validates the operator, opset and dtype against the matrix; the value and initializer mutators validate names, shapes and dtypes. `ExportONNX` writes the same bytes as `MarshalONNX`; `ImportONNX` and `ParseONNX` validate them back into a graph description.
 
@@ -172,7 +178,7 @@ model, err := interop.NewONNXModel(10, 13, "go_graph")
 if err != nil {
  return err
 }
-defer model.Close
+defer model.Close()
 
 if err := model.AddInput(interop.ONNXValueInfo{Name: "x", DType: dtype.Float32, Shape: []int64{2}}); err != nil {
  return err
@@ -190,12 +196,12 @@ if err := interop.ExportONNX("graph.onnx", model); err != nil {
  return err
 }
 
-imported, err := interop.ImportONNX("graph.onnx", interop.DefaultONNXLimits)
+imported, err := interop.ImportONNX("graph.onnx", interop.DefaultONNXLimits())
 if err != nil {
  return err
 }
-defer imported.Close
-nodes := imported.NodesCopy // mapped GoTorchOp and experimental status
+defer imported.Close()
+nodes := imported.NodesCopy() // mapped GoTorchOp and experimental status
 ```
 This is graph serialization, not model execution or arbitrary PyTorch conversion. Intermediate value info is propagated through node outputs during validation; `AddValueInfo` is available when an explicit declaration is needed. Float16 and bfloat16 initializers keep raw bits in `raw_data`; operator dtypes remain float32 and float64.
 

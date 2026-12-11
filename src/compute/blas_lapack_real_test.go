@@ -211,3 +211,21 @@ func TestOpenBLASLAPACKUnavailableWithoutLibrary(t *testing.T) {
 		t.Fatalf("empty library path = %v, want ErrInvalidArgument", err)
 	}
 }
+
+// Bug hunt CP-2 (compute): least squares dengan produk workspace raksasa
+// dari input kecil yang nyata (A [1,100000], B [1,100000]) harus ditolak
+// ErrResourceExhausted sebelum alokasi fatal apa pun.
+func TestBughuntLeastSquaresHugeProductRejected(t *testing.T) {
+	adapter := realLAPACK(t)
+	const n = 100000
+	ones := make([]float64, n)
+	for i := range ones {
+		ones[i] = 1
+	}
+	a := lapackFixture(t, dtype.Float64, ones, 1, n)
+	b := lapackFixture(t, dtype.Float64, ones, 1, n)
+	_, err := adapter.LeastSquares(a, b)
+	if !errors.Is(err, errs.ErrResourceExhausted) {
+		t.Fatalf("huge least squares product err=%v, want ErrResourceExhausted", err)
+	}
+}

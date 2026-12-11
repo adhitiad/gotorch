@@ -16,13 +16,14 @@ import (
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/tpu"
+	"github.com/adhitiad/gotorch/src/platform"
 )
 
-func main {
+func main() {
 	// 显式注册 TPU 适配器
-	registry := accelerator.NewAdapterRegistry()
+	registry := &accelerator.AdapterRegistry{}
 	if err := registry.Register(tpu.TPURegistration()); err != nil {
-		return err
+		panic(err)
 	}
 
 	// 使用可选构建标签发现 TPU 设备
@@ -32,7 +33,7 @@ func main {
 	}
 	result, err := registry.Discover(context.Background(), opts)
 	if err != nil {
-		return err
+		panic(err)
 	}
 	_ = result
 }

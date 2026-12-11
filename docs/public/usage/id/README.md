@@ -16,7 +16,7 @@ This guide covers 56 documented packages in `src/`, the root facade and 10 execu
 | [`accelerator`](accelerator.md) | Experimental | `github.com/adhitiad/gotorch/src/accelerator` |
 | [`audit`](audit.md) | Experimental | `github.com/adhitiad/gotorch/src/audit` |
 | [`autograd`](autograd.md) | Implemented | github.com/adhitiad/gotorch/src/autograd |
-| [udio](audio.md) | Implemented | `github.com/adhitiad/gotorch/src/audio` |
+| [audio](audio.md) | Implemented | `github.com/adhitiad/gotorch/src/audio` |
 | [`authz`](authz.md) | Experimental | `github.com/adhitiad/gotorch/src/authz` |
 | [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
 | [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
@@ -36,7 +36,7 @@ This guide covers 56 documented packages in `src/`, the root facade and 10 execu
 | [`identity`](identity.md) | Experimental | `github.com/adhitiad/gotorch/src/identity` |
 | [`inference`](inference.md) | Implemented | `github.com/adhitiad/gotorch/src/inference` |
 | [`inspect`](inspect.md) | Implemented | `github.com/adhitiad/gotorch/src/inspect` |
-| [`interop`](interop.md) | Partial | `github.com/adhitiad/gotorch/src/interop` |
+| [`interop`](interop.md) | Implemented | `github.com/adhitiad/gotorch/src/interop` |
 | [`linalg`](linalg.md) | Implemented | `github.com/adhitiad/gotorch/src/linalg` |
 | [`machine`](machine.md) | Implemented | `github.com/adhitiad/gotorch/src/machine` |
 | [`memory`](memory.md) | Implemented | github.com/adhitiad/gotorch/src/memory |
@@ -65,7 +65,7 @@ This guide covers 56 documented packages in `src/`, the root facade and 10 execu
 | [`tpu`](tpu.md) | Experimental | `github.com/adhitiad/gotorch/src/tpu` |
 | [`npu`](npu.md) | Experimental | `github.com/adhitiad/gotorch/src/npu` |
 | [`transformer`](transformer.md) | Implemented | github.com/adhitiad/gotorch/src/transformer |
-| [ision](vision.md) | Implemented | `github.com/adhitiad/gotorch/src/vision` |
+| [vision](vision.md) | Implemented | `github.com/adhitiad/gotorch/src/vision` |
 | [`workflow`](workflow.md) | Implemented | `github.com/adhitiad/gotorch/src/workflow` |
 | [`rag`](rag.md) | Implemented | `github.com/adhitiad/gotorch/src/rag` |
 

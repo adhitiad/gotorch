@@ -16,13 +16,14 @@ import (
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/tpu"
+	"github.com/adhitiad/gotorch/src/platform"
 )
 
-func main {
+func main() {
 	// TPU アダプタを明示的に登録
-	registry := accelerator.NewAdapterRegistry()
+	registry := &accelerator.AdapterRegistry{}
 	if err := registry.Register(tpu.TPURegistration()); err != nil {
-		return err
+		panic(err)
 	}
 
 	// オプトインビルドタグで TPU デバイスを探索
@@ -32,7 +33,7 @@ func main {
 	}
 	result, err := registry.Discover(context.Background(), opts)
 	if err != nil {
-		return err
+		panic(err)
 	}
 	_ = result
 }

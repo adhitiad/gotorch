@@ -243,10 +243,8 @@ func (c *Checkpoint) Validate() error {
 	if c.WorldSize > 0 && c.Rank >= c.WorldSize {
 		return fmt.Errorf("%w: rank %d out of range for world size %d", errs.ErrInvalidArgument, c.Rank, c.WorldSize)
 	}
-	if c.RNGSeed == 0 && c.RNGDrawCount == 0 {
-		// Seed 0 adalah valid tetapi tidak ideal untuk reproduktivitas.
-		// Tidak dianggap error, hanya peringatan dalam dokumentasi.
-	}
+	// Seed 0 adalah valid tetapi tidak ideal untuk reproduktivitas; kondisi
+	// ini didokumentasikan dan tidak ditolak.
 	// Jika optimizer state ada, coba parse untuk memastikan valid.
 	if len(c.Optimizer) > 0 {
 		if len(c.Optimizer) < 8 {

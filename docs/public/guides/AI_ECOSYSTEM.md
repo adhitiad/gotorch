@@ -234,7 +234,7 @@ This guide describes the **existing external ecosystem**. GoTorch's own commitme
 |---|---|---|
 | Transformers | Transformer layers/architectures, tokenizers, generation/KV cache, supported Hugging Face config and Safetensors weight loading | [ROADMAP](../README.md), neural networks/data and training contracts/1 in [TASK](../README.md) |
 | PEFT | LoRA first; adapter lifecycle and later IA3/prompt/prefix tuning; QLoRA integration | neural, training, quantization and interoperability contracts in [TASK](../README.md) |
-| bitsandbytes-equivalent | Pure Go blockwise INT8, NF4/Fthe scheduler, double quantization, quantized kernels and selected 8-bit optimizer states | compute, neural and quantization contracts in [TASK](../README.md) |
+| bitsandbytes-equivalent | Pure Go blockwise INT8, NF4/FP4, double quantization, quantized kernels and selected 8-bit optimizer states | compute, neural and quantization contracts in [TASK](../README.md) |
 | TRL-style training | SFT, DPO, reward model and later PPO/RLHF recipes | data and training contracts in [TASK](../README.md) |
 | Accelerate-style runtime | Gradient accumulation/checkpointing, mixed-precision policy, Go process launcher, CPU-first data parallelism and sharded recovery | scheduling, training, quantization and distributed contracts in [TASK](../README.md) |
 

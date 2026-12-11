@@ -16,32 +16,41 @@ import (
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/gpu"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	config := gpu.DefaultConfig()
 	config.Enabled = true
 	config.Device = accelerator.Device{Kind: accelerator.DeviceKindGPU, ID: "cuda:0"}
 
-	descovery, err := gpu.Discover(context.Background(), config)
+	discovery, err := gpu.Discover(context.Background(), config)
 	if err != nil {
-		return err
+		panic(err)
 	}
+	_ = discovery
+
+	source, err := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
+	if err != nil {
+		panic(err)
+	}
+	defer source.Close()
 
 	transferer, err := gpu.NewTransferer(context.Background(), config)
 	if err != nil {
-		return err
+		panic(err)
 	}
 
 	buffer, receipt, err := transferer.ToDevice(context.Background(), source)
 	if err != nil {
-		return err
+		panic(err)
 	}
 	defer buffer.Close()
-	_, err = transferer.ToHost(context.Background(), buffer)
+	host, _, err := transferer.ToHost(context.Background(), buffer)
 	if err != nil {
-		return err
+		panic(err)
 	}
+	defer host.Close()
 	_ = receipt
 }
 ```

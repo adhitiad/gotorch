@@ -19,7 +19,7 @@ import (
 	"github.com/adhitiad/gotorch/src/shape"
 )
 
-func main {
+func main() {
 	_, err := shape.New(-1, 2)
 	if errors.Is(err, errs.ErrInvalidShape) {
  fmt.Println("bentuk ditolak:", err)

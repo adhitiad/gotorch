@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"fmt"
 	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -27,6 +28,9 @@ func sigmoidFloat64(x float64) float64 {
 // operasi pertama dan kedua diterapkan pada register, dan hanya hasil akhir
 // yang ditulis. Tidak ada tensor intermediate dan tidak ada dispatch kedua.
 func (b *ReferenceCPUBackend) executeFusedElementwise(ctx context.Context, spec KernelSpec, call Invocation, out Argument, count int64) error {
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return fmt.Errorf("%w: in-place aliased fused elementwise output is not supported; use a separate output storage", errs.ErrInvalidArgument)
+	}
 	width := dtBytes(spec.DType)
 	outDims := out.Metadata.Shape().Dims()
 	outStrides := out.Metadata.Strides()

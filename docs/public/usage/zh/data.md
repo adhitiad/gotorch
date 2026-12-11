@@ -20,8 +20,8 @@ import (
 	"github.com/adhitiad/gotorch/src/data"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 
 	a, err := data.NewSample(map[string]any{"text": "halo", "label": int64(1)})
 	if err != nil {
@@ -37,9 +37,9 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer dataset.Close
+	defer dataset.Close()
 
-	sampler, err := data.NewSequentialSampler(dataset.Len)
+	sampler, err := data.NewSequentialSampler(dataset.Len())
 	if err != nil {
  panic(err)
 	}
@@ -56,7 +56,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer iterator.Close
+	defer iterator.Close()
 
 	for {
  batch, err := iterator.Next(ctx)
@@ -66,7 +66,7 @@ func main {
  if err != nil {
  panic(err)
  }
- fmt.Println(batch.Len, batch.Indices)
+ fmt.Println(batch.Len(), batch.Indices)
 	}
 }
 ```

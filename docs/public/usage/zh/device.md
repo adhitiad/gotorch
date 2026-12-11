@@ -17,12 +17,12 @@ import (
 	"github.com/adhitiad/gotorch/src/device"
 )
 
-func main {
-	info, err := device.Deteksi
+func main() {
+	info, err := device.Deteksi()
 	if err != nil {
  panic(err)
 	}
-	persyaratan := device.PersyaratanDefault
+	persyaratan := device.PersyaratanDefault()
 	pemeriksa := device.Pemeriksa{}
 	penasihat := device.Penasihat{}
 
@@ -36,7 +36,7 @@ func main {
 	}
 	device.CetakLaporan(info, persyaratan)
 
-	if err := device.PeriksaSebelumPelatihan(&info, device.PersyaratanModelLatih); err != nil {
+	if err := device.PeriksaSebelumPelatihan(&info, device.PersyaratanModelLatih()); err != nil {
  fmt.Println("belum memenuhi:", err)
 	}
 }

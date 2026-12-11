@@ -73,9 +73,7 @@ func (p OptimizerSyncPolicy) Validate() error {
 	if p.Timeout <= 0 {
 		return fmt.Errorf("%w: sync timeout must be positive", errs.ErrInvalidArgument)
 	}
-	if p.Policy == SyncPolicyBroadcast && p.Root == 0 {
-		// Root 0 adalah default yang valid
-	}
+	// Root 0 adalah default yang valid untuk SyncPolicyBroadcast.
 	return nil
 }
 

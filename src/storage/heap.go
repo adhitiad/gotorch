@@ -119,6 +119,30 @@ func (s *heapStorage) Release() error {
 	return nil
 }
 
+// DirectBytes mengimplementasikan DirectAccess: menyerahkan slice backing
+// alokasi secara langsung. Handle yang sudah dilepas atau alokasi yang
+// sudah mati menghasilkan ok=false. Slice yang dikembalikan tetap menunjuk
+// array yang sama dengan data alokasi; ia hanya boleh dipakai selama
+// operasi sinkron yang meminjamnya, dengan minimal satu handle atas
+// alokasi tetap hidup selama pinjaman (lihat kontrak DirectAccess).
+func (s *heapStorage) DirectBytes() ([]byte, bool) {
+	if s == nil {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.released || s.allocation == nil {
+		return nil, false
+	}
+	a := s.allocation
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.released || a.references <= 0 || a.data == nil {
+		return nil, false
+	}
+	return a.data, true
+}
+
 // ReadAt follows io.ReaderAt semantics and never exposes the backing slice.
 func (s *heapStorage) ReadAt(p []byte, off int64) (int, error) {
 	if s == nil {

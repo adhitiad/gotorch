@@ -19,8 +19,8 @@ import (
 	"github.com/adhitiad/gotorch/src/inference"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 
 	session, err := inference.NewSession(2, 4, func(ctx context.Context, input any) (any, error) {
  value, ok := input.(int)
@@ -35,7 +35,7 @@ func main {
 	if err := session.Start(ctx); err != nil {
  panic(err)
 	}
-	defer session.Close
+	defer session.Close()
 
 	results, err := session.Submit(ctx, 7)
 	if err != nil {
@@ -43,13 +43,13 @@ func main {
 	}
 	result := <-results
 	fmt.Println(result.ID, result.Data, result.Err)
-	fmt.Println(session.Status, session.IsRunning, session.Stats)
+	fmt.Println(session.Status, session.IsRunning(), session.Stats)
 
 	if err := session.Stop; err != nil {
  panic(err)
 	}
 
-	config := inference.DefaultBatchConfig
+	config := inference.DefaultBatchConfig()
 	if err := config.Validate; err != nil {
  panic(err)
 	}
@@ -59,7 +59,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer batch.Close
+	defer batch.Close()
 	fmt.Println(batch.Status)
 }
 ```
@@ -84,12 +84,12 @@ func main {
 
 - `ModelRuntime` mengelola lifecycle `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed`, batas in-flight/antrean, akuntansi workspace, pembatalan, serta snapshot identitas/kapabilitas.
 - `TextGenerator` menjalankan generasi token offline di atas `ForwardFn` yang diinjeksi.
-- `LoadTextModelBundle` memuat bundle decoder-only GoTorch/Hugging Face yang dideklarasikan secara end-to-end (manifest/config/generation metadata, bobot safetensors ketat, aset tokenizer) dan mengembalikan `TextGenerator` siap pakai. Path bundle saat ini menjalankan forward penuh atas riwayat token (tanpa reuse KV-cache internal transformer) dan menolak `CacheEvictionOldest`; batas cache/konteks tetap diberlakukan.
+- `LoadTextModelBundle` memuat bundle decoder-only GoTorch/Hugging Face yang dideklarasikan secara end-to-end (manifest/config/generation metadata, bobot safetensors ketat, aset tokenizer) dan mengembalikan `TextGenerator` siap pakai. Path bundle memakai forward inkremental berbasis state KV dan mencerminkan state per stream ke `generation.KVCache`; `CacheEvictionOldest` ditolak karena posisi absolut tidak dapat digeser, sedangkan batas cache/konteks tetap diberlakukan.
 - `RequestScheduler` menyediakan penerimaan permintaan FIFO terbatas dengan waktu tunggu maksimum dan pembatalan.
 - `ResolveServingPlan` memilih `compute.Backend` dari `BackendPolicy` eksplisit, memvalidasi operasi yang tidak didukung, mencatat alasan fallback, dan mengklasifikasikan diagnostik (`cpu_reference`, `cpu_simd`, `cpu_blas`, `gpu_reference`, `real_device`). `gpu_reference` adalah jalur referensi host-memory dan tidak pernah dilaporkan sebagai akselerasi hardware.
 - `ArtifactFingerprint` dan `ArtifactCache` menyediakan fingerprint model/shape/backend deterministik dan cache metadata terbatas.
 
-API ini eksperimental: belum memuat bundle model end-to-end, belum mengompilasi artefak eksekusi, dan tidak mengklaim speedup backend atau kuantisasi.
+API ini eksperimental: pemuatan bundle dibatasi pada subset interop decoder-only yang dinyatakan, path bundle dieksekusi secara eager tanpa cache compiler, dan tidak ada klaim speedup backend atau kuantisasi.
 
 ## Matriks kompatibilitas model (berbasis bukti)
 

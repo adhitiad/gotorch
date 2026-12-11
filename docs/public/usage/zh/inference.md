@@ -19,8 +19,8 @@ import (
 	"github.com/adhitiad/gotorch/src/inference"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 
 	session, err := inference.NewSession(2, 4, func(ctx context.Context, input any) (any, error) {
  value, ok := input.(int)
@@ -35,7 +35,7 @@ func main {
 	if err := session.Start(ctx); err != nil {
  panic(err)
 	}
-	defer session.Close
+	defer session.Close()
 
 	results, err := session.Submit(ctx, 7)
 	if err != nil {
@@ -43,13 +43,13 @@ func main {
 	}
 	result := <-results
 	fmt.Println(result.ID, result.Data, result.Err)
-	fmt.Println(session.Status, session.IsRunning, session.Stats)
+	fmt.Println(session.Status, session.IsRunning(), session.Stats)
 
 	if err := session.Stop; err != nil {
  panic(err)
 	}
 
-	config := inference.DefaultBatchConfig
+	config := inference.DefaultBatchConfig()
 	if err := config.Validate; err != nil {
  panic(err)
 	}
@@ -59,7 +59,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer batch.Close
+	defer batch.Close()
 	fmt.Println(batch.Status)
 }
 ```
@@ -84,12 +84,12 @@ func main {
 
 - `ModelRuntime` 管理 `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed` 生命周期、并发/队列上限、工作区计量、取消以及标识/能力快照。
 - `TextGenerator` 在注入的 `ForwardFn` 上执行离线 token 生成。
-- `LoadTextModelBundle` 端到端加载已声明的 decoder-only GoTorch/Hugging Face bundle（manifest/config/generation metadata、严格的 safetensors 权重、tokenizer 资源）并返回可用的 `TextGenerator`。当前 bundle 路径对 token 历史执行完整前向（不复用 transformer 内部 KV cache），并拒绝 `CacheEvictionOldest`；cache/context 限制仍会生效。
+- `LoadTextModelBundle` 端到端加载已声明的 decoder-only GoTorch/Hugging Face bundle（manifest/config/generation metadata、严格的 safetensors 权重、tokenizer 资源）并返回可用的 `TextGenerator`。bundle 路径使用增量 KV-state 前向，并将每流状态镜像到 `generation.KVCache`；由于绝对位置无法平移，会拒绝 `CacheEvictionOldest`，cache/context 限制仍会生效。
 - `RequestScheduler` 提供有界 FIFO 请求准入、最大等待时间和取消。
 - `ResolveServingPlan` 根据显式的 `BackendPolicy` 选择 `compute.Backend`，校验不支持的操作，记录回退原因，并对诊断分类（`cpu_reference`、`cpu_simd`、`cpu_blas`、`gpu_reference`、`real_device`）。`gpu_reference` 是主机内存参考路径，绝不会报告为硬件加速。
 - `ArtifactFingerprint` 与 `ArtifactCache` 提供确定性的模型/形状/后端指纹和有界元数据缓存。
 
-这些 API 是实验性的：尚未端到端加载模型包，尚未编译执行工件，也不声称后端或量化加速。
+这些 API 是实验性的：bundle 加载仅限已声明的 decoder-only interop 子集，bundle 路径以 eager 方式执行且不使用编译器缓存，也不声称后端或量化加速。
 
 ## 模型兼容性矩阵（基于证据）
 

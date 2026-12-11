@@ -19,17 +19,17 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
-func main {
+func main() {
 	d := dtype.Float32
-	fmt.Println(d, d.Valid, d.IsFloat, d.IsNumeric)
+	fmt.Println(d, d.Valid(), d.IsFloat(), d.IsNumeric())
 
-	size, err := d.Size // 4 byte
+	size, err := d.Size() // 4 byte
 	if err != nil {
  panic(err)
 	}
 	fmt.Println(size)
 
-	if _, err := dtype.Invalid.Size; !errors.Is(err, errs.ErrUnsupportedDType) {
+	if _, err := dtype.Invalid.Size(); !errors.Is(err, errs.ErrUnsupportedDType) {
  fmt.Println("unexpected error:", err)
 	}
 }

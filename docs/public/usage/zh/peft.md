@@ -20,14 +20,14 @@ import (
 	"github.com/adhitiad/gotorch/src/peft"
 )
 
-func main {
+func main() {
 	base, err := nn.NewLinear("base", nn.LinearConfig{
  In: 4, Out: 2, DType: dtype.Float32, Bias: true, RNG: nn.NewRNG(42),
 	})
 	if err != nil {
  panic(err)
 	}
-	defer base.Close
+	defer base.Close()
 
 	if err := peft.Freeze(base); err != nil {
  panic(err)
@@ -48,9 +48,9 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged)
+	fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged())
 
-	state, err := adapter.MarshalState
+	state, err := adapter.MarshalState()
 	if err != nil {
  panic(err)
 	}

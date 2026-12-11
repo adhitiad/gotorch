@@ -17,12 +17,12 @@ import (
 	"github.com/adhitiad/gotorch/src/platform"
 )
 
-func main {
-	target := platform.Current
-	fmt.Println(target.OS, target.Arch, target.SupportLevel, target.Supported)
+func main() {
+	target := platform.Current()
+	fmt.Println(target.OS, target.Arch, target.SupportLevel(), target.Supported)
 
 	custom := platform.Target{OS: "linux", Arch: "arm64"}
-	fmt.Println(custom.Supported, custom.SupportLevel)
+	fmt.Println(custom.Supported, custom.SupportLevel())
 }
 ```
 

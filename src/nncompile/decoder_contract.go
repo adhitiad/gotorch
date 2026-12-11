@@ -3,12 +3,10 @@ package nncompile
 import (
 	"fmt"
 	"math"
-	"sort"
 
 	"github.com/adhitiad/gotorch/src/compiler"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/nn"
 )
 
 // DecoderArchitectureSpec adalah deklarasi arsitektur decoder yang
@@ -90,12 +88,71 @@ func (a DecoderArchitectureSpec) Validate() error {
 // (termasuk cache). Graph compiler terspesialisasi per nilai ini;
 // bentuk berbeda membutuhkan kontrak dan lowering baru, bukan
 // re-spesialisasi diam-diam pada builder yang sama.
+//
+// KVCapacity (ADR-0022): nol berarti jalur exact lama — input KV graph
+// membawa tepat KVLength-SeqLen kunci tercache dan masker kausal di-bake
+// sebagai konstanta graph, sehingga panjang KV yang berubah memerlukan
+// kompilasi spesialisasi baru. Nilai positif (> nol, hanya pada decode)
+// mengaktifkan bentuk statis terbucket: input KV graph membawa
+// KVCapacity kunci terpadu (left-aligned: kunci valid di depan, sisa
+// nol), masker atensi lengkap (kausal + padding internal) menjadi input
+// pemanggilan, dan graph yang sama dipakai ulang untuk semua panjang
+// sejati KVLength yang muat dalam kapasitas bucket yang sama. KVLength
+// tetap panjang sejati (tanpa padding) dan tidak pernah melebihi
+// MaxSeqLen; KVCapacity adalah alokasi padding dan boleh mencapai
+// bucketBound(MaxSeqLen).
 type DecoderSpecialization struct {
 	Batch          int64
 	SeqLen         int64
 	KVLength       int64
 	DType          dtype.DType
 	HasPaddingMask bool
+	// KVCapacity adalah kapasitas terpadu (padded) dari input KV graph
+	// pada jalur terbucket; nol berarti jalur exact. Lihat doc tipe.
+	KVCapacity int64
+}
+
+// decoderKVBucketBound mengembalikan kapasitas bucket maksimum yang
+// diizinkan untuk maxSeqLen: pow2 terkecil >= maxSeqLen, minimum 16,
+// dengan penjaga overflow.
+func decoderKVBucketBound(maxSeqLen int64) int64 {
+	bound := int64(16)
+	for bound < maxSeqLen {
+		if bound > (1<<63-1)/2 {
+			return bound
+		}
+		bound *= 2
+	}
+	return bound
+}
+
+// decoderKVBucket mengembalikan kapasitas bucket untuk panjang sejati
+// newLength: pow2 terkecil >= newLength, minimum 16. Hasil tidak pernah
+// melebihi decoderKVBucketBound(maxSeqLen) bila newLength <= maxSeqLen.
+func decoderKVBucket(newLength int64) int64 {
+	capacity := int64(16)
+	for capacity < newLength {
+		if capacity > (1<<63-1)/2 {
+			return capacity
+		}
+		capacity *= 2
+	}
+	return capacity
+}
+
+// CachedLength mengembalikan panjang dimensi input KV graph: kapasitas
+// bucket pada jalur terbucket, atau panjang cache sejati pada jalur exact.
+func (s DecoderSpecialization) CachedLength() int64 {
+	if s.KVCapacity > 0 {
+		return s.KVCapacity
+	}
+	return s.KVLength - s.SeqLen
+}
+
+// GraphKeyLength mengembalikan total kunci pada graph setelah concat
+// cache dengan proyeksi baru (dimensi seq dari output KV graph).
+func (s DecoderSpecialization) GraphKeyLength() int64 {
+	return s.CachedLength() + s.SeqLen
 }
 
 // Validate memeriksa spesialisasi terhadap arsitektur: bentuk positif,
@@ -117,6 +174,23 @@ func (s DecoderSpecialization) Validate(arch DecoderArchitectureSpec) error {
 	if s.SeqLen > arch.MaxSeqLen || s.KVLength > arch.MaxSeqLen {
 		return fmt.Errorf("%w: decoder specialization seq_len/kv_length outside max_seq_len %d", errs.ErrInvalidArgument, arch.MaxSeqLen)
 	}
+	if s.KVCapacity < 0 {
+		return fmt.Errorf("%w: decoder specialization kv_capacity %d must not be negative", errs.ErrInvalidArgument, s.KVCapacity)
+	}
+	if s.KVCapacity > 0 {
+		if !s.IsDecode() {
+			return fmt.Errorf("%w: decoder specialization kv_capacity requires a decode step (kv_length > seq_len)", errs.ErrInvalidArgument)
+		}
+		if s.HasPaddingMask {
+			return fmt.Errorf("%w: decoder specialization kv_capacity (bucketed) does not combine with a padding mask input; the bucketed attention mask is already complete", errs.ErrInvalidArgument)
+		}
+		if s.KVCapacity < s.KVLength-s.SeqLen {
+			return fmt.Errorf("%w: decoder specialization kv_capacity %d is smaller than cached length %d", errs.ErrInvalidArgument, s.KVCapacity, s.KVLength-s.SeqLen)
+		}
+		if bound := decoderKVBucketBound(arch.MaxSeqLen); s.KVCapacity > bound {
+			return fmt.Errorf("%w: decoder specialization kv_capacity %d exceeds bucket bound %d for max_seq_len %d", errs.ErrInvalidArgument, s.KVCapacity, bound, arch.MaxSeqLen)
+		}
+	}
 	if s.DType != dtype.Float32 && s.DType != dtype.Float64 {
 		return fmt.Errorf("%w: decoder specialization dtype %s, supported float32/float64 only", errs.ErrUnsupportedDType, s.DType)
 	}
@@ -128,9 +202,21 @@ func (s DecoderSpecialization) Validate(arch DecoderArchitectureSpec) error {
 func (s DecoderSpecialization) IsDecode() bool { return s.KVLength > s.SeqLen }
 
 // Key mengembalikan identitas spesialisasi yang deterministik untuk
-// cache kompilasi pemanggil dan pesan diagnostik.
+// cache kompilasi pemanggil dan pesan diagnostik. Pada jalur exact
+// komponen kv adalah KVLength sejati. Pada jalur terbucket komponen kv
+// adalah GraphKeyLength (capacity+seq): identitas tersebut adalah
+// identitas GRAPH yang terkompilasi, sehingga semua panjang sejati yang
+// muat dalam bucket yang sama berbagi satu entri cache (ADR-0022).
 func (s DecoderSpecialization) Key() string {
-	return fmt.Sprintf("batch=%d seq=%d kv=%d dtype=%s mask=%t", s.Batch, s.SeqLen, s.KVLength, s.DType, s.HasPaddingMask)
+	kvComponent := s.KVLength
+	if s.KVCapacity > 0 {
+		kvComponent = s.GraphKeyLength()
+	}
+	key := fmt.Sprintf("batch=%d seq=%d kv=%d dtype=%s mask=%t", s.Batch, s.SeqLen, kvComponent, s.DType, s.HasPaddingMask)
+	if s.KVCapacity > 0 {
+		key += fmt.Sprintf(" cap=%d", s.KVCapacity)
+	}
+	return key
 }
 
 // DecoderTensorRole mengklasifikasikan peran satu nilai graph decoder
@@ -138,21 +224,25 @@ func (s DecoderSpecialization) Key() string {
 // waktu kompilasi, atau output. Kontrak revisi ini menetapkan:
 //   - invocation: tokens (int64), padding_mask opsional (aditif),
 //     rope_cosine/rope_sine (irisan tabel untuk token baru), parameter
-//     seeded, serta kv_key/kv_value hanya pada decode;
-//   - compile-time: masker kausal (diturunkan dari bentuk spesialisasi)
-//     dan bobot bebas lain yang dihasilkan lowering T33.2;
+//     seeded, kv_key/kv_value hanya pada decode, serta attention_mask
+//     lengkap pada jalur terbucket (KVCapacity > 0, ADR-0022) yang
+//     menggantikan masker kausal bake-in;
+//   - compile-time: masker kausal (diturunkan dari bentuk spesialisasi,
+//     hanya jalur exact) dan bobot bebas lain yang dihasilkan lowering
+//     T33.2;
 //   - output: logits.
 type DecoderTensorRole string
 
 const (
-	DecoderRoleTokens      DecoderTensorRole = "tokens"
-	DecoderRolePaddingMask DecoderTensorRole = "padding_mask"
-	DecoderRoleRopeCosine  DecoderTensorRole = "rope_cosine"
-	DecoderRoleRopeSine    DecoderTensorRole = "rope_sine"
-	DecoderRoleParameter   DecoderTensorRole = "parameter"
-	DecoderRoleKVKey       DecoderTensorRole = "kv_key"
-	DecoderRoleKVValue     DecoderTensorRole = "kv_value"
-	DecoderRoleLogits      DecoderTensorRole = "logits"
+	DecoderRoleTokens        DecoderTensorRole = "tokens"
+	DecoderRolePaddingMask   DecoderTensorRole = "padding_mask"
+	DecoderRoleAttentionMask DecoderTensorRole = "attention_mask"
+	DecoderRoleRopeCosine    DecoderTensorRole = "rope_cosine"
+	DecoderRoleRopeSine      DecoderTensorRole = "rope_sine"
+	DecoderRoleParameter     DecoderTensorRole = "parameter"
+	DecoderRoleKVKey         DecoderTensorRole = "kv_key"
+	DecoderRoleKVValue       DecoderTensorRole = "kv_value"
+	DecoderRoleLogits        DecoderTensorRole = "logits"
 )
 
 // DecoderTensorRoles mengembalikan daftar peran tensor kontrak dalam
@@ -161,6 +251,7 @@ func DecoderTensorRoles() []DecoderTensorRole {
 	return []DecoderTensorRole{
 		DecoderRoleTokens,
 		DecoderRolePaddingMask,
+		DecoderRoleAttentionMask,
 		DecoderRoleRopeCosine,
 		DecoderRoleRopeSine,
 		DecoderRoleParameter,
@@ -242,147 +333,14 @@ func (c DecoderLoweringContract) ExpectedParameterShapes() (map[string][]int64, 
 type DecoderGraphInputs struct {
 	Tokens      *compiler.Value
 	PaddingMask *compiler.Value
-	RopeCosine  *compiler.Value
-	RopeSine    *compiler.Value
-	Parameters  map[string]*compiler.Value
-	KVKeys      []*compiler.Value
-	KVValues    []*compiler.Value
-}
-
-// LowerInputs memvalidasi kontrak dan seluruh himpunan parameter
-// terlebih dahulu, dan hanya kemudian membuat nilai graph pada builder.
-// Kegagalan validasi tidak menambahkan nilai apa pun ke builder dan
-// mengembalikan IO nil, sehingga tidak ada executable parsial yang
-// pernah diterbitkan dari panggilan yang gagal ini. Parameter wajib
-// ber-mode seeded (ParameterInput): kontrak ini menolak mode konstanta
-// untuk model penuh karena snapshot konstanta mengembungkan graph
-// (lihat audit T33.0). Token ID masuk sebagai IndexInput int64.
-func (c DecoderLoweringContract) LowerInputs(b *Builder, params map[string]*nn.Parameter) (*DecoderGraphInputs, error) {
-	if b == nil {
-		return nil, fmt.Errorf("%w: nil nncompile builder", errs.ErrInvalidArgument)
-	}
-	if b.err != nil {
-		return nil, b.err
-	}
-	if err := c.Validate(); err != nil {
-		return nil, err
-	}
-	if params == nil {
-		return nil, fmt.Errorf("%w: decoder parameters are required", errs.ErrInvalidArgument)
-	}
-	expectedShapes, err := c.ExpectedParameterShapes()
-	if err != nil {
-		return nil, err
-	}
-	expectedNames := make([]string, 0, len(expectedShapes))
-	for name := range expectedShapes {
-		expectedNames = append(expectedNames, name)
-	}
-	sort.Strings(expectedNames)
-	for _, name := range expectedNames {
-		param, ok := params[name]
-		if !ok {
-			return nil, fmt.Errorf("%w: missing decoder parameter %q", errs.ErrInvalidArgument, name)
-		}
-		if param == nil {
-			return nil, fmt.Errorf("%w: decoder parameter %q is nil", errs.ErrInvalidArgument, name)
-		}
-		value := param.Value()
-		if value == nil {
-			return nil, fmt.Errorf("%w: decoder parameter %q is closed", errs.ErrInvalidState, name)
-		}
-		meta, err := value.Metadata()
-		if err != nil {
-			return nil, err
-		}
-		if meta.DType() != c.Specialization.DType {
-			return nil, fmt.Errorf("%w: decoder parameter %q dtype %s, want %s", errs.ErrUnsupportedDType, name, meta.DType(), c.Specialization.DType)
-		}
-		if !equalInt64Slices(meta.Shape().Dims(), expectedShapes[name]) {
-			return nil, fmt.Errorf("%w: decoder parameter %q shape %v, want %v", errs.ErrInvalidShape, name, meta.Shape().Dims(), expectedShapes[name])
-		}
-	}
-	providedNames := make([]string, 0, len(params))
-	for name := range params {
-		providedNames = append(providedNames, name)
-	}
-	sort.Strings(providedNames)
-	for _, name := range providedNames {
-		if _, ok := expectedShapes[name]; !ok {
-			return nil, fmt.Errorf("%w: unexpected decoder parameter %q", errs.ErrInvalidArgument, name)
-		}
-	}
-
-	arch := c.Architecture
-	spec := c.Specialization
-	inputs := &DecoderGraphInputs{Parameters: make(map[string]*compiler.Value, len(expectedNames))}
-	inputs.Tokens = b.IndexInput([]int64{spec.Batch, spec.SeqLen})
-	if inputs.Tokens == nil {
-		return nil, b.err
-	}
-	pairs := arch.HeadDim / 2
-	inputs.RopeCosine = b.Input(spec.DType, []int64{spec.SeqLen, pairs})
-	if inputs.RopeCosine == nil {
-		return nil, b.err
-	}
-	inputs.RopeSine = b.Input(spec.DType, []int64{spec.SeqLen, pairs})
-	if inputs.RopeSine == nil {
-		return nil, b.err
-	}
-	if spec.HasPaddingMask {
-		inputs.PaddingMask = b.Input(spec.DType, []int64{spec.Batch, 1, spec.SeqLen, spec.KVLength})
-		if inputs.PaddingMask == nil {
-			return nil, b.err
-		}
-	}
-	if spec.IsDecode() {
-		inputs.KVKeys = make([]*compiler.Value, 0, arch.Layers)
-		inputs.KVValues = make([]*compiler.Value, 0, arch.Layers)
-		// Input KV membawa hanya kunci/nilai yang sudah tercache
-		// (panjang KVLength-SeqLen); proyeksi token baru digabung di
-		// belakangnya di dalam graph pada lowering T33.3 sehingga
-		// panjang totalnya mencapai KVLength.
-		cachedLength := spec.KVLength - spec.SeqLen
-		for layer := int64(0); layer < arch.Layers; layer++ {
-			kvShape := []int64{spec.Batch, arch.KVHeads, cachedLength, arch.HeadDim}
-			key := b.Input(spec.DType, kvShape)
-			if key == nil {
-				return nil, b.err
-			}
-			value := b.Input(spec.DType, kvShape)
-			if value == nil {
-				return nil, b.err
-			}
-			inputs.KVKeys = append(inputs.KVKeys, key)
-			inputs.KVValues = append(inputs.KVValues, value)
-		}
-	}
-	for _, name := range expectedNames {
-		value := b.ParameterInput(spec.DType, expectedShapes[name])
-		if value == nil {
-			return nil, b.err
-		}
-		inputs.Parameters[name] = value
-		// Daftarkan sebagai seeded agar lowering komponen (Linear/
-		// Norm lewat ConstantParameter) memakai value ini, bukan
-		// snapshot konstanta — kontrak T33.1 melarang konstanta untuk
-		// model penuh dan graph sesi dipakai ulang antar langkah.
-		b.registerSeededParameter(params[name], value)
-	}
-	if b.err != nil {
-		return nil, b.err
-	}
-	return inputs, nil
-}
-
-func equalInt64Slices(a []int64, b []int64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	// AttentionMask adalah masker atensi lengkap (aditif) pada jalur
+	// terbucket: permukaannya [batch, 1, seq, GraphKeyLength] dan nilainya
+	// per langkah disediakan pemanggil sesi (kausal + kunci padding
+	// internal). Nil pada jalur exact.
+	AttentionMask *compiler.Value
+	RopeCosine    *compiler.Value
+	RopeSine      *compiler.Value
+	Parameters    map[string]*compiler.Value
+	KVKeys        []*compiler.Value
+	KVValues      []*compiler.Value
 }

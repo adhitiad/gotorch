@@ -243,6 +243,15 @@ func RunCPUWithSelector(ctx context.Context, g *Graph, selector *KernelSelector,
 	if err != nil {
 		return nil, err
 	}
+	// Reuse slot adalah optimasi murni: kegagalan memory planning berarti
+	// eksekusi berjalan tanpa reuse (alokasi segar per step), bukan error
+	// baru bagi pemanggil.
+	if memPlan, memErr := NewMemoryPlan(g, plan); memErr == nil {
+		if _, withErr := exec.WithMemoryPlan(memPlan); withErr != nil {
+			_ = exec.Close()
+			return nil, withErr
+		}
+	}
 	if err := exec.LoadConstants(g); err != nil {
 		_ = exec.Close()
 		return nil, err
@@ -299,6 +308,9 @@ func RunCPUWithSelector(ctx context.Context, g *Graph, selector *KernelSelector,
 		}
 	}
 	exec.constants = nil
+	// Melepas template slot pool bila reuse aktif; handle output yang
+	// diserahkan punya retain sendiri dan tidak terpengaruh.
+	_ = exec.Close()
 	return outs, nil
 }
 

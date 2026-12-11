@@ -23,10 +23,10 @@ This is not yet a full neural-network/training API. Batched matrix multiplicatio
  if err != nil {
  return err
  }
- defer input.Close
+ defer input.Close()
 
- tape := autograd.NewTape
- defer tape.Close
+ tape := autograd.NewTape()
+ defer tape.Close()
 
  x, err := tape.NewVariable(input, true)
  if err != nil {
@@ -44,15 +44,15 @@ This is not yet a full neural-network/training API. Batched matrix multiplicatio
  if err != nil {
  return err
  }
- if err := tape.Backward(context.Background, loss); err != nil {
+ if err := tape.Backward(context.Background(), loss); err != nil {
  return err
  }
 
- gradient, err := x.Grad
+ gradient, err := x.Grad()
  if err != nil {
  return err
  }
- defer gradient.Close
+ defer gradient.Close()
  values, err := tensor.Read[float64](gradient) // [3, 5, 7]
 ```
 Elementwise Add, Sub, Mul, dan Div mendukung operand same-shape dan broadcasting multidimensi (trailing-dimension alignment; dimensi sama atau salah satu bernilai 1; dimensi yang hilang diperlakukan sebagai 1; skalar rank-0 broadcast dengan shape apa pun). Backward mereduksi gradien ke shape input dengan menjumlahkan dimensi broadcast (unbroadcast). Neg, Exp, dan Log adalah operasi unar elemen-wise.

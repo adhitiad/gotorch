@@ -20,12 +20,12 @@ import (
 
 type comp struct{ name string }
 
-func (c comp) Name string { return c.name }
+func (c comp) Name() string { return c.name }
 func (c comp) Start(ctx context.Context) error { fmt.Println("start", c.name); return nil }
 func (c comp) Stop(ctx context.Context) error { fmt.Println("stop", c.name); return nil }
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 	manager, err := runtime.NewManager(comp{"scheduler"}, comp{"memory"})
 	if err != nil {
  panic(err)
@@ -33,11 +33,11 @@ func main {
 	if err := manager.Start(ctx); err != nil {
  panic(err)
 	}
-	fmt.Println(manager.State)
+	fmt.Println(manager.State())
 	if err := manager.Close(ctx); err != nil {
  panic(err)
 	}
-	fmt.Println(manager.State)
+	fmt.Println(manager.State())
 }
 ```
 

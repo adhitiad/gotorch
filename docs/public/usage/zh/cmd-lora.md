@@ -31,7 +31,7 @@ trainable, err := peft.TrainableParameters(adapter)
 if err != nil {
 	return err
 }
-fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged)
+fmt.Println("trainable:", len(trainable), "merged:", lora.IsMerged())
 ```
 
 ## 契约

@@ -21,10 +21,10 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	ctxBg := context.Background
-	tape := autograd.NewTape
-	defer tape.Close
+func main() {
+	ctxBg := context.Background()
+	tape := autograd.NewTape()
+	defer tape.Close()
 	ctx, err := nn.NewContext(tape)
 	if err != nil {
  panic(err)
@@ -37,7 +37,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer module.Close
+	defer module.Close()
 	value, err := tensor.From([]float32{2}, 1)
 	if err != nil {
  panic(err)
@@ -46,7 +46,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer param.Close
+	defer param.Close()
 	if err := module.RegisterParameter("w", param); err != nil {
  panic(err)
 	}
@@ -67,7 +67,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer optimizer.Close
+	defer optimizer.Close()
 
 	params := optim.Parameters(module)
 	if err := optimizer.Step(ctx, params); err != nil {
@@ -86,7 +86,7 @@ func main {
 	if err := schedule.Step(optimizer); err != nil {
  panic(err)
 	}
-	fmt.Println(schedule.LastLearningRate)
+	fmt.Println(schedule.LastLearningRate())
 }
 ```
 

@@ -18,9 +18,9 @@ import (
 	"github.com/adhitiad/gotorch/src/scheduler"
 )
 
-func main {
-	ctx := context.Background
-	config := scheduler.DefaultConfig
+func main() {
+	ctx := context.Background()
+	config := scheduler.DefaultConfig()
 	config.Workers = 2
 	config.Queue = 8
 
@@ -50,7 +50,7 @@ func main {
 	}
 
 	policy := s.Policy(4)
-	fmt.Println(s.Workers, policy.EffectiveBLASThreads, s.Stats)
+	fmt.Println(s.Workers, policy.EffectiveBLASThreads(), s.Stats)
 }
 ```
 

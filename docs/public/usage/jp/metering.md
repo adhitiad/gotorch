@@ -25,7 +25,7 @@ func main() {
 		panic(err)
 	}
 	start := time.Unix(3600, 0).UTC()
-	err = collector.Record(context.Background(), metering.Event{
+	_, err = collector.Record(context.Background(), metering.Event{
 		SchemaVersion: metering.CurrentSchemaVersion,
 		EventID:       "evt-1",
 		TenantID:      "tenant-a",

@@ -19,12 +19,12 @@ import (
 	"github.com/adhitiad/gotorch/src/shape"
 )
 
-func main {
+func main() {
 	s, err := shape.New(2, 3)
 	if err != nil {
  panic(err)
 	}
-	numel, err := s.Numel
+	numel, err := s.Numel()
 	if err != nil {
  panic(err)
 	}
@@ -33,7 +33,7 @@ func main {
 	dim, err := s.Dimension(1)
 	fmt.Println(dim, err) // 3 <nil>
 
-	scalar := shape.Scalar
+	scalar := shape.Scalar()
 	fmt.Println(scalar.Rank, scalar.Equal(shape.Shape{}))
 
 	_, err = shape.New(-1, 4)

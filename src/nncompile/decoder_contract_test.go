@@ -284,7 +284,7 @@ func TestDecoderLowerInputsAtomicValidation(t *testing.T) {
 
 func TestDecoderTensorRoles(t *testing.T) {
 	want := []DecoderTensorRole{
-		DecoderRoleTokens, DecoderRolePaddingMask, DecoderRoleRopeCosine, DecoderRoleRopeSine,
+		DecoderRoleTokens, DecoderRolePaddingMask, DecoderRoleAttentionMask, DecoderRoleRopeCosine, DecoderRoleRopeSine,
 		DecoderRoleParameter, DecoderRoleKVKey, DecoderRoleKVValue, DecoderRoleLogits,
 	}
 	if got := DecoderTensorRoles(); !reflect.DeepEqual(got, want) {

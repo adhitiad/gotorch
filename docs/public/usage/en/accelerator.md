@@ -18,15 +18,15 @@ import (
 	"github.com/adhitiad/gotorch/src/gpu"
 )
 
-func main {
+func main() {
 	config := gpu.DefaultConfig()
 	config.Enabled = true
 	config.Device = accelerator.Device{Kind: accelerator.DeviceKindGPU, ID: "cuda:0"}
-	config.Capabilities = ... // via accelerator.NewCapabilities
+	config.Capabilities = accelerator.Capabilities(accelerator.CapabilityFP16)
 
-	descovery, err := gpu.Discover(context.Background(), config)
+	discovery, err := gpu.Discover(context.Background(), config)
 	if err != nil {
-		return err
+		panic(err)
 	}
 	_ = discovery
 }

@@ -199,6 +199,13 @@ func (l *LAPACKDense) LeastSquares(a, b *tensor.Tensor) (*tensor.Tensor, error) 
 	if err := checkLAPACKDimensions(adims[0], adims[1], int64(cols)); err != nil {
 		return nil, err
 	}
+	// Produk workspace least-squares (ldb*cols, n*cols) tidak boleh
+	// diamplifikasi dari input kecil menjadi alokasi fatal: ldb=max(m,n)
+	// dan cols berasal dari dimensi rhs, sehingga produk dapat jauh
+	// melampaui ukuran input nyata (mis. A [1,1e6], B [1,1e6]).
+	if err := checkLAPACKStagedProduct(int64(n), int64(cols), "least squares solution"); err != nil {
+		return nil, err
+	}
 	if m == 0 || n == 0 || cols == 0 {
 		zeros := make([]float64, n*cols)
 		if len(bdims) == 1 {
@@ -209,6 +216,9 @@ func (l *LAPACKDense) LeastSquares(a, b *tensor.Tensor) (*tensor.Tensor, error) 
 	ldb := m
 	if n > m {
 		ldb = n
+	}
+	if err := checkLAPACKStagedProduct(int64(ldb), int64(cols), "least squares padded rhs"); err != nil {
+		return nil, err
 	}
 	ac := toColumnMajor(av, m, n)
 	bc := make([]float64, ldb*cols)
@@ -230,6 +240,9 @@ func (l *LAPACKDense) LeastSquares(a, b *tensor.Tensor) (*tensor.Tensor, error) 
 			return nil, err
 		}
 		lwork = int32(query)
+		if lwork < 0 || int64(lwork) > stagedMaxElements {
+			return nil, fmt.Errorf("%w: least squares float32 workspace %d exceeds limit %d", errs.ErrResourceExhausted, lwork, stagedMaxElements)
+		}
 		work := make([]float32, lwork)
 		api.sgels(&trans, &mm, &nn, &nrhs, &af[0], &lda, &bf[0], &ldb32, &work[0], &lwork, &info)
 		runtime.KeepAlive(af)
@@ -247,6 +260,9 @@ func (l *LAPACKDense) LeastSquares(a, b *tensor.Tensor) (*tensor.Tensor, error) 
 			return nil, err
 		}
 		lwork = int32(query)
+		if lwork < 0 || int64(lwork) > stagedMaxElements {
+			return nil, fmt.Errorf("%w: least squares float64 workspace %d exceeds limit %d", errs.ErrResourceExhausted, lwork, stagedMaxElements)
+		}
 		work := make([]float64, lwork)
 		api.dgels(&trans, &mm, &nn, &nrhs, &ac[0], &lda, &bc[0], &ldb32, &work[0], &lwork, &info)
 		runtime.KeepAlive(ac)

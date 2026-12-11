@@ -29,6 +29,26 @@ type Allocator interface {
 	Allocate(context.Context, int64) (Storage, error)
 }
 
+// DirectAccess adalah antarmuka opsional (fast-path) untuk storage yang
+// dapat menyerahkan byte backing-nya secara langsung, tanpa copy per
+// panggilan ReadAt/WriteAt. Implementasi wajib comparable dengan ==
+// (handle pointer) karena konsumen membandingkan identitas storage untuk
+// penjaga aliasing.
+//
+// Kontrak pinjaman: slice yang dikembalikan adalah pinjaman atas alokasi
+// yang sama dengan handle ini. Slice hanya berlaku selama operasi sinkron
+// yang meminjamnya (mis. satu panggilan kernel compute) dan tidak boleh
+// disimpan melebihi operasi itu. Pemilik wajib menjaga minimal satu handle
+// atas alokasi tetap tidak dilepas selama pinjaman berlangsung, dan tidak
+// boleh memanggil Release/WriteAt atas alokasi yang sama secara konkuren
+// dengan pinjaman baca — itu kesalahan pemanggil, sama seperti memutasi
+// input selama operasi pinjaman pada jalur ReadAt. Ok=false berarti jalur
+// langsung tidak tersedia saat ini (handle sudah dilepas atau alokasi
+// belum termaterialisasi); konsumen wajib jatuh ke ReadAt/WriteAt.
+type DirectAccess interface {
+	DirectBytes() ([]byte, bool)
+}
+
 const maxInt64 = int64(^uint64(0) >> 1)
 
 // ValidateRange checks an offset/length pair without overflowing offset+length.

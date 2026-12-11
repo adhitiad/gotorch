@@ -1,10 +1,10 @@
 # Paket `interop`
 
-> Status: `Parsial` — matrix kompatibilitas, Safetensors, format native, impor/ekspor ONNX, fixture byte-level, config Hugging Face dan sharded index Safetensors tersedia; manifest model dan workflow konversi Go-native masih direncanakan · Import: `github.com/adhitiad/gotorch/src/interop`
+> Status: `Implemented` — matriks kompatibilitas, pertukaran Safetensors/native/ONNX, metadata Hugging Face dan pemuatan bobot sharded, perakitan decoder-only dengan ekspor/pemuatan model bundle, compatibility manifests, serta manifest artefak/tensor bersama dengan adapter SafeTensors tersedia · Import: `github.com/adhitiad/gotorch/src/interop`
 
 ## Ringkasan
 
-`interop` mendefinisikan format yang dikenal, matriks operator/dtype, pembatas sumber daya, reader/writer Safetensors, format native berversi, impor/ekspor ONNX, dan parser config Hugging Face. Semua file eksternal diperlakukan sebagai data tidak tepercaya dan dibaca dengan batas eksplisit.
+`interop` mendefinisikan format yang dikenal, matriks operator/dtype, pembatas sumber daya, reader/writer Safetensors, format native berversi, impor/ekspor ONNX, parser config Hugging Face, dan kontrak artefak model bersama yang diimplementasikan oleh adapter format. Semua file eksternal diperlakukan sebagai data tidak tepercaya dan dibaca dengan batas eksplisit.
 
 ## Pemakaian yang tersedia
 
@@ -22,11 +22,11 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	if err := interop.ValidateMatrix; err != nil {
+func main() {
+	if err := interop.ValidateMatrix(); err != nil {
  panic(err)
 	}
-	fmt.Println(interop.Summary)
+	fmt.Println(interop.Summary())
 
 	if err := interop.ValidateDType(interop.FormatSafetensors, "F32"); err != nil {
  panic(err)
@@ -34,14 +34,14 @@ func main {
 	mapping, ok := interop.LookupOperator("Add", 13)
 	fmt.Println(ok, mapping.Status, mapping.SupportsDType(dtype.Float32))
 
-	limits := interop.DefaultSafetensorsLimits
+	limits := interop.DefaultSafetensorsLimits()
 	weight, err := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
 	if err != nil {
  panic(err)
 	}
-	defer weight.Close
+	defer weight.Close()
 
-	path := filepath.Join(os.TempDir, "gotorch-contoh.safetensors")
+	path := filepath.Join(os.TempDir(), "gotorch-contoh.safetensors")
 	entries := []interop.SafetensorsWriteEntry{{Name: "fc.weight", Tensor: weight}}
 	if err := interop.WriteSafetensorsFile(path, entries, map[string]string{"format": "contoh"}, limits); err != nil {
  panic(err)
@@ -52,12 +52,12 @@ func main {
  panic(err)
 	}
 	meta, found := file.Metadata("fc.weight")
-	fmt.Println(file.Names, meta, found)
+	fmt.Println(file.Names(), meta, found)
 	restored, err := file.Tensor("fc.weight")
 	if err != nil {
  panic(err)
 	}
-	defer restored.Close
+	defer restored.Close()
 
 	var limitErr *interop.ResourceLimitError
 	small := limits
@@ -84,18 +84,18 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	model, err := interop.NewONNXModel(8, 13, "contoh")
 	if err != nil {
  panic(err)
 	}
-	defer model.Close
+	defer model.Close()
 
 	weight, err := tensor.From([]float32{2, 3}, 2)
 	if err != nil {
  panic(err)
 	}
-	defer weight.Close
+	defer weight.Close()
 	if err := model.SetInitializer("w", weight); err != nil {
  panic(err)
 	}
@@ -113,17 +113,17 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	path := filepath.Join(os.TempDir, "gotorch-contoh.onnx")
+	path := filepath.Join(os.TempDir(), "gotorch-contoh.onnx")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
  panic(err)
 	}
 
-	imported, err := interop.ImportONNX(path, interop.DefaultONNXLimits)
+	imported, err := interop.ImportONNX(path, interop.DefaultONNXLimits())
 	if err != nil {
  panic(err)
 	}
-	defer imported.Close
-	exportPath := filepath.Join(os.TempDir, "gotorch-contoh-ekspor.onnx")
+	defer imported.Close()
+	exportPath := filepath.Join(os.TempDir(), "gotorch-contoh-ekspor.onnx")
 	if err := interop.ExportONNX(exportPath, imported); err != nil {
  panic(err)
 	}
@@ -143,23 +143,22 @@ func main {
 - `NewONNXModel`, `SetInitializer`, `AddInput`, `AddOutput`, `AddNode`, `MarshalONNX`, `ImportONNX`, dan `ExportONNX` tersedia dengan `ONNXLimits` dan batas eksplisit.
 - `ReadHuggingFaceConfigFile`, `ParseHuggingFaceConfig`, dan `ResolveHuggingFacePlan` memetakan config/metadata generation ke arsitektur terdaftar.
 - `ParseSafetensorsIndex`, `ReadSafetensorsIndexFile`, dan `LoadSafetensorsWeights` menyediakan indeks shard Safetensors dan pemuatan bobot dengan batas, diagnostik kunci hilang/tidak terduga, serta pemetaan deterministik.
+- `BuildAndLoadDecoderOnlyModel`, `BuildAndLoadDecoderOnlyModelFromDirectory`, `ExportDecoderOnlyModel`, dan `LoadModelBundle` merakit serta melakukan round-trip model bundle decoder-only (config, bobot, aset tokenizer, adapter LoRA opsional, `model-manifest.json`) untuk layout llama/mistral/qwen2 yang dinyatakan.
+- `ParseModelCompatibilityManifest`, `ReadModelCompatibilityManifestFile`, dan `VerifyManifestFixtures` mem-parse serta memverifikasi compatibility manifest berversi (`ManifestVersion = 2`) dengan fixture paritas ber-digest.
+- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, dan `InspectArtifact` mengimplementasikan kontrak artefak bersama (`ArtifactSchemaVersion = 1`) lewat `ArtifactAdapterRegistry`, dengan `NewDefaultSafetensorsArtifactAdapter` sebagai adapter bawaan pertama.
 
-## Kontrak yang direncanakan (compatibility manifests and the direct Go workflow)
+## Model bundle, manifest, dan kontrak artefak
 
-Task yang masih `[ ]` di `the project checklist`: compatibility manifests manifest model dan the direct Go workflow workflow konversi Go-native. Belum ada API publik yang stabil untuk keduanya pada commit ini.
-
-Contoh di bawah **hipotetis dan tidak dapat dikompilasi** pada commit ini. Jangan menyalinnya ke kode produksi.
-
-```go
-// BELUM TERSEDIA / TIDAK DAPAT DIKOMPILASI — kontrak rencana compatibility manifests and the direct Go workflow.
-// manifest, err := interop.NewModelManifest("...", nil)
-// if err := interop.ConvertGoNative(manifest, outputDir); err != nil { return err }
-```
+- `ExportDecoderOnlyModel(plan, model, dir, ExportOptions)` menulis bundle yang dapat dimuat ulang: `config.json`, `generation_config.json`, `model.safetensors`, aset tokenizer yang diminta, dan `model-manifest.json`. `LoadModelBundle(ctx, dir, injectOpts)` memvalidasi manifest, membangun ulang indeks shard dari manifest, memuat bobot secara strict, dan menyuntikkan kembali adapter LoRA bila bundle memuatnya. Paritas round-trip dicakup oleh test dengan checkpoint sintetis yang ditulis oleh writer GoTorch sendiri.
+- `ParseModelCompatibilityManifest` dan `ReadModelCompatibilityManifestFile` menerima subset manifest tertutup pada versi kontrak `2`; `VerifyManifestFixtures` mewajibkan fixture ber-digest untuk setiap dimensi paritas yang dinyatakan dan mengembalikan `interop.ErrIntegrityMismatch` bila tidak cocok. Status registry tetap `experimental`, sehingga manifest tidak dapat menyatakan `supported`.
+- `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, dan `InspectArtifact` me-resolve adapter lewat `ArtifactAdapterRegistry`. Kontrak ini aditif: `SafetensorsArtifactAdapter` adalah adapter pertama, dan tidak ada klaim dukungan format baru atau cakupan adapter universal.
 
 ## Batasan
 
 - Entri matriks ONNX berstatus `StatusExperimental`; status ini menunjukkan cakupan pemetaan, bukan jaminan paritas numerik penuh.
 - Konversi bobot otomatis dari format lain belum tersedia; pemuatan shard hanya menerima Safetensors yang divalidasi.
+- Perakitan decoder-only dan ekspor/pemuatan model bundle dibatasi pada layout `llama`/`mistral`/`qwen2` dan tetap `experimental`; tepat satu checkpoint SmolLM2 ter-pin dikualifikasi secara lokal di balik environment gate, dan tidak ada klaim dukungan checkpoint, tokenizer, atau generation di luar subset itu.
+- Kontrak artefak bersama saat ini hanya memiliki adapter SafeTensors; GGUF, ONNX, dan native container tetap memakai parser masing-masing dan belum dimigrasikan ke kontrak tersebut.
 - File dari sumber tidak tepercaya tetap harus diverifikasi checksum dan batasnya oleh aplikasi.
 
 ## Lihat juga

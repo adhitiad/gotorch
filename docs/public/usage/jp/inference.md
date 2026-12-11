@@ -19,8 +19,8 @@ import (
 	"github.com/adhitiad/gotorch/src/inference"
 )
 
-func main {
-	ctx := context.Background
+func main() {
+	ctx := context.Background()
 
 	session, err := inference.NewSession(2, 4, func(ctx context.Context, input any) (any, error) {
  value, ok := input.(int)
@@ -35,7 +35,7 @@ func main {
 	if err := session.Start(ctx); err != nil {
  panic(err)
 	}
-	defer session.Close
+	defer session.Close()
 
 	results, err := session.Submit(ctx, 7)
 	if err != nil {
@@ -43,13 +43,13 @@ func main {
 	}
 	result := <-results
 	fmt.Println(result.ID, result.Data, result.Err)
-	fmt.Println(session.Status, session.IsRunning, session.Stats)
+	fmt.Println(session.Status, session.IsRunning(), session.Stats)
 
 	if err := session.Stop; err != nil {
  panic(err)
 	}
 
-	config := inference.DefaultBatchConfig
+	config := inference.DefaultBatchConfig()
 	if err := config.Validate; err != nil {
  panic(err)
 	}
@@ -59,7 +59,7 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	defer batch.Close
+	defer batch.Close()
 	fmt.Println(batch.Status)
 }
 ```
@@ -84,12 +84,12 @@ func main {
 
 - `ModelRuntime` は `new -> loading -> validating -> preparing -> warming_up -> ready -> draining -> closed` のライフサイクル、in-flight/キューの上限、ワークスペース計上、キャンセル、識別子/機能のスナップショットを管理します。
 - `TextGenerator` は注入された `ForwardFn` 上でオフラインのトークン生成を実行します。
-- `LoadTextModelBundle` は宣言済みの decoder-only GoTorch/Hugging Face bundle（manifest/config/generation metadata、厳密な safetensors 重み、tokenizer assets）をエンドツーエンドで読み込み、利用可能な `TextGenerator` を返します。現在の bundle path は token history 全体に対する full forward を実行し（transformer 内部 KV cache 再利用なし）、`CacheEvictionOldest` は拒否します。cache/context 制限は適用されます。
+- `LoadTextModelBundle` は宣言済みの decoder-only GoTorch/Hugging Face bundle（manifest/config/generation metadata、厳密な safetensors 重み、tokenizer assets）をエンドツーエンドで読み込み、利用可能な `TextGenerator` を返します。bundle path は増分 KV-state forward を使用し、ストリームごとの state を `generation.KVCache` にミラーします。絶対位置をずらせないため `CacheEvictionOldest` は拒否し、cache/context 制限は引き続き適用されます。
 - `RequestScheduler` は上限付き FIFO のリクエスト受け入れ、最大待機時間、キャンセルを提供します。
 - `ResolveServingPlan` は明示的な `BackendPolicy` から `compute.Backend` を選択し、未対応の操作を検証し、フォールバック理由を記録し、診断を分類します（`cpu_reference`、`cpu_simd`、`cpu_blas`、`gpu_reference`、`real_device`）。`gpu_reference` はホストメモリの参照経路であり、ハードウェア高速化として報告されることはありません。
 - `ArtifactFingerprint` と `ArtifactCache` は決定論的なモデル/形状/バックエンドのフィンガープリントと上限付きメタデータキャッシュを提供します。
 
-これらの API は実験的です。モデルバンドルのエンドツーエンド読み込み、実行アーティファクトのコンパイル、バックエンドや量子化の高速化の主張は行いません。
+これらの API は実験的です。バンドル読み込みは宣言済みの decoder-only interop サブセットに限定され、bundle path はコンパイラキャッシュを使わず eager に実行され、バックエンドや量子化の高速化は主張しません。
 
 ## モデル互換性マトリクス（証拠ベース）
 

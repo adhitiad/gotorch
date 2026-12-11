@@ -9,7 +9,6 @@ import (
 
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // Session adalah sesi kompilasi/eksekusi terkelola yang mengintegrasikan
@@ -29,6 +28,9 @@ type Session struct {
 	state         sessionState
 	registry      *compute.Registry
 	ownedRegistry bool
+	// slotPool adalah pool template slot reuse antar-run milik sesi;
+	// dibuat di Start, ditutup di Stop setelah operasi aktif terkuras.
+	slotPool *slotTemplatePool
 	// active melacak Compile/Run yang sedang berjalan agar Stop dapat
 	// menguras pekerjaan yang sudah mulai sebelum registry ditutup.
 	active sync.WaitGroup
@@ -90,6 +92,12 @@ type SessionConfig struct {
 	// Nilai negatif dinormalisasi menjadi 0; default 0 berarti tidak ada
 	// run warm-up khusus (steady-state dihitung dari run kedua).
 	WarmupRuns int
+	// SlotPoolMaxBytes membatasi total byte template storage slot reuse
+	// yang ditahan pool bersama sesi antar-run. Nol berarti default
+	// 256 MiB; negatif menonaktifkan pool bersama (template dibuat per
+	// run oleh executor). Template di atas batas tidak ditahan — lease
+	// jatuh ke alokasi segar, tidak pernah error.
+	SlotPoolMaxBytes int64
 }
 
 // CompiledGraph adalah artefak hasil Session.Compile: plan ter-lowering,
@@ -190,6 +198,13 @@ func (s *Session) Start(ctx context.Context) error {
 		s.registry = registry
 		s.ownedRegistry = true
 	}
+	if s.cfg.SlotPoolMaxBytes >= 0 && s.slotPool == nil {
+		budget := s.cfg.SlotPoolMaxBytes
+		if budget == 0 {
+			budget = defaultSlotPoolBudgetBytes
+		}
+		s.slotPool = newSlotTemplatePool(budget)
+	}
 	s.state = sessionRunning
 	return nil
 }
@@ -210,10 +225,15 @@ func (s *Session) Stop(ctx context.Context) error {
 	registry := s.registry
 	s.registry = nil
 	s.ownedRegistry = false
+	pool := s.slotPool
+	s.slotPool = nil
 	s.mu.Unlock()
 	// Kuras Compile/Run yang sudah mulai sebelum registry ditutup agar
 	// pekerjaan yang sedang berjalan tidak kehilangan backend-nya.
 	s.active.Wait()
+	if pool != nil {
+		pool.close()
+	}
 	if owned {
 		return registry.Close()
 	}
@@ -226,17 +246,20 @@ func (s *Session) Close() error {
 }
 
 // beginOp menandai satu operasi baru yang berjalan dan mengembalikan
-// registry sesi. Pendaftarannya berada di bawah lock baca yang sama dengan
-// pemeriksaan state, sehingga Stop (yang menulis state di bawah lock tulis
-// lalu menguras active) tidak dapat melewatkan operasi yang sudah mulai.
-func (s *Session) beginOp() (*compute.Registry, error) {
+// registry serta pool template slot sesi (bisa nil bila dinonaktifkan
+// lewat konfigurasi). Pendaftarannya berada di bawah lock baca yang sama
+// dengan pemeriksaan state, sehingga Stop (yang menulis state di bawah
+// lock tulis lalu menguras active) tidak dapat melewatkan operasi yang
+// sudah mulai — pool yang ditangkap di sini aman dipakai sampai operasi
+// selesai karena Stop menutupnya hanya setelah drain.
+func (s *Session) beginOp() (*compute.Registry, *slotTemplatePool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.state != sessionRunning {
-		return nil, fmt.Errorf("%w: session %q is %s, not running", errs.ErrInvalidState, s.name(), s.state.String())
+		return nil, nil, fmt.Errorf("%w: session %q is %s, not running", errs.ErrInvalidState, s.name(), s.state.String())
 	}
 	s.active.Add(1)
-	return s.registry, nil
+	return s.registry, s.slotPool, nil
 }
 
 // Compile me-lowering graf (memakai compile cache semantik sesi bila ada)
@@ -251,7 +274,7 @@ func (s *Session) Compile(ctx context.Context, g *Graph) (*CompiledGraph, error)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	registry, err := s.beginOp()
+	registry, _, err := s.beginOp()
 	if err != nil {
 		return nil, err
 	}
@@ -299,151 +322,4 @@ func (s *Session) recordFailedRun() {
 	s.mu.Lock()
 	s.failedRuns++
 	s.mu.Unlock()
-}
-
-// Run mengeksekusi artefak terkompilasi dengan input yang diberikan dan
-// mengembalikan tensor output per value OpOutput beserta metrik run.
-// Kepemilikan tensor output berpindah ke pemanggil. Pembatalan konteks
-// menghentikan run tanpa mengekspos output parsial.
-func (s *Session) Run(ctx context.Context, compiled *CompiledGraph, inputs map[ValueID]any) (map[ValueID]*tensor.Tensor, ExecutionMetrics, error) {
-	if s == nil || compiled == nil || compiled.Plan == nil {
-		return nil, ExecutionMetrics{}, fmt.Errorf("%w: session and compiled plan are required", errs.ErrInvalidArgument)
-	}
-	if ctx == nil {
-		return nil, ExecutionMetrics{}, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
-	}
-	registry, err := s.beginOp()
-	if err != nil {
-		return nil, ExecutionMetrics{}, err
-	}
-	defer s.active.Done()
-	if err := ctx.Err(); err != nil {
-		s.recordFailedRun()
-		return nil, ExecutionMetrics{}, err
-	}
-	g := compiled.Graph
-	if g != nil && compiled.Plan.GraphID() != g.GraphID() {
-		return nil, ExecutionMetrics{}, fmt.Errorf("%w: compiled plan graph %d does not match graph %d", errs.ErrInvalidArgument, compiled.Plan.GraphID(), g.GraphID())
-	}
-
-	exec, err := NewCPUExecutor(compiled.Plan, registry)
-	if err != nil {
-		return nil, ExecutionMetrics{}, err
-	}
-	if g != nil {
-		if err := exec.LoadConstants(g); err != nil {
-			_ = exec.Close()
-			s.recordFailedRun()
-			return nil, ExecutionMetrics{}, err
-		}
-	}
-	metrics := &metricsExecutor{
-		next:   exec,
-		values: compiled.Plan.Values(),
-		queues: make(map[string]int64),
-	}
-	engine := NewExecutionEngine(compiled.Plan, metrics)
-	for id, v := range inputs {
-		engine.SetInputValue(id, v)
-	}
-	var seeded []*tensor.Tensor
-	cleanupSeeded := func(keep map[*tensor.Tensor]bool) {
-		for _, t := range seeded {
-			if t != nil && !keep[t] {
-				_ = t.Close()
-			}
-		}
-	}
-	if g != nil {
-		for _, vid := range g.SortedValueIDs() {
-			if _, ok := inputs[vid]; ok {
-				continue
-			}
-			data, ok := g.GetConstantValue(vid)
-			if !ok {
-				continue
-			}
-			v, ok := g.Value(vid)
-			if !ok {
-				continue
-			}
-			t, err := constantTensor(v.DType, v.Shape, data)
-			if err != nil {
-				cleanupSeeded(nil)
-				_ = exec.Close()
-				s.recordFailedRun()
-				return nil, ExecutionMetrics{}, fmt.Errorf("constant value %d: %w", vid, err)
-			}
-			seeded = append(seeded, t)
-			engine.SetInputValue(vid, t)
-		}
-	}
-
-	start := time.Now()
-	var runErr error
-	if s.cfg.Parallel && compiled.Plan.MaxWorkers() > 1 {
-		runErr = engine.RunParallel(ctx, nil)
-	} else {
-		runErr = engine.Run(ctx, nil)
-	}
-	total := time.Since(start)
-	if runErr != nil {
-		cleanupSeeded(nil)
-		_ = exec.Close()
-		s.recordFailedRun()
-		return nil, ExecutionMetrics{}, runErr
-	}
-
-	var outs map[ValueID]*tensor.Tensor
-	if g != nil {
-		outs = collectEngineTensorOutputs(g, engine)
-	} else {
-		outs = make(map[ValueID]*tensor.Tensor)
-		for id, v := range engine.Outputs() {
-			if tv, ok := v.(*tensor.Tensor); ok {
-				outs[id] = tv
-			}
-		}
-	}
-	keep := make(map[*tensor.Tensor]bool, len(outs))
-	for _, t := range outs {
-		keep[t] = true
-	}
-	cleanupSeeded(keep)
-	for _, t := range exec.constants {
-		if t != nil && !keep[t] {
-			_ = t.Close()
-		}
-	}
-	exec.constants = nil
-	_ = exec.Close()
-
-	syncTime := total - metrics.kernelTime
-	if syncTime < 0 {
-		syncTime = 0
-	}
-	result := ExecutionMetrics{
-		Steps:           metrics.dispatches,
-		Dispatches:      metrics.dispatches,
-		TotalTime:       total,
-		KernelTime:      metrics.kernelTime,
-		SyncTime:        syncTime,
-		WorkspaceBytes:  metrics.workspaceSum,
-		PeakWorkspace:   metrics.workspacePeak,
-		AllocationBytes: metrics.allocation,
-		TransferBytes:   metrics.transfer,
-		Queues:          metrics.queues,
-	}
-	if compiled.Memory != nil {
-		result.PeakBytes = compiled.Memory.PeakBytes()
-	}
-
-	s.mu.Lock()
-	s.totalRuns++
-	if len(s.runDurations) < 4096 {
-		s.runDurations = append(s.runDurations, total)
-	}
-	s.lastMetrics = cloneMetrics(result)
-	s.mu.Unlock()
-	return outs, result, nil
 }

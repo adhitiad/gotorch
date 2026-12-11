@@ -119,11 +119,23 @@ func (b *openBLASCPUBackend) Execute(ctx context.Context, spec KernelSpec, call 
 	if m == 0 || n == 0 {
 		return nil
 	}
+	// CP-7: validasi rentang output SEBELUM mengalokasikan slice hasil.
+	// Tanpa ini, output logis raksasa di atas storage kecil (execute
+	// langsung tanpa Invocation.Validate) membuat make fatal sebelum
+	// pemeriksaan writeBLAS mana pun berjalan.
+	outElems := int64(m) * int64(n)
+	outWidth := int64(8)
+	if spec.DType == dtype.Float32 {
+		outWidth = 4
+	}
+	if err := validateBLASOutputRange(call.Outputs[0], outElems, outWidth); err != nil {
+		return err
+	}
 	if k == 0 {
 		if spec.DType == dtype.Float32 {
-			return writeBLASFloat32(call.Outputs[0], make([]float32, int(m)*int(n)))
+			return writeBLASFloat32(call.Outputs[0], make([]float32, int(outElems)))
 		}
-		return writeBLASFloat64(call.Outputs[0], make([]float64, int(m)*int(n)))
+		return writeBLASFloat64(call.Outputs[0], make([]float64, int(outElems)))
 	}
 
 	if spec.DType == dtype.Float32 {
@@ -135,7 +147,7 @@ func (b *openBLASCPUBackend) Execute(ctx context.Context, spec KernelSpec, call 
 		if err != nil {
 			return err
 		}
-		out := make([]float32, int(m)*int(n))
+		out := make([]float32, int(outElems))
 		if err := b.runBLAS(ctx, func() {
 			b.api.sgemm(cblasRowMajor, cblasNoTrans, cblasNoTrans, m, n, k, 1, unsafe.Pointer(unsafe.SliceData(a)), k, unsafe.Pointer(unsafe.SliceData(bb)), n, 0, unsafe.Pointer(unsafe.SliceData(out)), n)
 		}); err != nil {
@@ -155,7 +167,7 @@ func (b *openBLASCPUBackend) Execute(ctx context.Context, spec KernelSpec, call 
 	if err != nil {
 		return err
 	}
-	out := make([]float64, int(m)*int(n))
+	out := make([]float64, int(outElems))
 	if err := b.runBLAS(ctx, func() {
 		b.api.dgemm(cblasRowMajor, cblasNoTrans, cblasNoTrans, m, n, k, 1, unsafe.Pointer(unsafe.SliceData(a)), k, unsafe.Pointer(unsafe.SliceData(bb)), n, 0, unsafe.Pointer(unsafe.SliceData(out)), n)
 	}); err != nil {
@@ -248,6 +260,21 @@ func readBLASFloat64(arg Argument, count int64) ([]float64, error) {
 		values[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[i*8:]))
 	}
 	return values, nil
+}
+
+// validateBLASOutputRange memvalidasi bahwa elems*width byte muat pada
+// storage output sebelum slice hasil dialokasikan (CP-7). Overflow
+// produk dilaporkan sebagai ErrShapeOverflow, rentang berlebih sebagai
+// ErrOutOfBounds — keduanya sebelum alokasi apa pun.
+func validateBLASOutputRange(arg Argument, elems, width int64) error {
+	if elems < 0 || width <= 0 || elems > math.MaxInt64/width {
+		return errs.ErrShapeOverflow
+	}
+	size := elems * width
+	if arg.Offset < 0 || arg.Offset > arg.Storage.Size() || size > arg.Storage.Size()-arg.Offset {
+		return errs.ErrOutOfBounds
+	}
+	return nil
 }
 
 func writeBLASBytes(arg Argument, raw []byte) error {

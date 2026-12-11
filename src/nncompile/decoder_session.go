@@ -10,7 +10,6 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/generation"
 	"github.com/adhitiad/gotorch/src/nn"
-	"github.com/adhitiad/gotorch/src/tensor"
 	"github.com/adhitiad/gotorch/src/transformer"
 )
 
@@ -39,7 +38,13 @@ type decoderStepGraph struct {
 //
 // Setiap langkah adalah spesialisasi bentuk statis tersendiri
 // (batch, token baru, panjang KV total) sesuai DecoderLoweringContract;
-// graph terkompilasi di-cache per spesialisasi dalam sesi. Semua
+// graph terkompilasi di-cache per spesialisasi dalam sesi. Langkah
+// decode memakai bentuk statis terbucket secara default (ADR-0022):
+// kapasitas KV adalah pow2 terkecil yang memuat panjang baru, masker
+// atensi lengkap disediakan per langkah sebagai input, dan state
+// kanonis tetap exact-length — sehingga kompilasi graph hanya terjadi
+// sekali per bucket, bukan per token. DecoderSessionOptions.ExactShapes
+// mengembalikan perilaku exact lama (kompilasi per panjang). Semua
 // parameter model masuk sebagai input seeded per eksekusi — graph
 // yang ter-cache tidak pernah membekukan nilai parameter sebagai
 // konstanta waktu kompilasi, sehingga mutasi parameter antar langkah
@@ -57,19 +62,20 @@ type decoderStepGraph struct {
 // dipin oleh TestDecoderStepGraphPipelineDifferential dan
 // TestCompiledDecoderSessionOptimizedParity.
 type CompiledDecoderSession struct {
-	mu        sync.Mutex
-	model     *transformer.DecoderOnlyModel
-	params    map[string]*nn.Parameter
-	arch      DecoderArchitectureSpec
-	dtype     dtype.DType
-	key       generation.PrefixCacheKey
-	compilerS *compiler.Session
-	graphs    map[string]*decoderStepGraph
-	state     *transformer.KVState
-	batch     int64
-	rotary    *transformer.RotaryEmbedding
-	optimize  bool
-	closed    bool
+	mu          sync.Mutex
+	model       *transformer.DecoderOnlyModel
+	params      map[string]*nn.Parameter
+	arch        DecoderArchitectureSpec
+	dtype       dtype.DType
+	key         generation.PrefixCacheKey
+	compilerS   *compiler.Session
+	graphs      map[string]*decoderStepGraph
+	state       *transformer.KVState
+	batch       int64
+	rotary      *transformer.RotaryEmbedding
+	optimize    bool
+	exactShapes bool
+	closed      bool
 }
 
 // DecoderSessionOptions mengonfigurasi CompiledDecoderSession.
@@ -83,6 +89,12 @@ type DecoderSessionOptions struct {
 	// kompilasi tanpa optimasi; aktifkan hanya bila spesialisasi
 	// yang sama dipakai ulang cukup sering untuk mengimbanginya.
 	Optimize bool
+	// ExactShapes menonaktifkan bucketing kapasitas KV (ADR-0022) pada
+	// langkah decode: setiap panjang KV menjadi spesialisasi exact
+	// tersendiri dengan masker kausal bake-in, persis perilaku sebelum
+	// bucketing. Default (false) memakai bucket pow2 per kapasitas
+	// sehingga kompilasi diamortisasi antar token.
+	ExactShapes bool
 }
 
 // NewCompiledDecoderSession membuat sesi dengan opsi default
@@ -145,16 +157,17 @@ func NewCompiledDecoderSessionWithOptions(model *transformer.DecoderOnlyModel, p
 		return nil, fmt.Errorf("start decoder compiler session: %w", err)
 	}
 	return &CompiledDecoderSession{
-		model:     model,
-		params:    params,
-		arch:      arch,
-		dtype:     sessionDType,
-		key:       key,
-		compilerS: compilerSession,
-		graphs:    make(map[string]*decoderStepGraph),
-		state:     state,
-		rotary:    model.Blocks[0].Attention.Rotary,
-		optimize:  opts.Optimize,
+		model:       model,
+		params:      params,
+		arch:        arch,
+		dtype:       sessionDType,
+		key:         key,
+		compilerS:   compilerSession,
+		graphs:      make(map[string]*decoderStepGraph),
+		state:       state,
+		rotary:      model.Blocks[0].Attention.Rotary,
+		optimize:    opts.Optimize,
+		exactShapes: opts.ExactShapes,
 	}, nil
 }
 
@@ -236,176 +249,4 @@ func (s *CompiledDecoderSession) checkOpenLocked() error {
 		return fmt.Errorf("%w: compiled decoder session is closed", errs.ErrInvalidState)
 	}
 	return nil
-}
-
-// Step menjalankan satu langkah prefill/decode untuk token baru
-// berbentuk int64 [batch, seq] dan mengembalikan tensor logits
-// [batch, seq, vocab] yang dimiliki pemanggil (owned: pemanggil
-// wajib menutupnya). Tensor tokens adalah pinjaman (borrowed):
-// sesi membacanya selama panggilan ini saja, tidak pernah menutup
-// atau menyimpannya, dan pemanggil tetap pemiliknya — aman dipakai
-// ulang untuk langkah berikutnya setelah Step kembali. Langkah pertama pada
-// sesi kosong adalah prefill; langkah berikutnya memakai cache sesi
-// dengan offset posisi absolut sebesar Len sebelum panggilan.
-// State hanya berubah bila langkah berhasil penuh: pada error atau
-// pembatalan konteks, cache dan panjang sesi tidak berubah dan
-// pemanggil boleh mencoba lagi atau menutup sesi.
-func (s *CompiledDecoderSession) Step(ctx context.Context, tokens *tensor.Tensor) (*tensor.Tensor, error) {
-	if s == nil {
-		return nil, fmt.Errorf("%w: nil compiled decoder session", errs.ErrInvalidArgument)
-	}
-	if ctx == nil {
-		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if tokens == nil {
-		return nil, fmt.Errorf("%w: decoder step tokens are required", errs.ErrInvalidArgument)
-	}
-	tokenMeta, err := tokens.Metadata()
-	if err != nil {
-		return nil, fmt.Errorf("%w: decoder step tokens metadata: %v", errs.ErrInvalidArgument, err)
-	}
-	tokenDims := tokenMeta.Shape().Dims()
-	if tokenMeta.DType() != dtype.Int64 || len(tokenDims) != 2 || tokenDims[0] <= 0 || tokenDims[1] <= 0 {
-		return nil, fmt.Errorf("%w: decoder step tokens shape/dtype %v/%s, want int64 [batch, seq] positive", errs.ErrInvalidShape, tokenDims, tokenMeta.DType())
-	}
-	batch, seqLen := tokenDims[0], tokenDims[1]
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.checkOpenLocked(); err != nil {
-		return nil, err
-	}
-	if s.batch != 0 && s.batch != batch {
-		return nil, fmt.Errorf("%w: decoder step batch %d does not match session batch %d", errs.ErrInvalidArgument, batch, s.batch)
-	}
-	startPos := s.state.Len()
-	newLength := startPos + seqLen
-	if newLength > s.arch.MaxSeqLen {
-		return nil, fmt.Errorf("%w: decoder step at cached length %d + %d tokens exceeds max_seq_len %d", errs.ErrResourceExhausted, startPos, seqLen, s.arch.MaxSeqLen)
-	}
-	contract := DecoderLoweringContract{
-		Architecture:   s.arch,
-		Specialization: DecoderSpecialization{Batch: batch, SeqLen: seqLen, KVLength: newLength, DType: s.dtype},
-	}
-	entry, err := s.stepGraph(ctx, contract)
-	if err != nil {
-		return nil, err
-	}
-	cosTensor, sinTensor, err := s.ropeSliceLocked(startPos, seqLen)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		_ = cosTensor.Close()
-		_ = sinTensor.Close()
-	}()
-	runInputs, err := SeedParameterInputs(entry.compiled.Graph, entry.paramsByID)
-	if err != nil {
-		return nil, err
-	}
-	runInputs[entry.inputs.Tokens.ID] = tokens
-	runInputs[entry.inputs.RopeCosine.ID] = cosTensor
-	runInputs[entry.inputs.RopeSine.ID] = sinTensor
-	if contract.Specialization.IsDecode() {
-		for layer := range entry.inputs.KVKeys {
-			layerState := s.state.Layer(layer)
-			if layerState == nil || layerState.Key == nil || layerState.Value == nil {
-				return nil, fmt.Errorf("%w: decoder session cache layer %d missing at length %d", errs.ErrInvalidState, layer, startPos)
-			}
-			runInputs[entry.inputs.KVKeys[layer].ID] = layerState.Key
-			runInputs[entry.inputs.KVValues[layer].ID] = layerState.Value
-		}
-	}
-	outs, _, err := s.compilerS.Run(ctx, entry.compiled, runInputs)
-	if err != nil {
-		return nil, err
-	}
-	logits, ok := outs[entry.logitsOut]
-	if !ok || logits == nil {
-		closeKVOutputs(entry, outs, nil)
-		return nil, fmt.Errorf("%w: decoder step graph produced no logits output", errs.ErrInvalidState)
-	}
-	entries := make([]*transformer.LayerKVState, len(entry.kvKeyOuts))
-	for layer := range entries {
-		keyTensor, keyOK := outs[entry.kvKeyOuts[layer]]
-		valueTensor, valueOK := outs[entry.kvValueOuts[layer]]
-		if !keyOK || !valueOK || keyTensor == nil || valueTensor == nil {
-			closeKVOutputs(entry, outs, nil)
-			_ = logits.Close()
-			return nil, fmt.Errorf("%w: decoder step graph missing KV output layer %d", errs.ErrInvalidState, layer)
-		}
-		entries[layer] = &transformer.LayerKVState{Key: keyTensor, Value: valueTensor}
-	}
-	nextState, err := transformer.NewKVStateFromEntries(entries, newLength)
-	if err != nil {
-		for _, layer := range entries {
-			_ = layer.Key.Close()
-			_ = layer.Value.Close()
-		}
-		_ = logits.Close()
-		return nil, fmt.Errorf("%w: commit compiled decoder cache: %v", errs.ErrInvalidState, err)
-	}
-	oldState := s.state
-	s.state = nextState
-	s.batch = batch
-	_ = oldState.Close()
-	return logits, nil
-}
-
-// stepGraph membangun (atau mengambil dari cache sesi) graph
-// terkompilasi untuk satu spesialisasi langkah. Kegagalan kompilasi
-// tidak menyimpan entri apa pun.
-func (s *CompiledDecoderSession) stepGraph(ctx context.Context, contract DecoderLoweringContract) (*decoderStepGraph, error) {
-	key := contract.Specialization.Key()
-	if entry, ok := s.graphs[key]; ok {
-		return entry, nil
-	}
-	builder := NewBuilder("decoder-step-" + key)
-	inputs, err := contract.LowerInputs(builder, s.params)
-	if err != nil {
-		return nil, err
-	}
-	logits, kvKeys, kvValues := builder.DecoderModelWithKV(s.model, contract, inputs)
-	if logits == nil {
-		return nil, builder.err
-	}
-	entry := &decoderStepGraph{inputs: inputs}
-	entry.logitsOut = builder.Output(logits).ID
-	for _, kvKey := range kvKeys {
-		entry.kvKeyOuts = append(entry.kvKeyOuts, builder.Output(kvKey).ID)
-	}
-	for _, kvValue := range kvValues {
-		entry.kvValueOuts = append(entry.kvValueOuts, builder.Output(kvValue).ID)
-	}
-	graph, err := builder.Build()
-	if err != nil {
-		return nil, err
-	}
-	// Pipeline optimasi default (T33.4, opt-in) dengan precondition
-	// eksplisit: graph sudah lolos Build (output terinferensi penuh).
-	// Pipeline transaksional — kegagalan pass apa pun membatalkan
-	// kompilasi dan tidak ada entri cache yang disimpan, sehingga
-	// state sesi tidak pernah berubah akibat kegagalan optimasi.
-	// Paritas diferensial terhadap graph referensi dan eager dipin
-	// oleh TestDecoderStepGraphPipelineDifferential dan
-	// TestCompiledDecoderSessionOptimizedParity.
-	if s.optimize {
-		if _, err := compiler.RunPipeline(graph, &compiler.PassConfig{}); err != nil {
-			return nil, fmt.Errorf("optimize decoder step graph %q: %w", key, err)
-		}
-	}
-	compiled, err := s.compilerS.Compile(ctx, graph)
-	if err != nil {
-		return nil, err
-	}
-	entry.compiled = compiled
-	entry.paramsByID = make(map[compiler.ValueID]*nn.Parameter, len(inputs.Parameters))
-	for logical, value := range inputs.Parameters {
-		entry.paramsByID[value.ID] = s.params[logical]
-	}
-	s.graphs[key] = entry
-	return entry, nil
 }

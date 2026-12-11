@@ -19,21 +19,21 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	registry, err := compute.NewDefaultCPURegistry
+func main() {
+	registry, err := compute.NewDefaultCPURegistry()
 	if err != nil {
  panic(err)
 	}
-	defer registry.Close
+	defer registry.Close()
 
-	fmt.Println(registry.Backends) // urutan pilihan yang deterministik
+	fmt.Println(registry.Backends()) // urutan pilihan yang deterministik
 
 	spec := compute.KernelSpec{
  Operation: compute.OpAdd,
  DType: dtype.Float32,
  Layout: tensor.LayoutContiguous,
 	}
-	if err := spec.Validate; err != nil {
+	if err := spec.Validate(); err != nil {
  panic(err)
 	}
 	backend, err := registry.Select(spec, compute.Invocation{})
@@ -46,9 +46,9 @@ func main {
 	tolerance, ok := compute.DefaultTolerance(compute.OpAdd, dtype.Float32)
 	fmt.Println(tolerance.Close(1.0000001, 1.0), ok)
 
-	policy := compute.DefaultExecutionPolicy
-	fmt.Println(policy.EffectiveBLASThreads, policy.Validate)
-	fmt.Println(compute.DetectCPUFeatures)
+	policy := compute.DefaultExecutionPolicy()
+	fmt.Println(policy.EffectiveBLASThreads(), policy.Validate())
+	fmt.Println(compute.DetectCPUFeatures())
 }
 ```
 

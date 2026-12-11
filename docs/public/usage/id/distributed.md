@@ -17,7 +17,7 @@ import (
 	"github.com/adhitiad/gotorch/src/distributed"
 )
 
-func main {
+func main() {
 	id := distributed.Identity{
  RunID: "run-42",
  WorkerID: "worker-0",
@@ -35,10 +35,10 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	fmt.Println(added, membership.Len, membership.Version)
+	fmt.Println(added, membership.Len(), membership.Version)
 
-	limits := distributed.DefaultResourceLimits
-	fmt.Println(limits.Validate, distributed.MaxMessageSize)
+	limits := distributed.DefaultResourceLimits()
+	fmt.Println(limits.Validate(), distributed.MaxMessageSize)
 
 	ranges, err := distributed.ShardRanges(distributed.ShardLayoutContiguous, 2, 10)
 	if err != nil {

@@ -159,9 +159,8 @@ func FromSlices(dt dtype.DType, innerDims []int64, seqs [][]float64) (Ragged, er
 	if err != nil {
 		return Ragged{}, err
 	}
-	if in == 0 && len(innerDims) > 0 {
-		// allow zero inner dim, but values must be empty
-	}
+	// Inner dim nol valid, tetapi setiap sequence harus kosong; guard di
+	// bawah menolak nilai yang tidak sesuai.
 	offsets := make([]int64, len(seqs)+1)
 	values := []float64{}
 	for i, s := range seqs {

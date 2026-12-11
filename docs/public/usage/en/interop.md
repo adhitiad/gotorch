@@ -1,10 +1,10 @@
 # `interop` package
 
-> Status: `Partial` — the interoperability matrix, Safetensors reader and writer, native container, ONNX import and export, byte-level fixtures, Hugging Face metadata parsing and sharded weight loading are available; a model manifest and direct Go conversion workflow are still planned · Import: `github.com/adhitiad/gotorch/src/interop`
+> Status: `Implemented` — the compatibility matrix, Safetensors/native/ONNX exchange, Hugging Face metadata and sharded weight loading, decoder-only assembly with model-bundle export/load, compatibility manifests, and the shared artifact/tensor manifests with the SafeTensors adapter are available · Import: `github.com/adhitiad/gotorch/src/interop`
 
 ## Summary
 
-`interop` defines known formats, the operator/dtype matrix, resource limits, Safetensors readers/writers, the versioned native format, ONNX import/export, and Hugging Face config parsing. All external files are treated as untrusted data and read with explicit bounds.
+`interop` defines known formats, the operator/dtype matrix, resource limits, Safetensors readers/writers, the versioned native format, ONNX import/export, Hugging Face config parsing, and the shared model-artifact contract implemented by format adapters. All external files are treated as untrusted data and read with explicit bounds.
 
 ## Available usage
 
@@ -22,11 +22,11 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
-	if err := interop.ValidateMatrix; err != nil {
+func main() {
+	if err := interop.ValidateMatrix(); err != nil {
  panic(err)
 	}
-	fmt.Println(interop.Summary)
+	fmt.Println(interop.Summary())
 
 	if err := interop.ValidateDType(interop.FormatSafetensors, "F32"); err != nil {
  panic(err)
@@ -34,14 +34,14 @@ func main {
 	mapping, ok := interop.LookupOperator("Add", 13)
 	fmt.Println(ok, mapping.Status, mapping.SupportsDType(dtype.Float32))
 
-	limits := interop.DefaultSafetensorsLimits
+	limits := interop.DefaultSafetensorsLimits()
 	weight, err := tensor.From([]float32{1, 2, 3, 4}, 2, 2)
 	if err != nil {
  panic(err)
 	}
-	defer weight.Close
+	defer weight.Close()
 
-	path := filepath.Join(os.TempDir, "gotorch-contoh.safetensors")
+	path := filepath.Join(os.TempDir(), "gotorch-contoh.safetensors")
 	entries := []interop.SafetensorsWriteEntry{{Name: "fc.weight", Tensor: weight}}
 	if err := interop.WriteSafetensorsFile(path, entries, map[string]string{"format": "contoh"}, limits); err != nil {
  panic(err)
@@ -52,12 +52,12 @@ func main {
  panic(err)
 	}
 	meta, found := file.Metadata("fc.weight")
-	fmt.Println(file.Names, meta, found)
+	fmt.Println(file.Names(), meta, found)
 	restored, err := file.Tensor("fc.weight")
 	if err != nil {
  panic(err)
 	}
-	defer restored.Close
+	defer restored.Close()
 
 	var limitErr *interop.ResourceLimitError
 	small := limits
@@ -84,18 +84,18 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	model, err := interop.NewONNXModel(8, 13, "contoh")
 	if err != nil {
  panic(err)
 	}
-	defer model.Close
+	defer model.Close()
 
 	weight, err := tensor.From([]float32{2, 3}, 2)
 	if err != nil {
  panic(err)
 	}
-	defer weight.Close
+	defer weight.Close()
 	if err := model.SetInitializer("w", weight); err != nil {
  panic(err)
 	}
@@ -113,17 +113,17 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	path := filepath.Join(os.TempDir, "gotorch-contoh.onnx")
+	path := filepath.Join(os.TempDir(), "gotorch-contoh.onnx")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
  panic(err)
 	}
 
-	imported, err := interop.ImportONNX(path, interop.DefaultONNXLimits)
+	imported, err := interop.ImportONNX(path, interop.DefaultONNXLimits())
 	if err != nil {
  panic(err)
 	}
-	defer imported.Close
-	exportPath := filepath.Join(os.TempDir, "gotorch-contoh-ekspor.onnx")
+	defer imported.Close()
+	exportPath := filepath.Join(os.TempDir(), "gotorch-contoh-ekspor.onnx")
 	if err := interop.ExportONNX(exportPath, imported); err != nil {
  panic(err)
 	}
@@ -143,23 +143,22 @@ func main {
 - `NewONNXModel`, `SetInitializer`, `AddInput`, `AddOutput`, `AddNode`, `MarshalONNX`, `ImportONNX`, and `ExportONNX` are available with `ONNXLimits` and explicit bounds.
 - `ReadHuggingFaceConfigFile`, `ParseHuggingFaceConfig`, and `ResolveHuggingFacePlan` map config/generation metadata to registered architectures.
 - `ParseSafetensorsIndex`, `ReadSafetensorsIndexFile`, and `LoadSafetensorsWeights` provide the sharded Safetensors index and bounded weight loading with missing/unexpected-key diagnostics and deterministic mapping.
+- `BuildAndLoadDecoderOnlyModel`, `BuildAndLoadDecoderOnlyModelFromDirectory`, `ExportDecoderOnlyModel`, and `LoadModelBundle` assemble and round-trip a decoder-only model bundle (config, weights, tokenizer assets, optional LoRA adapter, `model-manifest.json`) for the declared llama/mistral/qwen2 layout.
+- `ParseModelCompatibilityManifest`, `ReadModelCompatibilityManifestFile`, and `VerifyManifestFixtures` parse and verify the versioned compatibility manifest (`ManifestVersion = 2`) with digest-checked parity fixtures.
+- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, and `InspectArtifact` implement the shared artifact contract (`ArtifactSchemaVersion = 1`) through `ArtifactAdapterRegistry`, with `NewDefaultSafetensorsArtifactAdapter` as the first built-in adapter.
 
-## Planned contracts (compatibility manifests and the direct Go workflow)
+## Model bundles, manifests and the artifact contract
 
-Still `[ ]` in `the project checklist`: compatibility manifests model manifest and the direct Go workflow Go-native conversion workflow. There are no stable public APIs for these two features in this commit.
-
-**NOT AVAILABLE / NOT COMPILABLE** — the example below is hypothetical and not compilable in this commit. Do not copy it into production code.
-
-```go
-// BELUM TERSEDIA / TIDAK DAPAT DIKOMPILASI — kontrak rencana compatibility manifests and the direct Go workflow.
-// manifest, err := interop.NewModelManifest("...", nil)
-// if err := interop.ConvertGoNative(manifest, outputDir); err != nil { return err }
-```
+- `ExportDecoderOnlyModel(plan, model, dir, ExportOptions)` writes a reloadable bundle: `config.json`, `generation_config.json`, `model.safetensors`, the requested tokenizer assets, and `model-manifest.json`. `LoadModelBundle(ctx, dir, injectOpts)` validates the manifest, rebuilds the shard index from it, strict-loads the weights, and re-injects a LoRA adapter when the bundle contains one. Round-trip parity is covered by tests using synthetic checkpoints written by GoTorch's own writer.
+- `ParseModelCompatibilityManifest` and `ReadModelCompatibilityManifestFile` accept the closed manifest subset at contract version `2`; `VerifyManifestFixtures` requires a digest-checked fixture for every declared parity dimension and returns `interop.ErrIntegrityMismatch` on a mismatch. Registry statuses remain `experimental`, so a manifest cannot declare `supported`.
+- `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact` and `InspectArtifact` resolve adapters through `ArtifactAdapterRegistry`. The contract is additive: `SafetensorsArtifactAdapter` is the first adapter, and no new format support or universal adapter coverage is claimed.
 
 ## Limitations
 
 - ONNX matrix entries have `StatusExperimental`; the status describes mapping coverage, not a guarantee of full numerical parity.
 - There is no automatic weight conversion from other formats; shard loading accepts validated Safetensors only.
+- Decoder-only assembly and model-bundle export/load are bounded to the `llama`/`mistral`/`qwen2` layout and stay `experimental`; exactly one pinned SmolLM2 checkpoint is qualified locally behind an environment gate, and no checkpoint, tokenizer or generation support beyond that subset is claimed.
+- The shared artifact contract currently has a SafeTensors adapter only; GGUF, ONNX and native containers keep their existing parsers and are not yet migrated onto it.
 - Files from untrusted sources must still have their checksums and bounds verified by the application.
 
 ## See also

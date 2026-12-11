@@ -19,15 +19,15 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func main {
+func main() {
 	input, err := tensor.From([]float64{1, 2, 3}, 3)
 	if err != nil {
  panic(err)
 	}
-	defer input.Close
+	defer input.Close()
 
-	tape := autograd.NewTape
-	defer tape.Close
+	tape := autograd.NewTape()
+	defer tape.Close()
 
 	x, err := tape.NewVariable(input, true)
 	if err != nil {
@@ -45,15 +45,15 @@ func main {
 	if err != nil {
  panic(err)
 	}
-	if err := tape.Backward(context.Background, loss); err != nil {
+	if err := tape.Backward(context.Background(), loss); err != nil {
  panic(err)
 	}
 
-	grad, err := x.Grad
+	grad, err := x.Grad()
 	if err != nil {
  panic(err)
 	}
-	defer grad.Close
+	defer grad.Close()
 	values, err := tensor.Read[float64](grad)
 	if err != nil {
  panic(err)

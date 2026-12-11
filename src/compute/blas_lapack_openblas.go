@@ -155,6 +155,24 @@ func checkLAPACKDimensions(dims ...int64) error {
 	return nil
 }
 
+// checkLAPACKStagedProduct memvalidasi produk dua dimensi sebelum dipakai
+// sebagai ukuran alokasi workspace: overflow int64 -> ErrShapeOverflow;
+// produk di atas ambang staging bersama (stagedMaxElements) ->
+// ErrResourceExhausted. Tanpa ini, dimensi kecil yang nyata dapat
+// mengamplifikasi menjadi alokasi multi-terabyte fatal (bug hunt CP-2).
+func checkLAPACKStagedProduct(a, b int64, what string) error {
+	if a < 0 || b < 0 {
+		return fmt.Errorf("%w: %s dimensions %d x %d must not be negative", errs.ErrShapeOverflow, what, a, b)
+	}
+	if b > 0 && a > math.MaxInt64/b {
+		return fmt.Errorf("%w: %s element count %d x %d overflows int64", errs.ErrShapeOverflow, what, a, b)
+	}
+	if a > 0 && b > stagedMaxElements/a {
+		return fmt.Errorf("%w: %s element count %d x %d exceeds staging limit %d", errs.ErrResourceExhausted, what, a, b, stagedMaxElements)
+	}
+	return nil
+}
+
 func checkLAPACKInfo(routine string, info int32) error {
 	switch {
 	case info == 0:

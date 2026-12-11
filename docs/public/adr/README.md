@@ -25,6 +25,7 @@ This file is an index only. Each decision has a standalone record in this direct
 | [ADR-0019](0019-extension-process-isolation.md) | Process isolation boundary for untrusted extension metadata | Separate-process JSON metadata/conformance exchange with bounded argv/stdout/timeout; no in-process untrusted code loading and no OS sandbox claim | Accepted |
 | [ADR-0020](0020-extension-permission-license-policy.md) | Extension permission, dependency, and license policy | Additive descriptor permissions/dependencies/license with deny-by-default dangerous-permission policy and load-time license allow/deny checks | Accepted |
 | [ADR-0021](0021-universal-artifact-contract.md) | Universal model artifact contract | Content-first artifact identity, deterministic adapter registry, separate capability reporting, and canonical tensor manifests; SafeTensors is the first built-in adapter | Accepted |
+| [ADR-0022](0022-decoder-kv-capacity-bucketing.md) | Decoder compile amortization | Bucketed static shapes for incremental KV decode: power-of-two KV capacity specialization, complete attention mask as invocation input, exact-length canonical KV state; symbolic shapes deferred | Accepted |
 
 ## ADR requirements
 

@@ -68,9 +68,10 @@ Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/pla
 **Models and framework interoperability**
 
 - [ ] **ONNX:** only the declared IR/opset and executable operator subset is supported. Control-flow graphs, custom domains, dynamic-shape graphs, string tensors and unlisted quantization operators are rejected.
-- [ ] **GGUF:** support is bounded to documented versions, tensor types and the declared `llama`, `mistral` and `qwen2` subset. K-quant/IQ tensor families are not decoded; generation uses full recomputation rather than an incremental KV-cache layout; batch execution is sequential; external-framework parity is not claimed.
+- [ ] **GGUF:** support is bounded to documented versions, tensor types and the declared `llama`, `mistral` and `qwen2` subset. K-quant/IQ tensor families are not decoded; generation uses an incremental KV-state forward with an explicit full-recompute fallback for custom models, and there is no paged-attention kernel; batch execution is sequential by default; blanket external-framework parity is not claimed.
 - [ ] **Quantized checkpoints:** GPTQ, AWQ and EXL2 have limited dequantization components, but a complete quantized-checkpoint execution path is not claimed.
-- [ ] **Hugging Face configs:** supported metadata parsing does not itself load weights, assemble a model or execute text generation.
+- [ ] **Hugging Face configs:** metadata parsing, plan resolution and decoder-only Safetensors assembly are bounded to the declared `llama`/`mistral`/`qwen2` layout; one pinned SmolLM2 checkpoint is qualified locally (env-gated), and no checkpoint, tokenizer or generation support is claimed beyond that. Parsing a config alone still does not prove executability.
+- [ ] **Artifact contract:** the shared artifact/tensor manifests and adapter registry are available with the built-in SafeTensors adapter only; GGUF, ONNX and native containers keep their existing parsers and are not yet migrated onto that contract.
 - [ ] **PyTorch:** GoTorch is not a drop-in replacement for the Python `torch.*` API. There is no embedded Python or LibTorch runtime in the core, and `.pt`, `.ckpt` and `pytorch_model.bin` are not supported by the documented import path. Python is an optional external authoring/training/export toolchain, not a runtime dependency.
 - [ ] **Rust:** the worker is an optional process adapter for a declared operation subset, not a Rust rewrite of the framework or a required dependency. Native worker and end-to-end `float64` conformance remain in the release-stabilization work.
 
