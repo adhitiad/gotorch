@@ -97,6 +97,13 @@ func (e *ONNXExecutor) executeComputeNode(ctx context.Context, node *ONNXNode, a
 	if err != nil {
 		return err
 	}
+	// Gate elemen output runtime (bug-hunt C1): bentuk hasil inferensi
+	// (mis. broadcast dua input komplementer yang masing-masing sah)
+	// harus tunduk pada MaxElements yang sama dengan pemeriksaan
+	// parse-time sebelum alokasi output apa pun.
+	if err := e.checkOutputElements(outputShape.Dims()); err != nil {
+		return err
+	}
 
 	outputTensors := make([]*tensor.Tensor, len(node.Outputs))
 	for i := range node.Outputs {

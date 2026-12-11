@@ -83,6 +83,19 @@ func (b *TensorBlock) Release() error {
 	return destroyTensorBlock(t, res)
 }
 
+// zeroTensorBlockStorage menolkan seluruh backing storage blok.
+// Handle dari Tensor.Storage() bersifat borrowed: tidak
+// di-retain dan tidak di-Release di sini; penulisan sinkron
+// selama blok ter-lease ke pemanggil ini.
+func zeroTensorBlockStorage(b *TensorBlock, size int64) error {
+	handle, offset, err := b.tensor.Storage()
+	if err != nil {
+		return err
+	}
+	_, writeErr := handle.WriteAt(make([]byte, size), offset)
+	return writeErr
+}
+
 func destroyTensorBlock(t *tensor.Tensor, res *memory.Reservation) error {
 	var firstErr error
 	if t != nil {
@@ -147,6 +160,17 @@ func (a *KVBlockAllocator) AcquireTensorBlock(ctx context.Context, elementType d
 		a.tensorPooled--
 		a.tensorLeased++
 		a.mu.Unlock()
+		// Nolkan isi lease sebelumnya (bug-hunt D8): kontrak
+		// AcquireTensorBlock menjanjikan tensor kosong (nol) sama
+		// seperti alokasi baru; tanpa ini peminjam membaca data
+		// request sebelumnya.
+		if err := zeroTensorBlockStorage(pooled, bytes); err != nil {
+			a.mu.Lock()
+			a.tensorLeased--
+			a.mu.Unlock()
+			_ = destroyTensorBlock(pooled.tensor, pooled.res)
+			return nil, err
+		}
 		return pooled, nil
 	}
 	if a.cfg.MaxBlocks > 0 && a.used+a.tensorLeased+a.tensorPooled+1 > a.cfg.MaxBlocks {

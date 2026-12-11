@@ -36,11 +36,26 @@ func (s *baseScheduler) Step(optimizer Optimizer) error {
 		return errs.ErrInvalidArgument
 	}
 	s.mu.Lock()
+	previousStep := s.step
+	previousCurrent := s.current
 	s.step++
 	s.current = s.evaluate(s.step)
 	value := s.current
 	s.mu.Unlock()
-	return optimizer.SetLearningRate(value)
+	if err := optimizer.SetLearningRate(value); err != nil {
+		// Rollback (bug-hunt B5): jadwal yang mencapai nilai yang
+		// ditolak optimizer (mis. linear/cosine ke 0) tidak boleh
+		// meninggalkan step/current maju permanen; percobaan
+		// berikutnya mengevaluasi langkah yang sama.
+		s.mu.Lock()
+		if s.step == previousStep+1 {
+			s.step = previousStep
+			s.current = previousCurrent
+		}
+		s.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (s *baseScheduler) LastLearningRate() float64 {

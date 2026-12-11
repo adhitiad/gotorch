@@ -3,6 +3,7 @@ package nn
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"sync"
 
@@ -54,33 +55,115 @@ func (m *ModuleBase) Name() string {
 }
 
 // RegisterModule menambahkan modul anak dengan nama unik.
+//
+// Nama anak dibaca sebelum lock diambil dan Train diteruskan
+// setelah lock dilepas (bug-hunt B3): memanggil Name()/Train()
+// pada modul yang sama dengan penerima saat lock ditahan
+// deadlock RWMutex yang tidak reentrant. Registrasi diri dan
+// siklus antar-modul ditolak eksplisit agar Parameters/Train/Close
+// tidak pernah rekursi tak berhingga.
 func (m *ModuleBase) RegisterModule(child Module) error {
-	if m == nil || child == nil || child.Name() == "" {
+	if m == nil || child == nil {
 		return errs.ErrInvalidArgument
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed {
-		return errs.ErrInvalidState
-	}
 	name := child.Name()
+	if name == "" {
+		return errs.ErrInvalidArgument
+	}
 	if err := validateName(name); err != nil {
 		return err
 	}
+	if base := moduleBaseOf(child); base != nil && base.subtreeContains(m) {
+		return fmt.Errorf("%w: module %q membentuk siklus dengan %q", errs.ErrInvalidArgument, name, m.name)
+	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return errs.ErrInvalidState
+	}
 	if _, exists := m.params[name]; exists {
+		m.mu.Unlock()
 		return fmt.Errorf("%w: duplicate module name %q", errs.ErrInvalidArgument, name)
 	}
 	if _, exists := m.buffers[name]; exists {
+		m.mu.Unlock()
 		return fmt.Errorf("%w: duplicate module name %q", errs.ErrInvalidArgument, name)
 	}
 	for _, existing := range m.children {
 		if existing.Name() == name {
+			m.mu.Unlock()
 			return fmt.Errorf("%w: duplicate module name %q", errs.ErrInvalidArgument, name)
 		}
 	}
 	m.children = append(m.children, child)
-	child.Train(m.training)
+	training := m.training
+	m.mu.Unlock()
+	child.Train(training)
 	return nil
+}
+
+// moduleBaseOf mengekstrak *ModuleBase dari modul yang merupakan
+// *ModuleBase itu sendiri atau struct yang meng-embed *ModuleBase
+// (pola seluruh modul nn/transformer/peft). Nilai nil untuk modul
+// kustom tanpa embed tersebut.
+func moduleBaseOf(mod Module) *ModuleBase {
+	if base, ok := mod.(*ModuleBase); ok {
+		return base
+	}
+	value := reflect.ValueOf(mod)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return nil
+	}
+	elem := value.Elem()
+	if elem.Kind() != reflect.Struct {
+		return nil
+	}
+	baseType := reflect.TypeOf((*ModuleBase)(nil))
+	elemType := elem.Type()
+	for i := 0; i < elemType.NumField(); i++ {
+		structField := elemType.Field(i)
+		if !structField.Anonymous || structField.Type != baseType {
+			continue
+		}
+		field := elem.Field(i)
+		if field.IsNil() {
+			return nil
+		}
+		base, _ := field.Interface().(*ModuleBase)
+		return base
+	}
+	return nil
+}
+
+// subtreeContains melaporkan apakah target ada di dalam subtree
+// yang berakar di m (termasuk m sendiri). Kunjungan dibatasi
+// visited-set agar aman terhadap siklus yang terlanjur ada.
+func (m *ModuleBase) subtreeContains(target *ModuleBase) bool {
+	if m == nil || target == nil {
+		return false
+	}
+	visited := make(map[*ModuleBase]bool)
+	stack := []*ModuleBase{m}
+	for len(stack) > 0 {
+		current := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if current == target {
+			return true
+		}
+		if visited[current] {
+			continue
+		}
+		visited[current] = true
+		current.mu.RLock()
+		children := append([]Module(nil), current.children...)
+		current.mu.RUnlock()
+		for _, child := range children {
+			if childBase := moduleBaseOf(child); childBase != nil {
+				stack = append(stack, childBase)
+			}
+		}
+	}
+	return false
 }
 
 // ReplaceModule menggantikan satu modul anak yang sudah terdaftar dengan
@@ -93,22 +176,32 @@ func (m *ModuleBase) ReplaceModule(old, replacement Module) error {
 	if m == nil || old == nil || replacement == nil {
 		return errs.ErrInvalidArgument
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.closed {
-		return errs.ErrInvalidState
+	// Nama dibaca sebelum lock dan Train diteruskan sesudah unlock,
+	// dengan alasan yang sama seperti RegisterModule (bug-hunt B3).
+	oldName := old.Name()
+	replacementName := replacement.Name()
+	if replacementName != oldName {
+		return fmt.Errorf("%w: replacement module %q must keep name %q", errs.ErrInvalidArgument, replacementName, oldName)
 	}
-	if replacement.Name() != old.Name() {
-		return fmt.Errorf("%w: replacement module %q must keep name %q", errs.ErrInvalidArgument, replacement.Name(), old.Name())
+	if base := moduleBaseOf(replacement); base != nil && replacement != old && base.subtreeContains(m) {
+		return fmt.Errorf("%w: replacement module %q membentuk siklus dengan %q", errs.ErrInvalidArgument, replacementName, m.name)
+	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return errs.ErrInvalidState
 	}
 	for index, child := range m.children {
 		if child == old {
 			m.children[index] = replacement
-			replacement.Train(m.training)
+			training := m.training
+			m.mu.Unlock()
+			replacement.Train(training)
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: module %q is not a child of %q", errs.ErrInvalidArgument, old.Name(), m.name)
+	m.mu.Unlock()
+	return fmt.Errorf("%w: module %q is not a child of %q", errs.ErrInvalidArgument, oldName, m.name)
 }
 
 // RegisterParameter menambahkan parameter dengan nama lokal yang unik.

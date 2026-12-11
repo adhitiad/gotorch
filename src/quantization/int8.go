@@ -168,9 +168,39 @@ func quantizeFloat64ToInt8(values []float64, params QuantParams, dims []int64, q
 	return nil
 }
 
+// saturateRoundToInt64 membulatkan rasio dan menjenuhkan ke rentang
+// int64 TANPA konversi float->int di luar rentang (bug-hunt D3):
+// int64(1e30) pada arsitektur umum menghasilkan MinInt64, yang
+// kemudian "terjepit" clamp ke batas bawah — saturasi berbalik
+// tanda. Perbandingan dilakukan dalam float64 sebelum konversi;
+// float64(math.MaxInt64) == 2^63 sehingga rasio >= itu dijenuhkan.
+func saturateRoundToInt64(ratio float64) int64 {
+	r := math.Round(ratio)
+	if r >= float64(math.MaxInt64) {
+		return math.MaxInt64
+	}
+	if r <= float64(math.MinInt64) {
+		return math.MinInt64
+	}
+	return int64(r)
+}
+
+// saturateQuantize adalah saturateRoundToInt64(v/scale) + zp dengan
+// penjumlahan jenuh agar zp positif tidak wrap dari MaxInt64.
+func saturateQuantize(v float64, scale float64, zp int64) int64 {
+	q := saturateRoundToInt64(v / scale)
+	if zp > 0 && q > math.MaxInt64-zp {
+		return math.MaxInt64
+	}
+	if zp < 0 && q < math.MinInt64-zp {
+		return math.MinInt64
+	}
+	return q + zp
+}
+
 // quantizeFloat32 mengonversi satu nilai float32 ke int8.
 func quantizeFloat32(v float64, scale float64, zp int64) int8 {
-	q := int64(math.Round(v/scale)) + zp
+	q := saturateQuantize(v, scale, zp)
 	if q < Int8Min {
 		q = Int8Min
 	}
@@ -182,7 +212,7 @@ func quantizeFloat32(v float64, scale float64, zp int64) int8 {
 
 // quantizeFloat64 mengonversi satu nilai float64 ke int8.
 func quantizeFloat64(v float64, scale float64, zp int64) int8 {
-	q := int64(math.Round(v/scale)) + zp
+	q := saturateQuantize(v, scale, zp)
 	if q < Int8Min {
 		q = Int8Min
 	}

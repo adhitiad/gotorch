@@ -27,7 +27,10 @@ func (explicitTestAuthenticator) AuthenticatePeer(ctx context.Context, peerAddr 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return WorkerID(peerAddr), nil
+	// Test authenticator ini tidak memetakan sertifikat ke WorkerID:
+	// autentikasi kriptografik disediakan lapisan TLS dan binding
+	// identitas per-pesan dilewati untuk ID kosong (bug-hunt D4).
+	return "", nil
 }
 
 func (explicitTestAuthenticator) AuthenticateMessage(_ context.Context, msg *Message) error {

@@ -141,7 +141,7 @@ func QuantizeWeightBlockwise(matrix []float32, m, n int64, params BlockWeightQua
 			zp := params.ZeroPoints[blockIdx]
 			for r := rowStart; r < rowEnd; r++ {
 				for c := colStart; c < colEnd; c++ {
-					q := int64(math.Round(float64(matrix[r*n+c])/scale)) + zp
+					q := saturateQuantize(float64(matrix[r*n+c]), scale, zp)
 					if q < Int8Min {
 						q = Int8Min
 					}

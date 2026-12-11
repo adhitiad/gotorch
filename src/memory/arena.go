@@ -61,7 +61,7 @@ func NewArenaWithOptions(capacity int64, opts ArenaOptions) (*Arena, error) {
 	if capacity < 0 {
 		return nil, errs.ErrInvalidArgument
 	}
-	if uint64(capacity) > uint64(^uint(0)>>1) {
+	if capacity > storage.MaxAllocationBytes {
 		return nil, errs.ErrShapeOverflow
 	}
 	if !validMemoryCategory(opts.BudgetCategory) {

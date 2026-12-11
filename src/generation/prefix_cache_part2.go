@@ -32,16 +32,51 @@ func cloneKVCache(src *KVCache) (*KVCache, error) {
 		return dst, nil
 	}
 	dst := &KVCache{layers: make([]*KVCacheEntry, len(src.layers)), maxSeqLen: src.maxSeqLen, policy: src.policy, offset: src.offset}
+	// Budget dibawa ke clone (bug-hunt D6): clone memperoleh
+	// reservasi sendiri per entry terhadap objek budget yang sama,
+	// sehingga akuntansi tidak lenyap saat cache sumber ditutup.
+	// Selama sumber hidup, byte yang sama terhitung dua kali secara
+	// konservatif; penutupan sumber melepaskan reservasi sumber dan
+	// menyisakan reservasi clone.
+	if src.budget != nil {
+		dst.budget = src.budget
+		dst.budgets = make([]*memory.Reservation, len(src.layers))
+	}
 	for i, entry := range src.layers {
 		if entry == nil {
 			continue
 		}
 		cloned, err := cloneKVEntry(entry)
 		if err != nil {
-			_ = closeKVCache(dst)
+			_ = dst.Close()
 			return nil, err
 		}
 		dst.layers[i] = cloned
+		if src.budget != nil {
+			var entryBytes int64
+			if cloned.Key != nil {
+				b, err := tensorBytesChecked(cloned.Key)
+				if err != nil {
+					_ = dst.Close()
+					return nil, err
+				}
+				entryBytes += b
+			}
+			if cloned.Value != nil {
+				b, err := tensorBytesChecked(cloned.Value)
+				if err != nil {
+					_ = dst.Close()
+					return nil, err
+				}
+				entryBytes += b
+			}
+			res, err := dst.reserveEntryBytes(entryBytes)
+			if err != nil {
+				_ = dst.Close()
+				return nil, err
+			}
+			dst.budgets[i] = res
+		}
 	}
 	return dst, nil
 }

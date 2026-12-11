@@ -111,6 +111,13 @@ func avgPoolData(input tensorData, config []int64) (tensorData, error) {
 							count++
 						}
 					}
+					if count == 0 {
+						// Jendela sepenuhnya di padding (bug-hunt B6):
+						// rata-rata atas himpunan kosong adalah NaN;
+						// konsisten dengan MaxPool dan backward yang
+						// menolak jendela kosong dengan error.
+						return tensorData{}, errs.ErrInvalidShape
+					}
 					outIndex := (batch*shape.channels+channel)*outPlane + outRow*shape.outWidth + outColumn
 					output[outIndex] = total / float64(count)
 				}

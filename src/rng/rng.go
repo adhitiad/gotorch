@@ -33,8 +33,18 @@ func New(seed int64) *Generator {
 	return &Generator{seed: seed, rng: rand.New(rand.NewSource(seed))}
 }
 
+// MaxDrawCount adalah batas atas DrawCount yang diterima
+// UnmarshalState (bug-hunt D9). FromState melakukan fast-forward
+// satu per satu; DrawCount dari byte tak tepercaya sebesar
+// MaxUint64 akan membuat rekonstruksi praktis tak berujung.
+// Nilai sejajar dengan batas draw checkpoint training.
+const MaxDrawCount uint64 = 100_000_000
+
 // FromState merekonstruksi generator dari state terserialisasi.
 // Rekonstruksi dilakukan dengan fast-forward draw deterministik.
+// State yang berasal dari byte tak tepercaya wajib melewati
+// UnmarshalState (yang menegakkan MaxDrawCount); FromState sendiri
+// tidak membatasi DrawCount karena tidak memiliki jalur error.
 func FromState(state State) *Generator {
 	g := New(state.Seed)
 	for i := uint64(0); i < state.DrawCount; i++ {
@@ -190,5 +200,8 @@ func UnmarshalState(data []byte) (State, error) {
 	}
 	seed := int64(binary.LittleEndian.Uint64(data[0:8]))
 	draws := binary.LittleEndian.Uint64(data[8:16])
+	if draws > MaxDrawCount {
+		return State{}, fmt.Errorf("%w: rng draw count %d melebihi batas %d", errs.ErrInvalidArgument, draws, MaxDrawCount)
+	}
 	return State{Seed: seed, DrawCount: draws}, nil
 }

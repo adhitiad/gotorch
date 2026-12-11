@@ -69,6 +69,24 @@ func (s *LocalObjectStore) Open(ctx context.Context, key string) (io.ReadCloser,
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, fmt.Errorf("%w: object key %q escapes store root", errs.ErrInvalidArgument, key)
 	}
+	// Resolusi symlink (bug-hunt C2): kontainmen leksikal saja lolos
+	// untuk symlink di dalam root yang menunjuk keluar. Evaluasi
+	// root dan target lalu periksa ulang kontainmen pada jalur
+	// teresolusi; root yang sendiri symlink tetap berfungsi karena
+	// pembandingnya adalah root yang teresolusi.
+	resolvedRoot, err := filepath.EvalSymlinks(s.root)
+	if err != nil {
+		return nil, fmt.Errorf("%w: open object %q: %w", errs.ErrInvalidArgument, key, err)
+	}
+	resolvedFull, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return nil, fmt.Errorf("%w: open object %q: %w", errs.ErrInvalidArgument, key, err)
+	}
+	rel, err = filepath.Rel(resolvedRoot, resolvedFull)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, fmt.Errorf("%w: object key %q escapes store root via symlink", errs.ErrInvalidArgument, key)
+	}
+	full = resolvedFull
 	info, err := os.Stat(full)
 	if err != nil {
 		return nil, fmt.Errorf("%w: open object %q: %w", errs.ErrInvalidArgument, key, err)

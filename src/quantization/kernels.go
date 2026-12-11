@@ -5,7 +5,6 @@ package quantization
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -194,7 +193,7 @@ func QuantizedAdd(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor.Te
 		fb := float32(int64(valuesB[i])-zpB) * float32(scaleB)
 		fc := fa + fb
 		// Kuantisasi kembali ke int8 dengan skala A.
-		q := int64(math.Round(float64(fc)/scaleA)) + zpA
+		q := saturateQuantize(float64(fc), scaleA, zpA)
 		if q < Int8Min {
 			q = Int8Min
 		}
@@ -279,7 +278,7 @@ func QuantizedMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor.Te
 		fb := float32(int64(valuesB[i])-zpB) * float32(scaleB)
 		fc := fa * fb
 		// Kuantisasi kembali ke int8 dengan skala output.
-		q := int64(math.Round(float64(fc) / scaleOut))
+		q := saturateRoundToInt64(float64(fc) / scaleOut)
 		if q < Int8Min {
 			q = Int8Min
 		}

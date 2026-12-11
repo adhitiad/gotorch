@@ -60,7 +60,9 @@ func nodeProducesValue(n *Node, value *Value) bool {
 
 // Validate checks graph consistency: all node inputs reference existing
 // values, all values are produced by at most one node, value shapes/dtypes are
-// safe (no negative dims, no numel overflow), and the graph is a DAG (no cycles).
+// safe (no negative dims, no numel overflow), the graph is a DAG (no cycles),
+// and node insertion order is topological (producers appear before consumers),
+// which the serial planner relies on.
 // Errors include node/operator IDs and never include tensor data.
 func (g *Graph) Validate() error {
 	if g == nil {
@@ -147,6 +149,23 @@ func (g *Graph) Validate() error {
 				return err
 			}
 		}
+	}
+	// Urutan insertion harus topologis (bug-hunt D5): planner serial
+	// dan RunEager mengasumsikan producer muncul sebelum consumer;
+	// graph hasil deserialisasi dapat menyusun ulang urutan tanpa
+	// membentuk siklus (deteksi siklus di atas tetap prioritas agar
+	// self-loop dilaporkan sebagai ErrGraphCycle seperti semula).
+	emitted := make(map[NodeID]bool, len(g.nodes))
+	for _, n := range g.Nodes() {
+		for _, in := range n.Inputs {
+			if in.From == nil {
+				continue
+			}
+			if !emitted[in.From.ID] {
+				return fmt.Errorf("%w: node %d (%s) consumes value %d from node %d before it appears in node order", errs.ErrInvalidGraph, n.ID, n.Op, in.ID, in.From.ID)
+			}
+		}
+		emitted[n.ID] = true
 	}
 	return g.validateGraphInvariants()
 }

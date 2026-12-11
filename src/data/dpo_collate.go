@@ -10,6 +10,15 @@ import (
 // DPOCollate adalah collator untuk data preferensi (DPO).
 // Mengencode chosen dan rejected terpisah untuk setiap sample.
 // Hasil berisi encoding chosen dan rejected dengan loss mask masing-masing.
+//
+// Urutan yang melebihi maxLen selalu ditolak (bug-hunt C8),
+// terlepas dari kebijakan truncation: loss mask dibangun dari
+// encoding penuh terhadap ID yang sudah dipotong, sehingga
+// truncation (terutama TruncateStart) menggeser mask khusus dari
+// posisinya dan pemotongan completion dapat membuat mask kosong
+// atau salah posisi secara diam-diam. Parameter truncate
+// dipertahankan untuk kompatibilitas API; nilainya tidak lagi
+// memotong sequence apa pun di jalur ini.
 type DPOCollate struct {
 	tokenizer Tokenizer
 	maxLen    int
@@ -93,6 +102,9 @@ func (c *DPOCollate) Collate(ctx context.Context, samples []Sample, indices []in
 		if err != nil {
 			return nil, fmt.Errorf("%w: encode chosen sample %d", err, position)
 		}
+		if len(chosenEnc.IDs()) > c.maxLen {
+			return nil, fmt.Errorf("%w: sample %d chosen length %d exceeds max %d", errs.ErrInvalidArgument, position, len(chosenEnc.IDs()), c.maxLen)
+		}
 		chosenIDs, err := Truncate(chosenEnc.IDs(), c.maxLen, c.truncate)
 		if err != nil {
 			return nil, fmt.Errorf("%w: truncate chosen sample %d", err, position)
@@ -102,6 +114,9 @@ func (c *DPOCollate) Collate(ctx context.Context, samples []Sample, indices []in
 		rejectedEnc, err := c.tokenizer.Encode(ctx, sampleObj.RejectedText())
 		if err != nil {
 			return nil, fmt.Errorf("%w: encode rejected sample %d", err, position)
+		}
+		if len(rejectedEnc.IDs()) > c.maxLen {
+			return nil, fmt.Errorf("%w: sample %d rejected length %d exceeds max %d", errs.ErrInvalidArgument, position, len(rejectedEnc.IDs()), c.maxLen)
 		}
 		rejectedIDs, err := Truncate(rejectedEnc.IDs(), c.maxLen, c.truncate)
 		if err != nil {

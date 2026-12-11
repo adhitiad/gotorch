@@ -214,7 +214,19 @@ func (e *ONNXExecutor) inferOutputShape(node *ONNXNode, inputs []*tensor.Tensor,
 // allocateNamedOutput membuat atau mengambil tensor output dengan nama yang
 // diberikan. Digunakan oleh operasi QDQ/QOperator yang perlu menuliskan ke
 // tensor yang sudah ada.
+// checkOutputElements menegakkan batas elemen output executor pada
+// bentuk hasil inferensi runtime (bug-hunt C1).
+func (e *ONNXExecutor) checkOutputElements(dims []int64) error {
+	if _, overflow := checkedTensorElements(dims, e.limits.MaxElements); overflow {
+		return &ResourceLimitError{Limit: "onnx_output_elements", Actual: -1, Allowed: e.limits.MaxElements}
+	}
+	return nil
+}
+
 func (e *ONNXExecutor) allocateNamedOutput(name string, dt dtype.DType, dims []int64) (*tensor.Tensor, error) {
+	if err := e.checkOutputElements(dims); err != nil {
+		return nil, err
+	}
 	if existing, ok := e.values[name]; ok {
 		meta, err := existing.Metadata()
 		if err != nil {

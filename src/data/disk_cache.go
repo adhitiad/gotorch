@@ -30,6 +30,14 @@ type CacheCodec[V any] struct {
 const (
 	diskCacheMagic      = "GTCH1\x00\x00\x00"
 	diskCacheHeaderSize = 8 + 8 + 8 + 32 // magic + expiry + payload len + sha256
+	// diskCacheMaxEntryBytes adalah plafon keras ukuran satu entry
+	// yang boleh dibaca/diindeks (bug-hunt C3): tanpa batas ini,
+	// file entry yang diganti dengan berkas multi-GiB memaksa Get
+	// mengalokasikan seluruhnya sebelum validasi apa pun. Bila
+	// CacheOptions.MaxBytes positif dan lebih kecil, batas itulah
+	// yang berlaku (entry yang sah tidak pernah melebihi budget
+	// total — Put sudah menolaknya).
+	diskCacheMaxEntryBytes = int64(256) << 20
 )
 
 type diskCacheEntry struct {
@@ -127,6 +135,10 @@ func (c *DiskCache[V]) scanLocked() error {
 		if err != nil {
 			continue
 		}
+		if info.Size() > c.entryReadLimit() {
+			_ = os.Remove(full)
+			continue
+		}
 		expiresAt, headerErr := readDiskCacheHeader(full, info.Size())
 		if headerErr != nil || isExpired(expiresAt, now) {
 			_ = os.Remove(full)
@@ -142,6 +154,16 @@ func (c *DiskCache[V]) scanLocked() error {
 	}
 	c.evictLocked()
 	return nil
+}
+
+// entryReadLimit adalah batas atas ukuran satu file entry yang
+// boleh dibaca cache ini (bug-hunt C3).
+func (c *DiskCache[V]) entryReadLimit() int64 {
+	limit := diskCacheMaxEntryBytes
+	if c.opts.MaxBytes > 0 && c.opts.MaxBytes < limit {
+		limit = c.opts.MaxBytes
+	}
+	return limit
 }
 
 func isExpired(expiresAt, now time.Time) bool {
@@ -246,8 +268,23 @@ func (c *DiskCache[V]) Get(ctx context.Context, key string) (V, bool, error) {
 		c.removeLocked(name)
 		return zero, false, nil
 	}
-	data, err := os.ReadFile(filepath.Join(c.root, name))
+	// Baca terbatas (bug-hunt C3): stat dulu, tolak entry yang
+	// melebihi entryReadLimit tanpa membaca isinya, lalu baca
+	// tepat sebanyak ukuran yang ter-stat.
+	full := filepath.Join(c.root, name)
+	info, err := os.Stat(full)
+	if err != nil || info.Size() > c.entryReadLimit() {
+		c.removeLocked(name)
+		return zero, false, nil
+	}
+	file, err := os.Open(full)
 	if err != nil {
+		c.removeLocked(name)
+		return zero, false, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, info.Size()+1))
+	_ = file.Close()
+	if err != nil || int64(len(data)) != info.Size() {
 		c.removeLocked(name)
 		return zero, false, nil
 	}

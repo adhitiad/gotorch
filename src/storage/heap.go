@@ -9,6 +9,15 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
+// MaxAllocationBytes adalah batas atas satu alokasi backing store
+// sekaligus (bug-hunt B1). Tanpa batas ini, ukuran yang lolos
+// pemeriksaan int64 tetapi melebihi batas slice runtime Go
+// (orde 2^48) membuat make() panic "len out of range" alih-alih
+// mengembalikan error. Nilai sejajar batas ukuran berkas checkpoint
+// 32 GiB yang sudah didukung repo; alokasi tunggal yang lebih besar
+// dari itu tidak didukung jalur mana pun.
+const MaxAllocationBytes int64 = 32 << 30
+
 // HeapAllocator allocates zero-initialized byte storage on the Go heap.
 // Its zero value is ready to use.
 type HeapAllocator struct{}
@@ -28,8 +37,7 @@ func (a *HeapAllocator) Allocate(ctx context.Context, size int64) (Storage, erro
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	maxInt := uint64(^uint(0) >> 1)
-	if uint64(size) > maxInt {
+	if size > MaxAllocationBytes {
 		return nil, errs.ErrShapeOverflow
 	}
 

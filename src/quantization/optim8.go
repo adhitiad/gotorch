@@ -5,7 +5,6 @@ package quantization
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -168,7 +167,7 @@ func QuantizeState(values []float32, format Optim8StateFormat, blockSize int64) 
 		state.Absmax = absmax
 		scale := absmax / 127.0
 		for i, v := range values {
-			q := int64(math.Round(float64(v) / float64(scale)))
+			q := saturateRoundToInt64(float64(v) / float64(scale))
 			if q < Int8Min {
 				q = Int8Min
 			}
@@ -202,7 +201,7 @@ func QuantizeState(values []float32, format Optim8StateFormat, blockSize int64) 
 			state.BlockAbsmaxes[b] = absmax
 			scale := absmax / 127.0
 			for i := start; i < end; i++ {
-				q := int64(math.Round(float64(values[i]) / float64(scale)))
+				q := saturateRoundToInt64(float64(values[i]) / float64(scale))
 				if q < Int8Min {
 					q = Int8Min
 				}

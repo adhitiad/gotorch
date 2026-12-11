@@ -95,6 +95,13 @@ func validateSlug(value string, maxBytes int, label string) error {
 	if value == "" || len(value) > maxBytes {
 		return fmt.Errorf("%w: %s must be between 1 and %d bytes", errs.ErrInvalidArgument, label, maxBytes)
 	}
+	// Segmen path khusus "." dan ".." ditolak (bug-hunt D10):
+	// sebagai nama direktori revisi/alias keduanya runtuh lewat
+	// filepath.Join/Clean sehingga artefak terpublish di luar
+	// direktori revisi yang dimaksud.
+	if value == "." || value == ".." {
+		return fmt.Errorf("%w: %s %q is not a valid slug", errs.ErrInvalidArgument, label, value)
+	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
 		letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')

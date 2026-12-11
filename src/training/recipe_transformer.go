@@ -273,7 +273,7 @@ func (r *TransformerRecipe) Evaluate(ctx context.Context) (*EvalResult, error) {
 				if len(allLabels) != len(inputIDs) {
 					return 0, 0, fmt.Errorf("%w: labels length %d != input_ids length %d", errs.ErrInvalidArgument, len(allLabels), len(inputIDs))
 				}
-				realLen := len(inputIDs)
+				var realLen int
 				if attentionValue, hasAttention := sample.Value("attention_mask"); hasAttention && attentionValue != nil {
 					attention, ok := attentionValue.([]int64)
 					if !ok || len(attention) != len(inputIDs) {

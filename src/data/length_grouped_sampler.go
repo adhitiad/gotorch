@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -167,6 +168,9 @@ func (s *LengthGroupedSampler) UnmarshalState(data []byte) error {
 		value, m := binary.Uvarint(data[offset:])
 		if m <= 0 {
 			return fmt.Errorf("%w: truncated grouped sampler lengths", errs.ErrInvalidSerialization)
+		}
+		if value > math.MaxInt64 {
+			return fmt.Errorf("%w: grouped sampler length %d tidak dapat direpresentasikan sebagai int64", errs.ErrInvalidSerialization, value)
 		}
 		lengths[i] = int64(value)
 		offset += m

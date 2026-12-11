@@ -173,11 +173,16 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 		newEntry    stateEntry
 		oldEntry    stateEntry
 		hadEntry    bool
-		newStep     int64
-		oldStep     int64
-		hadStep     bool
-		applied     []float64
-		current     []float64
+		// freshWork menandai momen lama yang dibuang karena
+		// panjangnya tidak cocok dengan parameter (bug-hunt B7):
+		// jumlah langkah ikut direset agar koreksi bias memakai
+		// momen segar, bukan step lama.
+		freshWork bool
+		newStep   int64
+		oldStep   int64
+		hadStep   bool
+		applied   []float64
+		current   []float64
 	}
 	prepared := make([]preparedAdam, 0, len(ordered))
 	for _, item := range ordered {
@@ -191,12 +196,14 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 		}
 		entry, hadEntry := o.moments[item.Name]
 		work := cloneStateEntry(entry)
+		freshWork := false
 		if len(work.vectors) != 2 || len(work.vectors[0]) != count || len(work.vectors[1]) != count {
 			work = stateEntry{vectors: zeroVectors(count, count)}
+			freshWork = true
 		}
 		p := preparedAdam{
 			item: item, hasGradient: hasGradient, newEntry: work,
-			oldEntry: cloneStateEntry(entry), hadEntry: hadEntry,
+			oldEntry: cloneStateEntry(entry), hadEntry: hadEntry, freshWork: freshWork,
 			oldStep: o.steps[item.Name],
 		}
 		_, p.hadStep = o.steps[item.Name]
@@ -208,6 +215,9 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 			return fmt.Errorf("%w: gradient for %q has %d values, want %d", errs.ErrGradientShapeMismatch, item.Name, len(gradient), count)
 		}
 		step := o.steps[item.Name] + 1
+		if p.freshWork {
+			step = 1
+		}
 		biasCorrection1 := 1 - math.Pow(o.beta1, float64(step))
 		biasCorrection2 := 1 - math.Pow(o.beta2, float64(step))
 		if biasCorrection1 == 0 || biasCorrection2 == 0 {
@@ -277,6 +287,8 @@ func (o *Adam) Step(ctx *nn.Context, parameters []Param) error {
 				return rollback(i, err)
 			}
 			o.steps[p.item.Name] = p.newStep
+		} else if p.freshWork {
+			o.steps[p.item.Name] = 0
 		}
 		o.moments[p.item.Name] = p.newEntry
 	}
@@ -298,11 +310,16 @@ func (o *Adam) MarshalState(parameters []Param) ([]byte, error) {
 			return nil, err
 		}
 		entry := o.moments[item.Name]
+		stepScalar := float64(o.steps[item.Name])
 		if len(entry.vectors) != 2 || len(entry.vectors[0]) != count || len(entry.vectors[1]) != count {
+			// Momen dibuang ke nol; langkah ikut ditulis 0 agar
+			// pasangan yang tersimpan konsisten sebagai state
+			// segar (bug-hunt B7).
 			entry = stateEntry{vectors: zeroVectors(count, count)}
+			stepScalar = 0
 		}
 		entries[item.Name] = stateEntry{
-			scalars: []float64{float64(o.steps[item.Name])},
+			scalars: []float64{stepScalar},
 			vectors: [][]float64{
 				append([]float64(nil), entry.vectors[0]...),
 				append([]float64(nil), entry.vectors[1]...),

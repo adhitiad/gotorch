@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 // packedByteSize is the size of the tensor's logical values in row-major order.
@@ -64,7 +65,11 @@ func (t *Tensor) readLogicalBytesLocked() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if uint64(total) > uint64(^uint(0)>>1) {
+	// View broadcast dapat memiliki bentuk logis raksasa di atas
+	// storage kecil; materialisasi di sini tidak boleh melampaui
+	// batas alokasi bersama (bug-hunt B1) — cukup besar untuk
+	// panic slice runtime pada ukuran int64 yang sah.
+	if total > storage.MaxAllocationBytes {
 		return nil, errs.ErrShapeOverflow
 	}
 	result := make([]byte, int(total))

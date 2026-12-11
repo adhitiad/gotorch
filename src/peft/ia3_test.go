@@ -1,6 +1,7 @@
 package peft
 
 import (
+	"math"
 	"math/rand"
 	"testing"
 
@@ -89,6 +90,13 @@ func TestIA3ConstructionValidation(t *testing.T) {
 	assertErrorIs(t, err, errs.ErrInvalidArgument)
 	_, err = NewIA3Linear("", base, config)
 	assertErrorIs(t, err, errs.ErrInvalidArgument)
+	// Bug-hunt F6: Init tak finite ditolak, bukan mengisi skala NaN.
+	for _, init := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		_, err = NewIA3Linear("ia3_nan", base, IA3Config{
+			DType: dtype.Float64, RNG: rand.New(rand.NewSource(9)), Init: init,
+		})
+		assertErrorIs(t, err, errs.ErrInvalidArgument)
+	}
 }
 
 var _ nn.Module = (*IA3Linear)(nil)

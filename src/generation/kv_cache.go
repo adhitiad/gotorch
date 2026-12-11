@@ -53,7 +53,13 @@ type KVCache struct {
 
 // NewKVCache membuat cache kosong tak terbatas dengan jumlah layer yang
 // ditentukan. Untuk batas memori eksplisit gunakan NewKVCacheWithCapacity.
+// Nilai numLayers negatif diperlakukan sebagai 0 (bug-hunt D7:
+// sebelumnya make([]*KVCacheEntry, -1) panic); konstruktor yang
+// mengembalikan error menolak negatif secara eksplisit.
 func NewKVCache(numLayers int) *KVCache {
+	if numLayers < 0 {
+		numLayers = 0
+	}
 	return &KVCache{
 		layers:  make([]*KVCacheEntry, numLayers),
 		budgets: make([]*memory.Reservation, numLayers),
@@ -75,6 +81,9 @@ func NewKVCacheWithCapacity(numLayers int, maxSeqLen int64) *KVCache {
 // NewKVCacheWithPolicy membuat cache kosong dengan kapasitas dan kebijakan
 // eviction eksplisit. Policy divalidasi sebelum cache dialokasikan.
 func NewKVCacheWithPolicy(numLayers int, policy CachePolicy) (*KVCache, error) {
+	if numLayers < 0 {
+		return nil, fmt.Errorf("%w: KV cache layer count must be non-negative, got %d", errs.ErrInvalidArgument, numLayers)
+	}
 	if policy.Budget != nil {
 		stripped := policy
 		stripped.Budget = nil

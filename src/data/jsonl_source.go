@@ -5,6 +5,7 @@ package data
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -141,6 +142,91 @@ func validateJSONLValue(value any, depth int, nodes *int) error {
 	return nil
 }
 
+// decodeJSONLDuplicateChecked mengurai satu baris JSON menjadi objek
+// sambil menolak kunci duplikat pada level mana pun (bug-hunt C5):
+// json.Unmarshal ke map bersifat last-wins diam-diam sehingga
+// pembaca baris mentah dan konsumen dapat melihat record berbeda.
+// Kedalaman dan jumlah node dibatasi konstanta yang sama dengan
+// validateJSONLValue.
+func decodeJSONLDuplicateChecked(trimmed string) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader([]byte(trimmed)))
+	nodes := maxJSONLNodes
+	value, err := decodeJSONLValueChecked(dec, 0, &nodes)
+	if err != nil {
+		return nil, err
+	}
+	if tok, tokErr := dec.Token(); tokErr != io.EOF {
+		if tokErr == nil {
+			return nil, fmt.Errorf("%w: trailing data after jsonl object (token %v)", errs.ErrInvalidArgument, tok)
+		}
+		return nil, tokErr
+	}
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: jsonl record is not an object", errs.ErrInvalidArgument)
+	}
+	return object, nil
+}
+
+func decodeJSONLValueChecked(dec *json.Decoder, depth int, nodes *int) (any, error) {
+	if depth > maxJSONLDepth {
+		return nil, fmt.Errorf("%w: record nesting exceeds depth %d", errs.ErrInvalidArgument, maxJSONLDepth)
+	}
+	*nodes--
+	if *nodes < 0 {
+		return nil, fmt.Errorf("%w: record exceeds %d nodes", errs.ErrInvalidArgument, maxJSONLNodes)
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	delim, isDelim := tok.(json.Delim)
+	if !isDelim {
+		return tok, nil
+	}
+	switch delim {
+	case '{':
+		object := make(map[string]any)
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, isString := keyTok.(string)
+			if !isString {
+				return nil, fmt.Errorf("%w: object key is not a string", errs.ErrInvalidArgument)
+			}
+			if _, exists := object[key]; exists {
+				return nil, fmt.Errorf("%w: duplicate key %q", errs.ErrInvalidArgument, key)
+			}
+			value, err := decodeJSONLValueChecked(dec, depth+1, nodes)
+			if err != nil {
+				return nil, err
+			}
+			object[key] = value
+		}
+		if _, err := dec.Token(); err != nil {
+			return nil, err
+		}
+		return object, nil
+	case '[':
+		array := []any{}
+		for dec.More() {
+			value, err := decodeJSONLValueChecked(dec, depth+1, nodes)
+			if err != nil {
+				return nil, err
+			}
+			array = append(array, value)
+		}
+		if _, err := dec.Token(); err != nil {
+			return nil, err
+		}
+		return array, nil
+	default:
+		return nil, fmt.Errorf("%w: unexpected delimiter %q", errs.ErrInvalidArgument, delim)
+	}
+}
+
 // Next mengembalikan sampel berikutnya dari baris JSON, atau io.EOF di akhir
 // berkas. Context dibatalkan, sumber nil, dan sumber yang sudah ditutup
 // mengembalikan error. Baris kosong diabaikan. Setiap baris divalidasi
@@ -178,8 +264,8 @@ func (s *JSONLSource) Next(ctx context.Context) (Sample, error) {
 			return Sample{}, fmt.Errorf("%w: jsonl line %d is not valid UTF-8", errs.ErrInvalidArgument, s.lineNo)
 		}
 
-		var raw map[string]any
-		if err := json.Unmarshal([]byte(trimmed), &raw); err != nil {
+		raw, err := decodeJSONLDuplicateChecked(trimmed)
+		if err != nil {
 			return Sample{}, fmt.Errorf("%w: jsonl line %d: %w", errs.ErrInvalidArgument, s.lineNo, err)
 		}
 		if len(raw) > maxJSONLFields {

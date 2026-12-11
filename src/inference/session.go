@@ -217,8 +217,13 @@ func (s *Session) Submit(ctx context.Context, input any) (<-chan *Result, error)
 		return nil, err
 	}
 
-	// Statistik ditulis dengan kunci eksklusif agar penambahan dari Submit
-	// tidak bertabrakan dengan pembaruan worker maupun pembacaan Stats.
+	// Pemeriksaan status, pencatatan statistik, dan upaya enqueue
+	// dilakukan dalam satu pegangan s.mu (bug-hunt D1): Stop mengubah
+	// status dan menutup stopping juga di bawah mu, sehingga
+	// enqueue yang berhasil selalu mendahului penutupan stopping
+	// dan pasti ditemukan drain worker. Select di bawah seluruhnya
+	// non-blokir (ada cabang default), jadi memegang mu selama
+	// select tidak dapat deadlock.
 	s.mu.Lock()
 	if s.status != SessionStatusRunning {
 		status := s.status
@@ -228,7 +233,6 @@ func (s *Session) Submit(ctx context.Context, input any) (<-chan *Result, error)
 	id := s.nextID.Add(1)
 	s.stats.RequestsSubmitted++
 	s.stats.ActiveRequests++
-	s.mu.Unlock()
 
 	resultCh := make(chan *Result, 1)
 
@@ -264,22 +268,21 @@ func (s *Session) Submit(ctx context.Context, input any) (<-chan *Result, error)
 	}
 
 	// Coba kirim pekerja ke antrean (non-blokir); hormati pembatalan dan stopping.
+	// s.mu masih dipegang dari pemeriksaan status di atas.
 	select {
 	case s.reqCh <- work:
+		s.mu.Unlock()
 		return resultCh, nil
 	default:
-		s.mu.Lock()
 		s.stats.ActiveRequests--
 		s.stats.RequestsRejected++
 		s.mu.Unlock()
 		return nil, fmt.Errorf("%w: antrean sesi penuh", errs.ErrInvalidState)
 	case <-ctx.Done():
-		s.mu.Lock()
 		s.stats.ActiveRequests--
 		s.mu.Unlock()
 		return nil, ctx.Err()
 	case <-s.stopping:
-		s.mu.Lock()
 		s.stats.ActiveRequests--
 		s.stats.RequestsRejected++
 		s.mu.Unlock()

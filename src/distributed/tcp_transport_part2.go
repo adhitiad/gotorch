@@ -83,29 +83,33 @@ func (t *TCPTransport) handleInbound(conn net.Conn) {
 		t.mu.Unlock()
 	}()
 	defer conn.Close()
-	if err := t.authenticateInbound(conn); err != nil {
+	authenticatedID, err := t.authenticateInbound(conn)
+	if err != nil {
 		return
 	}
-	t.readLoop(conn)
+	t.readLoop(conn, authenticatedID)
 }
 
 // authenticateInbound menyelesaikan handshake TLS (termasuk verifikasi
 // sertifikat klien) dan menjalankan Authenticator sebelum pesan apa pun dibaca.
-func (t *TCPTransport) authenticateInbound(conn net.Conn) error {
+// WorkerID hasil autentikasi dikembalikan untuk binding per-pesan di
+// readLoop (bug-hunt D4).
+func (t *TCPTransport) authenticateInbound(conn net.Conn) (WorkerID, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), t.limits.DialTimeout)
 	defer cancel()
 	if tlsConn, ok := conn.(*tls.Conn); ok {
 		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			return fmt.Errorf("tls handshake from %s: %w", conn.RemoteAddr(), err)
+			return "", fmt.Errorf("tls handshake from %s: %w", conn.RemoteAddr(), err)
 		}
 	}
-	if _, err := t.auth.AuthenticatePeer(ctx, conn.RemoteAddr().String()); err != nil {
-		return fmt.Errorf("authenticate inbound peer %s: %w", conn.RemoteAddr(), err)
+	authenticatedID, err := t.auth.AuthenticatePeer(ctx, conn.RemoteAddr().String())
+	if err != nil {
+		return "", fmt.Errorf("authenticate inbound peer %s: %w", conn.RemoteAddr(), err)
 	}
-	return nil
+	return authenticatedID, nil
 }
 
-func (t *TCPTransport) readLoop(conn net.Conn) {
+func (t *TCPTransport) readLoop(conn net.Conn, authenticatedID WorkerID) {
 	for {
 		select {
 		case <-t.done:
@@ -149,6 +153,14 @@ func (t *TCPTransport) readLoop(conn net.Conn) {
 			continue
 		}
 		if err := t.auth.AuthenticateMessage(context.Background(), &msg); err != nil {
+			continue
+		}
+		// Binding identitas koneksi (bug-hunt D4): pesan yang
+		// mengklaim WorkerID selain identitas hasil autentikasi
+		// koneksi ini di-drop. Dilewati bila authenticator tidak
+		// mengidentifikasi peer (ID kosong) atau noop (lokal saja,
+		// ditolak jalur aman tcp_transport.go).
+		if authenticatedID != "" && !isNoopAuthenticator(t.auth) && msg.WorkerID != authenticatedID {
 			continue
 		}
 

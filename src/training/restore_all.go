@@ -3,6 +3,7 @@ package training
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -43,6 +44,15 @@ func (r *ResumeResult) RestoreAll(
 	checkpoint := r.Checkpoint
 	if module == nil {
 		return fmt.Errorf("%w: nil module", errs.ErrInvalidArgument)
+	}
+	// LR tak finite ditolak di sini (bug-hunt F4): tanpa guard ini,
+	// NaN lolos dari kedua perbandingan (> 0 untuk menetapkan,
+	// <= 0 untuk menolak) dan restore diam-diam mempertahankan LR
+	// lama. Jalur lewat Resume() sudah ditolak Validate; guard ini
+	// menutup jalur Load+RestoreAll langsung.
+	if math.IsNaN(checkpoint.LearningRate) || math.IsInf(checkpoint.LearningRate, 0) ||
+		math.IsNaN(checkpoint.SchedulerLR) || math.IsInf(checkpoint.SchedulerLR, 0) {
+		return fmt.Errorf("%w: checkpoint learning rate harus finite", errs.ErrInvalidArgument)
 	}
 
 	restoreOptimizer := len(checkpoint.Optimizer) > 0

@@ -333,17 +333,37 @@ func logForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor.T
 	return divideNumberTensors(tangents[0], inputs[0])
 }
 
+// equalNumberShape melaporkan apakah dua bentuk kompatibel untuk
+// loop manual per-elemen pada rule backward/forward. Apply dengan
+// tensor output yang menyimpang dari semantik op (bug-hunt B4)
+// dapat membuat pasangan panjang berbeda masuk ke loop ini;
+// guard ini mengubah panic index menjadi error.
+func equalNumberShape(a, b []int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func reluBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {
 	if len(inputs) != 1 {
 		return nil, errs.ErrInvalidArgument
 	}
-	x, _, _, err := readNumbers(inputs[0])
+	x, _, xShape, err := readNumbers(inputs[0])
 	if err != nil {
 		return nil, err
 	}
 	g, dt, shape, err := readNumbers(gradOutput)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(xShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(g))
 	for i := range g {

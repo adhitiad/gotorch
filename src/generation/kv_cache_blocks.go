@@ -30,6 +30,9 @@ type kvBlockLayer struct {
 // allocator); budget dengan policy queue ditolak karena Append tidak
 // memiliki context pemanggil untuk menunggu.
 func NewKVCacheWithBlockAllocator(numLayers int, policy CachePolicy, alloc *KVBlockAllocator) (*KVCache, error) {
+	if numLayers < 0 {
+		return nil, fmt.Errorf("%w: KV cache layer count must be non-negative, got %d", errs.ErrInvalidArgument, numLayers)
+	}
 	if alloc == nil {
 		return nil, fmt.Errorf("%w: KV block allocator is required", errs.ErrInvalidArgument)
 	}

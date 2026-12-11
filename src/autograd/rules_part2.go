@@ -12,13 +12,16 @@ func reluForward(_ context.Context, _ []*tensor.Tensor, tangents []*tensor.Tenso
 	if len(tangents) != 1 || tangents[0] == nil {
 		return nil, errs.ErrNoGradient
 	}
-	out, _, _, err := readNumbers(output)
+	out, _, outShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
 	}
 	tan, dt, shape, err := readNumbers(tangents[0])
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(outShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	res := make([]float64, len(tan))
 	for i := range tan {
@@ -33,13 +36,16 @@ func absBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.
 	if len(inputs) != 1 {
 		return nil, errs.ErrInvalidArgument
 	}
-	x, _, _, err := readNumbers(inputs[0])
+	x, _, xShape, err := readNumbers(inputs[0])
 	if err != nil {
 		return nil, err
 	}
 	g, dt, shape, err := readNumbers(gradOutput)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(xShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(g))
 	for i := range g {
@@ -60,13 +66,16 @@ func absForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor.T
 	if len(inputs) != 1 || len(tangents) != 1 || tangents[0] == nil {
 		return nil, errs.ErrNoGradient
 	}
-	x, _, _, err := readNumbers(inputs[0])
+	x, _, xShape, err := readNumbers(inputs[0])
 	if err != nil {
 		return nil, err
 	}
 	tan, dt, shape, err := readNumbers(tangents[0])
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(xShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(tan))
 	for i := range tan {
@@ -84,9 +93,12 @@ func sqrtBackward(_ context.Context, gradOutput *tensor.Tensor, _ []*tensor.Tens
 	if err != nil {
 		return nil, err
 	}
-	y, _, _, err := readNumbers(output)
+	y, _, yShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(yShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(g))
 	for i := range g {
@@ -111,9 +123,12 @@ func sqrtForward(_ context.Context, _ []*tensor.Tensor, tangents []*tensor.Tenso
 	if err != nil {
 		return nil, err
 	}
-	y, _, _, err := readNumbers(output)
+	y, _, yShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(yShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(tan))
 	for i := range tan {
@@ -131,9 +146,12 @@ func sigmoidBackward(_ context.Context, gradOutput *tensor.Tensor, _ []*tensor.T
 	if err != nil {
 		return nil, err
 	}
-	y, _, _, err := readNumbers(output)
+	y, _, yShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(yShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(g))
 	for i := range g {
@@ -154,9 +172,12 @@ func sigmoidForward(_ context.Context, _ []*tensor.Tensor, tangents []*tensor.Te
 	if err != nil {
 		return nil, err
 	}
-	y, _, _, err := readNumbers(output)
+	y, _, yShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(yShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(tan))
 	for i := range tan {
@@ -170,9 +191,12 @@ func tanhBackward(_ context.Context, gradOutput *tensor.Tensor, _ []*tensor.Tens
 	if err != nil {
 		return nil, err
 	}
-	y, _, _, err := readNumbers(output)
+	y, _, yShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(yShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(g))
 	for i := range g {
@@ -193,9 +217,12 @@ func tanhForward(_ context.Context, _ []*tensor.Tensor, tangents []*tensor.Tenso
 	if err != nil {
 		return nil, err
 	}
-	y, _, _, err := readNumbers(output)
+	y, _, yShape, err := readNumbers(output)
 	if err != nil {
 		return nil, err
+	}
+	if !equalNumberShape(yShape, shape) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, len(tan))
 	for i := range tan {
@@ -232,7 +259,7 @@ func minMaxBackward(gradOutput *tensor.Tensor, inputs []*tensor.Tensor, isMax bo
 	if err != nil {
 		return nil, err
 	}
-	g, _, _, err := readNumbers(gradOutput)
+	g, _, gShape, err := readNumbers(gradOutput)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +267,14 @@ func minMaxBackward(gradOutput *tensor.Tensor, inputs []*tensor.Tensor, isMax bo
 	if err != nil {
 		return nil, err
 	}
+	if !equalNumberShape(gShape, outShape) {
+		return nil, errs.ErrGradientShapeMismatch
+	}
 	outNumel := int64(1)
 	for _, d := range outShape {
+		if d > 0 && outNumel > math.MaxInt64/d {
+			return nil, errs.ErrShapeOverflow
+		}
 		outNumel *= d
 	}
 	ga := make([]float64, len(a))
@@ -296,6 +329,9 @@ func minMaxForward(inputs []*tensor.Tensor, tangents []*tensor.Tensor, isMax boo
 	}
 	outNumel := int64(1)
 	for _, d := range outShape {
+		if d > 0 && outNumel > math.MaxInt64/d {
+			return nil, errs.ErrShapeOverflow
+		}
 		outNumel *= d
 	}
 	aStrides := rowMajorStrides(aShape)
@@ -314,6 +350,12 @@ func minMaxForward(inputs []*tensor.Tensor, tangents []*tensor.Tensor, isMax boo
 		if err != nil {
 			return nil, err
 		}
+	}
+	if atv != nil && len(atv) != len(a) {
+		return nil, errs.ErrGradientShapeMismatch
+	}
+	if btv != nil && len(btv) != len(b) {
+		return nil, errs.ErrGradientShapeMismatch
 	}
 	out := make([]float64, outNumel)
 	for i := int64(0); i < outNumel; i++ {

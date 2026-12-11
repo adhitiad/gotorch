@@ -98,6 +98,22 @@ func kvGeometryOf(cfg transformer.ModelConfig) (kvHeads, headDim int64) {
 	return kvHeads, headDim
 }
 
+// closeCacheEntryIfOwned menutup salinan materialisasi dari Get
+// mode blok (bug-hunt D2): pada mode blok Get mengembalikan salinan
+// milik pemanggil yang wajib ditutup; pada mode legacy entry adalah
+// internal cache dan tidak boleh ditutup peminjam.
+func closeCacheEntryIfOwned(cache *generation.KVCache, entry *generation.KVCacheEntry) {
+	if entry == nil || cache == nil || !cache.UsesBlockAllocator() {
+		return
+	}
+	if entry.Key != nil {
+		_ = entry.Key.Close()
+	}
+	if entry.Value != nil {
+		_ = entry.Value.Close()
+	}
+}
+
 // cacheSeeded melaporkan apakah generation.KVCache sudah berisi konten
 // (stream ter-seed dari prefix cache oleh generation.Generator).
 func cacheSeeded(cache *generation.KVCache) bool {
@@ -105,7 +121,9 @@ func cacheSeeded(cache *generation.KVCache) bool {
 		return false
 	}
 	entry := cache.Get(0)
-	return entry != nil && entry.Key != nil
+	seeded := entry != nil && entry.Key != nil
+	closeCacheEntryIfOwned(cache, entry)
+	return seeded
 }
 
 // stateFromGenerationCache merekonstruksi transformer.KVState dari mirror
@@ -119,7 +137,10 @@ func stateFromGenerationCache(cache *generation.KVCache, numLayers int, kvHeads,
 	if cache == nil || !cacheSeeded(cache) {
 		if cache != nil {
 			for i := 1; i < numLayers; i++ {
-				if entry := cache.Get(i); entry != nil && entry.Key != nil {
+				entry := cache.Get(i)
+				seededLayer := entry != nil && entry.Key != nil
+				closeCacheEntryIfOwned(cache, entry)
+				if seededLayer {
 					return nil, fmt.Errorf("%w: generation KV cache layer %d seeded while layer 0 is empty", errs.ErrInvalidState, i)
 				}
 			}
@@ -139,35 +160,39 @@ func stateFromGenerationCache(cache *generation.KVCache, numLayers int, kvHeads,
 	}
 	for i := 0; i < numLayers; i++ {
 		entry := cache.Get(i)
-		if entry == nil || entry.Key == nil || entry.Value == nil {
+		// Salinan mode blok dimiliki pemanggil dan ditutup setelah
+		// transposisi selesai (bug-hunt D2) di semua jalur keluar.
+		key, value, layerErr := func() (*tensor.Tensor, *tensor.Tensor, error) {
+			defer closeCacheEntryIfOwned(cache, entry)
+			if entry == nil || entry.Key == nil || entry.Value == nil {
+				return nil, nil, fmt.Errorf("%w: generation KV cache layer %d missing in seeded cache", errs.ErrInvalidState, i)
+			}
+			keyDims, err := cacheEntryDims(entry.Key)
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(keyDims) != 3 || keyDims[2] != total {
+				return nil, nil, fmt.Errorf("%w: generation KV cache layer %d key shape %v, want [batch, seq, %d]", errs.ErrInvalidShape, i, keyDims, total)
+			}
+			if i == 0 {
+				seqLen = keyDims[1]
+			} else if seqLen != keyDims[1] {
+				return nil, nil, fmt.Errorf("%w: generation KV cache layer %d seq %d differs from layer 0 seq %d", errs.ErrInvalidState, i, keyDims[1], seqLen)
+			}
+			key, err := transposeKVFromCache(entry.Key, kvHeads, headDim)
+			if err != nil {
+				return nil, nil, err
+			}
+			value, err := transposeKVFromCache(entry.Value, kvHeads, headDim)
+			if err != nil {
+				_ = key.Close()
+				return nil, nil, err
+			}
+			return key, value, nil
+		}()
+		if layerErr != nil {
 			cleanup()
-			return nil, fmt.Errorf("%w: generation KV cache layer %d missing in seeded cache", errs.ErrInvalidState, i)
-		}
-		keyDims, err := cacheEntryDims(entry.Key)
-		if err != nil {
-			cleanup()
-			return nil, err
-		}
-		if len(keyDims) != 3 || keyDims[2] != total {
-			cleanup()
-			return nil, fmt.Errorf("%w: generation KV cache layer %d key shape %v, want [batch, seq, %d]", errs.ErrInvalidShape, i, keyDims, total)
-		}
-		if i == 0 {
-			seqLen = keyDims[1]
-		} else if seqLen != keyDims[1] {
-			cleanup()
-			return nil, fmt.Errorf("%w: generation KV cache layer %d seq %d differs from layer 0 seq %d", errs.ErrInvalidState, i, keyDims[1], seqLen)
-		}
-		key, err := transposeKVFromCache(entry.Key, kvHeads, headDim)
-		if err != nil {
-			cleanup()
-			return nil, err
-		}
-		value, err := transposeKVFromCache(entry.Value, kvHeads, headDim)
-		if err != nil {
-			_ = key.Close()
-			cleanup()
-			return nil, err
+			return nil, layerErr
 		}
 		entries[i] = &transformer.LayerKVState{Key: key, Value: value}
 	}

@@ -28,7 +28,7 @@ func NewDropout(name string, config DropoutConfig) (*Dropout, error) {
 	if err != nil {
 		return nil, err
 	}
-	if config.Probability < 0 || config.Probability >= 1 {
+	if !(config.Probability >= 0) || config.Probability >= 1 {
 		_ = base.Close()
 		return nil, fmt.Errorf("%w: dropout probability %g outside [0,1)", errs.ErrInvalidArgument, config.Probability)
 	}

@@ -106,7 +106,7 @@ func (p *Pool) Allocate(ctx context.Context, size int64) (storage.Storage, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if uint64(size) > uint64(^uint(0)>>1) {
+	if size > storage.MaxAllocationBytes {
 		return nil, errs.ErrShapeOverflow
 	}
 

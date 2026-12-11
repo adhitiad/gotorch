@@ -154,6 +154,7 @@ func newCSVSourceFromReader(r io.Reader, closer io.Closer, file *os.File) (*CSVS
 		src.closeOwned()
 		return nil, fmt.Errorf("%w: csv header exceeds column limit %d", errs.ErrInvalidArgument, maxCSVColumns)
 	}
+	seenHeaders := make(map[string]bool, len(header))
 	for i, h := range header {
 		header[i] = strings.TrimSpace(h)
 		if header[i] == "" {
@@ -164,6 +165,13 @@ func newCSVSourceFromReader(r io.Reader, closer io.Closer, file *os.File) (*CSVS
 			src.closeOwned()
 			return nil, fmt.Errorf("%w: csv header column %d exceeds size limit or is not valid UTF-8", errs.ErrInvalidArgument, i)
 		}
+		// Nama duplikat (setelah trim) akan saling menimpa di peta
+		// field baris (bug-hunt C6); tolak di konstruksi.
+		if seenHeaders[header[i]] {
+			src.closeOwned()
+			return nil, fmt.Errorf("%w: duplicate csv header %q at column %d", errs.ErrInvalidArgument, header[i], i)
+		}
+		seenHeaders[header[i]] = true
 	}
 	src.header = header
 	return src, nil

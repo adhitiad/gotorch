@@ -3,6 +3,7 @@ package training
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"os"
 
@@ -216,14 +217,22 @@ func (c *Checkpoint) Validate() error {
 	if c.Step < 0 {
 		return fmt.Errorf("%w: step must be non-negative, got %d", errs.ErrInvalidArgument, c.Step)
 	}
-	if c.LearningRate <= 0 {
-		return fmt.Errorf("%w: learning rate must be positive, got %g", errs.ErrInvalidArgument, c.LearningRate)
+	// !(x > 0) menangkap NaN yang lolos dari perbandingan <= 0
+	// klasik (bug-hunt F4); Inf ditolak eksplisit.
+	if !(c.LearningRate > 0) || math.IsInf(c.LearningRate, 0) {
+		return fmt.Errorf("%w: learning rate must be positive and finite, got %g", errs.ErrInvalidArgument, c.LearningRate)
+	}
+	if math.IsNaN(c.SchedulerLR) || math.IsInf(c.SchedulerLR, 0) {
+		return fmt.Errorf("%w: scheduler learning rate must be finite, got %g", errs.ErrInvalidArgument, c.SchedulerLR)
 	}
 	if c.Version != 0 && (c.Version < minCheckpointVersion || c.Version > checkpointVersion) {
 		return fmt.Errorf("%w: checkpoint version %d, supported %d..%d", errs.ErrUnsupportedSerializationVersion, c.Version, minCheckpointVersion, checkpointVersion)
 	}
 	if c.RNGDrawCount < 0 {
 		return fmt.Errorf("%w: rng draw count must be non-negative, got %d", errs.ErrInvalidArgument, c.RNGDrawCount)
+	}
+	if c.RNGDrawCount > maxCheckpointRNGDrawCount {
+		return fmt.Errorf("%w: rng draw count %d melebihi batas restore %d", errs.ErrInvalidArgument, c.RNGDrawCount, maxCheckpointRNGDrawCount)
 	}
 	if c.SchedulerStep < 0 {
 		return fmt.Errorf("%w: scheduler step must be non-negative, got %d", errs.ErrInvalidArgument, c.SchedulerStep)

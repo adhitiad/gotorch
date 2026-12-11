@@ -32,6 +32,12 @@ func (c *TokenizerConfig) loadVocabJSON(path string) error {
 	if c.Vocab == nil {
 		c.Vocab = make(map[string]int64, len(raw))
 	}
+	// ID duplikat ditolak terhadap seluruh kosakata yang sudah
+	// terakumulasi termasuk berkas yang dimuat sebelumnya (C4).
+	seenIDs := make(map[int64]string, len(c.Vocab)+len(raw))
+	for token, id := range c.Vocab {
+		seenIDs[id] = token
+	}
 	for token, id := range raw {
 		if token == "" {
 			return fmt.Errorf("%w: empty token in vocab %q", errs.ErrInvalidArgument, path)
@@ -39,6 +45,10 @@ func (c *TokenizerConfig) loadVocabJSON(path string) error {
 		if id < 0 {
 			return fmt.Errorf("%w: negative ID %d for token %q in %q", errs.ErrInvalidArgument, id, token, path)
 		}
+		if previous, exists := seenIDs[id]; exists && previous != token {
+			return fmt.Errorf("%w: duplicate ID %d for tokens %q and %q in %q", errs.ErrInvalidArgument, id, previous, token, path)
+		}
+		seenIDs[id] = token
 		c.Vocab[token] = id
 	}
 	return nil

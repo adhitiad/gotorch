@@ -2,6 +2,7 @@ package peft
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 
 	"github.com/adhitiad/gotorch/src/autograd"
@@ -51,6 +52,13 @@ func NewIA3Linear(name string, base Projector, config IA3Config) (*IA3Linear, er
 	initial := config.Init
 	if initial == 0 {
 		initial = 1
+	}
+	// Init tak finite akan mengisi seluruh parameter skala dengan
+	// NaN/Inf dan membuat setiap output NaN secara diam-diam
+	// (bug-hunt F6); tolak seperti alpha LoRA.
+	if math.IsNaN(initial) || math.IsInf(initial, 0) {
+		_ = module.Close()
+		return nil, fmt.Errorf("%w: invalid IA3 init %v for %q", errs.ErrInvalidArgument, initial, name)
 	}
 	scale, err := newVectorParameter("scale", elementType, base.OutputDim(), rng, initial)
 	if err != nil {

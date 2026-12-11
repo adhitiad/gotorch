@@ -346,6 +346,20 @@ func (c *TokenizerConfig) Validate(ctx context.Context) error {
 		return fmt.Errorf("%w: nil tokenizer config", errs.ErrInvalidState)
 	}
 
+	// Validasi ID kosakata unik dan non-negatif (bug-hunt C4): ID
+	// duplikat membuat IDToVocab nondeterministik (last-writer-wins
+	// menurut urutan iterasi map).
+	seenIDs := make(map[int64]string, len(c.Vocab))
+	for token, id := range c.Vocab {
+		if id < 0 {
+			return fmt.Errorf("%w: token %q memiliki ID negatif %d", errs.ErrInvalidArgument, token, id)
+		}
+		if previous, exists := seenIDs[id]; exists {
+			return fmt.Errorf("%w: token %q dan %q berbagi ID %d", errs.ErrInvalidArgument, previous, token, id)
+		}
+		seenIDs[id] = token
+	}
+
 	// Validasi special token.
 	for name, token := range c.SpecialTokens {
 		if _, ok := c.Vocab[token]; !ok {

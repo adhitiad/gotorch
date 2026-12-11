@@ -130,7 +130,7 @@ func DoubleQuantize(t *tensor.Tensor, blockSize int64) (*DoubleQuantParams, erro
 			quantScale = 1
 		}
 		for i := start; i < end; i++ {
-			q := int64(math.Round(float64(values[i]) / float64(quantScale)))
+			q := saturateRoundToInt64(float64(values[i]) / float64(quantScale))
 			if q < Int8Min {
 				q = Int8Min
 			}
@@ -155,7 +155,7 @@ func DoubleQuantize(t *tensor.Tensor, blockSize int64) (*DoubleQuantParams, erro
 	// Langkah 3: kuantisasi skala block ke uint8: sq = round(s / (scaleAbsmax/255)).
 	scaleQuantScale := scaleAbsmax / 255.0
 	for b := int64(0); b < numBlocks; b++ {
-		sq := int64(math.Round(float64(blockScales[b]) / float64(scaleQuantScale)))
+		sq := saturateRoundToInt64(float64(blockScales[b]) / float64(scaleQuantScale))
 		if sq < 0 {
 			sq = 0
 		}

@@ -2,6 +2,7 @@ package nn
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 
 	"github.com/adhitiad/gotorch/src/autograd"
@@ -11,7 +12,7 @@ import (
 )
 
 func epsilonVariable(ctx *Context, epsilon float64) (*autograd.Variable, error) {
-	if ctx == nil || ctx.Tape == nil || epsilon <= 0 {
+	if ctx == nil || ctx.Tape == nil || !(epsilon > 0) || math.IsInf(epsilon, 0) {
 		return nil, errs.ErrInvalidArgument
 	}
 	value, err := tensor.From([]float64{epsilon})
@@ -55,6 +56,9 @@ func NewLayerNorm(name string, config LayerNormConfig) (*LayerNorm, error) {
 		return nil, errs.ErrUnsupportedDType
 	}
 	epsilon := config.Epsilon
+	if math.IsNaN(epsilon) || math.IsInf(epsilon, 0) {
+		return nil, fmt.Errorf("%w: norm epsilon %v harus finite", errs.ErrInvalidArgument, epsilon)
+	}
 	if epsilon <= 0 {
 		epsilon = 1e-5
 	}
@@ -161,6 +165,9 @@ func NewRMSNorm(name string, config RMSNormConfig) (*RMSNorm, error) {
 		return nil, errs.ErrUnsupportedDType
 	}
 	epsilon := config.Epsilon
+	if math.IsNaN(epsilon) || math.IsInf(epsilon, 0) {
+		return nil, fmt.Errorf("%w: norm epsilon %v harus finite", errs.ErrInvalidArgument, epsilon)
+	}
 	if epsilon <= 0 {
 		epsilon = 1e-5
 	}

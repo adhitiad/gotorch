@@ -71,7 +71,7 @@ func FuzzTrainingCheckpointUnmarshalBinary(f *testing.F) {
 		if err := decoded.UnmarshalBinary(data); err != nil {
 			return
 		}
-		if decoded.Version != checkpointVersion && decoded.Version != 1 {
+		if decoded.Version < minCheckpointVersion || decoded.Version > checkpointVersion {
 			t.Fatalf("checkpoint version %d tidak didukung", decoded.Version)
 		}
 		if decoded.Epoch < 0 || decoded.Step < 0 {

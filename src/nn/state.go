@@ -234,7 +234,10 @@ func StateDictOf(module Module) (*StateDict, error) {
 // LoadStateDict menyalin state ke parameter dan buffer yang bernama sama.
 // Seluruh entri divalidasi terlebih dahulu (nama dikenal, dtype dan bentuk
 // cocok dengan target) sebelum mutasi apa pun dilakukan, sehingga
-// kegagalan validasi tidak mengubah modul sama sekali.
+// kegagalan validasi tidak mengubah modul sama sekali. Kegagalan saat
+// penerapan (termasuk nilai payload yang tidak valid) mengembalikan
+// entri yang sudah terapkan dari snapshot target, sehingga tidak ada
+// commit parsial.
 func LoadStateDict(module Module, state *StateDict) error {
 	if module == nil || state == nil || state.values == nil {
 		return errs.ErrInvalidArgument
@@ -278,15 +281,37 @@ func LoadStateDict(module Module, state *StateDict) error {
 		pending = append(pending, pendingAssign{name: name, isParam: isParam, target: target, source: value})
 	}
 
-	// Fase 2: terapkan semua entri yang sudah tervalidasi.
+	// Fase 2: terapkan semua entri yang sudah tervalidasi. Setiap
+	// target di-snapshot sebelum ditimpa; kegagalan penerapan pada
+	// entri mana pun (termasuk kegagalan nilai yang hanya terdeteksi
+	// saat membaca source, mis. byte bool tidak valid — bug-hunt B2)
+	// mengembalikan entri yang sudah terapkan ke nilai semula
+	// sehingga tidak ada commit parsial.
+	type appliedItem struct {
+		target   *tensor.Tensor
+		snapshot any
+	}
+	var applied []appliedItem
+	rollback := func() {
+		for index := len(applied) - 1; index >= 0; index-- {
+			_ = writeTypedValues(applied[index].target, applied[index].snapshot)
+		}
+	}
 	for _, item := range pending {
-		if err := assignTensor(item.target, item.source); err != nil {
-			kind := "buffer"
-			if item.isParam {
-				kind = "parameter"
-			}
+		kind := "buffer"
+		if item.isParam {
+			kind = "parameter"
+		}
+		snapshot, err := readTypedValues(item.target)
+		if err != nil {
+			rollback()
 			return fmt.Errorf("%w: %s %q: %w", errs.ErrInvalidState, kind, item.name, err)
 		}
+		if err := assignTensor(item.target, item.source); err != nil {
+			rollback()
+			return fmt.Errorf("%w: %s %q: %w", errs.ErrInvalidState, kind, item.name, err)
+		}
+		applied = append(applied, appliedItem{target: item.target, snapshot: snapshot})
 	}
 	return nil
 }
@@ -370,6 +395,88 @@ func copyTyped[T tensor.Element](target, source *tensor.Tensor) error {
 		return err
 	}
 	return tensor.Write(target, values)
+}
+
+// readTypedValues membaca seluruh nilai tensor sesuai dtype-nya
+// untuk snapshot rollback LoadStateDict.
+func readTypedValues(t *tensor.Tensor) (any, error) {
+	metadata, err := t.Metadata()
+	if err != nil {
+		return nil, err
+	}
+	switch metadata.DType() {
+	case dtype.Bool:
+		return tensor.Read[bool](t)
+	case dtype.Int8:
+		return tensor.Read[int8](t)
+	case dtype.Int16:
+		return tensor.Read[int16](t)
+	case dtype.Int32:
+		return tensor.Read[int32](t)
+	case dtype.Int64:
+		return tensor.Read[int64](t)
+	case dtype.Uint8:
+		return tensor.Read[uint8](t)
+	case dtype.Uint16:
+		return tensor.Read[uint16](t)
+	case dtype.Uint32:
+		return tensor.Read[uint32](t)
+	case dtype.Uint64:
+		return tensor.Read[uint64](t)
+	case dtype.Float16:
+		return tensor.Read[tensor.Float16Bits](t)
+	case dtype.BFloat16:
+		return tensor.Read[tensor.BFloat16Bits](t)
+	case dtype.Float32:
+		return tensor.Read[float32](t)
+	case dtype.Float64:
+		return tensor.Read[float64](t)
+	case dtype.Complex64:
+		return tensor.Read[complex64](t)
+	case dtype.Complex128:
+		return tensor.Read[complex128](t)
+	default:
+		return nil, errs.ErrUnsupportedDType
+	}
+}
+
+// writeTypedValues menulis kembali nilai snapshot dari
+// readTypedValues ke target (rollback LoadStateDict).
+func writeTypedValues(t *tensor.Tensor, values any) error {
+	switch v := values.(type) {
+	case []bool:
+		return tensor.Write(t, v)
+	case []int8:
+		return tensor.Write(t, v)
+	case []int16:
+		return tensor.Write(t, v)
+	case []int32:
+		return tensor.Write(t, v)
+	case []int64:
+		return tensor.Write(t, v)
+	case []uint8:
+		return tensor.Write(t, v)
+	case []uint16:
+		return tensor.Write(t, v)
+	case []uint32:
+		return tensor.Write(t, v)
+	case []uint64:
+		return tensor.Write(t, v)
+	case []tensor.Float16Bits:
+		return tensor.Write(t, v)
+	case []tensor.BFloat16Bits:
+		return tensor.Write(t, v)
+	case []float32:
+		return tensor.Write(t, v)
+	case []float64:
+		return tensor.Write(t, v)
+	case []complex64:
+		return tensor.Write(t, v)
+	case []complex128:
+		return tensor.Write(t, v)
+	default:
+		return errs.ErrInvalidState
+	}
 }
 
 func appendUint32(buffer []byte, value uint32) []byte {

@@ -5,7 +5,6 @@ package quantization
 
 import (
 	"fmt"
-	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -223,7 +222,7 @@ func quantizeFloat64ToInt4(values []float64, params QuantParams, dims []int64, q
 
 // quantizeFloat32ToInt4Scalar mengonversi satu nilai float32 ke int4.
 func quantizeFloat32ToInt4Scalar(v float64, scale float64, zp int64) int8 {
-	q := int64(math.Round(v/scale)) + zp
+	q := saturateQuantize(v, scale, zp)
 	if q < Int4Min {
 		q = Int4Min
 	}
@@ -235,7 +234,7 @@ func quantizeFloat32ToInt4Scalar(v float64, scale float64, zp int64) int8 {
 
 // quantizeFloat64ToInt4Scalar mengonversi satu nilai float64 ke int4.
 func quantizeFloat64ToInt4Scalar(v float64, scale float64, zp int64) int8 {
-	q := int64(math.Round(v/scale)) + zp
+	q := saturateQuantize(v, scale, zp)
 	if q < Int4Min {
 		q = Int4Min
 	}
