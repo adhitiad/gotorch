@@ -22,14 +22,14 @@ Extensions .pt, .pth, .bin and .ckpt do not uniquely identify serialization. A f
 
 ## 3. Candidate sources
 
-| Source | Policy |
-|---|---|
-| PyTorch .pt / .pth | No direct core pickle deserialization; trusted-source conversion followed by Go validation |
-| pytorch_model.bin | Ambiguous/potentially pickle-backed; conversion workflow, not suffix-based loading |
-| .ckpt | Identify producer and serialization schema; reject unknown dialects |
-| TensorFlow checkpoint | Pinned export to supported tensor container or separately audited non-executable reader |
-| Flax/JAX/Orbax | Exact checkpoint schema and array types; version-pinned export or dedicated safe adapter |
-| MLX artifacts | Exact model package and weight schema; explicit export or dedicated adapter |
+| Source                | Policy                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------ |
+| PyTorch .pt / .pth    | No direct core pickle deserialization; trusted-source conversion followed by Go validation |
+| pytorch_model.bin     | Ambiguous/potentially pickle-backed; conversion workflow, not suffix-based loading         |
+| .ckpt                 | Identify producer and serialization schema; reject unknown dialects                        |
+| TensorFlow checkpoint | Pinned export to supported tensor container or separately audited non-executable reader    |
+| Flax/JAX/Orbax        | Exact checkpoint schema and array types; version-pinned export or dedicated safe adapter   |
+| MLX artifacts         | Exact model package and weight schema; explicit export or dedicated adapter                |
 
 ## 4. Work breakdown
 

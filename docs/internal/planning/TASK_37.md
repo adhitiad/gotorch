@@ -5,7 +5,6 @@
 > **Stable baseline:** `v0.2.7`.
 > **Proposed release target:** `v1.1.0` (provisional; not locked).
 > **Versioning note:** The repository currently records `VERSION=1.0.1-dev`. This backlog does not change `VERSION`, `gotorch.Version`, `Makefile`, `BASE_REF`, tags, or release metadata. If `v1.1.0` is formally selected, perform that version-target transition under `docs/release/VERSIONING.md` as a separate reviewed change.
-
 > **Priority:** P0
 > **Dependencies:** TASK_32, TASK_33, TASK_34, TASK_35, TASK_36
 > **Related:** [TASK.md](TASK.md) §3.2; [TASK_12.md](TASK_12.md); [TASK_25.md](TASK_25.md); [TASK_31.md](TASK_31.md); [COMPETITIVE_TARGETS.md](COMPETITIVE_TARGETS.md); [PERFORMANCE_BASELINES.md](../../public/guides/PERFORMANCE_BASELINES.md); [TESTING_BENCHMARKS.md](../../public/guides/TESTING_BENCHMARKS.md); [VERSIONING.md](../../release/VERSIONING.md)

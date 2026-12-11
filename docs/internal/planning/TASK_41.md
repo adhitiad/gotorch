@@ -21,15 +21,15 @@ GPTQ/AWQ tensors may be stored inside SafeTensors. Storage container and quantiz
 
 ## 3. Format-specific requirements
 
-| Format | Metadata and semantics to validate |
-|---|---|
-| GPTQ | Bit width, group size, qweight packing/layout, scales, zero points, g_idx/act-order, symmetry and producer variants |
-| AWQ | Bit width, group size, packed weights, scales, zero-point convention, tensor permutation/layout and producer variants |
-| EXL2 | Variable-bit allocation, group/block layout, packed data, scales, quantization metadata and producer variants |
+| Format          | Metadata and semantics to validate                                                                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GPTQ            | Bit width, group size, qweight packing/layout, scales, zero points, g_idx/act-order, symmetry and producer variants                                                                                                                                   |
+| AWQ             | Bit width, group size, packed weights, scales, zero-point convention, tensor permutation/layout and producer variants                                                                                                                                 |
+| EXL2            | Variable-bit allocation, group/block layout, packed data, scales, quantization metadata and producer variants                                                                                                                                         |
 | FP8 (E4M3/E5M2) | Distinct formats only (no generic FP8 promise, per TASK_4 policy): variant, per-tensor/block scaling metadata where the producer requires it, saturation and NaN/Inf rules, and storage token (`F8_E4M3`/`F8_E5M2` in SafeTensors, `FLOAT8*` in ONNX) |
-| MXFP4 | OCP microscaling format: E2M1 elements, 32-element groups, shared power-of-two scale per group, exact packed layout and producer variant (e.g. gpt-oss class checkpoints) |
-| NVFP4 | Two-level scaling (16-element groups with FP8 E4M3 micro-scales): specification and reference dequantization only until the optional hardware track provides real execution evidence |
-| Other methods | Add only with exact specification, reference implementation, fixtures and separate subtask |
+| MXFP4           | OCP microscaling format: E2M1 elements, 32-element groups, shared power-of-two scale per group, exact packed layout and producer variant (e.g. gpt-oss class checkpoints)                                                                             |
+| NVFP4           | Two-level scaling (16-element groups with FP8 E4M3 micro-scales): specification and reference dequantization only until the optional hardware track provides real execution evidence                                                                  |
+| Other methods   | Add only with exact specification, reference implementation, fixtures and separate subtask                                                                                                                                                            |
 
 ## 4. Work breakdown
 

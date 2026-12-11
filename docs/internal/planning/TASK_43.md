@@ -27,16 +27,16 @@ Every matrix entry records:
 
 ## 3. Support levels
 
-| Level | Meaning | Minimum evidence |
-|---|---|---|
-| L0 | Detected | Content-first format detection and stable diagnostics |
-| L1 | Metadata validated | Schema/version, bounds and manifest tests |
-| L2 | Tensor data loaded | Tensor keys, values, shapes, dtypes and integrity parity |
-| L3 | Model assembled | Architecture/config/tokenizer mapping and complete parameter coverage |
-| L4 | Inference executed | Pinned end-to-end forward/generation fixture |
-| L5 | Reference parity | Logits/task outputs within declared tolerances; required tokenizer IDs match exactly |
-| L6 | Optimized execution | Measured backend/kernel path, performance and memory evidence |
-| L7 | Training compatible | Forward/backward/optimizer/checkpoint/resume parity for declared recipe |
+| Level | Meaning             | Minimum evidence                                                                     |
+| ----- | ------------------- | ------------------------------------------------------------------------------------ |
+| L0    | Detected            | Content-first format detection and stable diagnostics                                |
+| L1    | Metadata validated  | Schema/version, bounds and manifest tests                                            |
+| L2    | Tensor data loaded  | Tensor keys, values, shapes, dtypes and integrity parity                             |
+| L3    | Model assembled     | Architecture/config/tokenizer mapping and complete parameter coverage                |
+| L4    | Inference executed  | Pinned end-to-end forward/generation fixture                                         |
+| L5    | Reference parity    | Logits/task outputs within declared tolerances; required tokenizer IDs match exactly |
+| L6    | Optimized execution | Measured backend/kernel path, performance and memory evidence                        |
+| L7    | Training compatible | Forward/backward/optimizer/checkpoint/resume parity for declared recipe              |
 
 No format receives one blanket support level if only certain architectures, producers, dtypes or backends pass. Record support per matrix combination. L1 parseability is not L4 model execution.
 

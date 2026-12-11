@@ -14,14 +14,14 @@ A suffix is not a format contract. A new adapter requires a published specificat
 
 ## 2. Candidate format scope
 
-| Format | Required treatment |
-|---|---|
-| SafeTensors | Reuse current parser; qualify single-file, indexed shards, metadata and lazy/mapped lifecycle with TASK_32/TASK_15 |
-| GGUF | Reuse current reader/registry; integrate via TASK_38; GGUF K-quant extension remains in TASK_36 |
-| GoTorch native artifact | Reuse/version the native container; define schema and migration behavior |
-| NPY / NPZ | Add a documented NumPy subset with bounded headers, dtype, shape, endian and archive limits |
-| Raw tensor payload | Accept only with explicit versioned manifest for dtype, shape, byte order, layout, offset, length and checksum |
-| .bin / .ckpt / .tensor | Treat as ambiguous suffixes. Require known producer/specification and validated content |
+| Format                  | Required treatment                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| SafeTensors             | Reuse current parser; qualify single-file, indexed shards, metadata and lazy/mapped lifecycle with TASK_32/TASK_15 |
+| GGUF                    | Reuse current reader/registry; integrate via TASK_38; GGUF K-quant extension remains in TASK_36                    |
+| GoTorch native artifact | Reuse/version the native container; define schema and migration behavior                                           |
+| NPY / NPZ               | Add a documented NumPy subset with bounded headers, dtype, shape, endian and archive limits                        |
+| Raw tensor payload      | Accept only with explicit versioned manifest for dtype, shape, byte order, layout, offset, length and checksum     |
+| .bin / .ckpt / .tensor  | Treat as ambiguous suffixes. Require known producer/specification and validated content                            |
 
 ONNX protobuf and external tensor data remain graph/model exchange concerns owned by TASK_42, with existing behavior governed by TASK_11.
 
