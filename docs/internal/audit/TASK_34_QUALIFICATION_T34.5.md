@@ -4,14 +4,14 @@
 > **Repository:** `adhitiad/gotorch`, commits `9ea46bf` (feat) + `c9cbd67` (docs) + `0a5a34c` (CI fix) atop `35538e3`, pushed to `main`
 > **Stable package baseline:** `v0.2.7`
 > **Host:** AMD Ryzen 5 5600G (6 cores / 12 threads), 16,424,173,568 B RAM, Windows NT 10.0.28000.0 (amd64), Go 1.27.4 windows/amd64
-> **Status:** T34.5 qualification executed locally on the declared CI tier and subsequently confirmed by the GitHub Actions native matrix (Go CI run 48720542740, all jobs green on commit `0a5a34c`; Documentation validation green on the same push sequence). The pinned-real-checkpoint tier is env-gated and was **not** executed in this environment (fixture absent) — see §5.
+> **Status:** T34.5 qualification executed locally on the declared CI tier, confirmed by the GitHub Actions native matrix (Go CI run 48720542740, all jobs green on commit `0a5a34c`), and the pinned-real-checkpoint tier was subsequently executed locally with the fixture downloaded at the pinned revision (§5 addendum): 2 SGD steps on SmolLM2-135M, checkpoint/restore eval identical. The checkpoint size-bounds fix it required is recorded in §5.
 
 ## 1. Declared support boundary for this qualification
 
 | Dimension | Qualified subset (evidence below) |
 |---|---|
 | Model | Tiny synthetic tied `llama`/`LlamaForCausalLM` assembled through the TASK_32 builder path (`LoadExecutableHuggingFaceCheckpoint`): vocab 260, hidden 8, intermediate 16, 2 layers, 2 query / 1 KV heads, head dim 4, max positions 128, RoPE theta 10000, 3,272 unique parameters (tied embedding/head counted once) |
-| Real-checkpoint tier | Pinned `HuggingFaceTB/SmolLM2-135M-Instruct` @ `83212e1e…` behind `TestT34SmolLM2PinnedTrainingQualification` (env-gated, **skipped here**: `GOTORCH_SMOLLM2_CHECKPOINT_DIR` unset). Not executed, not claimed. |
+| Real-checkpoint tier | Pinned `HuggingFaceTB/SmolLM2-135M-Instruct` @ `83212e1e…` behind `TestT34SmolLM2PinnedTrainingQualification` (env-gated; executed locally 2026-12-11 with the fixture downloaded at the pinned revision into a temp directory — §5 addendum). Skips in CI without the fixture. |
 | Data | JSONL records under schema `instruction/1` (`instruction`/`input`/`output`), rendered with ChatML template `chatml/1`; EOS `<|im_end|>` is the final trained token; no BOS is prepended |
 | Tokenizer | Synthetic ByteLevel+Digits tokenizer (vocab 260) built in-test, revision identity `synthetic-t34/1`; pinned SmolLM2 tokenizer only in the env-gated tier |
 | Dtype | Float32 training target (BF16→Float32 conversion is the TASK_32 loader's; float64 models are rejected by the binding) |
@@ -64,7 +64,7 @@ From `TestT34StepMemoryRecording` (tiny 2-layer fixture, same host/library): per
 | Format | `gofmt -l cmd src` | clean |
 | Cross-builds | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64|arm64 go build ./...`, `GOOS=windows GOARCH=amd64` | PASS (exit 0 each) |
 | CLI help | `go run ./cmd/sft -h` | prints flags, exit 0 |
-| Real SmolLM2 SFT | `TestT34SmolLM2PinnedTrainingQualification` | **SKIPPED** (env unset) — compile/vet verified only |
+| Real SmolLM2 SFT | `GOTORCH_SMOLLM2_CHECKPOINT_DIR=<temp snapshot> go test ./src/training -run TestT34SmolLM2PinnedTrainingQualification -count=1 -v -timeout 30m` | **PASS (executed 2026-12-11, 181s)**: all 8 pinned digests verified; epoch losses 1.8833 → 1.4418 (2 SGD steps, lr 0.005, clip 1.0, batch 1, one record); eval 1.8833 → 1.1671; sampled embedding elements changed; 1.6 GB checkpoint saved/restored with eval identical after restore (tol 1e-6 asserted). The first execution attempt failed at checkpoint save (`ErrShapeOverflow`): the format's 1 GiB/entry and 256 MiB/file caps are below one float64 optimizer entry (~1.08 GB) plus model (~0.54 GB). Caps raised to 8 GiB/entry and 32 GiB/file (metadata entries separately capped at 1 MiB) with a >1 GiB round-trip regression test (`TestCheckpointLargeOptimizerEntryRoundTrip`); load remains Stat-prechecked and limit-reader bounded, with peak memory scaling with file size (documented at the constants). |
 | GitHub native CI matrix | `gh run view 48720542740` (push of `0a5a34c`) | **PASS** — all jobs green: test windows/amd64, linux/amd64, linux/arm64; SIMD experiments on all three platforms; accelerator contracts; OpenBLAS benchmark; Rust worker; version consistency. The first push (run 48719808122) failed only on `TestT34LoadedFailedSaveLeavesNoPartialFile`, whose `os.IsNotExist` assertion is Windows-specific (Linux stat through a regular file returns ENOTDIR); fixed portably in `0a5a34c`. Documentation validation for the feat/docs pushes succeeded (run 48719808159). |
 | Docs validation | `.github/scripts/validate-docs.ps1` | PASS |
 
@@ -82,7 +82,7 @@ From `TestT34StepMemoryRecording` (tiny 2-layer fixture, same host/library): per
 - Loss masking, gradient propagation, optimizer updates, frozen-parameter behavior covered by tests: **proven** (T34.2/T34.3 suites).
 - Checkpoint save/load/resume validated against uninterrupted reference: **proven bit-identically** (T34.4).
 - Builds/runs without Python or a foreign runtime in the core path: **proven** by the Go-only CLI/test runs and `CGO_ENABLED=0` cross-builds.
-- Public support matrix states exact model/data-template/dtype/optimizer/platform boundary: **done** (§1, §6) with the real-tier execution residual above explicitly recorded rather than claimed (native CI is green per §5).
+- Public support matrix states exact model/data-template/dtype/optimizer/platform boundary: **done** (§1, §6), including the executed real-tier evidence and its checkpoint-size fix (§5); the only remaining execution residual is that the real tier is env-gated and therefore skipped wherever the pinned fixture is absent (including GitHub CI).
 
 ## 8. Post-qualification bug sweep (same-day follow-up)
 
