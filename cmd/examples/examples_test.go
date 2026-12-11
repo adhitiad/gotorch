@@ -39,8 +39,10 @@ func TestExampleOutputs(t *testing.T) {
 		{
 			name: "transformer",
 			args: []string{"transformer"},
-			want: "stage=1 epochs=4 first_loss=3.7450 final_loss=0.2880\n" +
-				"stage=2 eval_loss=0.1771\n",
+			// Nilai T34.2: loss kausal bergeser yang benar menggantikan
+			// angka loss lama yang terlatih pada posisi token itu sendiri.
+			want: "stage=1 epochs=4 first_loss=4.6269 final_loss=0.8385\n" +
+				"stage=2 eval_loss=0.5249\n",
 		},
 		{
 			name: "distributed",

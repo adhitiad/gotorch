@@ -62,6 +62,7 @@ func main() {
 - `GradientClipper.Clip(ctx, params)` はグローバルノルムとスケール係数を返します。
 - `LossScaler` provides dynamic loss scaling with skip-step semantics (`WithLossScaler` on `OptimizerTrainer`; DDP wires `LossScale` config likewise). Gradient accumulation is exact-mean (`WithGradientAccumulationSteps`); SFT weighting is per-token.
 - Recipes: `RecipeConfig` binds optimizer/scheduler/clipping/accumulation/evaluation/early-stopping settings; `MLPRegressor` and `TransformerRecipe` are deterministic end-to-end recipes with full-state checkpoint/restore (see `go run ./cmd/examples mlp` and `go run ./cmd/examples transformer`).
+- Loaded-model SFT: `LoadedModelRecipe` は組み立て済みの float32 `transformer.DecoderOnlyModel`（例: TASK_32 ローダー製）とその tokenizer を、バージョン付きチャットテンプレートの collate によるラベル付きバッチに結び付けます。モデル/tokenizer は呼び出し側の所有のままで、packed な forward-only ヘッド/埋め込みは拒否され、`Checkpoint`/`Restore` はモデル/オプティマイザ/スケジューラ/サンプラー/RNG 状態に加えてソース/tokenizer/テンプレート識別情報を保存します（[`cmd/sft`](cmd-sft.md) と TASK_34 認定記録を参照）。`SFTTrainer.TrainBatches` は `SFTBatch` 値（平坦な input ID、位置合わせされた `-100` ラベル、1/0 attention mask）を使用します。
 - DPO/reward/PPO trainers are gated capabilities with declared limitations (DPO uses mean per-token log-probs; PPO is single-pass on-policy with a trained value head and adaptive KL; reward training is Bradley–Terry with held-out evaluation). All three expose `Metrics()`; see the limitations section.
 - Checkpoints (format v3, SHA-256 integrity-checked; v1/v2 still readable) and `SaveResumePoint` store the model, optimizer, scheduler state, sampler state, RNG, and progress atomically. `RestoreAll` restores all components with rollback on failure. `CleanPartialCheckpoint` removes partial files.
 - `SFTTrainer`、`DPOTrainer`、`RewardTrainer`、`PPOTrainer` はトークナイズ済みのサンプル（`SFTSample`、`DPOSample` など）を使用します。
@@ -69,7 +70,7 @@ func main() {
 ## 制限
 
 - DPO/PPO/報酬トレーナーは限定された単一プロセス機能です。DPO は古典的な合計ではなくトークン平均の log-probability を使用し、PPO は複数エポックでの ratio 再利用を行わない単回 on-policy です。環境ロールアウトと報酬スコアリングは呼び出し側が `PPOSample` を通じて提供します。
-- `cmd/sft`、`cmd/lora`、`cmd/dpo` のレシピは決定的なフィクスチャを使った小さな例であり、本番規模のトレーナーではありません。
+- `cmd/lora`、`cmd/dpo` のレシピは決定的なフィクスチャを使った小さな例であり、本番規模のトレーナーではありません。`cmd/sft` は呼び出し側が用意するチェックポイント、tokenizer、データセットファイルで本番トレーナー経路を駆動する CLI です。
 - Throughput is host-specific: run `go test -run '^$' -bench . -benchmem ./src/training` on the target host before capacity decisions (the distributed side documents its measured overhead in `DISTRIBUTED.md`).
 
 ## 関連項目

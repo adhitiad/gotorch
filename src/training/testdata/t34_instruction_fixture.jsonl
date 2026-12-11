@@ -1,0 +1,6 @@
+{"instruction":"Say the number one.","input":"","output":"One."}
+{"instruction":"Add one and one.","input":"","output":"Two."}
+{"instruction":"Capital of France?","input":"","output":"Paris."}
+{"instruction":"Translate to lowercase.","input":"ABC","output":"abc"}
+{"instruction":"Repeat the word.","input":"echo","output":"echo"}
+{"instruction":"What color is the sky?","input":"","output":"Blue."}

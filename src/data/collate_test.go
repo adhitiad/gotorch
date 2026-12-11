@@ -119,7 +119,9 @@ func (m *mockTokenizer) Token(id int64) string {
 
 func TestInstructionCollate(t *testing.T) {
 	tok := newMockTokenizer()
-	collate, err := NewInstructionCollate(tok, 16, TruncateEnd)
+	// T34.1: sequence yang melewati maxLen ditolak, bukan dipotong,
+	// sehingga fixture ini memakai maxLen yang memuat teks penuh.
+	collate, err := NewInstructionCollate(tok, 64, TruncateEnd)
 	if err != nil {
 		t.Fatalf("NewInstructionCollate: %v", err)
 	}
@@ -208,7 +210,8 @@ func TestInstructionCollateValidation(t *testing.T) {
 
 func TestInstructionCollateTruncation(t *testing.T) {
 	tok := newMockTokenizer()
-	// maxLen kecil untuk memaksa truncation.
+	// T34.1: truncation yang memotong completion (atau menghilangkan
+	// EOS) tidak lagi dilakukan diam-diam; sequence over-limit ditolak.
 	collate, err := NewInstructionCollate(tok, 6, TruncateEnd)
 	if err != nil {
 		t.Fatalf("NewInstructionCollate: %v", err)
@@ -218,20 +221,11 @@ func TestInstructionCollateTruncation(t *testing.T) {
 		mustSample(t, map[string]any{"instruction": "hello world", "input": "", "output": "goodbye world"}),
 	}
 	batch, err := collate.Collate(context.Background(), samples, []int64{0})
-	if err != nil {
-		t.Fatalf("Collate: %v", err)
+	if !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("over-limit collate error = %v, want ErrInvalidArgument", err)
 	}
-	sample, _, err := batch.At(0)
-	if err != nil {
-		t.Fatalf("At(0): %v", err)
-	}
-	inputIDs, _ := sample.Value("input_ids")
-	ids, ok := inputIDs.([]int64)
-	if !ok {
-		t.Fatalf("input_ids not []int64: %T", inputIDs)
-	}
-	if len(ids) > 6 {
-		t.Fatalf("not truncated: len=%d > 6", len(ids))
+	if batch != nil {
+		t.Fatal("over-limit collate must not publish a batch")
 	}
 }
 

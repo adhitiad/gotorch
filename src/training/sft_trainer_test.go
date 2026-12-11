@@ -2,10 +2,12 @@ package training
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/nn"
 	"github.com/adhitiad/gotorch/src/optim"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -113,8 +115,11 @@ func TestNewSFTTrainerValidation(t *testing.T) {
 	}
 }
 
-// TestSFTTrainBasic menguji loop pelatihan SFT dasar.
-func TestSFTTrainBasic(t *testing.T) {
+// TestSFTTrainBasicDisconnectedForwardRejected menguji loop pelatihan
+// SFT dasar sekaligus penolakan T34.2: forward fixture yang terputus dari
+// parameter harus ditolak sebelum optimizer step, bukan dilaporkan
+// sukses dengan gradien kosong.
+func TestSFTTrainBasicDisconnectedForwardRejected(t *testing.T) {
 	tape := autograd.NewTape()
 	defer tape.Close()
 	ctx, err := nn.NewContext(tape)
@@ -135,12 +140,15 @@ func TestSFTTrainBasic(t *testing.T) {
 	forwardFn := func(ctx *nn.Context, inputIDs *tensor.Tensor) (*autograd.Variable, error) {
 		_ = inputIDs
 
-		// Simple forward: return input as logits
-		out, err := tensor.NewTensor(dtype.Float32, int64(1), int64(1), int64(1))
+		// Forward fixture terputus: leaf logits [1, seq=4, vocab=8]
+		// sekuens sampel, tanpa hubungan ke parameter. Test ini hanya
+		// membuktikan plumbing loop; bukti aliran gradien ke parameter
+		// ada di test T34.2 (sft_gradient_flow_test.go).
+		out, err := tensor.NewTensor(dtype.Float32, int64(1), int64(4), int64(8))
 		if err != nil {
 			return nil, err
 		}
-		if err := tensor.Write(out, []float32{1.0}); err != nil {
+		if err := tensor.Write(out, make([]float32, 32)); err != nil {
 			_ = out.Close()
 			return nil, err
 		}
@@ -171,11 +179,8 @@ func TestSFTTrainBasic(t *testing.T) {
 	}
 
 	result, err := trainer.Train(context.Background(), samples)
-	if err != nil {
-		t.Fatalf("Train: %v", err)
-	}
-	if result.EpochsCompleted != 1 {
-		t.Fatalf("EpochsCompleted = %d, want 1", result.EpochsCompleted)
+	if !errors.Is(err, errs.ErrNoGradient) {
+		t.Fatalf("Train disconnected err=%v result=%+v, want ErrNoGradient", err, result)
 	}
 }
 

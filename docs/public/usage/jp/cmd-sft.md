@@ -4,46 +4,37 @@
 
 ## 概要
 
-小さなモデル、MSE 損失、SGD を使用した手動の supervised fine-tuning（SFT）の例です。データセットはコード内の決定的なフィクスチャであり、ファイルやネットワークからは読み込みません。
+純粋な Go による因果言語モデルの end-to-end supervised fine-tuning（SFT）です。Hugging Face SafeTensors チェックポイントを TASK_32 のローダーで読み込み、バージョン付きチャットテンプレートでレンダリングした JSONL 指示データで学習し、再開可能な訓練チェックポイントを保存して、結果のモデルを再読み込みして評価と短い greedy 生成を行います。データセットの collate は位置合わせされた `-100` ignore ラベルを出力し、トレーナーの因果損失は各ラベルを 1 つ前の位置のロジットで学習します。
 
 ## 使い方
 
 ```bash
-go run ./cmd/sft
+go run ./cmd/sft \
+  -checkpoint-dir /path/to/hf-snapshot \
+  -tokenizer /path/to/tokenizer.json \
+  -dataset data.jsonl \
+  -out sft-checkpoint.bin \
+  -epochs 2 -lr 0.01 \
+  -tokenizer-revision <tokenizer-revision>
 ```
-例示されている主な流れ:
 
-```go
-tape := autograd.NewTape()
-defer tape.Close()
+必須フラグ: `-checkpoint-dir`（`config.json` と `model.safetensors` を含むスナップショットディレクトリ）、`-tokenizer`（ByteLevel の `tokenizer.json`）、`-dataset`（1 行ごとに `instruction`/`input`/`output` を持つ JSONL）、`-out`（訓練チェックポイントのパス）、`-tokenizer-revision`（チェックポイントに保存される明示的な tokenizer 識別子）。任意フラグ: `-epochs`、`-lr`、`-seed`、`-batch-size`、`-accum-steps`、`-max-len`、`-template`（デフォルト `chatml/1`、`llama3/1` も対応）、`-source-revision`（デフォルトはチェックポイントディレクトリのベース名）。不正なデータセットレコードや上限を超えるレコードは切り捨てられず、collate で拒否されます。
 
-ctx, err := nn.NewContext(tape)
-if err != nil {
-	return err
-}
-if err := nn.RegisterOperations(tape); err != nil {
-	return err
-}
-
-optimizer, err := optim.NewSGD(optim.SGDConfig{LearningRate: 0.01})
-if err != nil {
-	return err
-}
-defer optimizer.Close()
-```
+出力行: `model architecture=...`、エポックごとの `epoch N loss=...`、`checkpoint saved path=...`、`reloaded=true eval_loss=...`、および再読み込みしたモデルで最初のデータセットプロンプトを greedy デコードした `inference continuation="..."` です。end-to-end の流れは `cmd/sft` の `TestSFTCLIEndToEnd` でカバーされ、一時ディレクトリに小さな tied Llama チェックポイントフィクスチャを生成します（ネットワークも Python も不要）。
 
 ## 契約
 
-- 各サンプルは入力に対して `requiresGrad = true` で forward し、損失は `nn.NewMSELoss` で計算します。
-- `tape.Backward` の後に `optimizer.Step(ctx, optim.Parameters(model))` を呼び出します。
-- ステップ間で `tape.ZeroGrad` を呼び出し、バッチをまたいで勾配が蓄積されないようにします。
-- エポック末尾の `fmt.Printf` は `avg_loss` を表示します。同じフィクスチャに対して出力は決定的です。
+- ロードは厳密です。不足・不整合な重み、語彙、特殊トークンがあればモデルが公開される前に失敗し、訓練チェックポイントの識別情報（ソースリビジョン、tokenizer リビジョン、テンプレートバージョン、アーキテクチャ）が復元時に一致しなければ、ライブ状態が変更される前に復元は拒否されます。
+- 学習は eager な forward/backward 経路のみを使用します（float32 ターゲット）。packed な forward-only ヘッド/埋め込みは拒否されます。
+- 訓練チェックポイントはモデル、オプティマイザ（学習率を含む）、スケジューラ、サンプラー、レシピ RNG、進捗を復元します。tape の勾配と開いた累積グループは復元されません。チェックポイントは `Train` 呼び出し間、オプティマイザステップ境界でのみ取得されます。
+- 再読み込みモデルは新規ロードに `Restore` を適用したもので、評価と greedy 推論はその復元済み重みで実行されます。
 
 ## 制限
 
-- これは `training.SFTTrainer` ではありません。autograd の契約を示すために手動のループを書いています。
-- チェックポイント、早期停止、勾配クリッピング、混合精度はありません。
-- データセットは合成データであり、the data engine の指示形式を表すものではありません。
+- float32 のみで、mixed precision、コンパイル済み backward、分散学習は主張しません。
+- tape グラフノードは tape が閉じられるまで蓄積します（小さな認定フィクスチャで約 151 ノード/ステップ）。非常に長い実行には将来の autograd pruning が必要です。
+- `-dataset` は最大 100 万レコードをメモリに展開します（data engine の source-dataset 契約による上限）。
+- 小さなフィクスチャでの損失低下は本経路の記憶容量を示すものであり、汎用的なモデル品質を示すものではありません。
 
 ## 関連項目
 

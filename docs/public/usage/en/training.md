@@ -62,6 +62,7 @@ func main() {
 - `GradientClipper.Clip(ctx, params)` returns the global norm and scale factor; it also supports per-element value clipping and rejects non-finite gradients with `errs.ErrNonFiniteGradient` before modifying anything.
 - `LossScaler` provides dynamic loss scaling with skip-step semantics (`WithLossScaler` on `OptimizerTrainer`; DDP wires `LossScale` config likewise). Gradient accumulation is exact-mean (`WithGradientAccumulationSteps`); SFT weighting is per-token.
 - Recipes: `RecipeConfig` binds optimizer/scheduler/clipping/accumulation/evaluation/early-stopping settings; `MLPRegressor` and `TransformerRecipe` are deterministic end-to-end recipes with full-state checkpoint/restore (see `go run ./cmd/examples mlp` and `go run ./cmd/examples transformer`).
+- Loaded-model SFT: `LoadedModelRecipe` binds an already-assembled float32 `transformer.DecoderOnlyModel` (for example from the TASK_32 loader) plus its tokenizer to labeled batches from a versioned chat-template collate; the model/tokenizer stay caller-owned, packed forward-only heads/embeddings are rejected, and `Checkpoint`/`Restore` persist source/tokenizer/template identity next to model/optimizer/scheduler/sampler/RNG state (see [`cmd/sft`](cmd-sft.md) and the TASK_34 qualification record). `SFTTrainer.TrainBatches` consumes `SFTBatch` values (flat input IDs, position-aligned `-100` labels, 1/0 attention mask).
 - DPO/reward/PPO trainers are gated capabilities with declared limitations (DPO uses mean per-token log-probs; PPO is single-pass on-policy with a trained value head and adaptive KL; reward training is Bradley–Terry with held-out evaluation). All three expose `Metrics()`; see the limitations section.
 - Checkpoints (format v3, SHA-256 integrity-checked; v1/v2 still readable) and `SaveResumePoint` store the model, optimizer, scheduler state, sampler state, RNG, and progress atomically. `RestoreAll` restores all components with rollback on failure. `CleanPartialCheckpoint` removes partial files.
 - `SFTTrainer`, `DPOTrainer`, `RewardTrainer`, and `PPOTrainer` use already-tokenized samples (`SFTSample`, `DPOSample`, etc.).
@@ -69,7 +70,7 @@ func main() {
 ## Limitations
 
 - DPO/PPO/reward trainers are gated, single-process capabilities: DPO uses mean per-token log-probs (not the classic summed log-probs); PPO is single-pass on-policy with no multi-epoch ratio reuse. Environment rollout and reward scoring are caller responsibilities supplied through `PPOSample`.
-- The recipes in `cmd/sft`, `cmd/lora`, and `cmd/dpo` are small examples with deterministic fixtures, not full-scale production trainers.
+- The recipes in `cmd/lora` and `cmd/dpo` are small examples with deterministic fixtures, not full-scale production trainers. `cmd/sft` is a CLI over the production trainer path driven by caller-supplied checkpoint, tokenizer, and dataset files.
 - Throughput is host-specific: run `go test -run '^$' -bench . -benchmem ./src/training` on the target host before capacity decisions (the distributed side documents its measured overhead in `DISTRIBUTED.md`).
 
 ## See also

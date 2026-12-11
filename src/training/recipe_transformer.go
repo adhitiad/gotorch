@@ -259,21 +259,62 @@ func (r *TransformerRecipe) Evaluate(ctx context.Context) (*EvalResult, error) {
 			if !ok {
 				return 0, 0, fmt.Errorf("%w: input_ids must be []int64", errs.ErrInvalidArgument)
 			}
-			targetValue, ok := sample.Value("target_ids")
-			if !ok {
-				return 0, 0, fmt.Errorf("%w: sample has no target_ids field", errs.ErrInvalidArgument)
-			}
-			targetIDs, ok := targetValue.([]int64)
-			if !ok {
-				return 0, 0, fmt.Errorf("%w: target_ids must be []int64", errs.ErrInvalidArgument)
-			}
-
-			fullSeq := make([]int64, 0, len(inputIDs)+len(targetIDs))
-			fullSeq = append(fullSeq, inputIDs...)
-			fullSeq = append(fullSeq, targetIDs...)
-			mask := make([]bool, len(fullSeq))
-			for i := len(inputIDs); i < len(fullSeq); i++ {
-				mask[i] = true
+			// Kontrak T34.1 berlabel didahulukan: labels sejajar input_ids
+			// (padding di akhir dibuang lewat attention_mask bila ada).
+			// Kontrak legacy input_ids/target_ids dibangun menjadi labels
+			// sejajar yang sama.
+			var fullSeq []int64
+			var labels []int64
+			if labelsValue, hasLabels := sample.Value("labels"); hasLabels && labelsValue != nil {
+				allLabels, ok := labelsValue.([]int64)
+				if !ok {
+					return 0, 0, fmt.Errorf("%w: labels must be []int64", errs.ErrInvalidArgument)
+				}
+				if len(allLabels) != len(inputIDs) {
+					return 0, 0, fmt.Errorf("%w: labels length %d != input_ids length %d", errs.ErrInvalidArgument, len(allLabels), len(inputIDs))
+				}
+				realLen := len(inputIDs)
+				if attentionValue, hasAttention := sample.Value("attention_mask"); hasAttention && attentionValue != nil {
+					attention, ok := attentionValue.([]int64)
+					if !ok || len(attention) != len(inputIDs) {
+						return 0, 0, fmt.Errorf("%w: attention_mask must be []int64 with input_ids length", errs.ErrInvalidArgument)
+					}
+					if !isRightPaddedAttention(attention) {
+						return 0, 0, fmt.Errorf("%w: attention_mask is not right-padded (1s then 0s)", errs.ErrInvalidArgument)
+					}
+					realLen = 0
+					for _, a := range attention {
+						if a == 1 {
+							realLen++
+						}
+					}
+				} else {
+					realLen = 0
+					for i, label := range allLabels {
+						if label != data.LabelIgnoreIndex {
+							realLen = i + 1
+						}
+					}
+				}
+				fullSeq = append([]int64(nil), inputIDs[:realLen]...)
+				labels = append([]int64(nil), allLabels[:realLen]...)
+			} else {
+				targetValue, ok := sample.Value("target_ids")
+				if !ok {
+					return 0, 0, fmt.Errorf("%w: sample has no target_ids field", errs.ErrInvalidArgument)
+				}
+				targetIDs, ok := targetValue.([]int64)
+				if !ok {
+					return 0, 0, fmt.Errorf("%w: target_ids must be []int64", errs.ErrInvalidArgument)
+				}
+				fullSeq = make([]int64, 0, len(inputIDs)+len(targetIDs))
+				fullSeq = append(fullSeq, inputIDs...)
+				fullSeq = append(fullSeq, targetIDs...)
+				labels = make([]int64, len(fullSeq))
+				for i := range labels {
+					labels[i] = data.LabelIgnoreIndex
+				}
+				copy(labels[len(inputIDs):], targetIDs)
 			}
 
 			nnCtx, err := nn.NewContext(r.tape)
@@ -307,7 +348,7 @@ func (r *TransformerRecipe) Evaluate(ctx context.Context) (*EvalResult, error) {
 			if err != nil {
 				return 0, 0, err
 			}
-			loss, _, tokens, lossErr := computeCrossEntropyLoss(values, metadata.Shape().Dims(), targetIDs, mask)
+			loss, _, tokens, lossErr := computeCausalCrossEntropyLoss(values, metadata.Shape().Dims(), labels)
 			if lossErr != nil {
 				return 0, 0, lossErr
 			}
