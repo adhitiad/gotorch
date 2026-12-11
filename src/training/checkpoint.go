@@ -27,12 +27,28 @@ const checkpointVersion uint32 = 3
 // dapat dibaca.
 const minCheckpointVersion uint32 = 1
 
-// maxCheckpointEntryBytes membatasi ukuran satu entri metadata untuk
-// mencegah alokasi berlebihan dari file yang bermusuhan.
-const maxCheckpointEntryBytes = 1 << 30
+// maxCheckpointEntryBytes membatasi ukuran satu entri model/optimizer
+// untuk mencegah alokasi berlebihan dari file yang bermusuhan. Batas ini
+// dinaikkan dari 1 GiB setelah kualifikasi SmolLM2-135M menemukan bahwa
+// state optimizer float64 satu model saja melampauinya (SGD ~1,08 GB,
+// Adam ~2,15 GB untuk 134,5 juta parameter); 8 GiB menampung checkpoint
+// optimizer kelas model tersebut dengan cadangan, sementara model yang
+// jauh lebih besar membutuhkan format streaming/chunked tersendiri.
+const maxCheckpointEntryBytes = 8 << 30
 
-// maxCheckpointFileBytes membatasi ukuran file checkpoint yang dibaca dari disk.
-const maxCheckpointFileBytes int64 = 256 << 20
+// maxCheckpointMetadataBytes membatasi satu nama/nilai metadata.
+// Metadata ditulis dengan prefix panjang uint32, sehingga batasnya
+// jauh di bawah batas entri model/optimizer.
+const maxCheckpointMetadataBytes = 1 << 20
+
+// maxCheckpointFileBytes membatasi ukuran file checkpoint yang dibaca
+// dari disk. Load memeriksa ukuran melalui Stat dan membaca melalui
+// LimitReader sebelum penguraian, sehingga alokasi tetap terikat oleh
+// batas ini; 32 GiB menampung file checkpoint kelas SmolLM2 (SGD
+// ~1,6 GB, Adam ~2,7 GB) dengan cadangan. Desain saat ini membaca
+// seluruh berkas ke memori, sehingga konsumsi puncak load sebanding
+// dengan ukuran berkas ditambah salinan hasil urai.
+const maxCheckpointFileBytes int64 = 32 << 30
 
 // Batas ukuran field-format v3. State scheduler/sampler bawaan berukuran
 // kecil; batas ini hanya pagar terhadap file bermusuhan.
@@ -173,7 +189,7 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	buffer = appendUint32(buffer, uint32(len(names)))
 	for _, name := range names {
 		value := metadata[name]
-		if uint64(len(name)) > uint64(maxCheckpointEntryBytes) || uint64(len(value)) > uint64(maxCheckpointEntryBytes) {
+		if uint64(len(name)) > uint64(maxCheckpointMetadataBytes) || uint64(len(value)) > uint64(maxCheckpointMetadataBytes) {
 			return nil, errs.ErrShapeOverflow
 		}
 		buffer = appendUint32(buffer, uint32(len(name)))
