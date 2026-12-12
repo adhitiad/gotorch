@@ -53,13 +53,20 @@ func (l SafetensorsLoadLimits) Validate() error {
 }
 
 func (l SafetensorsLoadLimits) safetensorsLimits() SafetensorsLimits {
+	defaults := DefaultSafetensorsLimits()
+	metadataBytes := defaults.MaxMetadataBytes
+	if metadataBytes > l.MaxHeaderBytes {
+		metadataBytes = l.MaxHeaderBytes
+	}
 	return SafetensorsLimits{
-		MaxFileBytes:   l.MaxShardFileBytes,
-		MaxHeaderBytes: l.MaxHeaderBytes,
-		MaxTensors:     l.MaxTensors,
-		MaxShapeRank:   l.MaxShapeRank,
-		MaxElements:    l.MaxElements,
-		MaxStringBytes: l.MaxStringBytes,
+		MaxFileBytes:     l.MaxShardFileBytes,
+		MaxHeaderBytes:   l.MaxHeaderBytes,
+		MaxTensors:       l.MaxTensors,
+		MaxShapeRank:     l.MaxShapeRank,
+		MaxDimension:     defaults.MaxDimension,
+		MaxElements:      l.MaxElements,
+		MaxStringBytes:   l.MaxStringBytes,
+		MaxMetadataBytes: metadataBytes,
 	}
 }
 

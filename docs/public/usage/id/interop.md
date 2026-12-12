@@ -1,6 +1,6 @@
 # Paket `interop`
 
-> Status: `Implemented` — matriks kompatibilitas, pertukaran Safetensors/native/ONNX, metadata Hugging Face dan pemuatan bobot sharded, perakitan decoder-only dengan ekspor/pemuatan model bundle, compatibility manifests, serta manifest artefak/tensor bersama dengan adapter SafeTensors tersedia · Import: `github.com/adhitiad/gotorch/src/interop`
+> Status: `Implemented` — matriks kompatibilitas, pertukaran Safetensors/native/ONNX, metadata Hugging Face dan pemuatan bobot sharded, perakitan decoder-only dengan ekspor/pemuatan model bundle, compatibility manifests, serta manifest artefak/tensor bersama dengan adapter bawaan SafeTensors/GGUF/native/ONNX tersedia · Import: `github.com/adhitiad/gotorch/src/interop`
 
 ## Ringkasan
 
@@ -145,20 +145,20 @@ func main() {
 - `ParseSafetensorsIndex`, `ReadSafetensorsIndexFile`, dan `LoadSafetensorsWeights` menyediakan indeks shard Safetensors dan pemuatan bobot dengan batas, diagnostik kunci hilang/tidak terduga, serta pemetaan deterministik.
 - `BuildAndLoadDecoderOnlyModel`, `BuildAndLoadDecoderOnlyModelFromDirectory`, `ExportDecoderOnlyModel`, dan `LoadModelBundle` merakit serta melakukan round-trip model bundle decoder-only (config, bobot, aset tokenizer, adapter LoRA opsional, `model-manifest.json`) untuk layout llama/mistral/qwen2 yang dinyatakan.
 - `ParseModelCompatibilityManifest`, `ReadModelCompatibilityManifestFile`, dan `VerifyManifestFixtures` mem-parse serta memverifikasi compatibility manifest berversi (`ManifestVersion = 2`) dengan fixture paritas ber-digest.
-- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, dan `InspectArtifact` mengimplementasikan kontrak artefak bersama (`ArtifactSchemaVersion = 1`) lewat `ArtifactAdapterRegistry`, dengan `NewDefaultSafetensorsArtifactAdapter` sebagai adapter bawaan pertama.
+- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, `InspectArtifact`, dan `ArtifactAdapterRegistry.Statuses` mengimplementasikan kontrak artefak bersama (`ArtifactSchemaVersion = 1`). `NewDefaultArtifactAdapterRegistry` mendaftarkan adapter bawaan SafeTensors, GGUF, native, dan ONNX sebagai wrapper tipis di atas parser yang sudah ada.
 
 ## Model bundle, manifest, dan kontrak artefak
 
 - `ExportDecoderOnlyModel(plan, model, dir, ExportOptions)` menulis bundle yang dapat dimuat ulang: `config.json`, `generation_config.json`, `model.safetensors`, aset tokenizer yang diminta, dan `model-manifest.json`. `LoadModelBundle(ctx, dir, injectOpts)` memvalidasi manifest, membangun ulang indeks shard dari manifest, memuat bobot secara strict, dan menyuntikkan kembali adapter LoRA bila bundle memuatnya. Paritas round-trip dicakup oleh test dengan checkpoint sintetis yang ditulis oleh writer GoTorch sendiri.
 - `ParseModelCompatibilityManifest` dan `ReadModelCompatibilityManifestFile` menerima subset manifest tertutup pada versi kontrak `2`; `VerifyManifestFixtures` mewajibkan fixture ber-digest untuk setiap dimensi paritas yang dinyatakan dan mengembalikan `interop.ErrIntegrityMismatch` bila tidak cocok. Status registry tetap `experimental`, sehingga manifest tidak dapat menyatakan `supported`.
-- `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, dan `InspectArtifact` me-resolve adapter lewat `ArtifactAdapterRegistry`. Kontrak ini aditif: `SafetensorsArtifactAdapter` adalah adapter pertama, dan tidak ada klaim dukungan format baru atau cakupan adapter universal.
+- `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, dan `InspectArtifact` me-resolve adapter lewat `ArtifactAdapterRegistry`. Kontrak ini aditif dan parser langsung tetap tersedia: pembacaan tensor GGUF berupa float32 hasil dekuantisasi hanya untuk tipe GGML yang dapat didekode, pembacaan tensor native berasal dari payload StateDict/checkpoint yang terdekode, dan adapter ONNX hanya membaca graph embedded (data eksternal tetap memakai importer langsung).
 
 ## Batasan
 
 - Entri matriks ONNX berstatus `StatusExperimental`; status ini menunjukkan cakupan pemetaan, bukan jaminan paritas numerik penuh.
 - Konversi bobot otomatis dari format lain belum tersedia; pemuatan shard hanya menerima Safetensors yang divalidasi.
 - Perakitan decoder-only dan ekspor/pemuatan model bundle dibatasi pada layout `llama`/`mistral`/`qwen2` dan tetap `experimental`; tepat satu checkpoint SmolLM2 ter-pin dikualifikasi secara lokal di balik environment gate, dan tidak ada klaim dukungan checkpoint, tokenizer, atau generation di luar subset itu.
-- Kontrak artefak bersama saat ini hanya memiliki adapter SafeTensors; GGUF, ONNX, dan native container tetap memakai parser masing-masing dan belum dimigrasikan ke kontrak tersebut.
+- Kontrak artefak bersama memiliki empat adapter bawaan, semuanya `experimental` di `Statuses()`: SafeTensors, GGUF (subset GGML yang dapat didekode), native (payload StateDict/checkpoint), dan ONNX (hanya graph embedded). Registrasi saja bukan klaim dukungan di luar subset tersebut.
 - File dari sumber tidak tepercaya tetap harus diverifikasi checksum dan batasnya oleh aplikasi.
 
 ## Lihat juga

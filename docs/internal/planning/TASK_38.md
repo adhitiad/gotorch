@@ -1,6 +1,6 @@
 # TASK 38 — Universal Model Artifact Contract & Adapter Registry
 
-> **Status:** In progress — T38.0–T38.3 contract implemented in `src/interop` with the SafeTensors adapter as the first built-in consumer (see [T38.0 audit](../audit/TASK_38_AUDIT_T38.0.md) and ADR-0021); T38.4–T38.5 remain open. No universal adapter coverage is claimed: GGUF/ONNX/native migration onto the contract is T38.5 work.
+> **Status:** Complete — T38.0–T38.5 implemented in `src/interop` with SafeTensors, GGUF, native, and ONNX built-in adapters consuming the shared contract (see [T38.0 audit](../audit/TASK_38_AUDIT_T38.0.md), [T38.4 audit](../audit/TASK_38_AUDIT_T38.4.md), [T38.5 audit](../audit/TASK_38_AUDIT_T38.5.md) and ADR-0021). Adapter registration is not universal format support: GGUF tensor reads cover only decodable GGML types as dequantized float32, the native adapter reads only known StateDict/checkpoint payloads, and the ONNX adapter is embedded-graph only (no external data).
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.1.0 (provisional; see RELEASE_CHECKPOINTS.md).
 > **Priority:** P0 — architecture prerequisite for TASK_32 and TASK_39–TASK_43.
@@ -75,22 +75,26 @@ The system must distinguish:
 
 ### T38.4 — Security, resource budgets and extension boundary
 
-- [ ] Define limits for files, tensors, rank, dimensions, elements, bytes, decompression, parser depth, metadata size and read time per adapter.
-- [ ] Treat remote artifacts and all model/checkpoint files as untrusted.
-- [ ] Prohibit arbitrary pickle deserialization in GoTorch core.
-- [ ] Require explicit trust and operator action for external converters; do not claim process separation is an OS sandbox.
-- [ ] Define safe diagnostic redaction and provenance/integrity semantics.
+- [x] Define limits for files, tensors, rank, dimensions, elements, bytes, decompression, parser depth, metadata size and read time per adapter.
+- [x] Treat remote artifacts and all model/checkpoint files as untrusted.
+- [x] Prohibit arbitrary pickle deserialization in GoTorch core.
+- [x] Require explicit trust and operator action for external converters; do not claim process separation is an OS sandbox.
+- [x] Define safe diagnostic redaction and provenance/integrity semantics.
 
 **Acceptance:** adversarial fixtures, fuzzing and limit tests demonstrate rejection before unbounded allocation or partial state mutation.
 
+**Evidence:** `ArtifactContractLimits`/`ArtifactCapabilities.Decompresses`/`ArtifactAdapter.Limits` in `src/interop/artifact_contract.go`; per-adapter read-time budgets and late-handle rollback in `src/interop/artifact_adapter.go`; SafeTensors dimension/metadata budgets in `src/interop/safetensors.go`, `safetensors_reader.go` and `safetensors_writer.go`; contract-driven detection budgets in `artifact_detect.go`; diagnostic redaction with path/URL rejection and redaction fallback in `artifact_contract.go`; remote locator rejection in `artifact_adapter.go`; external-converter trust wording in `pytorch_conversion.go`. Pickle prohibition remains enforced by `TestCompatibilityAuditNoPickleUnpickleInCore`. Tests: `TestArtifactContractLimitsRejectInvalidExtendedBudgets`, `TestArtifactAdapterLimitDeclarationValidation`, `TestArtifactAdapterReadTimeBudgetIsCooperative`, `TestSafetensorsAdversarialBudgetsRejectBeforePayload`, `TestArtifactManifestParserDepthBudget`, `TestCanonicalTensorManifestRejectsDimensionAndElementBudgets`, `TestArtifactDiagnosticRedaction`, `TestArtifactRemoteLocatorAndTrustBoundary`, `TestDefaultArtifactAdapterDeclaresHonestBudgets`, and `FuzzArtifactContractParsers`. Full evidence in [T38.4 audit](../audit/TASK_38_AUDIT_T38.4.md).
+
 ### T38.5 — Adapter conformance and migration
 
-- [ ] Add reusable conformance tests for adapter lifecycle, malformed input and repeated open/read/close cycles.
-- [ ] Define compatibility status and evidence links for every registered adapter/version.
-- [ ] Migrate existing SafeTensors/GGUF/native/ONNX paths incrementally without a flag-day rewrite.
-- [ ] Update TASK.md, public support matrix and agent instructions to match the implemented contracts.
+- [x] Add reusable conformance tests for adapter lifecycle, malformed input and repeated open/read/close cycles.
+- [x] Define compatibility status and evidence links for every registered adapter/version.
+- [x] Migrate existing SafeTensors/GGUF/native/ONNX paths incrementally without a flag-day rewrite.
+- [x] Update TASK.md, public support matrix and agent instructions to match the implemented contracts.
 
 **Acceptance:** existing format tests remain green; the first SafeTensors vertical slice can consume the shared contract; no existing supported path regresses.
+
+**Evidence:** reusable registry-level harness `runArtifactAdapterConformance` in `src/interop/artifact_conformance_test.go` with built-in fixtures in `artifact_conformance_adapters_test.go` (`TestArtifactAdapterConformance/SafeTensors|GGUF|Native|ONNX`); thin adapters `SafetensorsArtifactAdapter`, `GGUFArtifactAdapter`, `NativeArtifactAdapter`, and `ONNXArtifactAdapter` reuse the existing parsers while `NewDefaultArtifactAdapterRegistry` registers all four; `ArtifactAdapterRegistry.Statuses()` in `artifact_status.go` reports a normalized `SupportStatus` plus local evidence links for every registered adapter/version (`TestDefaultArtifactAdapterRegistryStatuses`, `TestArtifactAdapterStatusNormalizeAndValidate`). Full proof and residual limits are recorded in [T38.5 audit](../audit/TASK_38_AUDIT_T38.5.md).
 
 ## 5. Non-goals
 
@@ -102,16 +106,16 @@ The system must distinguish:
 
 ## 6. Definition of Done
 
-- [ ] Artifact kinds and nested quantization are unambiguous.
-- [ ] Content-first detection and deterministic adapter selection are tested.
-- [ ] Manifest, resource, ownership and security contracts are versioned.
-- [ ] Existing format paths are mapped to shared contracts without regression.
-- [ ] SafeTensors can implement the shared adapter contract.
-- [ ] Docs and support claims match source/tests.
+- [x] Artifact kinds and nested quantization are unambiguous.
+- [x] Content-first detection and deterministic adapter selection are tested.
+- [x] Manifest, resource, ownership and security contracts are versioned.
+- [x] Existing format paths are mapped to shared contracts without regression.
+- [x] SafeTensors can implement the shared adapter contract.
+- [x] Docs and support claims match source/tests.
 
 ## 7. Downstream mapping
 
-- TASK_32 consumes T38.0–T38.3 before T32.1 implementation. T38.0–T38.3 are now implemented (SafeTensors adapter first); TASK_32 T32.1 may proceed against this contract, while T38.4–T38.5 security/conformance expansion and adapter migration continue separately.
+- TASK_32 consumes T38.0–T38.5 before T32.1 implementation. T38.0–T38.5 are now implemented with all four existing parsers migrated as thin built-in adapters; TASK_32 T32.1 may proceed against this contract.
 - TASK_39 implements storage/container adapters.
 - TASK_40 defines safe checkpoint conversion/import workflows.
 - TASK_41 implements quantized encoding adapters.

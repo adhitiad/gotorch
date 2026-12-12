@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -13,14 +14,32 @@ import (
 // ArtifactLocator menunjukkan berkas lokal yang akan diinspeksi atau
 // dibuka. FormatOverride adalah deklarasi pemanggil yang opsional; ia
 // tidak pernah mengalahkan bukti konten yang kuat (lihat deteksi).
+//
+// Kontrak ini tidak memiliki locator remote dan tidak melakukan network
+// I/O. Artefak remote harus diunduh dan diverifikasi lebih dulu oleh
+// pemanggil; setelah berada di disk, artefak itu tetap diperlakukan
+// sebagai input tak tepercaya.
 type ArtifactLocator struct {
 	Path           string           `json:"path"`
 	FormatOverride ArtifactFormatID `json:"format_override,omitempty"`
 }
 
+// validateArtifactLocalPath memeriksa path lokal tanpa menyentuh berkas.
+// Skema URL ditolak eksplisit supaya kontrak tidak pernah terlihat mampu
+// mengambil artefak dari jaringan.
+func validateArtifactLocalPath(path string) error {
+	if err := validateArtifactContractString(path, 4096, "artifact locator path", false); err != nil {
+		return err
+	}
+	if strings.Contains(path, "://") {
+		return fmt.Errorf("%w: remote artifact locator is not supported; download and verify the artifact locally", errs.ErrUnsupportedOperation)
+	}
+	return nil
+}
+
 // Validate memeriksa locator tanpa menyentuh berkas.
 func (l ArtifactLocator) Validate() error {
-	if err := validateArtifactContractString(l.Path, 4096, "artifact locator path", false); err != nil {
+	if err := validateArtifactLocalPath(l.Path); err != nil {
 		return err
 	}
 	if l.FormatOverride != "" {
@@ -72,7 +91,9 @@ type StorageArtifactHandle interface {
 }
 
 // GraphArtifactHandle membuka akses graph yang telah diurai dan
-// divalidasi untuk adapter graph (mis. ONNX).
+// divalidasi untuk adapter graph (mis. ONNX). ReadGraph menerbitkan
+// model owned yang baru per panggilan: pemanggil wajib menutupnya,
+// dan handle Close tidak menyentuh model yang sudah diterbitkan.
 type GraphArtifactHandle interface {
 	ArtifactHandle
 	ReadGraph(ctx context.Context) (*ONNXModel, error)
@@ -83,11 +104,14 @@ type GraphArtifactHandle interface {
 // kegagalan open tidak boleh menyisakan handle, dan implementasi harus
 // aman dipakai bersamaan oleh banyak goroutine. Kemampuan adapter
 // dinyatakan apa adanya; readable tidak berarti assemblable/executable.
+// Limits melaporkan budget sumber daya efektif adapter sehingga pemanggil
+// dapat membedakan budget kontrak dari budget parser format.
 type ArtifactAdapter interface {
 	Format() ArtifactFormatID
 	Kind() ArtifactKind
 	VersionRange() ArtifactVersionRange
 	Capabilities() ArtifactCapabilities
+	Limits() ArtifactContractLimits
 	Inspect(ctx context.Context, locator ArtifactLocator) (ArtifactInspection, error)
 	Open(ctx context.Context, locator ArtifactLocator) (ArtifactHandle, error)
 }
@@ -112,7 +136,21 @@ func validateArtifactAdapter(adapter ArtifactAdapter) error {
 	if versionRange.Min < known.Min || versionRange.Max > known.Max {
 		return fmt.Errorf("%w: artifact adapter for %s declares version range %d..%d outside known %d..%d", errs.ErrInvalidArgument, format, versionRange.Min, versionRange.Max, known.Min, known.Max)
 	}
-	return adapter.Capabilities().Validate()
+	limits := adapter.Limits()
+	if err := limits.Validate(); err != nil {
+		return fmt.Errorf("artifact adapter for %s: %w", format, err)
+	}
+	capabilities := adapter.Capabilities()
+	if err := capabilities.Validate(); err != nil {
+		return err
+	}
+	if capabilities.Decompresses && limits.MaxDecompressedBytes <= 0 {
+		return fmt.Errorf("%w: artifact adapter for %s declares decompression without a positive decompressed-byte budget", errs.ErrInvalidArgument, format)
+	}
+	if !capabilities.Decompresses && limits.MaxDecompressedBytes != 0 {
+		return fmt.Errorf("%w: artifact adapter for %s declares a decompressed-byte budget without decompression", errs.ErrInvalidArgument, format)
+	}
+	return nil
 }
 
 // ArtifactAdapterRegistry adalah registry instance (bukan state global)
@@ -274,10 +312,22 @@ func verifyArtifactInspectionAgainstDetection(insp ArtifactInspection, det Artif
 	return nil
 }
 
+// artifactAdapterReadContext menerapkan budget waktu baca efektif adapter
+// sebagai deadline context. Budget ini kooperatif: adapter harus memeriksa
+// ctx pada batas yang aman, dan batas waktu bukan sandbox preemptif.
+func artifactAdapterReadContext(ctx context.Context, adapter ArtifactAdapter) (context.Context, context.CancelFunc, error) {
+	limits := adapter.Limits()
+	if err := limits.Validate(); err != nil {
+		return nil, nil, fmt.Errorf("%w: artifact adapter for %s declares invalid read budget: %v", errs.ErrInvalidState, adapter.Format(), err)
+	}
+	opCtx, cancel := context.WithTimeout(ctx, limits.MaxReadTime)
+	return opCtx, cancel, nil
+}
+
 // OpenArtifact mendeteksi format dari konten berkas, memilih adapter
-// secara deterministik, lalu membuka handle. Bila terjadi kesalahan
-// setelah handle diperoleh dari adapter, handle tersebut ditutup dan
-// tidak pernah diterbitkan kepada pemanggil.
+// secara deterministik, lalu membuka handle dengan budget waktu baca
+// adapter. Bila terjadi kesalahan setelah handle diperoleh dari adapter,
+// handle tersebut ditutup dan tidak pernah diterbitkan kepada pemanggil.
 func OpenArtifact(ctx context.Context, registry *ArtifactAdapterRegistry, locator ArtifactLocator, limits ArtifactContractLimits) (ArtifactHandle, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
@@ -296,15 +346,28 @@ func OpenArtifact(ctx context.Context, registry *ArtifactAdapterRegistry, locato
 	if err != nil {
 		return nil, err
 	}
-	handle, err := adapter.Open(ctx, locator)
+	opCtx, cancel, err := artifactAdapterReadContext(ctx, adapter)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	handle, err := adapter.Open(opCtx, locator)
 	if err != nil {
 		return nil, err
 	}
 	if handle == nil {
 		return nil, fmt.Errorf("%w: artifact adapter for %s returned a nil handle", errs.ErrInternal, det.Format)
 	}
+	if err := opCtx.Err(); err != nil {
+		_ = handle.Close()
+		return nil, err
+	}
 	insp, err := handle.Inspection()
 	if err != nil {
+		_ = handle.Close()
+		return nil, err
+	}
+	if err := opCtx.Err(); err != nil {
 		_ = handle.Close()
 		return nil, err
 	}
@@ -316,7 +379,7 @@ func OpenArtifact(ctx context.Context, registry *ArtifactAdapterRegistry, locato
 }
 
 // InspectArtifact mendeteksi dan menginspeksi artefak tanpa membuka
-// handle yang dapat dibaca tensor/graph.
+// handle yang dapat dibaca tensor/graph, dengan budget waktu baca adapter.
 func InspectArtifact(ctx context.Context, registry *ArtifactAdapterRegistry, locator ArtifactLocator, limits ArtifactContractLimits) (ArtifactInspection, error) {
 	if ctx == nil {
 		return ArtifactInspection{}, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
@@ -335,8 +398,16 @@ func InspectArtifact(ctx context.Context, registry *ArtifactAdapterRegistry, loc
 	if err != nil {
 		return ArtifactInspection{}, err
 	}
-	insp, err := adapter.Inspect(ctx, locator)
+	opCtx, cancel, err := artifactAdapterReadContext(ctx, adapter)
 	if err != nil {
+		return ArtifactInspection{}, err
+	}
+	defer cancel()
+	insp, err := adapter.Inspect(opCtx, locator)
+	if err != nil {
+		return ArtifactInspection{}, err
+	}
+	if err := opCtx.Err(); err != nil {
 		return ArtifactInspection{}, err
 	}
 	if err := verifyArtifactInspectionAgainstDetection(insp, det); err != nil {

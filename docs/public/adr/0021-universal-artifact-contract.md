@@ -61,12 +61,29 @@ Adopt one additive contract in `src/interop`, versioned by
   version ranges, defensive copies, sorted listings. Registration
   overlap is rejected fail-fast instead of being resolved by hidden
   priority. No global mutable registry is introduced.
-- **First slice.** Exactly one built-in adapter is registered by this
-  decision: SafeTensors (`NewDefaultArtifactAdapterRegistry`). It
-  reuses `decodeSafetensorsHeader`/`ReadSafetensorsFile`, reports
-  eager-copy loading, and reports assemblable/executable/trainable as
-  false. GGUF, ONNX, and native adapters migrate onto the contract
-  incrementally under TASK_38 T38.5 without changing their parsers.
+- **Built-in adapters.** `NewDefaultArtifactAdapterRegistry`
+  registers four thin adapters over the existing parsers:
+  SafeTensors (eager; header inspection, owned tensor copies),
+  GGUF (on-demand; canonical manifests and dequantized-float32 reads
+  for decodable GGML types), native (eager; digest-verified container
+  with StateDict/checkpoint tensor reads), and ONNX (eager; validated
+  graph returned as an owned re-import per `ReadGraph` call, embedded
+  data only). Each reports
+  assemblable/executable/trainable as false at adapter level; assembly
+  and execution remain the separate builder/executor paths. The
+  original first slice was SafeTensors alone; GGUF, native, and ONNX
+  migrated incrementally under TASK_38 T38.5 without changing their
+  parsers.
+- **Adapter status and conformance.** `ArtifactAdapterRegistry.Statuses`
+  returns one normalized `ArtifactAdapterStatus` per registered
+  adapter/version range, reusing the compatibility matrix's
+  `SupportStatus` values and carrying local evidence references.
+  Descriptors declared by an adapter are normalized against the
+  adapter's own format/kind/version/capabilities/limits, so a status
+  cannot overstate the registered adapter. Reusable conformance runs
+  through `InspectArtifact`/`OpenArtifact` cover lifecycle, malformed
+  input, cancellation, repeated open/read/close cycles, concurrent
+  reads, and use-after-close.
 
 Version rules follow ADR-0017/ADR-0009: schema version 1 is the only
 accepted version; additive optional fields may be added within a
@@ -92,34 +109,81 @@ never silently dropped.
 
 ## Consequences
 
-- SafeTensors files can be content-detected, inspected (header-only),
-  and read tensor-by-tensor through one registry without any filename
-  trust, while GGUF/ONNX/native remain detectable but honestly
-  `not_registered` until their adapters migrate.
+- SafeTensors, GGUF, native, and ONNX files can be inspected through
+  one registry without filename trust. SafeTensors inspection remains
+  header-only, GGUF inspection parses GGUF metadata/descriptors, native
+  inspection verifies container digests without decoding the payload,
+  and ONNX inspection performs the importer's full bounded parse
+  because no header-only ONNX path exists. ONNX still requires an
+  explicit override for registry selection until a caller declares it;
+  after selection the adapter's bounded parse is the proof.
+- GGUF canonical tensor metadata reverses GGUF's fastest-axis-first
+  dimensions into logical Go shape order and nests GGML quantization
+  inside the storage tensor. Size-only GGML types without a decoder
+  remain inspectable, but `ReadTensor` rejects them explicitly rather
+  than silently expanding or packed-executing them.
+- The native adapter intentionally omits a canonical tensor manifest:
+  native payloads are opaque StateDict/checkpoint binaries whose
+  internal tensor offsets are not part of the outer container contract.
+  Tensor reads are therefore by name from the decoded state, not by
+  outer-file byte range.
+- ONNX external-data models are not silently absorbed by the adapter:
+  constructing the ONNX adapter with external data allowed is rejected,
+  and the direct importer remains the path for those models until a
+  manifest can declare external files explicitly.
 - Downstream work (TASK_32 HF checkpoint assembly, TASK_39–TASK_43
   format expansion) consumes one identity/lifecycle/manifest contract
   instead of negotiating three vocabularies per format.
 - Existing parsers, manifests, and the TASK_19 registry keep their
   semantics; the canonical types are additive and convertible, not
   replacements.
+- Every adapter declares its effective resource budgets through
+  `ArtifactAdapter.Limits`. The contract does not promise budgets the
+  format parser cannot enforce: each built-in adapter reports the
+  intersection of its contract and parser limits, then enforces the
+  remaining contract dimensions (dimension/element/metadata) against
+  the parsed result before publishing a handle.
 
 ## Security impact
 
 Detection reads at most a bounded header prefix. Manifests are treated
-as untrusted: byte/count/rank/string limits, strict JSON (unknown and
-duplicate keys rejected at every level), digest form checks, plain
-basename rules for member files, and provenance URLs with embedded
-credentials rejected. Errors carry stable diagnostic codes and never
-echo file contents, credentials, or local paths. No arbitrary pickle
-or Python-object deserialization is introduced, and no adapter
-selection uses reflection or plugin loading.
+as untrusted: byte/count/rank/dimension/element/string limits, strict
+JSON (unknown and duplicate keys rejected at every level, bounded parser
+depth), digest form checks, plain basename rules for member files, and
+provenance URLs with embedded credentials rejected. Errors carry stable
+diagnostic codes; diagnostic messages reject path separators, URLs, and
+oversized text, and a message that would leak such data is replaced with
+a redacted diagnostic instead. No arbitrary pickle or Python-object
+deserialization is introduced, and no adapter selection uses reflection
+or plugin loading.
+
+`ArtifactLocator` accepts only local paths; URL schemes are rejected and
+the contract performs no network I/O. Remote artifacts must be
+downloaded and verified by the caller first and remain untrusted after
+they reach disk. Per-adapter budgets cover file/header/manifest bytes,
+tensor count, rank, dimensions, elements, metadata bytes, parser depth,
+decompressed bytes, and read time. `MaxDecompressedBytes == 0` means the
+adapter does not decompress; an adapter that declares decompression must
+declare a positive budget. Read-time budgets are applied as cooperative
+`context.Context` deadlines, are not preemptive timers, and are not a
+sandbox.
+
+External PyTorch conversion remains outside core: it requires an
+explicit operator trust acknowledgement and a pinned converter version,
+and that acknowledgement is a statement about the execution environment,
+not an OS sandbox. The core never unpickles PyTorch objects.
 
 ## Compatibility and migration
 
 This is an additive API in `src/interop`; no existing exported symbol
-changes meaning. Migration of GGUF/ONNX/native adapters is incremental
-(T38.5): each existing parser gains a thin adapter that reports its
-real capabilities and loading mode, with its current tests kept green.
+changes meaning. GGUF, ONNX, and native adapters migrated
+incrementally under T38.5 as thin wrappers over their existing
+parsers, with direct parser/loader APIs and their tests unchanged.
+`NewDefaultArtifactAdapterRegistry` now registers all four built-in
+adapters; callers that need the previous SafeTensors-only surface can
+construct `NewDefaultSafetensorsArtifactAdapter` in their own
+registry. ONNX external-data models and GGUF size-only tensor reads
+remain explicit non-claims of the adapter layer (see Consequences).
 
 ## Validation evidence
 
@@ -134,3 +198,21 @@ real capabilities and loading mode, with its current tests kept green.
   selection, concurrent registry use, cancellation, truncation,
   resource limits, and a real SafeTensors inspect/open/read/close
   lifecycle through the default registry.
+- Security/budget tests (T38.4): budget declaration validation including
+  decompression consistency, cooperative read-time expiry with late
+  handle rollback, SafeTensors dimension and metadata rejection before
+  payload materialization, canonical tensor dimension/element rejection,
+  parser-depth rejection for both manifest types, diagnostic
+  redaction/path rejection, remote-locator rejection, and honest
+  SafeTensors budget declaration. `FuzzArtifactContractParsers` covers
+  detection plus both manifest parsers under bounded limits.
+- Conformance/status tests (T38.5): `TestArtifactAdapterConformance`
+  runs one registry-level lifecycle harness over SafeTensors, GGUF,
+  native, and ONNX fixtures (inspect, cancellation, malformed input,
+  three open/read/close cycles, concurrent reads, owned-tensor
+  survival after storage-handle close, owned-graph re-import per call, and
+  use-after-close rejection). `TestDefaultArtifactAdapterRegistryStatuses`
+  pins one normalized experimental status with evidence links per
+  built-in adapter/version, and
+  `TestArtifactAdapterStatusNormalizeAndValidate` proves provider
+  status cannot overstate the registered adapter.

@@ -10,7 +10,7 @@ GoTorch treats model files, checkpoints, datasets, graphs and remote messages as
 
 | Boundary | Untrusted input | Main risk | Enforced control |
 |---|---|---|---|
-| Model interoperability | ONNX, native model files, safetensors indexes, Hugging Face metadata, compatibility manifests | Oversized allocation, malformed structure, duplicate or unknown fields | Byte limits, field-by-field validation, canonical clone and verify paths |
+| Model interoperability | ONNX, native model files, safetensors indexes, Hugging Face metadata, compatibility manifests, artifact adapter locators | Oversized allocation, malformed structure, duplicate or unknown fields, remote-fetch assumptions | Per-adapter byte/count/dimension/metadata/depth/read-time budgets, field-by-field validation, canonical clone and verify paths, local-only locators |
 | Tensor serialization | Binary tensor payloads | Invalid dtype/shape, overflow, aliasing | Header validation before allocation, checked shape math, canonical decoded storage |
 | Graph definitions | Nodes, values and producer links | Cycles, forged producer links, nil dereference | Identity and registration checks, acyclic DFS, bounded validation |
 | Distributed wire | Encoded messages from peers | Truncated fields, huge declared payload, unknown message types | Bounded chunk reads, payload limit before allocation, strict trailing-byte rejection |
@@ -25,6 +25,16 @@ GoTorch treats model files, checkpoints, datasets, graphs and remote messages as
 Parsers reject unknown fields, duplicate fields, negative sizes, inconsistent counts and trailing JSON. Limits are applied before decoded containers are allocated. Native model files additionally verify length fields, payload boundaries and digests. Hugging Face and safetensors metadata are parsed independently of file loading, so a metadata file cannot request arbitrary code execution.
 
 Manifest helpers return defensive clones. Mutation of a parsed manifest or index does not change the parser's internal state.
+
+## Artifact contract boundaries
+
+The universal artifact contract treats every model, checkpoint, manifest and remote artifact as untrusted. `ArtifactContractLimits` bounds header and manifest bytes, strings, files, tensors, rank, per-dimension size, element count, total bytes, metadata bytes and JSON parser depth. `ArtifactAdapter.Limits` reports the budgets an adapter actually enforces; registration rejects invalid budgets and inconsistent decompression declarations (`Decompresses` requires a positive `MaxDecompressedBytes`, and a non-decompressing adapter must declare zero). The SafeTensors adapter reports the intersection of its contract and parser limits rather than a larger decorative promise.
+
+`ArtifactLocator` accepts local paths only. URL schemes are rejected with `errs.ErrUnsupportedOperation`; the contract performs no network I/O, and a remote artifact must be downloaded and verified by the caller first. Read-time budgets become cooperative `context.Context` deadlines; an adapter that ignores its context is not preemptively stopped, so this is a bounded-work control, not a sandbox. If a handle arrives after its budget expired, `OpenArtifact` closes it and publishes nothing.
+
+Diagnostics use stable codes and bounded messages. Messages containing a path separator, URL, credential or oversized text are rejected; adapter errors are passed through `newArtifactDiagnosticError`, which replaces an unsafe message with a redacted diagnostic. Provenance `source_url` values must be `http(s)` URLs without embedded credentials, and digests are integrity checks, not authentication or signatures.
+
+GoTorch core does not deserialize pickle or arbitrary Python objects. External PyTorch conversion is a separate workflow requiring explicit operator trust acknowledgement and a pinned converter version; that acknowledgement is not an OS sandbox, and converter process isolation remains the operator's responsibility.
 
 ## Tensor serialization
 
@@ -56,25 +66,30 @@ Extension descriptors are validated as data (fields, versions, declared capabili
 
 The following native Go fuzz harnesses bound their own input sizes and do not use the network or filesystem:
 
-54 tracked targets across 18 `src/` packages plus `app/serving` at the time of writing. Keep this table in the same change as any fuzz target addition or removal (`git grep "func Fuzz" -- "src/*/*_test.go" "app/*/*_test.go"` re-derives it):
+64 tracked targets across 23 `src/` packages plus `app/serving` at the time of writing. Keep this table in the same change as any fuzz target addition or removal (`git grep "func Fuzz" -- "src/*/*_test.go" "app/*/*_test.go"` re-derives it):
 
 | Package | Targets |
 |---|---|
 | `src/audio` | `FuzzDecodeWAVBytes` |
+| `src/audit` | `FuzzAuditRecordJSON` |
 | `src/autograd` | `FuzzAutogradBinaryOps`, `FuzzAutogradGraphLifetime`, `FuzzTensorMetadataShapes` |
 | `src/compiler` | `FuzzGraphValidate`, `FuzzUnmarshalIR` |
-| `src/compute` | `FuzzSIMDBinaryDifferential` |
+| `src/compute` | `FuzzPackedQ6KDecode`, `FuzzSIMDBinaryDifferential` |
+| `src/credential` | `FuzzAuthenticateSecret` |
 | `src/data` | `FuzzJSONLSourceNext`, `FuzzCSVSourceNext`, `FuzzTokenizerConfigLoad`, `FuzzReadManifest`, `FuzzSamplerStates`, `FuzzDataDecodeImage`, `FuzzCompressedReaderStream` |
 | `src/distributed` | `FuzzMessageUnmarshalBinary`, `FuzzDecodeCollectivePayload`, `FuzzDistributedCheckpointUnmarshalBinary`, `FuzzParseManifest`, `FuzzDistributedSamplerState`, `FuzzCollectiveAssembler` |
+| `src/fleet` | `FuzzParseBootstrapConfig`, `FuzzObservedFromJSON` |
 | `src/hub` | `FuzzParseModelCard` |
-| `src/interop` | `FuzzParseModelCompatibilityManifest`, `FuzzParseNative`, `FuzzParseSafetensors`, `FuzzParseSafetensorsIndex`, `FuzzParseHuggingFaceConfig`, `FuzzParseHuggingFaceGeneration`, `FuzzParseONNX`, `FuzzGGUFParse`, `FuzzDequantizeGGMLTensor`, `FuzzReadModelBundlePlan`, `FuzzValidateOperator`, `FuzzValidateDType`, `FuzzValidateHuggingFaceArchitecture` |
+| `src/interop` | `FuzzParseModelCompatibilityManifest`, `FuzzParseNative`, `FuzzParseSafetensors`, `FuzzParseSafetensorsIndex`, `FuzzParseHuggingFaceConfig`, `FuzzParseHuggingFaceGeneration`, `FuzzParseONNX`, `FuzzParseONNXExternalData`, `FuzzGGUFParse`, `FuzzDequantizeGGMLTensor`, `FuzzReadModelBundlePlan`, `FuzzValidateOperator`, `FuzzValidateDType`, `FuzzValidateHuggingFaceArchitecture`, `FuzzArtifactContractParsers` |
+| `src/metering` | `FuzzEventJSON` |
 | `src/nn` | `FuzzStateDictUnmarshalBinary` |
 | `src/optim` | `FuzzDecodeState`, `FuzzDecodeSchedulerState` |
 | `src/quantization` | `FuzzDoubleQuantParamsUnmarshalBinary`, `FuzzNF4BlockedRoundTrip`, `FuzzQuantParamsUnmarshalBinary` |
 | `src/ragged` | `FuzzRaggedUnmarshalBinary` |
-| `src/registry` | `FuzzParseRegistry` |
+| `src/registry` | `FuzzParseRegistry`, `FuzzParseModelManifest` |
 | `src/shape` | `FuzzShapeNew` |
 | `src/sparse` | `FuzzCOOUnmarshalBinary`, `FuzzCSRUnmarshalBinary` |
+| `src/storage` | `FuzzMmapReadOnlyRegion` |
 | `src/tensor` | `FuzzTensorUnmarshalBinary`, `FuzzTensorViewIndexNoPanic`, `FuzzTensorStridedMixedReadWrite`, `FuzzTensorCastRoundtripFloat32Float64`, `FuzzShapeStrideInvariants` |
 | `src/training` | `FuzzTrainingCheckpointUnmarshalBinary`, `FuzzLossScalerUnmarshalState` |
 | `src/vision` | `FuzzDecodeImageBytes` |

@@ -85,9 +85,17 @@ func (t CanonicalTensor) validate(limits ArtifactContractLimits, filesByName map
 	if len(t.Shape) > limits.MaxRank {
 		return &ResourceLimitError{Limit: "artifact_tensor_rank", Actual: int64(len(t.Shape)), Allowed: int64(limits.MaxRank)}
 	}
+	for _, dim := range t.Shape {
+		if dim > limits.MaxDimension {
+			return &ResourceLimitError{Limit: "artifact_tensor_dimension", Actual: dim, Allowed: limits.MaxDimension}
+		}
+	}
 	numel, err := canonicalArtifactCheckedNumel(t.Shape)
 	if err != nil {
 		return fmt.Errorf("canonical tensor %q: %w", t.Name, err)
+	}
+	if numel > limits.MaxElements {
+		return &ResourceLimitError{Limit: "artifact_tensor_elements", Actual: numel, Allowed: limits.MaxElements}
 	}
 	if err := validateArtifactToken(t.DType, limits.MaxStringBytes, "canonical tensor dtype"); err != nil {
 		return err

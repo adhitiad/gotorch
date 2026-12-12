@@ -65,7 +65,7 @@ The optional hardware track is intentionally not assigned an artificial version.
 | TASK_35 | Native LoRA adapter training and lifecycle | A | Depends on TASK_32 and TASK_34; reuse existing PEFT primitives. |
 | TASK_36 | GGUF K-quant extension and direct CPU qualification | A | Extend, but do not duplicate, existing Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1 paths. |
 | TASK_37 | End-to-end integration, competitive validation and v1.1.0 readiness | A final gate | Depends on TASK_32–TASK_36; reuses TASK_12 and compares equivalent supported workloads. |
-| TASK_38 | Universal model artifact contract and adapter registry | A: T38.0–T38.3 architecture contract; B: T38.4–T38.5 cross-format security/conformance expansion | Complete T38.0–T38.3 before TASK_32 T32.1. Contract definition is not universal support. |
+| TASK_38 | Universal model artifact contract and adapter registry | A: T38.0–T38.5 architecture, security, conformance and thin built-in adapters; B: TASK_39–TASK_43 format expansion | Complete T38.0–T38.5 before TASK_32 T32.1. Contract definition is not universal support beyond the four migrated parsers and their stated subsets. |
 | TASK_39 | Tensor storage, container and shard adapters | B | Integrate existing SafeTensors/GGUF/native paths; add only specification-backed formats. |
 | TASK_40 | PyTorch and external-framework checkpoint import | B | Explicit trusted conversion only; arbitrary pickle execution in core remains prohibited. |
 | TASK_41 | GPTQ/AWQ/EXL2 quantized artifact interoperability | B | Reuse TASK_14/T14.8 and TASK_36; qualify each encoding and producer variant separately. |
@@ -78,7 +78,7 @@ The optional hardware track is intentionally not assigned an artificial version.
 
 Required work:
 
-- Complete TASK_38 T38.0–T38.3 first; freeze artifact identity/detection, adapter lifecycle and canonical model/tensor manifest semantics.
+- Complete TASK_38 T38.0–T38.5 first; freeze artifact identity/detection, adapter lifecycle, canonical model/tensor manifest semantics, per-adapter security/resource budgets, adapter statuses and reusable conformance.
 - Complete TASK_32 T32.1–T32.5 with the pinned SmolLM2 SafeTensors model, including exact tokenizer token-ID parity and inference. Do not claim broad Hugging Face coverage.
 - Complete TASK_33 decoder compiler integration for the declared operations; preserve eager execution and explainable fallback.
 - Complete TASK_34 SFT and TASK_35 LoRA for the qualified architecture/model/dtype/training recipe.
@@ -125,7 +125,7 @@ No release version is preassigned. Determine version impact from real compatibil
 
 ## 8. Dependency order
 
-TASK_38 T38.0–T38.3 -> TASK_32 T32.1–T32.5 -> TASK_33 / TASK_34 -> TASK_35; TASK_36 runs as the parallel GGUF quantization track; TASK_37 is the v1.1.0 integration gate.
+TASK_38 T38.0–T38.5 -> TASK_32 T32.1–T32.5 -> TASK_33 / TASK_34 -> TASK_35; TASK_36 runs as the parallel GGUF quantization track; TASK_37 is the v1.1.0 integration gate.
 
 TASK_38 -> TASK_39 / TASK_40 / TASK_41 / TASK_42 -> TASK_43 is the v1.2.0 interoperability expansion.
 

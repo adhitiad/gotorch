@@ -104,17 +104,26 @@ func DetectArtifactFile(path string, override ArtifactFormatID, limits ArtifactC
 	if err := limits.Validate(); err != nil {
 		return ArtifactDetection{}, err
 	}
+	// Stat dulu dan tolak non-regular sebelum Open: membuka FIFO tanpa
+	// penulis akan menggantung selamanya dan tidak dapat dibatalkan ctx.
+	preInfo, err := os.Stat(path)
+	if err != nil {
+		return ArtifactDetection{}, artifactStatError("stat artifact", err)
+	}
+	if preInfo.IsDir() {
+		return ArtifactDetection{}, fmt.Errorf("%w: artifact path is a directory", errs.ErrInvalidArgument)
+	}
+	if !preInfo.Mode().IsRegular() {
+		return ArtifactDetection{}, fmt.Errorf("%w: artifact path is not a regular file", errs.ErrInvalidArgument)
+	}
 	file, err := os.Open(path)
 	if err != nil {
-		return ArtifactDetection{}, fmt.Errorf("open artifact: %w", err)
+		return ArtifactDetection{}, artifactStatError("open artifact", err)
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return ArtifactDetection{}, fmt.Errorf("stat artifact: %w", err)
-	}
-	if info.IsDir() {
-		return ArtifactDetection{}, fmt.Errorf("%w: artifact path is a directory", errs.ErrInvalidArgument)
+		return ArtifactDetection{}, artifactStatError("stat artifact", err)
 	}
 	want := limits.MaxHeaderBytes + 8
 	if info.Size() < want {
@@ -184,12 +193,14 @@ func detectSafetensorsHeader(header []byte, limits ArtifactContractLimits) (Arti
 		maxTensors = DefaultSafetensorsLimits().MaxTensors
 	}
 	headerLimits := SafetensorsLimits{
-		MaxFileBytes:   limits.MaxHeaderBytes + 8,
-		MaxHeaderBytes: limits.MaxHeaderBytes,
-		MaxTensors:     maxTensors,
-		MaxShapeRank:   limits.MaxRank,
-		MaxElements:    1 << 40,
-		MaxStringBytes: limits.MaxStringBytes,
+		MaxFileBytes:     limits.MaxHeaderBytes + 8,
+		MaxHeaderBytes:   limits.MaxHeaderBytes,
+		MaxTensors:       maxTensors,
+		MaxShapeRank:     limits.MaxRank,
+		MaxDimension:     limits.MaxDimension,
+		MaxElements:      limits.MaxElements,
+		MaxStringBytes:   limits.MaxStringBytes,
+		MaxMetadataBytes: limits.MaxMetadataBytes,
 	}
 	if int64(headerLen) > limits.MaxHeaderBytes {
 		// Header yang dinyatakan lebih besar dari batas deteksi tidak

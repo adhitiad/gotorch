@@ -1,6 +1,6 @@
 # `interop` パッケージ
 
-> ステータス: `Implemented（実装済み）` — 互換性マトリクス、Safetensors/ネイティブ/ONNX の交換、Hugging Face メタデータとシャーディングされた重み読み込み、decoder-only の構築とモデルバンドルのエクスポート/ロード、互換性マニフェスト、および SafeTensors アダプターを備えた共有アーティファクト/テンソルマニフェストが利用可能 · インポート: `github.com/adhitiad/gotorch/src/interop`
+> ステータス: `Implemented（実装済み）` — 互換性マトリクス、Safetensors/ネイティブ/ONNX の交換、Hugging Face メタデータとシャーディングされた重み読み込み、decoder-only の構築とモデルバンドルのエクスポート/ロード、互換性マニフェスト、および SafeTensors/GGUF/ネイティブ/ONNX の組み込みアダプターを備えた共有アーティファクト/テンソルマニフェストが利用可能 · インポート: `github.com/adhitiad/gotorch/src/interop`
 
 ## 概要
 
@@ -145,20 +145,20 @@ func main() {
 - `ParseSafetensorsIndex`、`ReadSafetensorsIndexFile`、`LoadSafetensorsWeights` は Safetensors のシャーディングされたインデックスと、上限付きの重み読み込みを提供します。欠落/予期しないキーの診断と決定的なマッピングを含みます。
 - `BuildAndLoadDecoderOnlyModel`、`BuildAndLoadDecoderOnlyModelFromDirectory`、`ExportDecoderOnlyModel`、`LoadModelBundle` は、宣言された llama/mistral/qwen2 レイアウト向けに decoder-only モデルバンドル（config、重み、tokenizer アセット、オプションの LoRA アダプター、`model-manifest.json`）を構築し、ラウンドトリップします。
 - `ParseModelCompatibilityManifest`、`ReadModelCompatibilityManifestFile`、`VerifyManifestFixtures` は、バージョン付き互換性マニフェスト（`ManifestVersion = 2`）をパースし、ダイジェスト検証付きパリティフィクスチャで検証します。
-- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact` は、`ArtifactAdapterRegistry` を通じて共有アーティファクト契約（`ArtifactSchemaVersion = 1`）を実装します。最初の組み込みアダプターは `NewDefaultSafetensorsArtifactAdapter` です。
+- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact`、`ArtifactAdapterRegistry.Statuses` は共有アーティファクト契約（`ArtifactSchemaVersion = 1`）を実装します。`NewDefaultArtifactAdapterRegistry` は組み込みの SafeTensors、GGUF、ネイティブ、ONNX アダプターを既存パーサーの薄いラッパーとして登録します。
 
 ## モデルバンドル、マニフェスト、アーティファクト契約
 
 - `ExportDecoderOnlyModel(plan, model, dir, ExportOptions)` は再ロード可能なバンドル（`config.json`、`generation_config.json`、`model.safetensors`、要求された tokenizer アセット、`model-manifest.json`）を書き込みます。`LoadModelBundle(ctx, dir, injectOpts)` はマニフェストを検証し、そこから shard インデックスを再構築し、重みを strict に読み込み、バンドルに LoRA アダプターが含まれる場合は再注入します。ラウンドトリップのパリティは、GoTorch 自身の writer が書いた合成チェックポイントを使うテストでカバーされています。
 - `ParseModelCompatibilityManifest` と `ReadModelCompatibilityManifestFile` は契約バージョン `2` の閉じたマニフェストサブセットを受け付けます。`VerifyManifestFixtures` は宣言されたすべてのパリティ次元にダイジェスト検証付きフィクスチャを要求し、不一致時は `interop.ErrIntegrityMismatch` を返します。レジストリのステータスは `experimental` のままなので、マニフェストが `supported` を宣言することはできません。
-- `DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact` は `ArtifactAdapterRegistry` 経由でアダプターを解決します。この契約は追加的です。`SafetensorsArtifactAdapter` が最初のアダプターであり、新しい形式サポートや汎用アダプター網羅性は主張しません。
+- `DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact` は `ArtifactAdapterRegistry` 経由でアダプターを解決します。この契約は追加的で、直接パーサーも利用できます。GGUF のテンソル読み取りはデコード可能な GGML 型の float32 逆量子化のみ、ネイティブのテンソル読み取りはデコード済み StateDict/checkpoint ペイロードから行い、ONNX アダプターは埋め込みグラフのみを読み取ります（外部データは直接インポーターを使用します）。
 
 ## 制限
 
 - ONNX マトリクスのエントリは `StatusExperimental` です。このステータスはマッピングの範囲を示し、完全な数値的パリティを保証するものではありません。
 - 他の形式からの重みの自動変換はありません。シャード読み込みは検証済みの Safetensors のみを受け付けます。
 - decoder-only の構築とモデルバンドルのエクスポート/ロードは `llama`/`mistral`/`qwen2` レイアウトに限定され、`experimental` のままです。ローカルで環境ゲート付きの適格性確認を行うのは、ピン留めされた 1 つの SmolLM2 チェックポイントのみで、それ以外のチェックポイント、tokenizer、generation のサポートは主張しません。
-- 共有アーティファクト契約には現在 SafeTensors アダプターしかありません。GGUF、ONNX、ネイティブコンテナは既存のパーサーを使い続け、まだこの契約へ移行していません。
+- 共有アーティファクト契約には組み込みアダプターが 4 つあり、いずれも `Statuses()` では `experimental` です。SafeTensors、GGUF（デコード可能な GGML サブセット）、ネイティブ（StateDict/checkpoint ペイロード）、ONNX（埋め込みグラフのみ）です。登録だけではそれらのサブセットを超えるサポートの主張にはなりません。
 - 信頼できないソースからのファイルについては、アプリケーションがチェックサムと上限を検証する必要があります。
 
 ## 関連項目

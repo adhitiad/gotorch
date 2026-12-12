@@ -17,30 +17,37 @@ const (
 )
 
 // SafetensorsLimits membatasi semua alokasi saat membaca atau menulis file.
+// MaxMetadataBytes membatasi jumlah byte kunci+nilai metadata yang
+// dimaterialisasi; MaxDimension membatasi setiap dimensi shape sebelum
+// elemen dihitung.
 type SafetensorsLimits struct {
-	MaxFileBytes   int64 `json:"max_file_bytes"`
-	MaxHeaderBytes int64 `json:"max_header_bytes"`
-	MaxTensors     int   `json:"max_tensors"`
-	MaxShapeRank   int   `json:"max_shape_rank"`
-	MaxElements    int64 `json:"max_elements"`
-	MaxStringBytes int   `json:"max_string_bytes"`
+	MaxFileBytes     int64 `json:"max_file_bytes"`
+	MaxHeaderBytes   int64 `json:"max_header_bytes"`
+	MaxTensors       int   `json:"max_tensors"`
+	MaxShapeRank     int   `json:"max_shape_rank"`
+	MaxDimension     int64 `json:"max_dimension"`
+	MaxElements      int64 `json:"max_elements"`
+	MaxStringBytes   int   `json:"max_string_bytes"`
+	MaxMetadataBytes int64 `json:"max_metadata_bytes"`
 }
 
 // DefaultSafetensorsLimits mengembalikan batas konservatif untuk file lokal.
 func DefaultSafetensorsLimits() SafetensorsLimits {
 	return SafetensorsLimits{
-		MaxFileBytes:   1 << 30,
-		MaxHeaderBytes: 1 << 20,
-		MaxTensors:     4096,
-		MaxShapeRank:   8,
-		MaxElements:    1 << 26,
-		MaxStringBytes: 4096,
+		MaxFileBytes:     1 << 30,
+		MaxHeaderBytes:   1 << 20,
+		MaxTensors:       4096,
+		MaxShapeRank:     8,
+		MaxDimension:     1 << 40,
+		MaxElements:      1 << 26,
+		MaxStringBytes:   4096,
+		MaxMetadataBytes: 64 << 10,
 	}
 }
 
 // Validate memeriksa bahwa semua batas positif dan saling konsisten.
 func (l SafetensorsLimits) Validate() error {
-	if l.MaxFileBytes <= 0 || l.MaxHeaderBytes <= 0 || l.MaxElements <= 0 {
+	if l.MaxFileBytes <= 0 || l.MaxHeaderBytes <= 0 || l.MaxDimension <= 0 || l.MaxElements <= 0 || l.MaxMetadataBytes <= 0 {
 		return fmt.Errorf("%w: safetensors size limits must be positive", errs.ErrInvalidArgument)
 	}
 	if l.MaxTensors <= 0 || l.MaxShapeRank <= 0 || l.MaxStringBytes <= 0 {

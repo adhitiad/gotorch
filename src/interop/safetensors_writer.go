@@ -60,6 +60,13 @@ func MarshalSafetensors(entries []SafetensorsWriteEntry, metadata map[string]str
 				Limit: "safetensors_shape_rank", Actual: int64(meta.Shape().Rank()), Allowed: int64(limits.MaxShapeRank),
 			}
 		}
+		for _, dim := range meta.Shape().Dims() {
+			if dim > limits.MaxDimension {
+				return nil, &ResourceLimitError{
+					Limit: "safetensors_dimension", Actual: dim, Allowed: limits.MaxDimension,
+				}
+			}
+		}
 		elements, err := meta.Numel()
 		if err != nil {
 			return nil, err
@@ -101,12 +108,23 @@ func MarshalSafetensors(entries []SafetensorsWriteEntry, metadata map[string]str
 
 	if len(metadata) > 0 {
 		validated := make(map[string]string, len(metadata))
+		var metadataBytes int64
 		for key, value := range metadata {
 			if err := validateSafetensorsName(key); err != nil {
 				return nil, fmt.Errorf("safetensors metadata key: %w", err)
 			}
 			if err := validateSafetensorsString(value, limits.MaxStringBytes); err != nil {
 				return nil, fmt.Errorf("safetensors metadata value %q: %w", key, err)
+			}
+			next, err := checkedArtifactAdd(metadataBytes, int64(len(key)+len(value)))
+			if err != nil {
+				return nil, err
+			}
+			metadataBytes = next
+			if metadataBytes > limits.MaxMetadataBytes {
+				return nil, &ResourceLimitError{
+					Limit: "safetensors_metadata_bytes", Actual: metadataBytes, Allowed: limits.MaxMetadataBytes,
+				}
 			}
 			validated[key] = value
 		}

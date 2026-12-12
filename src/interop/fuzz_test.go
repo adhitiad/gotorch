@@ -261,3 +261,37 @@ func FuzzReadModelBundlePlan(f *testing.F) {
 		_, _, _ = ReadModelBundlePlan(dir)
 	})
 }
+
+func FuzzArtifactContractParsers(f *testing.F) {
+	seed, err := MarshalArtifactManifest(artifactTestManifest(), DefaultArtifactContractLimits())
+	if err != nil {
+		f.Fatalf("marshal seed manifest: %v", err)
+	}
+	f.Add(seed)
+	f.Add([]byte(`{"schema_version":1}`))
+	f.Add([]byte(nil))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > fuzzParserMaxBytes {
+			return
+		}
+		limits := DefaultArtifactContractLimits()
+		limits.MaxManifestBytes = fuzzParserMaxBytes
+		limits.MaxParserDepth = 8
+		limits.MaxFiles = 16
+		limits.MaxTensors = 16
+		limits.MaxStringBytes = 256
+		limits.MaxTotalBytes = fuzzParserMaxBytes
+		_, _ = DetectArtifactHeader(data, limits)
+		if manifest, err := ParseArtifactManifest(data, limits); err == nil {
+			if _, err := MarshalArtifactManifest(*manifest, limits); err != nil {
+				t.Fatalf("re-marshal parsed manifest: %v", err)
+			}
+		}
+		if manifest, err := ParseCanonicalTensorManifest(data, limits); err == nil {
+			if _, err := MarshalCanonicalTensorManifest(*manifest, limits); err != nil {
+				t.Fatalf("re-marshal parsed tensor manifest: %v", err)
+			}
+		}
+	})
+}

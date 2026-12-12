@@ -1,6 +1,6 @@
 # `interop` 包
 
-> 状态：`Implemented（已实现）` — 兼容性矩阵、Safetensors/原生/ONNX 交换、Hugging Face 元数据与分片权重加载、decoder-only 组装与模型 bundle 导出/加载、兼容性 manifest，以及带 SafeTensors 适配器的共享 artifact/tensor manifest 均可用 · 导入路径：`github.com/adhitiad/gotorch/src/interop`
+> 状态：`Implemented（已实现）` — 兼容性矩阵、Safetensors/原生/ONNX 交换、Hugging Face 元数据与分片权重加载、decoder-only 组装与模型 bundle 导出/加载、兼容性 manifest，以及带内置 SafeTensors/GGUF/原生/ONNX 适配器的共享 artifact/tensor manifest 均可用 · 导入路径：`github.com/adhitiad/gotorch/src/interop`
 
 ## 概述
 
@@ -145,20 +145,20 @@ func main() {
 - `ParseSafetensorsIndex`、`ReadSafetensorsIndexFile` 和 `LoadSafetensorsWeights` 提供 Safetensors 分片索引与带限制的权重加载，包含缺失/意外键诊断和确定性映射。
 - `BuildAndLoadDecoderOnlyModel`、`BuildAndLoadDecoderOnlyModelFromDirectory`、`ExportDecoderOnlyModel` 和 `LoadModelBundle` 针对声明的 llama/mistral/qwen2 布局组装并往返 decoder-only 模型 bundle（config、权重、tokenizer 资源、可选 LoRA 适配器、`model-manifest.json`）。
 - `ParseModelCompatibilityManifest`、`ReadModelCompatibilityManifestFile` 和 `VerifyManifestFixtures` 解析并校验版本化兼容性 manifest（`ManifestVersion = 2`），并使用带摘要校验的一致性 fixture。
-- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact` 和 `InspectArtifact` 通过 `ArtifactAdapterRegistry` 实现共享 artifact 契约（`ArtifactSchemaVersion = 1`），首个内置适配器为 `NewDefaultSafetensorsArtifactAdapter`。
+- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact` 和 `ArtifactAdapterRegistry.Statuses` 实现共享 artifact 契约（`ArtifactSchemaVersion = 1`）。`NewDefaultArtifactAdapterRegistry` 将内置的 SafeTensors、GGUF、原生和 ONNX 适配器注册为现有解析器的薄包装。
 
 ## 模型 bundle、manifest 与 artifact 契约
 
 - `ExportDecoderOnlyModel(plan, model, dir, ExportOptions)` 写出可重新加载的 bundle：`config.json`、`generation_config.json`、`model.safetensors`、请求的 tokenizer 资源以及 `model-manifest.json`。`LoadModelBundle(ctx, dir, injectOpts)` 校验 manifest，据此重建分片索引，严格加载权重，并在 bundle 内含 LoRA 适配器时重新注入。往返一致性由使用 GoTorch 自身 writer 写出的合成 checkpoint 测试覆盖。
 - `ParseModelCompatibilityManifest` 和 `ReadModelCompatibilityManifestFile` 接受契约版本 `2` 的封闭 manifest 子集；`VerifyManifestFixtures` 要求每个声明的一致性维度都有带摘要校验的 fixture，不匹配时返回 `interop.ErrIntegrityMismatch`。registry 状态保持 `experimental`，因此 manifest 不能声明 `supported`。
-- `DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact` 和 `InspectArtifact` 通过 `ArtifactAdapterRegistry` 解析适配器。该契约是增量的：`SafetensorsArtifactAdapter` 是首个适配器，不声称新的格式支持或通用适配器覆盖。
+- `DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact` 和 `InspectArtifact` 通过 `ArtifactAdapterRegistry` 解析适配器。该契约是增量的，直接解析器仍可用：GGUF 张量读取仅支持可解码 GGML 类型的 float32 反量化，原生张量读取来自已解码的 StateDict/checkpoint 载荷，ONNX 适配器仅读取嵌入图（外部数据仍使用直接导入器）。
 
 ## 限制
 
 - ONNX 矩阵条目为 `StatusExperimental`；该状态表示映射覆盖范围，不保证完整的数值一致性。
 - 不支持从其他格式自动转换权重；分片加载只接受经过校验的 Safetensors。
 - decoder-only 组装与模型 bundle 导出/加载仅限 `llama`/`mistral`/`qwen2` 布局且保持 `experimental`；只有固定版本的单个 SmolLM2 checkpoint 在环境开关后于本地完成资格验证，不声称该子集之外的 checkpoint、tokenizer 或 generation 支持。
-- 共享 artifact 契约目前只有 SafeTensors 适配器；GGUF、ONNX 和原生容器继续使用各自的解析器，尚未迁移到该契约。
+- 共享 artifact 契约包含四个内置适配器，在 `Statuses()` 中均为 `experimental`：SafeTensors、GGUF（可解码 GGML 子集）、原生（StateDict/checkpoint 载荷）和 ONNX（仅嵌入图）。注册本身并不构成超出这些子集的支持声明。
 - 来自不可信来源的文件仍必须由应用校验 checksum 和限制。
 
 ## 参见

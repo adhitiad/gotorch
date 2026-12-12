@@ -22,6 +22,16 @@ func TestSafetensorsLimitsValidation(t *testing.T) {
 	if err := limits.Validate(); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("inconsistent limits error = %v, want ErrInvalidArgument", err)
 	}
+	for name, mutate := range map[string]func(*SafetensorsLimits){
+		"zero dimension": func(l *SafetensorsLimits) { l.MaxDimension = 0 },
+		"zero metadata":  func(l *SafetensorsLimits) { l.MaxMetadataBytes = 0 },
+	} {
+		limits := DefaultSafetensorsLimits()
+		mutate(&limits)
+		if err := limits.Validate(); !errors.Is(err, errs.ErrInvalidArgument) {
+			t.Fatalf("%s error = %v, want ErrInvalidArgument", name, err)
+		}
+	}
 }
 
 func TestSafetensorsRoundTripAllSupportedDtypes(t *testing.T) {

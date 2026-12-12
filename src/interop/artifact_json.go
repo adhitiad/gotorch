@@ -21,7 +21,7 @@ func decodeArtifactJSONStrict(data []byte, limits ArtifactContractLimits, target
 	if !utf8.Valid(data) {
 		return fmt.Errorf("%w: artifact manifest is not valid UTF-8", errs.ErrInvalidSerialization)
 	}
-	if err := scanArtifactJSONDuplicates(data); err != nil {
+	if err := scanArtifactJSONDuplicates(data, limits.MaxParserDepth); err != nil {
 		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -35,10 +35,10 @@ func decodeArtifactJSONStrict(data []byte, limits ArtifactContractLimits, target
 	return nil
 }
 
-func scanArtifactJSONDuplicates(data []byte) error {
+func scanArtifactJSONDuplicates(data []byte, maxDepth int) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	if err := walkArtifactJSONValue(decoder, 0); err != nil {
+	if err := walkArtifactJSONValue(decoder, 0, maxDepth); err != nil {
 		return err
 	}
 	if _, err := decoder.Token(); err != io.EOF {
@@ -47,10 +47,9 @@ func scanArtifactJSONDuplicates(data []byte) error {
 	return nil
 }
 
-func walkArtifactJSONValue(decoder *json.Decoder, depth int) error {
-	const maxArtifactJSONDepth = 32
-	if depth > maxArtifactJSONDepth {
-		return fmt.Errorf("%w: artifact manifest JSON is nested too deeply", errs.ErrInvalidSerialization)
+func walkArtifactJSONValue(decoder *json.Decoder, depth, maxDepth int) error {
+	if depth > maxDepth {
+		return &ResourceLimitError{Limit: "artifact_parser_depth", Actual: int64(depth), Allowed: int64(maxDepth)}
 	}
 	token, err := decoder.Token()
 	if err != nil {
@@ -76,7 +75,7 @@ func walkArtifactJSONValue(decoder *json.Decoder, depth int) error {
 				return fmt.Errorf("%w: duplicate artifact manifest JSON key %q", errs.ErrInvalidSerialization, key)
 			}
 			seen[key] = struct{}{}
-			if err := walkArtifactJSONValue(decoder, depth+1); err != nil {
+			if err := walkArtifactJSONValue(decoder, depth+1, maxDepth); err != nil {
 				return err
 			}
 		}
@@ -86,7 +85,7 @@ func walkArtifactJSONValue(decoder *json.Decoder, depth int) error {
 		return nil
 	case '[':
 		for decoder.More() {
-			if err := walkArtifactJSONValue(decoder, depth+1); err != nil {
+			if err := walkArtifactJSONValue(decoder, depth+1, maxDepth); err != nil {
 				return err
 			}
 		}

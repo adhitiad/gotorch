@@ -41,6 +41,7 @@ type fakeArtifactAdapter struct {
 	caps         ArtifactCapabilities
 	version      int64
 	reportFormat ArtifactFormatID
+	limits       ArtifactContractLimits
 	lastHandle   *fakeArtifactHandle
 }
 
@@ -50,6 +51,12 @@ func (a *fakeArtifactAdapter) VersionRange() ArtifactVersionRange {
 	return ArtifactVersionRange{Min: a.min, Max: a.max}
 }
 func (a *fakeArtifactAdapter) Capabilities() ArtifactCapabilities { return a.caps }
+func (a *fakeArtifactAdapter) Limits() ArtifactContractLimits {
+	if a.limits == (ArtifactContractLimits{}) {
+		return DefaultArtifactContractLimits()
+	}
+	return a.limits
+}
 func (a *fakeArtifactAdapter) inspection() ArtifactInspection {
 	version := a.version
 	if version == 0 {

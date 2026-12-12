@@ -3,6 +3,8 @@ package interop
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -150,12 +152,16 @@ func (m ArtifactLoadingMode) Validate() error {
 // model, dan model yang dapat dirakit belum tentu dapat dieksekusi di
 // sini; setiap tahap dilaporkan apa adanya.
 type ArtifactCapabilities struct {
-	ArtifactReadable bool                `json:"artifact_readable"`
-	TensorReadable   bool                `json:"tensor_readable"`
-	ModelAssemblable bool                `json:"model_assemblable"`
-	Executable       bool                `json:"executable"`
-	Trainable        bool                `json:"trainable"`
-	LoadingMode      ArtifactLoadingMode `json:"loading_mode"`
+	ArtifactReadable bool `json:"artifact_readable"`
+	TensorReadable   bool `json:"tensor_readable"`
+	ModelAssemblable bool `json:"model_assemblable"`
+	Executable       bool `json:"executable"`
+	Trainable        bool `json:"trainable"`
+	// Decompresses menyatakan bahwa adapter membuka payload terkompresi
+	// di dalam artefak. Nilai true mewajibkan budget
+	// ArtifactContractLimits.MaxDecompressedBytes yang positif.
+	Decompresses bool                `json:"decompresses,omitempty"`
+	LoadingMode  ArtifactLoadingMode `json:"loading_mode"`
 }
 
 // Validate memeriksa implikasi antar-tahap dan mode pemuatan.
@@ -171,6 +177,9 @@ func (c ArtifactCapabilities) Validate() error {
 	}
 	if c.ModelAssemblable && !c.ArtifactReadable {
 		return fmt.Errorf("%w: model assemblability requires a readable artifact", errs.ErrInvalidArgument)
+	}
+	if c.Decompresses && !c.ArtifactReadable {
+		return fmt.Errorf("%w: decompression capability requires a readable artifact", errs.ErrInvalidArgument)
 	}
 	return nil
 }
@@ -222,7 +231,15 @@ func (d ArtifactDiagnostic) Validate() error {
 			return err
 		}
 	}
-	return validateArtifactContractString(d.Message, 512, "artifact diagnostic message", false)
+	if err := validateArtifactContractString(d.Message, 512, "artifact diagnostic message", false); err != nil {
+		return err
+	}
+	// Diagnostik tidak boleh membawa URL atau path: keduanya dapat memuat
+	// kredensial/nama pengguna dan berada di luar data yang aman dibagikan.
+	if strings.ContainsAny(d.Message, `/\`) {
+		return fmt.Errorf("%w: artifact diagnostic message must not contain a path separator or URL", errs.ErrInvalidArgument)
+	}
+	return nil
 }
 
 // ArtifactDiagnosticError membungkus satu ArtifactDiagnostic sekaligus
@@ -262,12 +279,25 @@ func (e *ArtifactDiagnosticError) Unwrap() error {
 }
 
 func newArtifactDiagnosticError(code ArtifactDiagnosticCode, format ArtifactFormatID, version int64, formatText string, args ...any) *ArtifactDiagnosticError {
-	return &ArtifactDiagnosticError{Diagnostic: ArtifactDiagnostic{
+	diag := ArtifactDiagnostic{
 		Code:    code,
 		Message: fmt.Sprintf(formatText, args...),
 		Format:  format,
 		Version: version,
-	}}
+	}
+	if err := diag.Validate(); err != nil {
+		// Nilai yang disisipkan ke pesan tidak boleh lolos menjadi
+		// diagnostik yang membocorkan path, URL, atau kredensial.
+		diag = ArtifactDiagnostic{
+			Code:    code,
+			Message: "artifact diagnostic was redacted",
+			Version: version,
+		}
+		if err := diag.Validate(); err != nil {
+			diag = ArtifactDiagnostic{Code: ArtifactDiagnosticMalformed, Message: "artifact diagnostic was redacted"}
+		}
+	}
+	return &ArtifactDiagnosticError{Diagnostic: diag}
 }
 
 // ArtifactDetectionEvidence menyatakan dasar penetapan format: bukti
@@ -311,38 +341,70 @@ func (d ArtifactDetection) Clone() ArtifactDetection {
 }
 
 // ArtifactContractLimits membatasi semua alokasi kontrak artefak:
-// deteksi hanya membaca awalan berkas, manifest dibatasi ukurannya, dan
-// tensor manifest dibatasi jumlah/rank/total byte yang dinyatakan.
+// deteksi hanya membaca awalan berkas, manifest dibatasi ukurannya,
+// tensor manifest dibatasi rank/ukuran dimensi/jumlah elemennya, dan
+// adapter wajib melaporkan budget efektifnya lewat ArtifactAdapter.Limits.
+//
+// MaxDecompressedBytes bernilai nol berarti adapter tidak melakukan
+// dekompresi sama sekali; adapter dengan ArtifactCapabilities.Decompresses
+// wajib memakai nilai positif. MaxReadTime adalah budget kooperatif per
+// operasi adapter: OpenArtifact/InspectArtifact menerapkannya sebagai
+// deadline context, sehingga adapter yang memeriksa ctx akan berhenti.
+// Nilai itu bukan timer preemptif dan bukan sandbox.
 type ArtifactContractLimits struct {
-	MaxHeaderBytes   int64 `json:"max_header_bytes"`
-	MaxManifestBytes int64 `json:"max_manifest_bytes"`
-	MaxStringBytes   int   `json:"max_string_bytes"`
-	MaxFiles         int   `json:"max_files"`
-	MaxTensors       int   `json:"max_tensors"`
-	MaxRank          int   `json:"max_rank"`
-	MaxTotalBytes    int64 `json:"max_total_bytes"`
+	MaxHeaderBytes       int64         `json:"max_header_bytes"`
+	MaxManifestBytes     int64         `json:"max_manifest_bytes"`
+	MaxStringBytes       int           `json:"max_string_bytes"`
+	MaxFiles             int           `json:"max_files"`
+	MaxTensors           int           `json:"max_tensors"`
+	MaxRank              int           `json:"max_rank"`
+	MaxDimension         int64         `json:"max_dimension"`
+	MaxElements          int64         `json:"max_elements"`
+	MaxTotalBytes        int64         `json:"max_total_bytes"`
+	MaxMetadataBytes     int64         `json:"max_metadata_bytes"`
+	MaxParserDepth       int           `json:"max_parser_depth"`
+	MaxDecompressedBytes int64         `json:"max_decompressed_bytes"`
+	MaxReadTime          time.Duration `json:"max_read_time_ns"`
 }
 
 // DefaultArtifactContractLimits mengembalikan batas konservatif lokal.
 func DefaultArtifactContractLimits() ArtifactContractLimits {
 	return ArtifactContractLimits{
-		MaxHeaderBytes:   1 << 20,
-		MaxManifestBytes: 1 << 20,
-		MaxStringBytes:   4096,
-		MaxFiles:         1024,
-		MaxTensors:       100000,
-		MaxRank:          16,
-		MaxTotalBytes:    1 << 40,
+		MaxHeaderBytes:       1 << 20,
+		MaxManifestBytes:     1 << 20,
+		MaxStringBytes:       4096,
+		MaxFiles:             1024,
+		MaxTensors:           100000,
+		MaxRank:              16,
+		MaxDimension:         1 << 40,
+		MaxElements:          1 << 40,
+		MaxTotalBytes:        1 << 40,
+		MaxMetadataBytes:     64 << 10,
+		MaxParserDepth:       32,
+		MaxDecompressedBytes: 0,
+		MaxReadTime:          5 * time.Minute,
 	}
 }
 
-// Validate memeriksa semua batas kontrak positif.
+// Validate memeriksa semua batas kontrak positif dan konsisten.
 func (l ArtifactContractLimits) Validate() error {
 	if l.MaxHeaderBytes < 8 || l.MaxHeaderBytes >= maxSafetensorsInt64-8 || l.MaxManifestBytes <= 0 || l.MaxManifestBytes >= maxSafetensorsInt64 || l.MaxTotalBytes <= 0 {
 		return fmt.Errorf("%w: artifact contract byte limits are invalid", errs.ErrInvalidArgument)
 	}
 	if l.MaxStringBytes <= 0 || l.MaxFiles <= 0 || l.MaxTensors <= 0 || l.MaxRank <= 0 {
 		return fmt.Errorf("%w: artifact contract count limits are invalid", errs.ErrInvalidArgument)
+	}
+	if l.MaxDimension <= 0 || l.MaxElements <= 0 || l.MaxMetadataBytes <= 0 {
+		return fmt.Errorf("%w: artifact contract tensor/metadata limits are invalid", errs.ErrInvalidArgument)
+	}
+	if l.MaxParserDepth <= 0 || l.MaxParserDepth > 256 {
+		return fmt.Errorf("%w: artifact contract parser depth must be in 1..256", errs.ErrInvalidArgument)
+	}
+	if l.MaxDecompressedBytes < 0 {
+		return fmt.Errorf("%w: artifact contract decompression budget must not be negative", errs.ErrInvalidArgument)
+	}
+	if l.MaxReadTime <= 0 {
+		return fmt.Errorf("%w: artifact contract read time budget must be positive", errs.ErrInvalidArgument)
 	}
 	return nil
 }

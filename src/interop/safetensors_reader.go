@@ -33,6 +33,16 @@ func ReadSafetensorsFile(path string, limits SafetensorsLimits) (*SafetensorsFil
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, artifactStatError("stat safetensors file", err)
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("%w: safetensors path is a directory", errs.ErrInvalidArgument)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: safetensors path is not a regular file", errs.ErrInvalidArgument)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open safetensors file: %w", err)
@@ -120,6 +130,9 @@ func readSafetensorsHeaderFile(path string, limits SafetensorsLimits) (safetenso
 	}
 	if info.IsDir() {
 		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors path is a directory", errs.ErrInvalidArgument)
+	}
+	if !info.Mode().IsRegular() {
+		return safetensorsHeaderFile{}, fmt.Errorf("%w: safetensors path is not a regular file", errs.ErrInvalidArgument)
 	}
 	if info.Size() > limits.MaxFileBytes {
 		return safetensorsHeaderFile{}, &ResourceLimitError{Limit: "safetensors_file_bytes", Actual: info.Size(), Allowed: limits.MaxFileBytes}
@@ -287,6 +300,7 @@ func decodeSafetensorsMetadata(decoder *json.Decoder, limits SafetensorsLimits) 
 	}
 	result := make(map[string]string)
 	seen := make(map[string]struct{})
+	var totalBytes int64
 	for decoder.More() {
 		keyToken, err := decoder.Token()
 		if err != nil {
@@ -315,6 +329,15 @@ func decodeSafetensorsMetadata(decoder *json.Decoder, limits SafetensorsLimits) 
 		if err := validateSafetensorsString(value, limits.MaxStringBytes); err != nil {
 			return nil, err
 		}
+		totalBytes, err = checkedArtifactAdd(totalBytes, int64(len(key)+len(value)))
+		if err != nil {
+			return nil, err
+		}
+		if totalBytes > limits.MaxMetadataBytes {
+			return nil, &ResourceLimitError{
+				Limit: "safetensors_metadata_bytes", Actual: totalBytes, Allowed: limits.MaxMetadataBytes,
+			}
+		}
 		result[key] = value
 	}
 	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
@@ -340,6 +363,13 @@ func decodeSafetensorsEntry(name string, raw json.RawMessage, limits Safetensors
 	if len(header.Shape) > limits.MaxShapeRank {
 		return safetensorsOffset{}, &ResourceLimitError{
 			Limit: "safetensors_shape_rank", Actual: int64(len(header.Shape)), Allowed: int64(limits.MaxShapeRank),
+		}
+	}
+	for _, dim := range header.Shape {
+		if dim > limits.MaxDimension {
+			return safetensorsOffset{}, &ResourceLimitError{
+				Limit: "safetensors_dimension", Actual: dim, Allowed: limits.MaxDimension,
+			}
 		}
 	}
 	dimensions, err := shape.New(header.Shape...)

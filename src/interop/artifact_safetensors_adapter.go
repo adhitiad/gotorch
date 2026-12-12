@@ -25,7 +25,9 @@ type SafetensorsArtifactAdapter struct {
 }
 
 // NewSafetensorsArtifactAdapter membuat adapter dengan batas deteksi/
-// manifest dan batas parser berkas yang eksplisit.
+// manifest dan batas parser berkas yang eksplisit. Budget efektif adapter
+// adalah irisan (nilai minimum) budget kontrak dan budget parser untuk
+// setiap dimensi yang dimiliki parser; Limits melaporkan irisan itu.
 func NewSafetensorsArtifactAdapter(contractLimits ArtifactContractLimits, fileLimits SafetensorsLimits) (*SafetensorsArtifactAdapter, error) {
 	if err := contractLimits.Validate(); err != nil {
 		return nil, err
@@ -33,10 +35,38 @@ func NewSafetensorsArtifactAdapter(contractLimits ArtifactContractLimits, fileLi
 	if err := fileLimits.Validate(); err != nil {
 		return nil, err
 	}
-	if contractLimits.MaxHeaderBytes > fileLimits.MaxHeaderBytes {
-		return nil, fmt.Errorf("%w: artifact detection header limit exceeds safetensors parser header limit", errs.ErrInvalidArgument)
+	if contractLimits.MaxDecompressedBytes != 0 {
+		return nil, fmt.Errorf("%w: safetensors artifact adapter does not decompress; decompressed-byte budget must be zero", errs.ErrInvalidArgument)
 	}
-	return &SafetensorsArtifactAdapter{contract: contractLimits, fileLimits: fileLimits}, nil
+	effective := contractLimits
+	effective.MaxHeaderBytes = minArtifactInt64(effective.MaxHeaderBytes, fileLimits.MaxHeaderBytes)
+	effective.MaxTensors = min(effective.MaxTensors, fileLimits.MaxTensors)
+	effective.MaxRank = min(effective.MaxRank, fileLimits.MaxShapeRank)
+	effective.MaxDimension = minArtifactInt64(effective.MaxDimension, fileLimits.MaxDimension)
+	effective.MaxElements = minArtifactInt64(effective.MaxElements, fileLimits.MaxElements)
+	effective.MaxStringBytes = min(effective.MaxStringBytes, fileLimits.MaxStringBytes)
+	effective.MaxMetadataBytes = minArtifactInt64(effective.MaxMetadataBytes, fileLimits.MaxMetadataBytes)
+	effective.MaxTotalBytes = minArtifactInt64(effective.MaxTotalBytes, fileLimits.MaxFileBytes)
+	// Parser yang disimpan adalah interseksinya dengan budget efektif,
+	// sehingga Limits() yang dilaporkan adapter benar-benar ditegakkan
+	// jalur baca langsung (Inspect/Open), bukan hanya pada laporan.
+	parserLimits := fileLimits
+	parserLimits.MaxFileBytes = effective.MaxTotalBytes
+	parserLimits.MaxHeaderBytes = effective.MaxHeaderBytes
+	parserLimits.MaxTensors = effective.MaxTensors
+	parserLimits.MaxShapeRank = effective.MaxRank
+	parserLimits.MaxDimension = effective.MaxDimension
+	parserLimits.MaxElements = effective.MaxElements
+	parserLimits.MaxStringBytes = effective.MaxStringBytes
+	parserLimits.MaxMetadataBytes = effective.MaxMetadataBytes
+	return &SafetensorsArtifactAdapter{contract: effective, fileLimits: parserLimits}, nil
+}
+
+func minArtifactInt64(a, b int64) int64 {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 // NewDefaultSafetensorsArtifactAdapter membuat adapter dengan batas default.
@@ -64,6 +94,21 @@ func (a *SafetensorsArtifactAdapter) Capabilities() ArtifactCapabilities {
 		TensorReadable:   true,
 		LoadingMode:      ArtifactLoadingEager,
 	}
+}
+
+// Limits melaporkan budget efektif adapter ini. Nilai-nilai ini sudah
+// diverifikasi tidak melampaui budget parser SafeTensors saat konstruksi.
+func (a *SafetensorsArtifactAdapter) Limits() ArtifactContractLimits { return a.contract }
+
+// AdapterStatus melaporkan status kompatibilitas adapter SafeTensors
+// beserta bukti lokalnya. Status tetap experimental karena matriks
+// format tidak mengklaim parity terhadap checkpoint eksternal.
+func (a *SafetensorsArtifactAdapter) AdapterStatus() ArtifactAdapterStatus {
+	return declaredArtifactAdapterStatus(a, StatusExperimental, []string{
+		"docs/public/guides/MODEL_INTEROP.md#universal-artifact-contract-task_38",
+		"src/interop/artifact_adapter_test.go:TestSafetensorsArtifactAdapterOpenReadAndLifecycle",
+		"src/interop/artifact_conformance_test.go:TestArtifactAdapterConformance",
+	})
 }
 
 func safetensorsInspectionID(base string, size int64, tensorCount int) string {
@@ -189,6 +234,10 @@ func (a *SafetensorsArtifactAdapter) Open(ctx context.Context, locator ArtifactL
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	beforeInfo, err := os.Stat(locator.Path)
+	if err != nil {
+		return nil, artifactStatError("stat safetensors artifact", err)
+	}
 	file, err := ReadSafetensorsFile(locator.Path, a.fileLimits)
 	if err != nil {
 		return nil, err
@@ -211,15 +260,18 @@ func (a *SafetensorsArtifactAdapter) Open(ctx context.Context, locator ArtifactL
 			maxEnd = entry.end
 		}
 	}
-	info, err := os.Stat(locator.Path)
+	afterInfo, err := os.Stat(locator.Path)
 	if err != nil {
-		return nil, fmt.Errorf("stat safetensors artifact: %w", err)
+		return nil, artifactStatError("stat safetensors artifact", err)
 	}
-	headerLen := info.Size() - 8 - int64(len(file.data))
+	if afterInfo.Size() != beforeInfo.Size() {
+		return nil, fmt.Errorf("%w: safetensors artifact changed size while opening", errs.ErrInvalidState)
+	}
+	headerLen := beforeInfo.Size() - 8 - int64(len(file.data))
 	if headerLen < 0 || maxEnd != int64(len(file.data)) {
 		return nil, fmt.Errorf("%w: safetensors artifact changed size while opening", errs.ErrInvalidState)
 	}
-	inspection, err := buildSafetensorsInspection(entries, filepath.Base(locator.Path), info.Size(), headerLen, a.contract, a.Capabilities())
+	inspection, err := buildSafetensorsInspection(entries, filepath.Base(locator.Path), beforeInfo.Size(), headerLen, a.contract, a.Capabilities())
 	if err != nil {
 		return nil, err
 	}
@@ -271,20 +323,4 @@ func (h *safetensorsArtifactHandle) Close() error {
 	h.closed = true
 	h.file = nil
 	return nil
-}
-
-// NewDefaultArtifactAdapterRegistry membuat registry instance baru
-// dengan adapter kontrak built-in saat ini: SafeTensors saja. Format
-// lain yang terdeteksi akan menghasilkan diagnostik not_registered
-// sampai migrasi adapternya masing-masing selesai (TASK_38 T38.5).
-func NewDefaultArtifactAdapterRegistry() (*ArtifactAdapterRegistry, error) {
-	adapter, err := NewDefaultSafetensorsArtifactAdapter()
-	if err != nil {
-		return nil, err
-	}
-	registry := NewArtifactAdapterRegistry()
-	if err := registry.Register(adapter); err != nil {
-		return nil, err
-	}
-	return registry, nil
 }

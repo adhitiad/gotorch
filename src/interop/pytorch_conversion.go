@@ -93,6 +93,9 @@ type PyTorchConversionPlan struct {
 // Validate memeriksa rencana konversi. Rencana pickle langsung selalu
 // ditolak; payload pickle hanya boleh muncul sebagai masukan proses
 // converter eksternal terpercaya yang terpisah dari core.
+// TrustedExecutionAcknowledged adalah pernyataan operator bahwa converter
+// dijalankan di lingkungan yang dipercaya; pengakuan itu bukan sandbox OS
+// dan tidak membatasi akses proses converter.
 func (p PyTorchConversionPlan) Validate() error {
 	if err := p.Pathway.Validate(); err != nil {
 		return err
@@ -148,7 +151,7 @@ func (p PyTorchConversionPlan) Validate() error {
 
 func validatePinnedExternalConverter(plan PyTorchConversionPlan) error {
 	if !plan.TrustedExecutionAcknowledged {
-		return fmt.Errorf("%w: external PyTorch converter requires trusted execution acknowledgement", errs.ErrInvalidArgument)
+		return fmt.Errorf("%w: external PyTorch converter requires trusted execution acknowledgement (operator trust, not an OS sandbox)", errs.ErrInvalidArgument)
 	}
 	if err := validatePinnedVersion("converter name", plan.ConverterName); err != nil {
 		return err
