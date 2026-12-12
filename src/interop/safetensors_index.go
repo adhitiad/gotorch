@@ -179,6 +179,9 @@ func ReadSafetensorsIndexFile(path string, limits SafetensorsIndexLimits) (*Safe
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
+	if _, err := statRegularFile(path); err != nil {
+		return nil, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err

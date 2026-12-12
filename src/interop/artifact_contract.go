@@ -57,6 +57,13 @@ const (
 	ArtifactFormatGGUF        ArtifactFormatID = "gguf"
 	ArtifactFormatNative      ArtifactFormatID = "native"
 	ArtifactFormatONNX        ArtifactFormatID = "onnx"
+	// Format storage TASK_39. NPY terdeteksi dari magic kontennya; NPZ
+	// (arsip zip berisi entri .npy) dan manifest tensor raw hanya dapat
+	// dibuka lewat override eksplisit karena zip generik dan JSON
+	// generik bukan bukti format yang kuat.
+	ArtifactFormatNPY         ArtifactFormatID = "npy"
+	ArtifactFormatNPZ         ArtifactFormatID = "npz"
+	ArtifactFormatRawManifest ArtifactFormatID = "raw-manifest"
 )
 
 // String mengembalikan nama kanonik format artefak.
@@ -67,7 +74,8 @@ func (f ArtifactFormatID) String() string { return string(f) }
 // terdaftar: deteksinya hanya menghasilkan diagnostik ambigu.
 func (f ArtifactFormatID) Validate() error {
 	switch f {
-	case ArtifactFormatSafetensors, ArtifactFormatGGUF, ArtifactFormatNative, ArtifactFormatONNX:
+	case ArtifactFormatSafetensors, ArtifactFormatGGUF, ArtifactFormatNative, ArtifactFormatONNX,
+		ArtifactFormatNPY, ArtifactFormatNPZ, ArtifactFormatRawManifest:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown artifact format %q", errs.ErrInvalidArgument, string(f))
@@ -78,7 +86,8 @@ func (f ArtifactFormatID) Validate() error {
 // dikenal mengembalikan false; pemanggil tidak boleh menebak dari ekstensi.
 func (f ArtifactFormatID) Kind() (ArtifactKind, bool) {
 	switch f {
-	case ArtifactFormatSafetensors, ArtifactFormatGGUF, ArtifactFormatNative:
+	case ArtifactFormatSafetensors, ArtifactFormatGGUF, ArtifactFormatNative,
+		ArtifactFormatNPY, ArtifactFormatNPZ, ArtifactFormatRawManifest:
 		return ArtifactKindStorage, true
 	case ArtifactFormatONNX:
 		return ArtifactKindGraph, true
@@ -121,6 +130,17 @@ func ArtifactFormatVersionRange(format ArtifactFormatID) (ArtifactVersionRange, 
 		return ArtifactVersionRange{Min: 2, Max: 3}, true
 	case ArtifactFormatONNX:
 		return ArtifactVersionRange{Min: MinONNXIRVersion, Max: MaxONNXIRVersion}, true
+	case ArtifactFormatNPY:
+		// Versi format NPY adalah nomor mayor format (1.0, 2.0, 3.0);
+		// nomor minor wajib 0 dan ditegakkan parser/deteksi NPY.
+		return ArtifactVersionRange{Min: 1, Max: 3}, true
+	case ArtifactFormatNPZ:
+		// Kontainer NPZ tidak memiliki medan versi sendiri; versi 1
+		// adalah versi kontrak kontainer GoTorch ini (arsip zip berisi
+		// tepat entri .npy berversi yang didukung adapter NPY).
+		return ArtifactVersionRange{Min: 1, Max: 1}, true
+	case ArtifactFormatRawManifest:
+		return ArtifactVersionRange{Min: 1, Max: 1}, true
 	default:
 		return ArtifactVersionRange{}, false
 	}

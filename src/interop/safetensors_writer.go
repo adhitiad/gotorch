@@ -171,12 +171,8 @@ func WriteSafetensorsFile(path string, entries []SafetensorsWriteEntry, metadata
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create safetensors dir: %w", err)
 	}
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
-		return fmt.Errorf("write safetensors tmp: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename safetensors file: %w", err)
+	if err := writeBytesAtomically(path, data); err != nil {
+		return fmt.Errorf("write safetensors file: %w", err)
 	}
 	return nil
 }

@@ -29,5 +29,5 @@ func ExampleNewDefaultArtifactAdapterRegistry() {
 	fmt.Println(registry.Formats())
 
 	// Output:
-	// [gguf native onnx safetensors]
+	// [gguf native npy npz onnx raw-manifest safetensors]
 }

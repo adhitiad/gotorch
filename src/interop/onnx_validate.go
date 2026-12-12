@@ -10,10 +10,21 @@ import (
 )
 
 func validateONNXModel(model *ONNXModel) error {
+	// Model hasil struct-literal publik mungkin tidak memiliki map
+	// cache types/shapes; inisialisasi lazy agar pendaftaran output
+	// di bawah tidak panic pada assignment ke nil map.
+	if model.types == nil {
+		model.types = make(map[string]dtype.DType)
+	}
+	if model.shapes == nil {
+		model.shapes = make(map[string][]int64)
+	}
 	if model.IRVersion < MinONNXIRVersion || model.IRVersion > MaxONNXIRVersion {
 		return fmt.Errorf("%w: ONNX IR version %d is outside [%d,%d]", errs.ErrUnsupportedSerializationVersion, model.IRVersion, MinONNXIRVersion, MaxONNXIRVersion)
 	}
-	opset, ok := model.Opset(onnxDefaultDomain)
+	// Tanpa lock baru: pemanggil publik Validate() sudah memegang
+	// write lock; jalur parse memakai model yang belum terpublikasi.
+	opset, ok := model.opsetLocked(onnxDefaultDomain)
 	if !ok {
 		return fmt.Errorf("%w: ONNX graph has no default-domain opset import", errs.ErrInvalidSerialization)
 	}

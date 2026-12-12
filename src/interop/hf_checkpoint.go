@@ -158,7 +158,14 @@ func ResolveCheckpointIndex(dir string, indexLimits SafetensorsIndexLimits, file
 }
 
 func resolveShardedCheckpointIndex(dir string, indexLimits SafetensorsIndexLimits, fileLimits SafetensorsLimits) (*CheckpointIndexResolution, error) {
-	index, err := ReadSafetensorsIndexFile(filepath.Join(dir, SafetensorsIndexFileName), indexLimits)
+	// Berkas indeks dan shard wajib berada di dalam direktori
+	// checkpoint setelah resolusi symlink; nama polos saja tidak
+	// mencegah symlink keluar direktori.
+	indexPath, err := resolveContainedFile(dir, SafetensorsIndexFileName)
+	if err != nil {
+		return nil, err
+	}
+	index, err := ReadSafetensorsIndexFile(indexPath, indexLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +178,11 @@ func resolveShardedCheckpointIndex(dir string, indexLimits SafetensorsIndexLimit
 	var tensors []CanonicalTensor
 	var total int64
 	for _, shard := range index.ShardFiles() {
-		headerFile, err := readSafetensorsHeaderFile(filepath.Join(dir, shard), fileLimits)
+		shardPath, err := resolveContainedFile(dir, shard)
+		if err != nil {
+			return nil, err
+		}
+		headerFile, err := readSafetensorsHeaderFile(shardPath, fileLimits)
 		if err != nil {
 			return nil, err
 		}
@@ -207,7 +218,11 @@ func resolveShardedCheckpointIndex(dir string, indexLimits SafetensorsIndexLimit
 }
 
 func resolveSingleFileCheckpointIndex(dir string, singlePath string, fileLimits SafetensorsLimits) (*CheckpointIndexResolution, error) {
-	headerFile, err := readSafetensorsHeaderFile(singlePath, fileLimits)
+	resolvedSinglePath, err := resolveContainedFile(dir, filepath.Base(singlePath))
+	if err != nil {
+		return nil, err
+	}
+	headerFile, err := readSafetensorsHeaderFile(resolvedSinglePath, fileLimits)
 	if err != nil {
 		return nil, err
 	}

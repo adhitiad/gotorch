@@ -1,0 +1,189 @@
+{
+  "aliases": [
+    {
+      "alias_id": "tied0",
+      "tensors": [
+        "model.embed_tokens.weight",
+        "model.lm_head.weight"
+      ]
+    }
+  ],
+  "budgets": {
+    "max_output_bytes": 68719476736,
+    "max_output_files": 1,
+    "max_runtime_ns": 7200000000000,
+    "max_skipped_keys": 4096,
+    "max_source_bytes": 68719476736,
+    "max_tensor_count": 100000
+  },
+  "converter": {
+    "dependencies": [
+      {
+        "name": "numpy",
+        "version": "2.4.6"
+      },
+      {
+        "name": "packaging",
+        "version": "25.0"
+      },
+      {
+        "name": "safetensors",
+        "version": "0.7.0"
+      },
+      {
+        "name": "torch",
+        "version": "2.12.0+cpu"
+      }
+    ],
+    "dependency_lock_sha256": "sha256:13a6569690f3f977669d728722aa3dfc4e51328e54c3c40389dd17db7acca73b",
+    "license": "MIT",
+    "name": "pytorch-checkpoint-converter",
+    "runtime": "python_external",
+    "sha256": "sha256:bf54fab6a5124959877bea95c1a8085485bff8d05eb41c80bb270296e93ce8aa",
+    "version": "1.0.0"
+  },
+  "manifest": {
+    "architecture": {
+      "class": "TinyTransformerForCausalLM",
+      "model_type": "tiny-transformer"
+    },
+    "artifact_id": "tiny-state-dict",
+    "files": [
+      {
+        "name": "state_dict.safetensors",
+        "role": "weights",
+        "sha256": "sha256:4a8766a492cdcb708ca5e5ce86bdc5d974df6083e3131a90d700224847060671",
+        "size_bytes": 550
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "kind": "storage",
+    "license": "Apache-2.0",
+    "producer": "pytorch-checkpoint-converter",
+    "provenance": {
+      "publisher": "gotorch-tests"
+    },
+    "schema_version": 1
+  },
+  "output": {
+    "artifact": "state_dict.safetensors",
+    "artifact_id": "tiny-state-dict",
+    "deterministic": true,
+    "format": "safetensors",
+    "format_version": "1",
+    "sha256": "sha256:4a8766a492cdcb708ca5e5ce86bdc5d974df6083e3131a90d700224847060671",
+    "size_bytes": 550
+  },
+  "parameters": {
+    "map_location": "cpu",
+    "pathway": "audited_external_converter",
+    "preserve_aliases": true,
+    "pytorch_version": "2.12.0+cpu",
+    "strip_optimizer_state": true,
+    "target_byte_order": "little"
+  },
+  "record_id": "pytorch:tiny-state-dict:3982ffccd440",
+  "schema_version": 1,
+  "source": {
+    "artifact": "state_dict.pt",
+    "dialect": "torch_zip_state_dict",
+    "producer": "pytorch",
+    "producer_version": "2.12.0+cpu",
+    "sha256": "sha256:3982ffccd4403502ed38e02e5231286232e9e1ba31fe2069c9eb948b9e52f65e",
+    "size_bytes": 1836
+  },
+  "tensor_manifest": {
+    "architecture": {
+      "class": "TinyTransformerForCausalLM",
+      "model_type": "tiny-transformer"
+    },
+    "artifact_id": "tiny-state-dict",
+    "files": [
+      {
+        "name": "state_dict.safetensors",
+        "role": "weights",
+        "sha256": "sha256:4a8766a492cdcb708ca5e5ce86bdc5d974df6083e3131a90d700224847060671",
+        "size_bytes": 550
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "schema_version": 1,
+    "tensors": [
+      {
+        "byte_offset": 416,
+        "byte_order": "little",
+        "byte_size": 48,
+        "dtype": "float32",
+        "file": "state_dict.safetensors",
+        "layout": "contiguous",
+        "name": "model.embed_tokens.weight",
+        "shape": [
+          4,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 532,
+        "byte_order": "little",
+        "byte_size": 18,
+        "dtype": "bfloat16",
+        "file": "state_dict.safetensors",
+        "layout": "contiguous",
+        "name": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          3,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 464,
+        "byte_order": "little",
+        "byte_size": 48,
+        "dtype": "float32",
+        "file": "state_dict.safetensors",
+        "layout": "contiguous",
+        "name": "model.lm_head.weight",
+        "shape": [
+          4,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 512,
+        "byte_order": "little",
+        "byte_size": 12,
+        "dtype": "float32",
+        "file": "state_dict.safetensors",
+        "layout": "contiguous",
+        "name": "model.norm.weight",
+        "shape": [
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 524,
+        "byte_order": "little",
+        "byte_size": 8,
+        "dtype": "float32",
+        "file": "state_dict.safetensors",
+        "layout": "contiguous",
+        "name": "model.rotary.inv_freq",
+        "shape": [
+          2
+        ],
+        "storage_encoding": "raw"
+      }
+    ]
+  },
+  "trust": {
+    "environment": "operator_local",
+    "level": "trusted_local",
+    "operator_acknowledged": true
+  }
+}

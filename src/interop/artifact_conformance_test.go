@@ -336,7 +336,7 @@ func TestDefaultArtifactAdapterRegistryStatuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	statuses := registry.Statuses()
-	wantFormats := []ArtifactFormatID{ArtifactFormatGGUF, ArtifactFormatNative, ArtifactFormatONNX, ArtifactFormatSafetensors}
+	wantFormats := []ArtifactFormatID{ArtifactFormatGGUF, ArtifactFormatNative, ArtifactFormatNPY, ArtifactFormatNPZ, ArtifactFormatONNX, ArtifactFormatRawManifest, ArtifactFormatSafetensors}
 	if len(statuses) != len(wantFormats) {
 		t.Fatalf("default registry statuses = %d, want %d", len(statuses), len(wantFormats))
 	}

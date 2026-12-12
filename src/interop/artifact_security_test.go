@@ -334,9 +334,14 @@ func TestDefaultArtifactAdapterDeclaresHonestBudgets(t *testing.T) {
 	}
 	fileLimits := DefaultSafetensorsLimits()
 	limits := adapter.Limits()
+	// MaxTotalBytes adalah budget TOTAL kontrak lintas berkas/shard
+	// dan sah melebihi batas per-berkas parser (regresi D1-2);
+	// dimensi lain tetap tidak boleh melebihi parser.
 	if limits.MaxTensors > fileLimits.MaxTensors || limits.MaxRank > fileLimits.MaxShapeRank ||
-		limits.MaxDimension > fileLimits.MaxDimension || limits.MaxElements > fileLimits.MaxElements ||
-		limits.MaxTotalBytes > fileLimits.MaxFileBytes {
+		limits.MaxDimension > fileLimits.MaxDimension || limits.MaxElements > fileLimits.MaxElements {
 		t.Fatalf("adapter limits %+v exceed parser limits %+v", limits, fileLimits)
+	}
+	if want := DefaultArtifactContractLimits().MaxTotalBytes; limits.MaxTotalBytes != want {
+		t.Fatalf("adapter MaxTotalBytes = %d, want contract total %d", limits.MaxTotalBytes, want)
 	}
 }

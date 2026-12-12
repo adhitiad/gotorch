@@ -7,18 +7,30 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
-	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// SafetensorsArtifactAdapter adalah adapter kontrak TASK_38 pertama
-// untuk format SafeTensors. Ia memakai ulang reader yang ada:
-// pembacaan header bersama untuk Inspect dan
-// ReadSafetensorsFile untuk Open. Mode pemuatannya eager-copy karena
-// parser saat ini menyalin seluruh berkas; adapter ini tidak mengklaim
-// lazy atau memory-mapped, dan tidak mengklaim assemblability model.
+// SafetensorsArtifactAdapter adalah adapter kontrak TASK_38 untuk
+// format SafeTensors, diperluas TASK_39 T39.1/T39.4:
+//
+//   - Locator berkas tunggal: perilaku TASK_38 yang sama, tetapi
+//     payload kini dibaca malas per tensor (ReadAt pada rentang
+//     tensor) alih-alih menyalin seluruh berkas saat Open.
+//   - Locator direktori checkpoint atau berkas
+//     safetensors.index.json: resolusi didelegasikan ke
+//     ResolveCheckpointIndex TASK_32 (indeks otoritatif: himpunan
+//     nama per shard harus sama persis dengan indeks, duplikat dan
+//     tata letak ambigu ditolak) — adapter ini tidak menulis resolver
+//     kedua. Shard dibuka sebagai sumber berkas yang dipertahankan
+//     handle; tensor dibaca per rentang dari shard pemiliknya.
+//
+// Mode pemuatannya on-demand yang jujur: Open hanya memvalidasi
+// header/indeks dan membuka berkas, tanpa materialisasi payload.
+// Berkas sumber tidak boleh dimutasi selama handle terbuka (ukuran
+// diverifikasi ulang saat Open; mutasi seukuran tidak dapat
+// dideteksi format SafeTensors). ReadTensor mengembalikan tensor
+// owned pemanggil yang tetap sah setelah handle ditutup.
 type SafetensorsArtifactAdapter struct {
 	contract   ArtifactContractLimits
 	fileLimits SafetensorsLimits
@@ -46,12 +58,12 @@ func NewSafetensorsArtifactAdapter(contractLimits ArtifactContractLimits, fileLi
 	effective.MaxElements = minArtifactInt64(effective.MaxElements, fileLimits.MaxElements)
 	effective.MaxStringBytes = min(effective.MaxStringBytes, fileLimits.MaxStringBytes)
 	effective.MaxMetadataBytes = minArtifactInt64(effective.MaxMetadataBytes, fileLimits.MaxMetadataBytes)
-	effective.MaxTotalBytes = minArtifactInt64(effective.MaxTotalBytes, fileLimits.MaxFileBytes)
-	// Parser yang disimpan adalah interseksinya dengan budget efektif,
-	// sehingga Limits() yang dilaporkan adapter benar-benar ditegakkan
-	// jalur baca langsung (Inspect/Open), bukan hanya pada laporan.
+	// MaxTotalBytes kontrak adalah budget TOTAL seluruh berkas
+	// (semua shard); MaxFileBytes parser adalah budget PER berkas.
+	// Keduanya tidak boleh di-clamp satu sama lain: meng-clamp total
+	// ke batas per-file menolak checkpoint sharded sah yang
+	// totalnya melebihi satu berkas (regresi D1-2).
 	parserLimits := fileLimits
-	parserLimits.MaxFileBytes = effective.MaxTotalBytes
 	parserLimits.MaxHeaderBytes = effective.MaxHeaderBytes
 	parserLimits.MaxTensors = effective.MaxTensors
 	parserLimits.MaxShapeRank = effective.MaxRank
@@ -85,14 +97,15 @@ func (a *SafetensorsArtifactAdapter) VersionRange() ArtifactVersionRange {
 	return ArtifactVersionRange{Min: 1, Max: 1}
 }
 
-// Capabilities melaporkan kemampuan sebenarnya jalur SafeTensors saat
-// ini: artefak dan tensor dapat dibaca, perakitan model adalah
-// kemampuan builder terpisah, dan tidak ada eksekusi di adapter ini.
+// Capabilities melaporkan kemampuan sebenarnya jalur SafeTensors:
+// artefak dan tensor dapat dibaca secara on-demand per rentang,
+// perakitan model adalah kemampuan builder terpisah, dan tidak ada
+// eksekusi di adapter ini.
 func (a *SafetensorsArtifactAdapter) Capabilities() ArtifactCapabilities {
 	return ArtifactCapabilities{
 		ArtifactReadable: true,
 		TensorReadable:   true,
-		LoadingMode:      ArtifactLoadingEager,
+		LoadingMode:      ArtifactLoadingOnDemand,
 	}
 }
 
@@ -101,13 +114,13 @@ func (a *SafetensorsArtifactAdapter) Capabilities() ArtifactCapabilities {
 func (a *SafetensorsArtifactAdapter) Limits() ArtifactContractLimits { return a.contract }
 
 // AdapterStatus melaporkan status kompatibilitas adapter SafeTensors
-// beserta bukti lokalnya. Status tetap experimental karena matriks
-// format tidak mengklaim parity terhadap checkpoint eksternal.
+// beserta bukti lokalnya.
 func (a *SafetensorsArtifactAdapter) AdapterStatus() ArtifactAdapterStatus {
 	return declaredArtifactAdapterStatus(a, StatusExperimental, []string{
-		"docs/public/guides/MODEL_INTEROP.md#universal-artifact-contract-task_38",
 		"src/interop/artifact_adapter_test.go:TestSafetensorsArtifactAdapterOpenReadAndLifecycle",
 		"src/interop/artifact_conformance_test.go:TestArtifactAdapterConformance",
+		"src/interop/artifact_safetensors_sharded_test.go:TestSafetensorsArtifactAdapterShardedDirectoryLifecycle",
+		"docs/public/guides/MODEL_INTEROP.md#universal-artifact-contract-task_38",
 	})
 }
 
@@ -195,8 +208,30 @@ func (a *SafetensorsArtifactAdapter) validateLocator(locator ArtifactLocator) er
 	return nil
 }
 
-// Inspect memvalidasi struktur header dan rentang offset SafeTensors
-// dari berkas tanpa membaca payload tensor.
+// safetensorsLocatorLayout mengklasifikasikan locator: direktori
+// checkpoint atau berkas indeks berarti tata letak TASK_32; berkas
+// .safetensors biasa berarti satu berkas. Direktori yang bukan
+// checkpoint ditangani resolver TASK_32 sebagai missing weights.
+func safetensorsLocatorLayout(path string) (dir string, sharded bool, err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", false, artifactStatError("stat safetensors artifact", err)
+	}
+	if info.IsDir() {
+		return path, true, nil
+	}
+	if !info.Mode().IsRegular() {
+		return "", false, fmt.Errorf("%w: artifact path is not a regular file", errs.ErrInvalidArgument)
+	}
+	if filepath.Base(path) == SafetensorsIndexFileName {
+		return filepath.Dir(path), true, nil
+	}
+	return "", false, nil
+}
+
+// Inspect memvalidasi struktur header/indeks SafeTensors tanpa membaca
+// payload tensor. Untuk locator direktori/indeks, resolusi memakai
+// ResolveCheckpointIndex TASK_32 apa adanya.
 func (a *SafetensorsArtifactAdapter) Inspect(ctx context.Context, locator ArtifactLocator) (ArtifactInspection, error) {
 	if ctx == nil {
 		return ArtifactInspection{}, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
@@ -206,6 +241,17 @@ func (a *SafetensorsArtifactAdapter) Inspect(ctx context.Context, locator Artifa
 	}
 	if err := a.validateLocator(locator); err != nil {
 		return ArtifactInspection{}, err
+	}
+	dir, sharded, err := safetensorsLocatorLayout(locator.Path)
+	if err != nil {
+		return ArtifactInspection{}, err
+	}
+	if sharded {
+		resolution, err := a.resolveSharded(ctx, dir)
+		if err != nil {
+			return ArtifactInspection{}, err
+		}
+		return a.buildShardedInspection(resolution)
 	}
 	headerFile, err := readSafetensorsHeaderFile(locator.Path, a.fileLimits)
 	if err != nil {
@@ -220,107 +266,62 @@ func (a *SafetensorsArtifactAdapter) Inspect(ctx context.Context, locator Artifa
 	return buildSafetensorsInspection(headerFile.entries, filepath.Base(locator.Path), headerFile.fileSize, headerFile.headerLen, a.contract, a.Capabilities())
 }
 
-// Open menginspeksi struktur lalu memuat berkas secara eager dengan
-// reader yang ada. Pembacaan penuh tidak dapat dibatalkan di tengah
-// jalan; ctx diperiksa sebelum inspeksi, sebelum pemuatan, dan sesudah
-// pemuatan selesai pada batas aman.
+// Open memvalidasi header/indeks lalu membuka berkas sumber yang
+// dipertahankan handle. Payload tensor hanya dibaca (per rentang)
+// saat ReadTensor dipanggil; kegagalan saat membuka berkas sumber
+// menutup semua berkas yang sudah dibuka dan tidak menerbitkan handle.
 func (a *SafetensorsArtifactAdapter) Open(ctx context.Context, locator ArtifactLocator) (ArtifactHandle, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
-	if _, err := a.Inspect(ctx, locator); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := a.validateLocator(locator); err != nil {
+		return nil, err
+	}
+	dir, sharded, err := safetensorsLocatorLayout(locator.Path)
+	if err != nil {
+		return nil, err
+	}
+	if sharded {
+		return a.openSharded(ctx, dir)
+	}
+	headerFile, err := readSafetensorsHeaderFile(locator.Path, a.fileLimits)
+	if err != nil {
+		if errors.Is(err, errs.ErrInvalidSerialization) {
+			return nil, newArtifactDiagnosticError(ArtifactDiagnosticMalformed, ArtifactFormatSafetensors, 1, "safetensors header or data offsets are invalid")
+		}
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	beforeInfo, err := os.Stat(locator.Path)
+	base := filepath.Base(locator.Path)
+	file, err := os.Open(locator.Path)
 	if err != nil {
-		return nil, artifactStatError("stat safetensors artifact", err)
+		return nil, artifactStatError("open safetensors artifact", err)
 	}
-	file, err := ReadSafetensorsFile(locator.Path, a.fileLimits)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	entries := make([]safetensorsOffset, 0, len(file.Names()))
-	for _, name := range file.Names() {
-		meta, ok := file.Metadata(name)
-		if !ok {
-			return nil, fmt.Errorf("%w: safetensors tensor %q disappeared while opening", errs.ErrInvalidState, name)
-		}
-		offset := file.offsets[name]
-		entries = append(entries, safetensorsOffset{name: name, entry: meta, begin: offset[0], end: offset[1]})
-	}
-	var maxEnd int64
-	for _, entry := range entries {
-		if entry.end > maxEnd {
-			maxEnd = entry.end
-		}
-	}
-	afterInfo, err := os.Stat(locator.Path)
-	if err != nil {
-		return nil, artifactStatError("stat safetensors artifact", err)
-	}
-	if afterInfo.Size() != beforeInfo.Size() {
+	info, err := file.Stat()
+	if err != nil || info.Size() != headerFile.fileSize {
+		_ = file.Close()
 		return nil, fmt.Errorf("%w: safetensors artifact changed size while opening", errs.ErrInvalidState)
 	}
-	headerLen := beforeInfo.Size() - 8 - int64(len(file.data))
-	if headerLen < 0 || maxEnd != int64(len(file.data)) {
-		return nil, fmt.Errorf("%w: safetensors artifact changed size while opening", errs.ErrInvalidState)
-	}
-	inspection, err := buildSafetensorsInspection(entries, filepath.Base(locator.Path), beforeInfo.Size(), headerLen, a.contract, a.Capabilities())
+	inspection, err := buildSafetensorsInspection(headerFile.entries, base, headerFile.fileSize, headerFile.headerLen, a.contract, a.Capabilities())
 	if err != nil {
+		_ = file.Close()
 		return nil, err
 	}
-	return &safetensorsArtifactHandle{inspection: inspection, file: file}, nil
-}
-
-type safetensorsArtifactHandle struct {
-	mu         sync.Mutex
-	inspection ArtifactInspection
-	file       *SafetensorsFile
-	closed     bool
-}
-
-// Inspection mengembalikan salinan inspeksi; handle yang sudah ditutup
-// mengembalikan ErrInvalidState.
-func (h *safetensorsArtifactHandle) Inspection() (ArtifactInspection, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return ArtifactInspection{}, fmt.Errorf("%w: safetensors artifact handle is closed", errs.ErrInvalidState)
+	locations := make(map[string]safetensorsTensorLocation, len(headerFile.entries))
+	for _, entry := range headerFile.entries {
+		locations[entry.name] = safetensorsTensorLocation{
+			shard: base, entry: entry.entry,
+			offset: 8 + headerFile.headerLen + entry.begin, size: entry.end - entry.begin,
+		}
 	}
-	return h.inspection.Clone(), nil
-}
-
-// ReadTensor mendekode satu tensor bernama menjadi tensor yang dimiliki
-// pemanggil. Pembacaan konkuren aman; Close bersifat idempotent.
-func (h *safetensorsArtifactHandle) ReadTensor(ctx context.Context, name string) (*tensor.Tensor, error) {
-	if ctx == nil {
-		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
-		return nil, fmt.Errorf("%w: safetensors artifact handle is closed", errs.ErrInvalidState)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if _, ok := h.file.Metadata(name); !ok {
-		return nil, fmt.Errorf("%w: safetensors tensor %q", errs.ErrMissingWeights, name)
-	}
-	return h.file.Tensor(name)
-}
-
-// Close menutup handle secara idempotent dan melepas referensi data.
-func (h *safetensorsArtifactHandle) Close() error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.closed = true
-	h.file = nil
-	return nil
+	return &safetensorsArtifactHandle{
+		inspection: inspection,
+		shards:     map[string]*safetensorsShardSource{base: {file: file, size: headerFile.fileSize}},
+		tensors:    locations,
+	}, nil
 }

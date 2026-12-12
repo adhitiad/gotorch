@@ -149,6 +149,28 @@ func (m CanonicalTensorManifest) Validate(limits ArtifactContractLimits) error {
 	if err := validateCanonicalTensorOverlaps(m.Tensors); err != nil {
 		return err
 	}
+	// Tensor zip-entry memakai offset virtual terdekompresi, sehingga
+	// containment terhadap ukuran berkas fisik tidak berlaku (lihat
+	// CanonicalTensor.validate). Penggantinya: total ukuran virtual
+	// per berkas wajib berada di dalam budget dekompresi kontrak yang
+	// positif; manifest zip-entry tanpa budget dekompresi ditolak.
+	zipEntryBytesByFile := make(map[string]int64)
+	for _, tensor := range m.Tensors {
+		if tensor.StorageEncoding != "zip-entry" {
+			continue
+		}
+		if limits.MaxDecompressedBytes <= 0 {
+			return fmt.Errorf("%w: canonical tensor %q uses zip-entry storage without a positive decompressed-byte budget", errs.ErrInvalidArgument, tensor.Name)
+		}
+		total, err := checkedArtifactAdd(zipEntryBytesByFile[tensor.File], tensor.ByteSize)
+		if err != nil {
+			return fmt.Errorf("canonical tensor %q: %w", tensor.Name, err)
+		}
+		zipEntryBytesByFile[tensor.File] = total
+		if total > limits.MaxDecompressedBytes {
+			return &ResourceLimitError{Limit: "artifact_zip_entry_decompressed_bytes", Actual: total, Allowed: limits.MaxDecompressedBytes}
+		}
+	}
 	return nil
 }
 

@@ -178,14 +178,21 @@ func (f *GGUFFile) TensorFloat32(name string) ([]float32, error) {
 }
 
 // Close melepaskan sumber yang dimiliki parser file. Sumber yang diberikan
-// pemanggil melalui ParseGGUF tidak ditutup oleh Close.
+// pemanggil melalui ParseGGUF tidak ditutup oleh Close. Close aman
+// dipanggil konkuren: tepat satu pemanggil menutup sumber dan menerima
+// errornya; pemanggil lain menerima nil.
 func (f *GGUFFile) Close() error {
-	if f == nil || f.closer == nil {
+	if f == nil {
 		return nil
 	}
-	err := f.closer.Close()
+	f.closeMu.Lock()
+	closer := f.closer
 	f.closer = nil
-	return err
+	f.closeMu.Unlock()
+	if closer == nil {
+		return nil
+	}
+	return closer.Close()
 }
 
 func ggufNumericUint64(value GGUFValue) (uint64, bool) {

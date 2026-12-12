@@ -1,6 +1,7 @@
 package interop
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -35,6 +36,13 @@ const (
 	GGMLTypeQ5_K GGMLType = 13
 	GGMLTypeQ6_K GGMLType = 14
 	GGMLTypeQ8_K GGMLType = 15
+	// BF16 adalah tipe GGML distinct (bukan F16): nilai enum 30 dipin
+	// dari enum ggml_type upstream ggml (include/ggml.h, diretrieval
+	// 2026-12-12 untuk TASK_39 T39.1). Decode-nya hanya separator
+	// penyimpanan: bit digeser 16 menjadi float32; tidak menjadikan
+	// BF16 target compute model dan tidak menyerap pekerjaan K-quant
+	// TASK_36.
+	GGMLTypeBF16 GGMLType = 30
 )
 
 type ggmlTypeInfo struct {
@@ -59,6 +67,7 @@ var ggmlTypeInfos = map[GGMLType]ggmlTypeInfo{
 	GGMLTypeQ5_K: {name: "Q5_K", blockElems: 256, blockBytes: 176},
 	GGMLTypeQ6_K: {name: "Q6_K", blockElems: 256, blockBytes: 210, decodable: true},
 	GGMLTypeQ8_K: {name: "Q8_K", blockElems: 256, blockBytes: 292},
+	GGMLTypeBF16: {name: "BF16", blockElems: 1, blockBytes: 2, decodable: true},
 }
 
 // String mengembalikan nama kanonik tipe GGML.
@@ -86,7 +95,7 @@ func GGMLTypes() []GGMLType {
 	return []GGMLType{
 		GGMLTypeF32, GGMLTypeF16, GGMLTypeQ4_0, GGMLTypeQ4_1,
 		GGMLTypeQ5_0, GGMLTypeQ5_1, GGMLTypeQ8_0, GGMLTypeQ8_1,
-		GGMLTypeQ6_K,
+		GGMLTypeQ6_K, GGMLTypeBF16,
 	}
 }
 
@@ -246,6 +255,21 @@ func DequantizeGGMLTensor(typ GGMLType, data []byte, elements int64) ([]float32,
 // setiap blok didekode ke buffer kecil sementara lalu diakumulasi berurutan.
 // Akumulasi dilakukan dalam float64 untuk determinisme referensi.
 func DotGGMLTensorFloat32(input []float32, typ GGMLType, packed []byte) (float64, error) {
+	return dotGGMLTensorFloat32(nil, input, typ, packed)
+}
+
+// DotGGMLTensorFloat32Context sama dengan DotGGMLTensorFloat32 tetapi
+// memeriksa ctx pada setiap blok, sehingga pembatalan di tengah tensor
+// besar berhenti pada batas blok berikutnya alih-alih berjalan sampai
+// selesai. ctx nil ditolak.
+func DotGGMLTensorFloat32Context(ctx context.Context, input []float32, typ GGMLType, packed []byte) (float64, error) {
+	if ctx == nil {
+		return 0, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	return dotGGMLTensorFloat32(ctx, input, typ, packed)
+}
+
+func dotGGMLTensorFloat32(ctx context.Context, input []float32, typ GGMLType, packed []byte) (float64, error) {
 	elements := int64(len(input))
 	wantBytes, err := GGMLTensorBytes(typ, elements)
 	if err != nil {
@@ -261,6 +285,11 @@ func DotGGMLTensorFloat32(input []float32, typ GGMLType, packed []byte) (float64
 		return 0, fmt.Errorf("%w: GGML type %s block elements %d exceed dot buffer", errs.ErrInvalidArgument, typ, info.blockElems)
 	}
 	for start := int64(0); start < elements; start += info.blockElems {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+		}
 		blockStart := start / info.blockElems * info.blockBytes
 		segment := blockValues[:info.blockElems]
 		if err := decodeGGMLBlock(typ, packed[blockStart:blockStart+info.blockBytes], segment); err != nil {
@@ -289,6 +318,12 @@ func decodeGGMLBlock(typ GGMLType, block []byte, out []float32) error {
 		out[0] = math.Float32frombits(binary.LittleEndian.Uint32(block))
 	case GGMLTypeF16:
 		out[0] = ggmlHalfToFloat32(binary.LittleEndian.Uint16(block))
+	case GGMLTypeBF16:
+		// Bfloat16 memakai eksponen dan tanda yang sama dengan float32;
+		// pergeseran 16 bit adalah konversi eksak untuk nilai normal,
+		// subnormal, nol bertanda, Inf, dan payload NaN (seluruhnya
+		// menjadi bit float32 dengan mantisa rendah nol).
+		out[0] = math.Float32frombits(uint32(binary.LittleEndian.Uint16(block)) << 16)
 	case GGMLTypeQ4_0:
 		scale := ggmlHalfToFloat32(binary.LittleEndian.Uint16(block[0:2]))
 		for i := 0; i < 16; i++ {

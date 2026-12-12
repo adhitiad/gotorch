@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -166,6 +167,14 @@ type ONNXModel struct {
 	Outputs   []ONNXValueInfo
 	Nodes     []ONNXNode
 
+	// mu melindungi initializers/shapes/types/Opsets terhadap Close
+	// konkuren dengan pembaca publik (Initializer, InitializerNames,
+	// ValueShape, ValueDType, Opset) dan snapshot executor. Field
+	// publik Inputs/Outputs/Nodes tetap tanpa proteksi: mutasinya
+	// adalah tanggung jawab pemanggil builder (sebagaimana kontrak
+	// executor yang melarang Close di tengah Run).
+	mu           sync.RWMutex
+	closed       bool
 	initializers map[string]*tensor.Tensor
 	shapes       map[string][]int64
 	types        map[string]dtype.DType
@@ -183,6 +192,9 @@ type ONNXModel struct {
 // ImportONNX membaca dan memvalidasi file ONNX dengan batas yang diberikan.
 func ImportONNX(path string, limits ONNXLimits) (*ONNXModel, error) {
 	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := statRegularFile(path); err != nil {
 		return nil, err
 	}
 	file, err := os.Open(path)
@@ -254,25 +266,75 @@ func (m *ONNXModel) Validate() error {
 	if m == nil {
 		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
 	}
+	// validateONNXModel MENULIS cache types/shapes; wajib di bawah
+	// write lock agar tidak berbalapan dengan Close/pembaca (D1-1).
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidState)
+	}
 	return validateONNXModel(m)
 }
 
-// Close melepaskan semua initializer yang dimiliki model.
+// limitsSnapshot mengembalikan batas model di bawah read-lock.
+func (m *ONNXModel) limitsSnapshot() ONNXLimits {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.limits
+}
+
+// Close melepaskan semua initializer yang dimiliki model. Aman
+// dipanggil konkuren dengan pembaca publik dan dengan Close lain:
+// tepat satu pemenang menutup setiap initializer.
 func (m *ONNXModel) Close() error {
-	if m == nil || m.initializers == nil {
+	if m == nil {
 		return nil
 	}
-	var closeErr error
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil
+	}
+	m.closed = true
+	values := make([]*tensor.Tensor, 0, len(m.initializers))
 	for name, value := range m.initializers {
-		closeErr = errors.Join(closeErr, value.Close())
+		values = append(values, value)
 		delete(m.initializers, name)
+	}
+	m.mu.Unlock()
+	var closeErr error
+	for _, value := range values {
+		closeErr = errors.Join(closeErr, value.Close())
 	}
 	return closeErr
 }
 
+// initializerSnapshot mengembalikan salinan dangkal map initializer
+// di bawah read-lock untuk dipakai executor tanpa membekukan model.
+func (m *ONNXModel) initializerSnapshot() map[string]*tensor.Tensor {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make(map[string]*tensor.Tensor, len(m.initializers))
+	for name, value := range m.initializers {
+		out[name] = value
+	}
+	return out
+}
+
 // Opset mengembalikan versi opset untuk domain.
 func (m *ONNXModel) Opset(domain string) (int64, bool) {
-	if m == nil || m.Opsets == nil {
+	if m == nil {
+		return 0, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.opsetLocked(domain)
+}
+
+// opsetLocked membaca map Opsets tanpa lock; pemanggil wajib
+// memegang setidaknya read-lock m.mu (atau model belum terpublikasi).
+func (m *ONNXModel) opsetLocked(domain string) (int64, bool) {
+	if m.Opsets == nil {
 		return 0, false
 	}
 	version, ok := m.Opsets[domain]
@@ -320,6 +382,8 @@ func (m *ONNXModel) InitializerNames() []string {
 	if m == nil {
 		return nil
 	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	names := make([]string, 0, len(m.initializers))
 	for name := range m.initializers {
 		names = append(names, name)
@@ -328,12 +392,24 @@ func (m *ONNXModel) InitializerNames() []string {
 	return names
 }
 
-// Initializer mengembalikan salinan tensor initializer.
+// Initializer mengembalikan salinan tensor initializer. Sesudah Close
+// ia mengembalikan error bersih (ErrInvalidArgument), tidak pernah
+// race dengan Close konkuren.
 func (m *ONNXModel) Initializer(name string) (*tensor.Tensor, error) {
-	if m == nil || m.initializers == nil {
+	if m == nil {
+		return nil, fmt.Errorf("%w: nil ONNX initializer store", errs.ErrInvalidArgument)
+	}
+	m.mu.RLock()
+	if m.closed {
+		m.mu.RUnlock()
+		return nil, fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidArgument)
+	}
+	if m.initializers == nil {
+		m.mu.RUnlock()
 		return nil, fmt.Errorf("%w: nil ONNX initializer store", errs.ErrInvalidArgument)
 	}
 	value := m.initializers[name]
+	m.mu.RUnlock()
 	if value == nil {
 		return nil, fmt.Errorf("%w: ONNX initializer %q", errs.ErrInvalidArgument, name)
 	}
@@ -345,6 +421,8 @@ func (m *ONNXModel) ValueShape(name string) ([]int64, bool) {
 	if m == nil {
 		return nil, false
 	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	shape, ok := m.shapes[name]
 	return append([]int64(nil), shape...), ok
 }
@@ -354,6 +432,8 @@ func (m *ONNXModel) ValueDType(name string) (dtype.DType, bool) {
 	if m == nil {
 		return dtype.Invalid, false
 	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	value, ok := m.types[name]
 	return value, ok
 }

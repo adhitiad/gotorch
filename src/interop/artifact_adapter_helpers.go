@@ -4,11 +4,97 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
+
+// statRegularFile melakukan Stat SEBELUM Open dan menolak direktori
+// serta berkas non-reguler (FIFO/device). Membuka FIFO tanpa penulis
+// di jalur lama (tanpa parameter ctx) menggantung selamanya dan tidak
+// dapat dibatalkan; pola yang sama sudah dipakai artifact_detect.go
+// dan readSafetensorsHeaderFile. Mengembalikan ukuran berkas.
+func statRegularFile(path string) (int64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, artifactStatError("stat artifact file", err)
+	}
+	if info.IsDir() {
+		return 0, fmt.Errorf("%w: artifact path is a directory", errs.ErrInvalidArgument)
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("%w: artifact path is not a regular file", errs.ErrInvalidArgument)
+	}
+	return info.Size(), nil
+}
+
+// writeBytesAtomically menulis data ke path secara atomik melalui
+// berkas temp eksklusif (os.CreateTemp: O_CREATE|O_EXCL dengan nama
+// acak di direktori yang sama) lalu Rename. Path temp terprediksi
+// (path+".tmp") mengikuti symlink yang ditanam penyerang dan
+// menimpa targetnya; dua writer konkuren juga saling menimpa temp
+// yang sama. Kegagalan di titik mana pun membersihkan berkas temp.
+func writeBytesAtomically(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".gotorch-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create atomic temp file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := func() {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+	}
+	// Mode berkas hasil: pertahankan mode berkas tujuan lama bila
+	// ada; bila baru, ikuti 0666 &^ umask seperti os.WriteFile lama.
+	// Chmod(0o644) paksa dulu mengabaikan umask (mis. 077) sehingga
+	// berkas model di direktori bersama selalu world-readable
+	// (regresi D1-4).
+	mode := os.FileMode(0o666 &^ currentUmask())
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
+	if err := tmpFile.Chmod(mode); err != nil {
+		cleanup()
+		return fmt.Errorf("chmod atomic temp file: %w", err)
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		cleanup()
+		return fmt.Errorf("write atomic temp file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("close atomic temp file: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("rename atomic temp file: %w", err)
+	}
+	return nil
+}
+
+// contextReader memeriksa ctx sebelum setiap Read, sehingga operasi
+// baca panjang yang kooperatif (dekompresi NPZ, hashing payload raw)
+// berhenti pada potongan berikutnya setelah pembatalan. Ini bukan
+// preemption: satu Read yang sedang berjalan di lapisan bawah tetap
+// berjalan sampai selesai.
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *contextReader) Read(p []byte) (int, error) {
+	if c.ctx != nil {
+		if err := c.ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
+	return c.r.Read(p)
+}
 
 // validateArtifactAdapterLocator memeriksa locator terhadap satu format
 // adapter. Override yang berbeda tidak pernah mengalahkan identitas

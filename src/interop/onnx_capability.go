@@ -225,7 +225,11 @@ func syntheticComputeInvocation(model *ONNXModel, node *ONNXNode, entry ONNXExec
 func negotiationReduceAxes(model *ONNXModel, node *ONNXNode) ([]int64, bool, string) {
 	keepDims := attributeInt(node, "keepdims") != 0
 	if len(node.Inputs) >= 2 && node.Inputs[1] != "" {
-		if init, ok := model.initializers[node.Inputs[1]]; ok && init != nil {
+		// Pembacaan map initializers di bawah read-lock (D1-1).
+		model.mu.RLock()
+		init, ok := model.initializers[node.Inputs[1]]
+		model.mu.RUnlock()
+		if ok && init != nil {
 			meta, err := init.Metadata()
 			if err != nil {
 				return nil, false, err.Error()

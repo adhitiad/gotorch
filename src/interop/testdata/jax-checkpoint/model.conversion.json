@@ -1,0 +1,266 @@
+{
+  "budgets": {
+    "max_output_bytes": 68719476736,
+    "max_output_files": 1,
+    "max_runtime_ns": 7200000000000,
+    "max_skipped_keys": 4096,
+    "max_source_bytes": 68719476736,
+    "max_tensor_count": 100000
+  },
+  "converter": {
+    "dependencies": [
+      {
+        "name": "flax",
+        "version": "0.12.12"
+      },
+      {
+        "name": "jax",
+        "version": "0.12.1"
+      },
+      {
+        "name": "ml_dtypes",
+        "version": "0.7.0"
+      },
+      {
+        "name": "numpy",
+        "version": "2.5.5"
+      },
+      {
+        "name": "orbax-checkpoint",
+        "version": "0.12.13"
+      },
+      {
+        "name": "safetensors",
+        "version": "0.7.0"
+      }
+    ],
+    "dependency_lock_sha256": "sha256:3876f25af009fd2f4a4fdb76d98a3939663b88b49c8a2c612299189e1e1ad72b",
+    "license": "MIT",
+    "name": "jax-checkpoint-converter",
+    "runtime": "python_external",
+    "sha256": "sha256:8c847815fcbfdd1a5de6610cb8bee988a3a8efd9e13b74797a606b0318e0aaf7",
+    "version": "1.0.0"
+  },
+  "manifest": {
+    "architecture": {
+      "class": "TinyFlaxModule",
+      "model_type": "tiny-transformer"
+    },
+    "artifact_id": "tiny-jax-flax",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "role": "weights",
+        "sha256": "sha256:756db31ae6147bd051d6198e389a565e969e64b7861158b98b430a06e725e7c9",
+        "size_bytes": 436
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "kind": "storage",
+    "license": "Apache-2.0",
+    "producer": "jax-checkpoint-converter",
+    "provenance": {
+      "publisher": "gotorch-tests"
+    },
+    "schema_version": 1
+  },
+  "name_mappings": [
+    {
+      "canonical_name": "dense.bias",
+      "source_name": "params/dense/bias"
+    },
+    {
+      "canonical_name": "dense.kernel",
+      "source_name": "params/dense/kernel"
+    },
+    {
+      "canonical_name": "norm.bias",
+      "source_name": "params/norm/bias"
+    },
+    {
+      "canonical_name": "norm.scale",
+      "source_name": "params/norm/scale"
+    },
+    {
+      "canonical_name": "q_proj.kernel",
+      "source_name": "params/q_proj/kernel"
+    }
+  ],
+  "output": {
+    "artifact": "model.safetensors",
+    "artifact_id": "tiny-jax-flax",
+    "deterministic": true,
+    "format": "safetensors",
+    "format_version": "1",
+    "sha256": "sha256:756db31ae6147bd051d6198e389a565e969e64b7861158b98b430a06e725e7c9",
+    "size_bytes": 436
+  },
+  "parameters": {
+    "framework": "jax",
+    "framework_runtime": true,
+    "framework_version": "0.12.1",
+    "layout_conversion": "contiguous_copy_v1",
+    "map_location": "cpu",
+    "pathway": "audited_external_converter",
+    "preserve_aliases": true,
+    "target_byte_order": "little"
+  },
+  "record_id": "jax:tiny-jax-flax:13a33ef0dfa7",
+  "schema_version": 1,
+  "skipped_keys": [
+    {
+      "key": "step",
+      "reason": "training_metadata"
+    }
+  ],
+  "source": {
+    "dialect": "orbax_standard_checkpoint",
+    "files": [
+      {
+        "name": "_CHECKPOINT_METADATA",
+        "sha256": "sha256:36663b797084c21dfc78e637a92e05fc38e50588104afba28c0e1d5ce4eb6e01",
+        "size_bytes": 262
+      },
+      {
+        "name": "_METADATA",
+        "sha256": "sha256:444ca1e24e499f2f89e32c88e7f3f30dafc3bf4e82d537d667a85efa8998bbc2",
+        "size_bytes": 1402
+      },
+      {
+        "name": "commit_success.txt",
+        "sha256": "sha256:ad13f21559bf47fdf0868a677b7fb86c5df31ea56c17aa5de865c967245a3417",
+        "size_bytes": 98
+      },
+      {
+        "name": "d/7bf668dbf32e70633479f2cf21c62593",
+        "sha256": "sha256:13e049d66bdcfa699be890ea836f06a5d1941a1c7ffbb03278e596922fae04a0",
+        "size_bytes": 420
+      },
+      {
+        "name": "manifest.ocdbt",
+        "sha256": "sha256:e88680f1c72a4bfdabb405ac976e0b1702bc10cfda0f3804ee9e71a3a0c49898",
+        "size_bytes": 113
+      },
+      {
+        "name": "ocdbt.process_0/d/9065a0b5d0a5a39294e00e83953bce8b",
+        "sha256": "sha256:13e049d66bdcfa699be890ea836f06a5d1941a1c7ffbb03278e596922fae04a0",
+        "size_bytes": 420
+      },
+      {
+        "name": "ocdbt.process_0/d/df6a8d6bd6e8faca066682489b12baad",
+        "sha256": "sha256:deb636cde610f5f095ce68227c37e9b4f3ce12be1bd51c0abcd38b2b87c817ab",
+        "size_bytes": 294
+      },
+      {
+        "name": "ocdbt.process_0/d/efc4968cb1132f58d85e33af1783e45e",
+        "sha256": "sha256:e5ed83ee49f8a4ea7577f19f5f0139793d3fb143d6a87a98388f18a224974ad6",
+        "size_bytes": 318
+      },
+      {
+        "name": "ocdbt.process_0/d/fdfea54b1f43c90f7bcecb98785eff75",
+        "sha256": "sha256:178df5e97b361ff2edafd5f3c9f8cadb2042532cd9c170b9456e3710eadf88d2",
+        "size_bytes": 183
+      },
+      {
+        "name": "ocdbt.process_0/manifest.ocdbt",
+        "sha256": "sha256:042af7f6287367c3523041eaa2b0d91c36d9a8adbb83eef3b1f5cad8c9f666c9",
+        "size_bytes": 240
+      }
+    ],
+    "producer": "jax",
+    "producer_version": "0.12.1"
+  },
+  "tensor_manifest": {
+    "architecture": {
+      "class": "TinyFlaxModule",
+      "model_type": "tiny-transformer"
+    },
+    "artifact_id": "tiny-jax-flax",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "role": "weights",
+        "sha256": "sha256:756db31ae6147bd051d6198e389a565e969e64b7861158b98b430a06e725e7c9",
+        "size_bytes": 436
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "schema_version": 1,
+    "tensors": [
+      {
+        "byte_offset": 344,
+        "byte_order": "little",
+        "byte_size": 12,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "dense.bias",
+        "shape": [
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 356,
+        "byte_order": "little",
+        "byte_size": 48,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "dense.kernel",
+        "shape": [
+          4,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 404,
+        "byte_order": "little",
+        "byte_size": 12,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "norm.bias",
+        "shape": [
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 416,
+        "byte_order": "little",
+        "byte_size": 12,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "norm.scale",
+        "shape": [
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 428,
+        "byte_order": "little",
+        "byte_size": 8,
+        "dtype": "bfloat16",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "q_proj.kernel",
+        "shape": [
+          2,
+          2
+        ],
+        "storage_encoding": "raw"
+      }
+    ]
+  },
+  "trust": {
+    "environment": "operator_local",
+    "level": "trusted_local",
+    "operator_acknowledged": true
+  }
+}

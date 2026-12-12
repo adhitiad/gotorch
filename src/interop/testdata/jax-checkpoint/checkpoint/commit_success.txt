@@ -1,0 +1,1 @@
+Checkpoint commit was successful to E:\code\gotorch\src\interop\testdata\jax-checkpoint\checkpoint

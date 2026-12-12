@@ -1,6 +1,7 @@
 package interop
 
 import (
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -138,6 +139,36 @@ func artifactConformanceCases(t *testing.T) []artifactConformanceCase {
 		t.Fatal(err)
 	}
 
+	npyPath := writeNPYFixture(t, "weights.npy", buildNPYBytes("<f4", false, []int64{2, 2}, npyF32LEPayload(1, 2, 3, 4), 1))
+	npyMalformed := filepath.Join(dir, "truncated.npy")
+	writeTruncatedCopy(t, npyPath, npyMalformed)
+	npyAdapter, err := NewDefaultNPYArtifactAdapter()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	npzPath := filepath.Join(dir, "model.npz")
+	npzData := buildNPZFixture(t, []npzZipEntry{
+		{name: "a.weight.npy", method: zip.Store, data: buildNPYBytes("<f4", false, []int64{2}, npyF32LEPayload(7, 8), 1)},
+	})
+	if err := os.WriteFile(npzPath, npzData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	npzMalformed := filepath.Join(dir, "truncated.npz")
+	writeTruncatedCopy(t, npzPath, npzMalformed)
+	npzAdapter, err := NewDefaultNPZArtifactAdapter()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawPath, _, _, _ := writeRawManifestFixture(t)
+	rawMalformed := filepath.Join(dir, "truncated.raw.json")
+	writeTruncatedCopy(t, rawPath, rawMalformed)
+	rawAdapter, err := NewDefaultRawTensorArtifactAdapter()
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	onnxPath := filepath.Join(dir, "model.onnx")
 	buildONNXConformanceFixture(t, onnxPath)
 	onnxMalformed := filepath.Join(dir, "malformed.onnx")
@@ -188,6 +219,45 @@ func artifactConformanceCases(t *testing.T) []artifactConformanceCase {
 			TensorName:  "weight",
 			VerifyTensor: func(t *testing.T, got *tensor.Tensor) {
 				requireFloat32Tensor(t, got, []int64{3}, []float32{1.5, -2, 3})
+			},
+			Cycles: 3,
+		},
+		{
+			Name:        "NPY",
+			Adapter:     npyAdapter,
+			Valid:       ArtifactLocator{Path: npyPath},
+			Malformed:   ArtifactLocator{Path: npyMalformed},
+			WantKind:    ArtifactKindStorage,
+			WantVersion: 1,
+			TensorName:  "weights",
+			VerifyTensor: func(t *testing.T, got *tensor.Tensor) {
+				requireFloat32Tensor(t, got, []int64{2, 2}, []float32{1, 2, 3, 4})
+			},
+			Cycles: 3,
+		},
+		{
+			Name:        "NPZ",
+			Adapter:     npzAdapter,
+			Valid:       ArtifactLocator{Path: npzPath, FormatOverride: ArtifactFormatNPZ},
+			Malformed:   ArtifactLocator{Path: npzMalformed, FormatOverride: ArtifactFormatNPZ},
+			WantKind:    ArtifactKindStorage,
+			WantVersion: 1,
+			TensorName:  "a.weight",
+			VerifyTensor: func(t *testing.T, got *tensor.Tensor) {
+				requireFloat32Tensor(t, got, []int64{2}, []float32{7, 8})
+			},
+			Cycles: 3,
+		},
+		{
+			Name:        "RawManifest",
+			Adapter:     rawAdapter,
+			Valid:       ArtifactLocator{Path: rawPath, FormatOverride: ArtifactFormatRawManifest},
+			Malformed:   ArtifactLocator{Path: rawMalformed, FormatOverride: ArtifactFormatRawManifest},
+			WantKind:    ArtifactKindStorage,
+			WantVersion: 1,
+			TensorName:  "a.weight",
+			VerifyTensor: func(t *testing.T, got *tensor.Tensor) {
+				requireFloat32Tensor(t, got, []int64{2, 2}, []float32{1, 2, 3, 4})
 			},
 			Cycles: 3,
 		},

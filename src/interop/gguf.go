@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -168,7 +169,10 @@ type GGUFFile struct {
 	tensors   map[string]GGUFTensorInfo
 	source    GGUFSource
 	closer    io.Closer
-	limits    GGUFLimits
+	// closeMu melindungi swap closer di Close agar Close konkuren aman
+	// (tepat satu pemenang menutup sumber; yang lain melihat nil).
+	closeMu sync.Mutex
+	limits  GGUFLimits
 }
 
 const (
@@ -336,6 +340,9 @@ func ParseGGUF(source GGUFSource, limits GGUFLimits) (*GGUFFile, error) {
 // dan harus ditutup melalui Close.
 func ParseGGUFFile(path string, limits GGUFLimits) (*GGUFFile, error) {
 	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	if _, err := statRegularFile(path); err != nil {
 		return nil, err
 	}
 	file, err := os.Open(path)

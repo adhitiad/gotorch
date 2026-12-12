@@ -59,6 +59,9 @@ type ONNXExecutor struct {
 // tersebut. Nilainya hanya bertambah sebelum eksekusi fallback dimulai;
 // kegagalan fallback dilaporkan sebagai error dari Run.
 func (e *ONNXExecutor) FallbackCount() int64 {
+	if e == nil {
+		return 0
+	}
 	return e.fallbacks.Load()
 }
 
@@ -106,13 +109,55 @@ func NewONNXExecutor(model *ONNXModel, backend compute.Backend) (*ONNXExecutor, 
 			return nil, err
 		}
 	}
+	// Validasi SSA terfokus juga untuk model hasil builder yang
+	// belum pernah melewati validateONNXModel: tidak ada nama nilai
+	// (input/initializer/output node) yang didefinisikan ulang.
+	// Tanpa ini Run menimpa entri values lama tanpa menutup retain-
+	// nya (jalur compute) atau menulis ke tensor input pemanggil
+	// (jalur QOp) (regresi D1-3). Validasi penuh lain (operator tak
+	// dikenal, input tak terdefinisi) tetap terjadi di Run seperti
+	// sebelumnya agar timing error lama tidak berubah.
+	if err := validateONNXSSADefinitions(model); err != nil {
+		return nil, err
+	}
 	return &ONNXExecutor{
 		model:    model,
 		backend:  backend,
 		fallback: compute.NewReferenceCPUBackendWithWorkers(runtime.GOMAXPROCS(0)),
 		values:   make(map[string]*tensor.Tensor),
-		limits:   model.limits,
+		limits:   model.limitsSnapshot(),
 	}, nil
+}
+
+// validateONNXSSADefinitions menolak nama nilai yang didefinisikan
+// lebih dari sekali di antara input graf, initializer, dan output
+// node (kontrak SSA ONNX), tanpa menjalankan validasi graf penuh.
+func validateONNXSSADefinitions(model *ONNXModel) error {
+	produced := make(map[string]struct{}, len(model.Inputs)+len(model.Nodes))
+	for _, info := range model.Inputs {
+		if _, duplicate := produced[info.Name]; duplicate {
+			return fmt.Errorf("%w: duplicate ONNX graph value %q", errs.ErrInvalidSerialization, info.Name)
+		}
+		produced[info.Name] = struct{}{}
+	}
+	for name := range model.initializerSnapshot() {
+		if _, duplicate := produced[name]; duplicate {
+			return fmt.Errorf("%w: initializer %q redefines a graph input", errs.ErrInvalidSerialization, name)
+		}
+		produced[name] = struct{}{}
+	}
+	for _, node := range model.Nodes {
+		for _, output := range node.Outputs {
+			if output == "" {
+				continue
+			}
+			if _, duplicate := produced[output]; duplicate {
+				return fmt.Errorf("%w: operator %q redefines %q", errs.ErrInvalidSerialization, node.OpType, output)
+			}
+			produced[output] = struct{}{}
+		}
+	}
+	return nil
 }
 
 // validateStaticDeclaredShape menolak dimensi dinamis (negatif) pada
@@ -134,6 +179,9 @@ func validateStaticDeclaredShape(info ONNXValueInfo) error {
 // dikembalikan; executor menutup semua handle retained dan intermediate
 // miliknya sendiri sebelum Run kembali, pada jalur sukses maupun gagal.
 func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor) (map[string]*tensor.Tensor, error) {
+	if e == nil {
+		return nil, fmt.Errorf("%w: nil ONNX executor", errs.ErrInvalidArgument)
+	}
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
@@ -148,6 +196,9 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 
 	if e.closed {
 		return nil, fmt.Errorf("%w: ONNX executor sudah ditutup", errs.ErrInvalidState)
+	}
+	if e.model == nil {
+		return nil, fmt.Errorf("%w: ONNX executor has no model (zero value)", errs.ErrInvalidState)
 	}
 
 	// Toko nilai per-run yang baru: tidak ada nilai dari eksekusi sebelumnya
@@ -181,8 +232,10 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 		e.values[input.Name] = retained
 	}
 
-	// Inisialisasi nilai dengan initializer (bobot konstan).
-	for name, init := range e.model.initializers {
+	// Inisialisasi nilai dengan initializer (bobot konstan). Snapshot
+	// di bawah read-lock model agar tidak berbalapan dengan Close
+	// konkuren pada map yang sama.
+	for name, init := range e.model.initializerSnapshot() {
 		if _, exists := e.values[name]; !exists {
 			retained, err := init.Retain()
 			if err != nil {
@@ -235,6 +288,9 @@ func (e *ONNXExecutor) Run(ctx context.Context, inputs map[string]*tensor.Tensor
 // terdampak Close dan tetap menjadi tanggung jawab pemanggil. Close
 // bersifat idempotent; Run setelah Close gagal dengan ErrInvalidState.
 func (e *ONNXExecutor) Close() error {
+	if e == nil {
+		return nil
+	}
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()

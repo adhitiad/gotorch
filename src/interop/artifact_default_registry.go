@@ -4,9 +4,10 @@ import "fmt"
 
 // NewDefaultArtifactAdapterRegistry membuat registry instance baru
 // dengan adapter kontrak built-in saat ini: SafeTensors, GGUF, native,
-// dan ONNX. Setiap adapter adalah wrapper tipis di atas parser yang
-// sudah ada; registrasi di sini tidak mengubah parser, loader, atau
-// executor jalur langsung mana pun.
+// ONNX, NPY, NPZ, dan manifest tensor raw (TASK_39). Setiap adapter
+// adalah wrapper tipis di atas parser yang sudah ada atau parser
+// subset terdokumentasi; registrasi di sini tidak mengubah parser,
+// loader, atau executor jalur langsung mana pun.
 func NewDefaultArtifactAdapterRegistry() (*ArtifactAdapterRegistry, error) {
 	registry := NewArtifactAdapterRegistry()
 	safetensors, err := NewDefaultSafetensorsArtifactAdapter()
@@ -36,6 +37,27 @@ func NewDefaultArtifactAdapterRegistry() (*ArtifactAdapterRegistry, error) {
 	}
 	if err := registry.Register(onnxAdapter); err != nil {
 		return nil, fmt.Errorf("register onnx artifact adapter: %w", err)
+	}
+	npyAdapter, err := NewDefaultNPYArtifactAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if err := registry.Register(npyAdapter); err != nil {
+		return nil, fmt.Errorf("register npy artifact adapter: %w", err)
+	}
+	npzAdapter, err := NewDefaultNPZArtifactAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if err := registry.Register(npzAdapter); err != nil {
+		return nil, fmt.Errorf("register npz artifact adapter: %w", err)
+	}
+	rawAdapter, err := NewDefaultRawTensorArtifactAdapter()
+	if err != nil {
+		return nil, err
+	}
+	if err := registry.Register(rawAdapter); err != nil {
+		return nil, fmt.Errorf("register raw-manifest artifact adapter: %w", err)
 	}
 	return registry, nil
 }

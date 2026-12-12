@@ -147,6 +147,11 @@ func ggufCanonicalTensor(info GGUFTensorInfo, base string) (CanonicalTensor, err
 	case GGMLTypeF16:
 		canonical.DType = "float16"
 		canonical.StorageEncoding = "raw"
+	case GGMLTypeBF16:
+		// BF16 adalah dtype mentah tersendiri, bukan encoding blok
+		// terkuantisasi: jangan masuk ke cabang ggml-block di bawah.
+		canonical.DType = "bfloat16"
+		canonical.StorageEncoding = "raw"
 	default:
 		lower := strings.ToLower(info.Type.String())
 		blockElements, _, ok := info.Type.BlockLayout()

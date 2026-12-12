@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -49,6 +50,13 @@ func DetectArtifactHeaderWithOverride(header []byte, override ArtifactFormatID, 
 	isZip := len(header) >= 4 && header[0] == 'P' && header[1] == 'K' && header[2] == 3 && header[3] == 4
 
 	if override != "" {
+		if isZip && override == ArtifactFormatNPZ {
+			// ZIP generik bukan bukti NPZ, tetapi deklarasi override
+			// eksplisit memilih adapter NPZ yang wajib membuktikan
+			// isinya hanya entri .npy yang valid sebelum handle
+			// diterbitkan. Tanpa override, zip tetap ambigu di bawah.
+			return ArtifactDetection{Kind: ArtifactKindStorage, Format: ArtifactFormatNPZ, Version: 1, Evidence: ArtifactEvidenceOverride}, nil
+		}
 		if isZip {
 			det := ambiguousCheckpointDetection()
 			return det, &ArtifactDiagnosticError{Diagnostic: *det.Diagnostic}
@@ -111,7 +119,7 @@ func DetectArtifactFile(path string, override ArtifactFormatID, limits ArtifactC
 		return ArtifactDetection{}, artifactStatError("stat artifact", err)
 	}
 	if preInfo.IsDir() {
-		return ArtifactDetection{}, fmt.Errorf("%w: artifact path is a directory", errs.ErrInvalidArgument)
+		return detectSafetensorsDirectoryArtifact(path, override)
 	}
 	if !preInfo.Mode().IsRegular() {
 		return ArtifactDetection{}, fmt.Errorf("%w: artifact path is not a regular file", errs.ErrInvalidArgument)
@@ -177,7 +185,64 @@ func detectStrongArtifactHeader(header []byte, limits ArtifactContractLimits) (A
 	if det, ok := detectSafetensorsHeader(header, limits); ok {
 		return det, true, nil
 	}
+	if det, ok, err := detectNPYHeader(header); ok {
+		return det, true, err
+	}
 	return ArtifactDetection{}, false, nil
+}
+
+// detectNPYHeader mengenali magic NPY (\x93NUMPY) dari awalan konten.
+// Hasil kedua false berarti awalan bukan NPY sama sekali.
+func detectNPYHeader(header []byte) (ArtifactDetection, bool, error) {
+	if len(header) < len(npyMagic) || !bytes.Equal(header[:len(npyMagic)], []byte(npyMagic)) {
+		return ArtifactDetection{}, false, nil
+	}
+	det := ArtifactDetection{Kind: ArtifactKindStorage, Format: ArtifactFormatNPY, Evidence: ArtifactEvidenceContent}
+	if len(header) < len(npyMagic)+4 {
+		diag := ArtifactDiagnostic{Code: ArtifactDiagnosticMalformed, Message: "NPY header is truncated before its version and header length", Format: ArtifactFormatNPY}
+		det.Diagnostic = &diag
+		return det, true, &ArtifactDiagnosticError{Diagnostic: diag}
+	}
+	major := header[len(npyMagic)]
+	minor := header[len(npyMagic)+1]
+	det.Version = int64(major)
+	if major < 1 || major > 3 || minor != 0 {
+		diag := ArtifactDiagnostic{Code: ArtifactDiagnosticUnsupportedVersion, Message: fmt.Sprintf("NPY format version %d.%d is not supported, want major 1..3 with minor 0", major, minor), Format: ArtifactFormatNPY, Version: det.Version}
+		det.Diagnostic = &diag
+		return det, true, &ArtifactDiagnosticError{Diagnostic: diag}
+	}
+	return det, true, nil
+}
+
+// detectSafetensorsDirectoryArtifact mengenali direktori checkpoint
+// SafeTensors dari tata letak berkas yang benar-benar ada di dalamnya
+// (indeks shard atau satu berkas model), tanpa membaca payload. Nama
+// direktori tidak dipakai sebagai bukti format.
+func detectSafetensorsDirectoryArtifact(dir string, override ArtifactFormatID) (ArtifactDetection, error) {
+	regularFileSize := func(name string) (int64, bool) {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || info.IsDir() || !info.Mode().IsRegular() {
+			return 0, false
+		}
+		return info.Size(), true
+	}
+	indexSize, hasIndex := regularFileSize(SafetensorsIndexFileName)
+	singleSize, hasSingle := regularFileSize(ModelBundleWeightsFile)
+	if !hasIndex && !hasSingle {
+		return ArtifactDetection{}, fmt.Errorf("%w: artifact path is a directory", errs.ErrInvalidArgument)
+	}
+	det := ArtifactDetection{Kind: ArtifactKindStorage, Format: ArtifactFormatSafetensors, Version: 1, Evidence: ArtifactEvidenceContent, Size: indexSize + singleSize}
+	if override != "" && override != ArtifactFormatSafetensors {
+		diag := ArtifactDiagnostic{Code: ArtifactDiagnosticAmbiguousFormat, Message: fmt.Sprintf("content identifies %s but override declares %s", ArtifactFormatSafetensors, override), Format: ArtifactFormatSafetensors, Version: 1}
+		det.Diagnostic = &diag
+		return det, &ArtifactDiagnosticError{Diagnostic: diag}
+	}
+	if hasIndex && hasSingle {
+		diag := ArtifactDiagnostic{Code: ArtifactDiagnosticAmbiguousFormat, Message: "directory contains both indexed and single-file safetensors layouts", Format: ArtifactFormatSafetensors, Version: 1}
+		det.Diagnostic = &diag
+		return det, &ArtifactDiagnosticError{Diagnostic: diag}
+	}
+	return det, nil
 }
 
 func detectSafetensorsHeader(header []byte, limits ArtifactContractLimits) (ArtifactDetection, bool) {

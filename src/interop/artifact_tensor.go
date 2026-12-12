@@ -12,7 +12,11 @@ import (
 // layout/stride bila dinyatakan, byte-order, encoding penyimpanan,
 // berkas sumber, rentang byte mutlak di dalam berkas itu, identitas
 // alias opsional untuk tied/shared storage, dan kuantisasi per-tensor
-// opsional yang menimpa kuantisasi level model.
+// opsional yang menimpa kuantisasi level model. Pengecualian encoding
+// "zip-entry" (NPZ): rentang byte adalah offset virtual di arsip
+// terdekompresi (konkatenasi entri .npy dalam urutan nama tensor),
+// karena entri terkompresi tidak memiliki rentang fisik yang stabil
+// di dalam berkas zip.
 type CanonicalTensor struct {
 	Name            string                `json:"name"`
 	Shape           []int64               `json:"shape"`
@@ -136,7 +140,7 @@ func (t CanonicalTensor) validate(limits ArtifactContractLimits, filesByName map
 		return fmt.Errorf("%w: canonical tensor %q byte_order %q is not supported", errs.ErrInvalidArgument, t.Name, t.ByteOrder)
 	}
 	switch t.StorageEncoding {
-	case "", "raw", "ggml-block", "packed":
+	case "", "raw", "ggml-block", "packed", "zip-entry":
 	default:
 		return fmt.Errorf("%w: canonical tensor %q storage_encoding %q is not supported", errs.ErrInvalidArgument, t.Name, t.StorageEncoding)
 	}
@@ -157,7 +161,12 @@ func (t CanonicalTensor) validate(limits ArtifactContractLimits, filesByName map
 	if err != nil {
 		return fmt.Errorf("canonical tensor %q: %w", t.Name, err)
 	}
-	if end > file.SizeBytes {
+	// Encoding zip-entry memakai offset virtual di arsip
+	// terdekompresi (lihat dokumentasi CanonicalTensor), bukan rentang
+	// fisik di berkas zip terkompresi; containment fisiknya tidak
+	// berlaku dan digantikan penjaga budget dekompresi di level
+	// manifest. Semua encoding lain wajib berada di dalam berkas fisik.
+	if t.StorageEncoding != "zip-entry" && end > file.SizeBytes {
 		return fmt.Errorf("%w: canonical tensor %q byte range ends at %d beyond file %q size %d", errs.ErrOutOfBounds, t.Name, end, t.File, file.SizeBytes)
 	}
 	if t.AliasID != "" {
@@ -174,7 +183,7 @@ func (t CanonicalTensor) validate(limits ArtifactContractLimits, filesByName map
 			return err
 		}
 	}
-	if effectiveQuant == nil && t.StorageEncoding != "ggml-block" && t.StorageEncoding != "packed" {
+	if effectiveQuant == nil && t.StorageEncoding != "ggml-block" && t.StorageEncoding != "packed" && t.StorageEncoding != "zip-entry" {
 		elementSize, known := canonicalArtifactDTypeSize(t.DType)
 		if !known {
 			return fmt.Errorf("%w: canonical tensor %q dtype %q is not a known fixed-width token", errs.ErrUnsupportedDType, t.Name, t.DType)

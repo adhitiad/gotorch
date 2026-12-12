@@ -1,0 +1,8 @@
+# Pinned converter toolchain for TASK_40 PyTorch checkpoint conversion.
+# Regenerate the environment with:
+#   py -3.14 -m venv .venv
+#   .venv/Scripts/python -m pip install -r requirements.lock
+torch==2.12.0+cpu
+safetensors==0.7.0
+numpy==2.4.6
+packaging==25.0

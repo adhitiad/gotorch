@@ -1,0 +1,5 @@
+{
+  "hidden_size": 3,
+  "mlx_version": "0.32.5",
+  "model_type": "tiny-mlx"
+}

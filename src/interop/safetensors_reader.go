@@ -73,6 +73,9 @@ func ReadSafetensorsNames(path string, limits SafetensorsLimits) ([]string, erro
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
+	if _, err := statRegularFile(path); err != nil {
+		return nil, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open safetensors file: %w", err)

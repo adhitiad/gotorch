@@ -251,8 +251,8 @@ func TestSafetensorsArtifactAdapterOpenReadAndLifecycle(t *testing.T) {
 	if insp.Detection.Format != ArtifactFormatSafetensors || insp.Detection.Version != 1 || insp.Detection.Size != info.Size() {
 		t.Fatalf("inspection detection = %+v, want safetensors v1 size %d", insp.Detection, info.Size())
 	}
-	if !insp.Capabilities.ArtifactReadable || !insp.Capabilities.TensorReadable || insp.Capabilities.ModelAssemblable || insp.Capabilities.Executable || insp.Capabilities.LoadingMode != ArtifactLoadingEager {
-		t.Fatalf("inspection capabilities = %+v, want readable-only eager", insp.Capabilities)
+	if !insp.Capabilities.ArtifactReadable || !insp.Capabilities.TensorReadable || insp.Capabilities.ModelAssemblable || insp.Capabilities.Executable || insp.Capabilities.LoadingMode != ArtifactLoadingOnDemand {
+		t.Fatalf("inspection capabilities = %+v, want readable-only on-demand (TASK_39 lazy per-tensor reads)", insp.Capabilities)
 	}
 	if insp.TensorManifest == nil || len(insp.TensorManifest.Tensors) != 2 {
 		t.Fatalf("inspection tensor manifest = %+v", insp.TensorManifest)

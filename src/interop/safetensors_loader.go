@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -184,7 +183,9 @@ type safetensorsWeightLoad struct {
 // validateShardFileName menolak nama shard yang bukan nama berkas polos:
 // nama kosong, ".", "..", atau mengandung separator path mana pun ('/' atau
 // '\\', di semua platform) ditolak agar shard tidak dapat keluar dari
-// direktori muatan (manifest/indeks adalah data tak tepercaya).
+// direktori muatan (manifest/indeks adalah data tak tepercaya). Symlink
+// di dalam direktori yang menunjuk keluar ditolak terpisah oleh
+// resolveContainedFile pada titik resolusi path.
 func validateShardFileName(name string) error {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 		return fmt.Errorf("%w: shard name %q must be a plain file name", errs.ErrInvalidArgument, name)
@@ -258,7 +259,12 @@ func LoadSafetensorsWeights(ctx context.Context, dir string, index *SafetensorsI
 		if err := validateShardFileName(shard); err != nil {
 			return nil, diagnostics, err
 		}
-		path := filepath.Join(dir, shard)
+		// Nama polos saja tidak mencegah symlink keluar direktori
+		// muatan; selesaikan containment setelah resolusi symlink.
+		path, err := resolveContainedFile(dir, shard)
+		if err != nil {
+			return nil, diagnostics, err
+		}
 		info, statErr := os.Stat(path)
 		if statErr != nil {
 			return nil, diagnostics, fmt.Errorf("stat shard %q: %w", shard, statErr)

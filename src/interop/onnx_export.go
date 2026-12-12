@@ -267,6 +267,44 @@ func checkONNXMessageSize(label string, size, limit int) error {
 	return nil
 }
 
+// marshalSnapshotLocked menyalin struktur model untuk serialisasi
+// di bawah read-lock. Pemanggil wajib memegang setidaknya
+// read-lock m.mu. Tensor initializer dibagi (pointer sama);
+// encode hanya membacanya lewat API tensor yang tersinkronisasi.
+func (m *ONNXModel) marshalSnapshotLocked() *ONNXModel {
+	snapshot := &ONNXModel{
+		IRVersion:    m.IRVersion,
+		Opsets:       make(map[string]int64, len(m.Opsets)),
+		Name:         m.Name,
+		initializers: make(map[string]*tensor.Tensor, len(m.initializers)),
+		shapes:       make(map[string][]int64, len(m.shapes)),
+		types:        make(map[string]dtype.DType, len(m.types)),
+		limits:       m.limits,
+	}
+	for domain, version := range m.Opsets {
+		snapshot.Opsets[domain] = version
+	}
+	for _, info := range m.Inputs {
+		snapshot.Inputs = append(snapshot.Inputs, info.Clone())
+	}
+	for _, info := range m.Outputs {
+		snapshot.Outputs = append(snapshot.Outputs, info.Clone())
+	}
+	for i := range m.Nodes {
+		snapshot.Nodes = append(snapshot.Nodes, m.Nodes[i].Clone())
+	}
+	for name, value := range m.initializers {
+		snapshot.initializers[name] = value
+	}
+	for name, shape := range m.shapes {
+		snapshot.shapes[name] = append([]int64(nil), shape...)
+	}
+	for name, dt := range m.types {
+		snapshot.types[name] = dt
+	}
+	return snapshot
+}
+
 // MarshalONNX mengserialisasi graph menjadi ModelProto protobuf yang tervalidasi.
 func MarshalONNX(model *ONNXModel) ([]byte, error) {
 	if model == nil {
@@ -275,33 +313,44 @@ func MarshalONNX(model *ONNXModel) ([]byte, error) {
 	if err := model.Validate(); err != nil {
 		return nil, err
 	}
-	if len(model.Outputs) == 0 {
+	// Snapshot di bawah satu read-lock, lalu encode klonnya tanpa
+	// lock apa pun: encodeONNXGraph memanggil getter publik yang
+	// me-read-lock lagi, dan read-lock rekursif deadlock begitu
+	// writer (Close) mengantre di tengahnya (regresi D1-1).
+	model.mu.RLock()
+	if model.closed {
+		model.mu.RUnlock()
+		return nil, fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidState)
+	}
+	snapshot := model.marshalSnapshotLocked()
+	model.mu.RUnlock()
+	if len(snapshot.Outputs) == 0 {
 		return nil, fmt.Errorf("%w: ONNX graph has no output", errs.ErrInvalidSerialization)
 	}
-	domains := make([]string, 0, len(model.Opsets))
-	for domain := range model.Opsets {
+	domains := make([]string, 0, len(snapshot.Opsets))
+	for domain := range snapshot.Opsets {
 		domains = append(domains, domain)
 	}
 	sort.Strings(domains)
-	result := pbAppendInt64(nil, 1, model.IRVersion)
+	result := pbAppendInt64(nil, 1, snapshot.IRVersion)
 	for _, domain := range domains {
-		version := model.Opsets[domain]
+		version := snapshot.Opsets[domain]
 		if domain == onnxDefaultDomain && (version < MinONNXOpset || version > MaxONNXOpset) {
 			return nil, fmt.Errorf("%w: default opset %d", errs.ErrUnsupportedSerializationVersion, version)
 		}
 		entry := pbAppendString(nil, 1, domain)
 		entry = pbAppendInt64(entry, 2, version)
-		if err := checkONNXMessageSize("opset", len(entry), model.limits.MaxMessageBytes); err != nil {
+		if err := checkONNXMessageSize("opset", len(entry), snapshot.limits.MaxMessageBytes); err != nil {
 			return nil, err
 		}
 		result = pbAppendBytes(result, 2, entry)
 	}
-	graph, err := encodeONNXGraph(model)
+	graph, err := encodeONNXGraph(snapshot)
 	if err != nil {
 		return nil, err
 	}
 	result = pbAppendBytes(result, 7, graph)
-	if err := checkONNXMessageSize("file", len(result), int(model.limits.MaxFileBytes)); err != nil {
+	if err := checkONNXMessageSize("file", len(result), int(snapshot.limits.MaxFileBytes)); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -317,12 +366,8 @@ func ExportONNX(path string, model *ONNXModel) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create ONNX dir: %w", err)
 	}
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
-		return fmt.Errorf("write ONNX tmp: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename ONNX file: %w", err)
+	if err := writeBytesAtomically(path, data); err != nil {
+		return fmt.Errorf("write ONNX file: %w", err)
 	}
 	return nil
 }

@@ -1,0 +1,9 @@
+# Pinned converter toolchain for TASK_40 MLX package conversion.
+# The MLX runtime wheel does not load on the Windows reference host (only a
+# .pyd without a loadable backend ships), so this converter reads the MLX
+# SafeTensors package as pure data and pins only the data-format libraries.
+# Regenerate the environment with:
+#   py -3.14 -m venv .venv
+#   .venv/Scripts/python -m pip install -r requirements.lock
+safetensors==0.7.0
+numpy==2.4.6

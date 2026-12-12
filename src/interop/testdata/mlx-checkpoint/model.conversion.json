@@ -1,0 +1,167 @@
+{
+  "budgets": {
+    "max_output_bytes": 68719476736,
+    "max_output_files": 1,
+    "max_runtime_ns": 7200000000000,
+    "max_skipped_keys": 4096,
+    "max_source_bytes": 68719476736,
+    "max_tensor_count": 100000
+  },
+  "converter": {
+    "dependencies": [
+      {
+        "name": "numpy",
+        "version": "2.4.6"
+      },
+      {
+        "name": "safetensors",
+        "version": "0.7.0"
+      }
+    ],
+    "dependency_lock_sha256": "sha256:1e5f27605d64e204b4040e8ea1d7ec185b6255fedb265d43e2d09efa4fd1e1f0",
+    "license": "MIT",
+    "name": "mlx-checkpoint-converter",
+    "runtime": "python_external",
+    "sha256": "sha256:68f048055bf1d437524f7ae5fae71c33e96171c2959ae81954464e1e21a0121b",
+    "version": "1.0.0"
+  },
+  "manifest": {
+    "architecture": {
+      "model_type": "tiny-mlx"
+    },
+    "artifact_id": "tiny-mlx",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "role": "weights",
+        "sha256": "sha256:793e93a24bd8bf70213421bff03b7ddb32c78f243f9301387d0469c73a233e46",
+        "size_bytes": 430
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "kind": "storage",
+    "license": "Apache-2.0",
+    "producer": "mlx-checkpoint-converter",
+    "provenance": {
+      "publisher": "gotorch-tests"
+    },
+    "schema_version": 1
+  },
+  "output": {
+    "artifact": "model.safetensors",
+    "artifact_id": "tiny-mlx",
+    "deterministic": true,
+    "format": "safetensors",
+    "format_version": "1",
+    "sha256": "sha256:793e93a24bd8bf70213421bff03b7ddb32c78f243f9301387d0469c73a233e46",
+    "size_bytes": 430
+  },
+  "parameters": {
+    "framework": "mlx",
+    "framework_runtime": false,
+    "framework_version": "0.32.5",
+    "layout_conversion": "contiguous_copy_v1",
+    "map_location": "cpu",
+    "pathway": "audited_external_converter",
+    "preserve_aliases": true,
+    "target_byte_order": "little"
+  },
+  "record_id": "mlx:tiny-mlx:793e93a24bd8",
+  "schema_version": 1,
+  "source": {
+    "dialect": "mlx_safetensors_package",
+    "files": [
+      {
+        "name": "config.json",
+        "sha256": "sha256:a51925d764e1e473fea3742ec7a0191b3a1c6c082931974ef6d72f665bb4e588",
+        "size_bytes": 78
+      },
+      {
+        "name": "weights.safetensors",
+        "sha256": "sha256:793e93a24bd8bf70213421bff03b7ddb32c78f243f9301387d0469c73a233e46",
+        "size_bytes": 430
+      }
+    ],
+    "producer": "mlx",
+    "producer_version": "0.32.5"
+  },
+  "tensor_manifest": {
+    "architecture": {
+      "model_type": "tiny-mlx"
+    },
+    "artifact_id": "tiny-mlx",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "role": "weights",
+        "sha256": "sha256:793e93a24bd8bf70213421bff03b7ddb32c78f243f9301387d0469c73a233e46",
+        "size_bytes": 430
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "schema_version": 1,
+    "tensors": [
+      {
+        "byte_offset": 352,
+        "byte_order": "little",
+        "byte_size": 48,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.embed_tokens.weight",
+        "shape": [
+          4,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 412,
+        "byte_order": "little",
+        "byte_size": 18,
+        "dtype": "float16",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          3,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 400,
+        "byte_order": "little",
+        "byte_size": 12,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.norm.weight",
+        "shape": [
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 336,
+        "byte_order": "little",
+        "byte_size": 16,
+        "dtype": "int64",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.rotary.inv_freq",
+        "shape": [
+          2
+        ],
+        "storage_encoding": "raw"
+      }
+    ]
+  },
+  "trust": {
+    "environment": "operator_local",
+    "level": "trusted_local",
+    "operator_acknowledged": true
+  }
+}

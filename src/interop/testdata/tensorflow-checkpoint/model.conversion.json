@@ -1,0 +1,224 @@
+{
+  "budgets": {
+    "max_output_bytes": 68719476736,
+    "max_output_files": 1,
+    "max_runtime_ns": 7200000000000,
+    "max_skipped_keys": 4096,
+    "max_source_bytes": 68719476736,
+    "max_tensor_count": 100000
+  },
+  "converter": {
+    "dependencies": [
+      {
+        "name": "ml_dtypes",
+        "version": "0.7.0"
+      },
+      {
+        "name": "numpy",
+        "version": "2.5.5"
+      },
+      {
+        "name": "safetensors",
+        "version": "0.7.0"
+      },
+      {
+        "name": "tensorflow",
+        "version": "2.22.0"
+      }
+    ],
+    "dependency_lock_sha256": "sha256:431a0e85fcc30dc6a61b09fb430361f6104c7f317144260b30f8c87f29591133",
+    "license": "MIT",
+    "name": "tensorflow-checkpoint-converter",
+    "runtime": "python_external",
+    "sha256": "sha256:ea99cdb1e068e6c3d3fe2f2f49fffe924aadd5ccc21ad8234cb259c618c57b1d",
+    "version": "1.0.0"
+  },
+  "manifest": {
+    "architecture": {
+      "class": "TinyTFModule",
+      "model_type": "tiny-transformer"
+    },
+    "artifact_id": "tiny-tensorflow",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "role": "weights",
+        "sha256": "sha256:5d6ebf4d32ad81dcf56ee623011775063290bc047d5e7b5302c4dc8ab3e63aeb",
+        "size_bytes": 436
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "kind": "storage",
+    "license": "Apache-2.0",
+    "producer": "tensorflow-checkpoint-converter",
+    "provenance": {
+      "publisher": "gotorch-tests"
+    },
+    "schema_version": 1
+  },
+  "name_mappings": [
+    {
+      "canonical_name": "model.embed_tokens",
+      "source_name": "model/embed_tokens"
+    },
+    {
+      "canonical_name": "model.layers.0.q_proj",
+      "source_name": "model/layers/0/q_proj"
+    },
+    {
+      "canonical_name": "model.lm_head",
+      "source_name": "model/lm_head"
+    },
+    {
+      "canonical_name": "model.norm",
+      "source_name": "model/norm"
+    }
+  ],
+  "output": {
+    "artifact": "model.safetensors",
+    "artifact_id": "tiny-tensorflow",
+    "deterministic": true,
+    "format": "safetensors",
+    "format_version": "1",
+    "sha256": "sha256:5d6ebf4d32ad81dcf56ee623011775063290bc047d5e7b5302c4dc8ab3e63aeb",
+    "size_bytes": 436
+  },
+  "parameters": {
+    "framework": "tensorflow",
+    "framework_runtime": true,
+    "framework_version": "2.22.0",
+    "layout_conversion": "contiguous_copy_v1",
+    "map_location": "cpu",
+    "pathway": "audited_external_converter",
+    "preserve_aliases": true,
+    "target_byte_order": "little"
+  },
+  "record_id": "tensorflow:tiny-tensorflow:3ad57b1dc845",
+  "schema_version": 1,
+  "skipped_keys": [
+    {
+      "key": "_CHECKPOINTABLE_OBJECT_GRAPH",
+      "reason": "non_tensor_leaf"
+    },
+    {
+      "key": "save_counter",
+      "reason": "training_metadata"
+    }
+  ],
+  "source": {
+    "dialect": "tensorflow_checkpoint_v2",
+    "files": [
+      {
+        "name": "checkpoint",
+        "sha256": "sha256:39de53f65f22fd01f96c1a83f9d1073b64ee676a99fc19d732f7a84afca55d26",
+        "size_bytes": 71
+      },
+      {
+        "name": "model-1.data-00000-of-00001",
+        "sha256": "sha256:4e000e208c9412fe425ad0ec8e90bfd76dc9a8da438a5e3f567e9aab4ecdc4ad",
+        "size_bytes": 702
+      },
+      {
+        "name": "model-1.index",
+        "sha256": "sha256:3ad57b1dc84529652b8504999bb54cece68098a40982f1c149a268184311a65c",
+        "size_bytes": 498
+      }
+    ],
+    "producer": "tensorflow",
+    "producer_version": "2.22.0"
+  },
+  "tensor_manifest": {
+    "architecture": {
+      "class": "TinyTFModule",
+      "model_type": "tiny-transformer"
+    },
+    "artifact_id": "tiny-tensorflow",
+    "files": [
+      {
+        "name": "model.safetensors",
+        "role": "weights",
+        "sha256": "sha256:5d6ebf4d32ad81dcf56ee623011775063290bc047d5e7b5302c4dc8ab3e63aeb",
+        "size_bytes": 436
+      }
+    ],
+    "format": "safetensors",
+    "format_version": "1",
+    "schema_version": 1,
+    "tensors": [
+      {
+        "byte_offset": 368,
+        "byte_order": "little",
+        "byte_size": 24,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.embed_tokens",
+        "shape": [
+          2,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 428,
+        "byte_order": "little",
+        "byte_size": 8,
+        "dtype": "bfloat16",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.layers.0.q_proj",
+        "shape": [
+          2,
+          2
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 392,
+        "byte_order": "little",
+        "byte_size": 24,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.lm_head",
+        "shape": [
+          2,
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 416,
+        "byte_order": "little",
+        "byte_size": 12,
+        "dtype": "float32",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "model.norm",
+        "shape": [
+          3
+        ],
+        "storage_encoding": "raw"
+      },
+      {
+        "byte_offset": 360,
+        "byte_order": "little",
+        "byte_size": 8,
+        "dtype": "int64",
+        "file": "model.safetensors",
+        "layout": "contiguous",
+        "name": "step_counter",
+        "shape": [
+          1
+        ],
+        "storage_encoding": "raw"
+      }
+    ]
+  },
+  "trust": {
+    "environment": "operator_local",
+    "level": "trusted_local",
+    "operator_acknowledged": true
+  }
+}

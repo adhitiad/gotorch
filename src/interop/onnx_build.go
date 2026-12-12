@@ -43,31 +43,61 @@ func (m *ONNXModel) SetLimits(limits ONNXLimits) error {
 	if err := limits.Validate(); err != nil {
 		return err
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidState)
+	}
 	m.limits = limits
 	return nil
 }
 
 // AddInput mendaftarkan input graph beserta dtype dan bentuknya.
 func (m *ONNXModel) AddInput(info ONNXValueInfo) error {
-	return m.addValueInfo(info, &m.Inputs, "input", m.limits.MaxInputs)
+	if m == nil {
+		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
+	}
+	return m.addValueInfo(info, &m.Inputs, "input")
 }
 
 // AddOutput mendaftarkan output graph beserta dtype dan bentuknya.
 func (m *ONNXModel) AddOutput(info ONNXValueInfo) error {
-	return m.addValueInfo(info, &m.Outputs, "output", m.limits.MaxOutputs)
+	if m == nil {
+		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
+	}
+	return m.addValueInfo(info, &m.Outputs, "output")
 }
 
 // AddValueInfo mendaftarkan nilai antara agar validasi dan ekspor mengetahui tipe dan bentuknya.
 func (m *ONNXModel) AddValueInfo(info ONNXValueInfo) error {
-	return m.addValueInfo(info, nil, "value", m.limits.MaxNodes)
-}
-
-func (m *ONNXModel) addValueInfo(info ONNXValueInfo, destination *[]ONNXValueInfo, label string, max int) error {
 	if m == nil {
 		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
 	}
+	return m.addValueInfo(info, nil, "value")
+}
+
+func (m *ONNXModel) addValueInfo(info ONNXValueInfo, destination *[]ONNXValueInfo, label string) error {
+	if m == nil {
+		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
+	}
+	// Seluruh akses map types/shapes/initializers dan limits di
+	// bawah write lock: Close konkuren menguras map yang sama
+	// (regresi D1-1). Batas maksimum dipilih di sini dari limits
+	// yang sama agar tidak ada pembacaan limits tanpa lock.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidState)
+	}
 	if m.shapes == nil || m.types == nil {
 		return fmt.Errorf("%w: ONNX value maps are not initialized", errs.ErrInvalidState)
+	}
+	max := m.limits.MaxNodes
+	switch {
+	case destination == &m.Inputs:
+		max = m.limits.MaxInputs
+	case destination == &m.Outputs:
+		max = m.limits.MaxOutputs
 	}
 	info = info.Clone()
 	if err := validateONNXName(info.Name, m.limits.MaxStringBytes, label+" name", false); err != nil {
@@ -126,6 +156,11 @@ func (m *ONNXModel) SetInitializer(name string, value *tensor.Tensor) error {
 	if m == nil || value == nil {
 		return fmt.Errorf("%w: nil ONNX model or initializer", errs.ErrInvalidArgument)
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidState)
+	}
 	if err := validateONNXName(name, m.limits.MaxStringBytes, "initializer name", false); err != nil {
 		return err
 	}
@@ -165,15 +200,9 @@ func (m *ONNXModel) AddNode(node ONNXNode) error {
 	if m == nil {
 		return fmt.Errorf("%w: nil ONNX model", errs.ErrInvalidArgument)
 	}
-	if m.Nodes == nil || m.initializers == nil {
-		return fmt.Errorf("%w: ONNX model maps are not initialized", errs.ErrInvalidState)
-	}
 	opset, ok := m.Opset(onnxDefaultDomain)
 	if !ok {
 		return fmt.Errorf("%w: ONNX graph has no default-domain opset", errs.ErrInvalidSerialization)
-	}
-	if err := validateExportNode(node, m.limits); err != nil {
-		return err
 	}
 	mapping, ok := LookupOperator(node.OpType, opset)
 	if !ok {
@@ -184,6 +213,20 @@ func (m *ONNXModel) AddNode(node ONNXNode) error {
 	}
 	if node.GoTorchOp != "" && node.GoTorchOp != mapping.GoTorchOp {
 		return fmt.Errorf("%w: node %q maps to %q, want %q", errs.ErrInvalidArgument, node.Name, node.GoTorchOp, mapping.GoTorchOp)
+	}
+	// Sisanya membaca/menulis map model (initializers/types/limits)
+	// dan slice Nodes: di bawah write lock agar Close konkuren
+	// tidak menguras map di tengah jalan (regresi D1-1).
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return fmt.Errorf("%w: ONNX model is closed", errs.ErrInvalidState)
+	}
+	if m.Nodes == nil || m.initializers == nil {
+		return fmt.Errorf("%w: ONNX model maps are not initialized", errs.ErrInvalidState)
+	}
+	if err := validateExportNode(node, m.limits); err != nil {
+		return err
 	}
 	if value, known := nodeInputDType(&node, m); known {
 		if err := ValidateOperator(node.OpType, opset, value); err != nil {

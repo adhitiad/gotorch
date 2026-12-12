@@ -224,6 +224,9 @@ func ReadNativeFile(path string, limits NativeLimits) (*NativeFile, error) {
 	if err := limits.Validate(); err != nil {
 		return nil, err
 	}
+	if _, err := statRegularFile(path); err != nil {
+		return nil, err
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open native file: %w", err)
@@ -255,12 +258,8 @@ func writeNativeBytes(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create native dir: %w", err)
 	}
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
-		return fmt.Errorf("write native tmp: %w", err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename native file: %w", err)
+	if err := writeBytesAtomically(path, data); err != nil {
+		return fmt.Errorf("write native file: %w", err)
 	}
 	return nil
 }

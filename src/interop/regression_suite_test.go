@@ -66,9 +66,11 @@ func TestT117ReferenceFixturesPinVersionsAndTolerances(t *testing.T) {
 	}
 
 	// 9 sejak TASK_36 T36.1 menambahkan Q6_K sebagai tipe terdekode
-	// tambahan yang dipilih secara eksplisit (subset awal semula 8).
-	if got := len(GGMLTypes()); got != 9 {
-		t.Fatalf("registered GGML types = %d, want 9 (initial subset + Q6_K)", got)
+	// tambahan yang dipilih secara eksplisit (subset awal semula 8);
+	// 10 sejak TASK_39 T39.1 menambahkan BF16 sebagai tipe GGML
+	// distinct terdekode (storage decoding saja, bukan target compute).
+	if got := len(GGMLTypes()); got != 10 {
+		t.Fatalf("registered GGML types = %d, want 10 (initial subset + Q6_K + BF16)", got)
 	}
 
 	nativeFile, err := ParseNative(goldenNativeBytes(t), DefaultNativeLimits())
