@@ -22,6 +22,16 @@ type KernelSet struct{}
 // NewKernelSet returns the reference GPU kernel set.
 func NewKernelSet() *KernelSet { return &KernelSet{} }
 
+// checkKernelDType membatasi kernel referensi pada float32/float64:
+// jalur decode/encode langsung pada slice pinjaman hanya terdefinisi
+// untuk kedua dtype itu (f16/bf16 ditolak eksplisit, bukan panic).
+func checkKernelDType(computeDType dtype.DType) error {
+	if computeDType != dtype.Float32 && computeDType != dtype.Float64 {
+		return fmt.Errorf("%w: %s", errs.ErrUnsupportedDType, computeDType)
+	}
+	return nil
+}
+
 // Elementwise executes one unary or binary elementwise reference GPU kernel.
 func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDType dtype.DType, input *DeviceTensor, inputShape shape.Shape, second *DeviceTensor, secondShape shape.Shape, output *DeviceTensor, outputShape shape.Shape) error {
 	if isNilValue(ctx) {
@@ -30,8 +40,8 @@ func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDT
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !computeDType.IsFloat() {
-		return fmt.Errorf("%w: %s", errs.ErrUnsupportedDType, computeDType)
+	if err := checkKernelDType(computeDType); err != nil {
+		return err
 	}
 	switch operation {
 	case compute.OpAdd, compute.OpSub, compute.OpMul, compute.OpDiv, compute.OpNeg, compute.OpExp, compute.OpLog, compute.OpReLU:
@@ -144,8 +154,8 @@ func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType d
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !computeDType.IsFloat() {
-		return fmt.Errorf("%w: %s", errs.ErrUnsupportedDType, computeDType)
+	if err := checkKernelDType(computeDType); err != nil {
+		return err
 	}
 	if operation != compute.OpSum && operation != compute.OpMean {
 		return fmt.Errorf("%w: unsupported operation %q", errs.ErrUnsupportedOperation, operation)
@@ -198,6 +208,9 @@ func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType d
 }
 
 // MatMul executes the reference GPU matrix multiplication kernel on device buffers.
+// Output must not share an allocation with either input: the borrowed
+// path reads inputs in place while writing output, so aliased matmul
+// would corrupt operands mid-computation and is rejected explicitly.
 func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *DeviceTensor, leftShape shape.Shape, right *DeviceTensor, rightShape shape.Shape, output *DeviceTensor, outputShape shape.Shape) error {
 	if isNilValue(ctx) {
 		return fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
@@ -205,8 +218,8 @@ func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !computeDType.IsFloat() {
-		return fmt.Errorf("%w: %s", errs.ErrUnsupportedDType, computeDType)
+	if err := checkKernelDType(computeDType); err != nil {
+		return err
 	}
 	if leftShape.Rank() != 2 || rightShape.Rank() != 2 || outputShape.Rank() != 2 {
 		return fmt.Errorf("%w: matmul requires rank-2 inputs and output", errs.ErrInvalidArgument)
@@ -223,6 +236,9 @@ func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *
 	}
 	if err := k.checkOpen(output); err != nil {
 		return err
+	}
+	if output.alloc != nil && (output.alloc == left.alloc || output.alloc == right.alloc) {
+		return fmt.Errorf("%w: matmul output must not alias its inputs (in-place matmul is not supported by the borrowed kernel path)", errs.ErrInvalidArgument)
 	}
 	if output.Bytes() != outDims[0]*outDims[1]*elementSize(computeDType) {
 		return fmt.Errorf("%w: matmul output bytes %d", errs.ErrInvalidArgument, output.Bytes())
@@ -281,17 +297,23 @@ func (k *KernelSet) checkOpen(buffer *DeviceTensor) error {
 }
 
 // deviceFloat membaca satu elemen float langsung dari slice pinjaman
-// tanpa alokasi perantara.
+// tanpa alokasi perantara. Hanya float32/float64 yang terdefinisi;
+// dtype lain mengembalikan ErrUnsupportedDType, tidak pernah panic.
 func deviceFloat(data []byte, computeDType dtype.DType, linear int64) (float64, error) {
-	width := elementSize(computeDType)
-	if width == 0 || linear < 0 || linear >= int64(len(data))/width {
-		return 0, errs.ErrOutOfBounds
+	switch computeDType {
+	case dtype.Float32:
+		if linear < 0 || linear >= int64(len(data))/4 || int(linear)*4+4 > len(data) {
+			return 0, errs.ErrOutOfBounds
+		}
+		return float64(math.Float32frombits(binary.LittleEndian.Uint32(data[int(linear)*4:]))), nil
+	case dtype.Float64:
+		if linear < 0 || linear >= int64(len(data))/8 || int(linear)*8+8 > len(data) {
+			return 0, errs.ErrOutOfBounds
+		}
+		return math.Float64frombits(binary.LittleEndian.Uint64(data[int(linear)*8:])), nil
+	default:
+		return 0, fmt.Errorf("%w: %s", errs.ErrUnsupportedDType, computeDType)
 	}
-	offset := int(linear * width)
-	if computeDType == dtype.Float32 {
-		return float64(math.Float32frombits(binary.LittleEndian.Uint32(data[offset : offset+4]))), nil
-	}
-	return math.Float64frombits(binary.LittleEndian.Uint64(data[offset : offset+8])), nil
 }
 
 func elementSize(computeDType dtype.DType) int64 {

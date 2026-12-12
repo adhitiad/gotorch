@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -28,13 +29,20 @@ func (*noCopy) Unlock() {}
 // ganda terhadap budget device.
 type deviceTensorAlloc struct {
 	mu          sync.RWMutex
+	id          uint64
 	data        []byte
 	reservation accelerator.ResourceRequest
 	refs        int
 }
 
+// deviceAllocCounter menomori setiap allocation secara monoton untuk
+// urutan penguncian deterministik pada borrow multi-buffer (audit
+// T42.3-lanjutan/OFF-20261213-002): dua kernel konkuren dengan peran
+// handle tertukar tidak dapat deadlock silang.
+var deviceAllocCounter atomic.Uint64
+
 func newDeviceTensorAlloc(data []byte, reservation accelerator.ResourceRequest) *deviceTensorAlloc {
-	return &deviceTensorAlloc{data: data, reservation: reservation, refs: 1}
+	return &deviceTensorAlloc{id: deviceAllocCounter.Add(1), data: data, reservation: reservation, refs: 1}
 }
 
 // dropRef melepas satu referensi allocation; reservasi budget hanya
@@ -92,7 +100,7 @@ func (b *DeviceTensor) Close() error {
 	if b.closed {
 		return nil
 	}
-	if b.owner == nil {
+	if b.owner == nil || b.alloc == nil {
 		return errs.ErrInvalidState
 	}
 	b.closed = true
@@ -111,7 +119,7 @@ func (b *DeviceTensor) snapshotBytes(ctx context.Context) ([]byte, error) {
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	if b.closed || b.owner == nil {
+	if b.closed || b.owner == nil || b.alloc == nil {
 		return nil, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 	}
 	b.alloc.mu.RLock()
@@ -193,7 +201,7 @@ func (b *DeviceTensor) Retain() (storage.Storage, error) {
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	if b.closed || b.owner == nil {
+	if b.closed || b.owner == nil || b.alloc == nil {
 		return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
 	}
 	// Handle baru berbagi alloc yang sama (termasuk mutex-nya)
@@ -222,7 +230,7 @@ func (b *DeviceTensor) Release() error {
 	if b.closed {
 		return nil
 	}
-	if b.owner == nil {
+	if b.owner == nil || b.alloc == nil {
 		return errs.ErrInvalidState
 	}
 	b.closed = true

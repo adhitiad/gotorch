@@ -201,3 +201,134 @@ func TestGPUKernelElementwiseInPlaceAndZeroAllocs(t *testing.T) {
 		t.Fatalf("Elementwise in-place bytes/run = %d, want <= %d (borrowed path must not snapshot-copy)", perRun, 16*1024)
 	}
 }
+
+// Regresi audit OFF-20261213-002: jalur error borrowBuffers tidak boleh
+// meng-unlock mutex yang belum terkunci maupun panic pada handle nil.
+func TestBorrowBuffersErrorPathsNoPanic(t *testing.T) {
+	ctx := context.Background()
+	tr := bughuntTransferer(t)
+	open := bughuntBuffer(t, tr, 4)
+	closedBuf := bughuntBuffer(t, tr, 4)
+	if err := closedBuf.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := borrowBuffers(ctx, []*DeviceTensor{open, closedBuf}, open); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("closed second buffer error = %v, want ErrInvalidState", err)
+	}
+	if _, err := borrowBuffers(ctx, []*DeviceTensor{nil}, open); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("nil read buffer error = %v, want ErrInvalidArgument", err)
+	}
+	if _, err := borrowBuffers(ctx, []*DeviceTensor{open}, &DeviceTensor{}); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("zero-value write buffer error = %v, want ErrInvalidState", err)
+	}
+	if _, err := borrowBuffers(ctx, []*DeviceTensor{{owner: tr}}, open); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("alloc-nil buffer error = %v, want ErrInvalidState", err)
+	}
+	// Close/Snapshot pada handle tanpa alloc tidak boleh panic.
+	orphan := &DeviceTensor{owner: tr}
+	if err := orphan.Close(); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("alloc-nil Close error = %v, want ErrInvalidState", err)
+	}
+	if _, err := orphan.SnapshotBytes(ctx); !errors.Is(err, errs.ErrInvalidState) {
+		t.Fatalf("alloc-nil Snapshot error = %v, want ErrInvalidState", err)
+	}
+}
+
+func TestGPUKernelMatMulAliasedOutputRejected(t *testing.T) {
+	ctx := context.Background()
+	tr := bughuntTransferer(t)
+	left := bughuntBuffer(t, tr, 4)
+	right := bughuntBuffer(t, tr, 4)
+	out := bughuntBuffer(t, tr, 4)
+	shape2, err := shape.New(2, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernels := NewKernelSet()
+	if err := kernels.MatMul(ctx, dtype.Float32, left, shape2, right, shape2, out, shape2); err != nil {
+		t.Fatalf("non-aliased MatMul: %v", err)
+	}
+	if err := kernels.MatMul(ctx, dtype.Float32, left, shape2, right, shape2, left, shape2); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("aliased MatMul error = %v, want ErrInvalidArgument", err)
+	}
+	retainedStorage, err := left.Retain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained := retainedStorage.(*DeviceTensor)
+	defer retained.Close()
+	if err := kernels.MatMul(ctx, dtype.Float32, left, shape2, right, shape2, retained, shape2); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("retained-alias MatMul error = %v, want ErrInvalidArgument", err)
+	}
+}
+
+func TestGPUKernelsRejectNonF32F64WithoutPanic(t *testing.T) {
+	ctx := context.Background()
+	tr := bughuntTransferer(t)
+	buf, _, err := tr.AllocateDeviceBuffer(ctx, dtype.Float16, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer buf.Close()
+	sh, err := shape.New(4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernels := NewKernelSet()
+	if err := kernels.Elementwise(ctx, compute.OpNeg, dtype.Float16, buf, sh, nil, shape.Shape{}, buf, sh); !errors.Is(err, errs.ErrUnsupportedDType) {
+		t.Fatalf("f16 Elementwise error = %v, want ErrUnsupportedDType", err)
+	}
+	if _, err := deviceFloat(make([]byte, 8), dtype.Float16, 0); !errors.Is(err, errs.ErrUnsupportedDType) {
+		t.Fatalf("deviceFloat f16 error = %v, want ErrUnsupportedDType", err)
+	}
+	if err := putDeviceFloat(make([]byte, 8), dtype.BFloat16, 0, 1); !errors.Is(err, errs.ErrUnsupportedDType) {
+		t.Fatalf("putDeviceFloat bf16 error = %v, want ErrUnsupportedDType", err)
+	}
+}
+
+// Dua kernel konkuren dengan peran handle tertukar tidak boleh
+// deadlock: kunci allocation diambil dalam urutan ID yang monoton.
+func TestBorrowSwappedConcurrentKernelsNoDeadlock(t *testing.T) {
+	ctx := context.Background()
+	tr := bughuntTransferer(t)
+	a := bughuntBuffer(t, tr, 64)
+	b := bughuntBuffer(t, tr, 64)
+	sh, err := shape.New(64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernels := NewKernelSet()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		errCh := make(chan error, 2)
+		go func() {
+			for i := 0; i < 100; i++ {
+				if err := kernels.Elementwise(ctx, compute.OpNeg, dtype.Float32, a, sh, nil, shape.Shape{}, b, sh); err != nil {
+					errCh <- err
+					return
+				}
+			}
+			errCh <- nil
+		}()
+		go func() {
+			for i := 0; i < 100; i++ {
+				if err := kernels.Elementwise(ctx, compute.OpNeg, dtype.Float32, b, sh, nil, shape.Shape{}, a, sh); err != nil {
+					errCh <- err
+					return
+				}
+			}
+			errCh <- nil
+		}()
+		for i := 0; i < 2; i++ {
+			if err := <-errCh; err != nil {
+				t.Errorf("swapped kernel: %v", err)
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("swapped concurrent kernels deadlocked")
+	}
+}

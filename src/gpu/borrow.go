@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"sort"
 
+	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -21,10 +23,7 @@ import (
 // pada handle yang sama (Close akan menunggu borrow yang sedang
 // berjalan dan dengan demikian deadlock dari dalam callback).
 
-var _ interface {
-	WithBytes(ctx context.Context, fn func([]byte) error) error
-	WithBytesMut(ctx context.Context, fn func([]byte) error) error
-} = (*DeviceTensor)(nil)
+var _ accelerator.BorrowedBuffer = (*DeviceTensor)(nil)
 
 // WithBytes meminjam byte buffer secara read-only selama fn berjalan
 // tanpa menyalin. Kelas kepemilikan: borrowed — pemanggil tidak
@@ -86,10 +85,14 @@ type borrowedSet struct {
 
 // borrowBuffers meminjam beberapa buffer sekaligus untuk satu kernel:
 // kunci handle (RLock) lalu kunci allocation (RLock untuk input,
-// Lock untuk output) dalam urutan argumen. Allocation yang sama
-// yang muncul sebagai input dan output dideduplikasi menjadi satu
-// kunci tulis. Urutan kunci global paket ini tetap DeviceTensor.mu
-// lalu alloc.mu, dan borrow tidak pernah bersarang.
+// Lock untuk output). Allocation yang sama yang muncul sebagai input
+// dan output dideduplikasi menjadi satu kunci tulis. Kunci allocation
+// diambil dalam urutan ID allocation yang monoton (bukan urutan
+// argumen) sehingga dua kernel konkuren dengan peran handle tertukar
+// tidak dapat deadlock silang. Urutan kunci global paket ini tetap
+// DeviceTensor.mu lalu alloc.mu, dan borrow tidak pernah bersarang.
+// done hanya melepas kunci yang benar-benar sudah diambil, sehingga
+// jalur error di tengah jalan aman.
 func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTensor) (*borrowedSet, error) {
 	if isNilValue(ctx) {
 		return nil, fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
@@ -97,24 +100,39 @@ func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTens
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Dedup linier (jumlah buffer per kernel kecil) agar jalur borrow
-	// tidak mengalokasikan map per panggilan.
-	containsHandle := func(list []*DeviceTensor, h *DeviceTensor) bool {
-		for _, seen := range list {
+	for _, h := range reads {
+		if h == nil {
+			return nil, fmt.Errorf("%w: borrow read buffer is nil", errs.ErrInvalidArgument)
+		}
+	}
+	if len(reads) == 0 && write == nil {
+		return nil, fmt.Errorf("%w: borrow requires at least one buffer", errs.ErrInvalidArgument)
+	}
+	// Validasi allocation/owner sebelum kunci apa pun diambil.
+	handles := make([]*DeviceTensor, 0, len(reads)+1)
+	containsHandle := func(h *DeviceTensor) bool {
+		for _, seen := range handles {
 			if seen == h {
 				return true
 			}
 		}
 		return false
 	}
-	handles := make([]*DeviceTensor, 0, len(reads)+1)
 	for _, h := range reads {
-		if h != nil && !containsHandle(handles, h) {
+		if h.alloc == nil || h.owner == nil {
+			return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
+		}
+		if !containsHandle(h) {
 			handles = append(handles, h)
 		}
 	}
-	if write != nil && !containsHandle(handles, write) {
-		handles = append(handles, write)
+	if write != nil {
+		if write.alloc == nil || write.owner == nil {
+			return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
+		}
+		if !containsHandle(write) {
+			handles = append(handles, write)
+		}
 	}
 	type allocLock struct {
 		alloc *deviceTensorAlloc
@@ -122,9 +140,6 @@ func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTens
 	}
 	var locks []allocLock
 	remember := func(h *DeviceTensor, asWrite bool) {
-		if h == nil {
-			return
-		}
 		for i := range locks {
 			if locks[i].alloc == h.alloc {
 				if asWrite {
@@ -141,9 +156,11 @@ func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTens
 	if write != nil {
 		remember(write, true)
 	}
+	sort.SliceStable(locks, func(i, j int) bool { return locks[i].alloc.id < locks[j].alloc.id })
 	var lockedHandles []*DeviceTensor
+	lockedAllocs := 0
 	done := func() {
-		for i := len(locks) - 1; i >= 0; i-- {
+		for i := lockedAllocs - 1; i >= 0; i-- {
 			if locks[i].write {
 				locks[i].alloc.mu.Unlock()
 			} else {
@@ -155,10 +172,6 @@ func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTens
 		}
 	}
 	for _, h := range handles {
-		if h.alloc == nil || h.owner == nil {
-			done()
-			return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
-		}
 		h.mu.RLock()
 		lockedHandles = append(lockedHandles, h)
 		if h.closed {
@@ -166,12 +179,13 @@ func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTens
 			return nil, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 		}
 	}
-	for _, l := range locks {
+	for i, l := range locks {
 		if l.write {
 			l.alloc.mu.Lock()
 		} else {
 			l.alloc.mu.RLock()
 		}
+		lockedAllocs = i + 1
 	}
 	if err := ctx.Err(); err != nil {
 		done()
@@ -191,15 +205,20 @@ func borrowBuffers(ctx context.Context, reads []*DeviceTensor, write *DeviceTens
 // tanpa alokasi perantara. Pemanggil wajib sudah memvalidasi batas
 // melalui bentuk dan ukuran buffer.
 func putDeviceFloat(data []byte, computeDType dtype.DType, linear int64, value float64) error {
-	width := elementSize(computeDType)
-	if width == 0 || linear < 0 || linear >= int64(len(data))/width {
-		return errs.ErrOutOfBounds
+	switch computeDType {
+	case dtype.Float32:
+		if linear < 0 || linear >= int64(len(data))/4 || int(linear)*4+4 > len(data) {
+			return errs.ErrOutOfBounds
+		}
+		binary.LittleEndian.PutUint32(data[int(linear)*4:], math.Float32bits(float32(value)))
+		return nil
+	case dtype.Float64:
+		if linear < 0 || linear >= int64(len(data))/8 || int(linear)*8+8 > len(data) {
+			return errs.ErrOutOfBounds
+		}
+		binary.LittleEndian.PutUint64(data[int(linear)*8:], math.Float64bits(value))
+		return nil
+	default:
+		return fmt.Errorf("%w: %s", errs.ErrUnsupportedDType, computeDType)
 	}
-	offset := int(linear * width)
-	if computeDType == dtype.Float32 {
-		binary.LittleEndian.PutUint32(data[offset:offset+4], math.Float32bits(float32(value)))
-	} else {
-		binary.LittleEndian.PutUint64(data[offset:offset+8], math.Float64bits(value))
-	}
-	return nil
 }
