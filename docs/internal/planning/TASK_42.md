@@ -1,6 +1,6 @@
 # TASK 42 — ONNX & External-Framework Graph/Model Exchange
 
-> **Status:** In progress — T42.0 audit, T42.1 (both tranches), and T42.4 compiler lowering complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), and [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md)); T42.2, T42.3, and T42.5 remain planned. Broad framework compatibility is not claimed.
+> **Status:** In progress — T42.0 audit, T42.1 (both tranches), T42.2 TensorFlow frozen-graph boundary, and T42.4 compiler lowering complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), [T42.2 audit](../audit/TASK_42_AUDIT_T42.2.md), and [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md)); T42.3 and T42.5 remain planned. Broad framework compatibility is not claimed.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -40,12 +40,12 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ### T42.2 — TensorFlow graph export/import boundary
 
-- [ ] Select an exact SavedModel/GraphDef export subset or documented conversion-to-ONNX path.
-- [ ] Define signatures, variables, resources, control-flow and layout semantics.
-- [ ] Keep TensorFlow/Python tooling optional and outside GoTorch core.
-- [ ] Reject unsupported resource/stateful/custom operations.
+- [x] Select an exact SavedModel/GraphDef export subset or documented conversion-to-ONNX path. (Evidence: [T42.2 audit](../audit/TASK_42_AUDIT_T42.2.md) §1 — frozen GraphDef and frozen SavedModel meta-graphs only, converted to the canonical `ONNXModel` (`ParseTFGraphDef`/`ParseTFSavedModel` in `src/interop/tensorflow_convert.go`); operator/dtype subset enumerated, field numbers pinned from TF 2.22 descriptors.)
+- [x] Define signatures, variables, resources, control-flow and layout semantics. (Evidence: audit §1–§2 — signature selection order and key→value renaming, NHWC↔NCHW transposition with filter permutation, explicit SAME padding, Identity elision with backward rename propagation, control-dependency dropping, device attr ignored for the CPU subset; variables/resources/control flow are outside the subset by definition.)
+- [x] Keep TensorFlow/Python tooling optional and outside GoTorch core. (Evidence: parser/converter are pure Go over `pbReader` with `ONNXLimits` budgets; TF 2.22 was used only in the external venv to produce pinned fixtures under `src/interop/testdata/tensorflow-graph/`.)
+- [x] Reject unsupported resource/stateful/custom operations. (Evidence: deterministic prescan over the whole graph rejects any operator outside the subset with sorted names before execution — `TestTFSavedModelUnfrozenRejected` on genuine `tf.saved_model.save` output and `TestTFGraphDefUnsupportedErfRejected`; audit §4.)
 
-**Acceptance:** pinned exported graphs map to GoTorch IR with forward parity for the declared subset.
+**Acceptance:** pinned exported graphs map to GoTorch IR with forward parity for the declared subset. (Evidence: audit §4 — frozen MLP and NHWC CNN GraphDefs and a frozen SavedModel match eager TF 2.22 outputs (`expected.json`) through `ONNXExecutor`; the statically-shaped MLP variant additionally lowers through T42.4 compiler IR with parity, `TestTFGraphDefMLPStaticBatchCompilesAndMatches`.)
 
 ### T42.3 — JAX/Flax and MLX graph/model exchange
 
