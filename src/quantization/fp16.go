@@ -153,9 +153,11 @@ func BFloat16ToFloat32(b tensor.BFloat16Bits) float32 {
 	return math.Float32frombits(f)
 }
 
-// Float64ToFloat16 mengonversi float64 ke bit pattern Float16.
+// Float64ToFloat16 mengonversi float64 ke bit pattern Float16 dengan
+// satu kali pembulatan dari presisi sumber (tanpa perantara float32;
+// lewat float32 adalah double rounding yang dapat salah 1 ulp).
 func Float64ToFloat16(v float64) tensor.Float16Bits {
-	return Float32ToFloat16(float32(v))
+	return tensor.Float64ToFloat16Bits(v)
 }
 
 // Float16ToFloat64 mengonversi bit pattern Float16 ke float64.
@@ -163,9 +165,10 @@ func Float16ToFloat64(b tensor.Float16Bits) float64 {
 	return float64(Float16ToFloat32(b))
 }
 
-// Float64ToBFloat16 mengonversi float64 ke bit pattern BFloat16.
+// Float64ToBFloat16 mengonversi float64 ke bit pattern BFloat16 dengan
+// satu kali pembulatan dari presisi sumber.
 func Float64ToBFloat16(v float64) tensor.BFloat16Bits {
-	return Float32ToBFloat16(float32(v))
+	return tensor.Float64ToBFloat16Bits(v)
 }
 
 // BFloat16ToFloat64 mengonversi bit pattern BFloat16 ke float64.

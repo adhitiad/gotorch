@@ -271,7 +271,18 @@ func (b *EmbedBatcher) runBatch(items []*batchItem) {
 			stop()
 		}
 	}()
-	vectors, err := b.backend.Embed(batchCtx, inputs)
+	// Backend berjalan di goroutine batch internal; panic backend
+	// dipulihkan menjadi error per item alih-alih membunuh proses
+	// (regresi D2-6).
+	vectors, err := func() (vecs [][]float64, err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				vecs = nil
+				err = fmt.Errorf("%w: embed backend panic: %v", errs.ErrInvalidState, p)
+			}
+		}()
+		return b.backend.Embed(batchCtx, inputs)
+	}()
 	if err != nil {
 		for _, item := range items {
 			item.done <- batchResult{err: err}

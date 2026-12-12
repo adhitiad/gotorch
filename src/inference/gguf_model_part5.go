@@ -81,6 +81,9 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 		return nil, nil, err
 	}
 	retained, err := value.Retain()
+	// Handle perantara dari Value() selalu dilepas (sukses/gagal):
+	// sebelumnya satu handle bocor per panggilan Forward (D3-3).
+	_ = value.Close()
 	if err != nil {
 		return nil, nil, err
 	}

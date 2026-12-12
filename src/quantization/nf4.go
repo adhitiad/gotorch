@@ -135,7 +135,7 @@ func QuantizeNF4Blocked(t *tensor.Tensor, blockSize int64) (*NF4BlockedTensor, e
 		}
 	}
 
-	numBlocks := (numel + blockSize - 1) / blockSize
+	numBlocks := blockedCeilBlocks(numel, blockSize)
 	absmaxes := make([]float32, numBlocks)
 	packedLen := (numel + 1) / 2
 	packed := make([]uint8, packedLen)
@@ -155,13 +155,18 @@ func QuantizeNF4Blocked(t *tensor.Tensor, blockSize int64) (*NF4BlockedTensor, e
 		}
 		absmaxes[b] = absmax
 
-		// Kuantisasi setiap elemen dalam block.
-		invAbsmax := float32(1)
-		if absmax > 0 {
-			invAbsmax = 1 / absmax
-		}
+		// Kuantisasi setiap elemen dalam block. Rasio dihitung dalam
+		// float64: resiprokal float32 1/absmax overflow ke +Inf untuk
+		// absmax subnormal (< ~2.9e-39), yang membalik tanda elemen
+		// maksimum dan mengubah nol menjadi NaN. Rasio float64 selalu
+		// berada di [-1, 1] sehingga aman dikembalikan ke float32.
 		for i := start; i < end; i++ {
-			normalized := values[i] * invAbsmax
+			var normalized float32
+			if absmax > 0 {
+				normalized = float32(float64(values[i]) / float64(absmax))
+			} else {
+				normalized = values[i]
+			}
 			nib := float32ToNF4Nibble(normalized)
 			byteIdx := i / 2
 			if i%2 == 0 {

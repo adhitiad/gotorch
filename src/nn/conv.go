@@ -88,10 +88,38 @@ func NewConv2D(name string, config Conv2DConfig) (*Conv2D, error) {
 
 // Forward menjalankan konvolusi dan mencatatnya pada autograd tape.
 func (c *Conv2D) Forward(ctx *Context, input *autograd.Variable) (*autograd.Variable, error) {
-	if c == nil || c.ModuleBase == nil {
+	if c == nil || c.ModuleBase == nil || ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
 	}
 	inputData, err := variableData(input)
+	if err != nil {
+		return nil, err
+	}
+	// Data bobot/bias dibaca dari tensor parameter yang dipinjam
+	// (tanpa binding leaf) dan output dihitung lebih dulu: kegagalan
+	// validasi tidak boleh meninggalkan node yatim di tape
+	// (regresi D4-4). Binding leaf dibuat hanya setelah sukses.
+	weightTensor := c.Weight.Value()
+	if weightTensor == nil {
+		return nil, fmt.Errorf("%w: conv weight is closed", errs.ErrInvalidState)
+	}
+	weightData, err := dataOf(weightTensor)
+	if err != nil {
+		return nil, err
+	}
+	biasData := tensorData{dtype: weightData.dtype, dims: []int64{weightData.dims[0]}}
+	biasData.values = make([]float64, int(weightData.dims[0]))
+	if c.useBias {
+		biasTensor := c.Bias.Value()
+		if biasTensor == nil {
+			return nil, fmt.Errorf("%w: conv bias is closed", errs.ErrInvalidState)
+		}
+		biasData, err = dataOf(biasTensor)
+		if err != nil {
+			return nil, err
+		}
+	}
+	output, err := conv2DData(inputData, weightData, biasData, []int64{c.Stride, c.Padding})
 	if err != nil {
 		return nil, err
 	}
@@ -99,19 +127,9 @@ func (c *Conv2D) Forward(ctx *Context, input *autograd.Variable) (*autograd.Vari
 	if err != nil {
 		return nil, err
 	}
-	weightData, err := variableData(weightVariable)
-	if err != nil {
-		return nil, err
-	}
-	biasData := tensorData{dtype: weightData.dtype, dims: []int64{weightData.dims[0]}}
-	biasData.values = make([]float64, int(weightData.dims[0]))
 	variables := []*autograd.Variable{input, weightVariable}
 	if c.useBias {
 		biasVariable, err := ctx.Variable(c.Bias)
-		if err != nil {
-			return nil, err
-		}
-		biasData, err = variableData(biasVariable)
 		if err != nil {
 			return nil, err
 		}
@@ -128,7 +146,7 @@ func (c *Conv2D) Forward(ctx *Context, input *autograd.Variable) (*autograd.Vari
 	}
 	variables = append(variables, configVariable)
 	return applyOperation(ctx, OpConv2D, variables, func() (tensorData, error) {
-		return conv2DData(inputData, weightData, biasData, []int64{c.Stride, c.Padding})
+		return output, nil
 	})
 }
 
@@ -188,6 +206,9 @@ func (p *Pool2D) Forward(ctx *Context, input *autograd.Variable) (*autograd.Vari
 	if p == nil || p.ModuleBase == nil || ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
 	}
+	if p.IsClosed() {
+		return nil, fmt.Errorf("%w: pool %q is closed", errs.ErrInvalidState, p.Name())
+	}
 	inputData, err := variableData(input)
 	if err != nil {
 		return nil, err
@@ -196,6 +217,12 @@ func (p *Pool2D) Forward(ctx *Context, input *autograd.Variable) (*autograd.Vari
 		return nil, errs.ErrInvalidShape
 	}
 	settings := []int64{p.KernelH, p.KernelW, p.Stride, p.Padding}
+	// Hitung output sebelum membuat config leaf: kegagalan validasi
+	// tidak boleh meninggalkan node yatim di tape (regresi D4-4).
+	output, err := p.compute(inputData, settings)
+	if err != nil {
+		return nil, err
+	}
 	configTensor, err := intTensor(settings...)
 	if err != nil {
 		return nil, err
@@ -206,6 +233,6 @@ func (p *Pool2D) Forward(ctx *Context, input *autograd.Variable) (*autograd.Vari
 		return nil, err
 	}
 	return applyOperation(ctx, p.op, []*autograd.Variable{input, configVariable}, func() (tensorData, error) {
-		return p.compute(inputData, settings)
+		return output, nil
 	})
 }

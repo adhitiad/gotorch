@@ -36,36 +36,42 @@ func TestSchedulesProduceExpectedSequence(t *testing.T) {
 		name     string
 		make     func() (Scheduler, error)
 		base     float64
+		initial  float64
 		sequence []float64
 	}{
 		{
 			name:     "constant",
 			make:     func() (Scheduler, error) { return ConstantSchedule(0.1) },
 			base:     0.1,
+			initial:  0.1,
 			sequence: []float64{0.1, 0.1, 0.1},
 		},
 		{
 			name:     "exponential",
 			make:     func() (Scheduler, error) { return ExponentialSchedule(0.1, 0.5) },
 			base:     0.1,
+			initial:  0.1,
 			sequence: []float64{0.05, 0.025, 0.0125},
 		},
 		{
 			name:     "steplr",
 			make:     func() (Scheduler, error) { return StepLR(0.1, 2, 0.5) },
 			base:     0.1,
+			initial:  0.1,
 			sequence: []float64{0.1, 0.05, 0.05, 0.025},
 		},
 		{
 			name:     "linear",
 			make:     func() (Scheduler, error) { return LinearSchedule(0.2, 0.02, 4) },
 			base:     0.2,
+			initial:  0.2,
 			sequence: []float64{0.155, 0.11, 0.065, 0.02, 0.02},
 		},
 		{
-			name: "cosine",
-			make: func() (Scheduler, error) { return CosineSchedule(1, 0, 4) },
-			base: 1,
+			name:    "cosine",
+			make:    func() (Scheduler, error) { return CosineSchedule(1, 0, 4) },
+			base:    1,
+			initial: 1,
 			sequence: []float64{
 				0.8535533905932737, 0.5, 0.14644660940672627, 0, 0,
 			},
@@ -74,6 +80,7 @@ func TestSchedulesProduceExpectedSequence(t *testing.T) {
 			name:     "warmup",
 			make:     func() (Scheduler, error) { return WarmupSchedule(0.01, 0.1, 3) },
 			base:     0.1,
+			initial:  0.01,
 			sequence: []float64{0.04, 0.07, 0.1, 0.1},
 		},
 	}
@@ -84,8 +91,8 @@ func TestSchedulesProduceExpectedSequence(t *testing.T) {
 			if err != nil {
 				t.Fatalf("constructor: %v", err)
 			}
-			if got := scheduler.LastLearningRate(); got != item.base {
-				t.Fatalf("nilai awal: got %g, want %g", got, item.base)
+			if got := scheduler.LastLearningRate(); got != item.initial {
+				t.Fatalf("nilai awal: got %g, want %g", got, item.initial)
 			}
 			recorder := &rateRecorder{}
 			for index, want := range item.sequence {
@@ -105,8 +112,8 @@ func TestSchedulesProduceExpectedSequence(t *testing.T) {
 			if err := scheduler.Reset(); err != nil {
 				t.Fatalf("Reset: %v", err)
 			}
-			if got := scheduler.LastLearningRate(); got != item.base {
-				t.Fatalf("nilai setelah Reset: got %g, want %g", got, item.base)
+			if got := scheduler.LastLearningRate(); got != item.initial {
+				t.Fatalf("nilai setelah Reset: got %g, want %g", got, item.initial)
 			}
 			if err := scheduler.Step(recorder); err != nil {
 				t.Fatalf("Step setelah Reset: %v", err)

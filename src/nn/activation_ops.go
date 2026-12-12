@@ -2,6 +2,7 @@ package nn
 
 import (
 	"context"
+	"fmt"
 	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -175,10 +176,35 @@ func softmaxProbs(input tensorData) (tensorData, tensorData, error) {
 	for row := 0; row < rows; row++ {
 		start := row * columns
 		maximum := math.Inf(-1)
+		infCount := 0
 		for column := 0; column < columns; column++ {
-			if input.values[start+column] > maximum {
-				maximum = input.values[start+column]
+			value := input.values[start+column]
+			if math.IsNaN(value) {
+				// Baris NaN tidak memiliki distribusi yang
+				// terdefinisi; menolak secara eksplisit alih-alih
+				// menghasilkan uniform/NaN senyap bergantung posisi.
+				return tensorData{}, tensorData{}, fmt.Errorf("%w: softmax input contains NaN", errs.ErrInvalidArgument)
 			}
+			if math.IsInf(value, 1) {
+				infCount++
+			}
+			if value > maximum {
+				maximum = value
+			}
+		}
+		if infCount > 0 {
+			// Semantik batas: entri +Inf berbagi probabilitas rata;
+			// entri lain berprobabilitas 0 (log -Inf).
+			for column := 0; column < columns; column++ {
+				if math.IsInf(input.values[start+column], 1) {
+					probabilities[start+column] = 1 / float64(infCount)
+					output[start+column] = -math.Log(float64(infCount))
+				} else {
+					probabilities[start+column] = 0
+					output[start+column] = math.Inf(-1)
+				}
+			}
+			continue
 		}
 		if math.IsInf(maximum, -1) {
 			for column := 0; column < columns; column++ {
@@ -193,9 +219,14 @@ func softmaxProbs(input tensorData) (tensorData, tensorData, error) {
 			probabilities[start+column] = exponent
 			total += exponent
 		}
+		logTotal := math.Log(total)
 		for column := 0; column < columns; column++ {
 			probabilities[start+column] /= total
-			output[start+column] = math.Log(probabilities[start+column])
+			// Log-probabilitas dari log-sum-exp langsung, bukan
+			// log(probabilitas): probabilitas di bawah ~5e-324
+			// underflow ke 0 dan log-nya menjadi -Inf padahal
+			// log-probabilitas sejati finite (mis. -1000).
+			output[start+column] = (input.values[start+column] - maximum) - logTotal
 		}
 	}
 	return input.withValues(output), input.withValues(probabilities), nil

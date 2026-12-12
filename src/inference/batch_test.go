@@ -374,6 +374,69 @@ func slowBatchInfer(ctx context.Context, requests []BatchRequest) (BatchResult, 
 	return batchSumInfer(ctx, requests)
 }
 
+// TestBatchSessionCloseDuringInferDoesNotDropResults adalah regresi
+// bug-hunt 2026-12-12: processBatch memilih antara mengirim hasil ke
+// channel berbuffer-1 yang selalu siap dan ctx.Done() yang sudah
+// batal; pemilihan acak Go dapat membuang hasil sehingga pemanggil
+// menggantung selamanya.
+func TestBatchSessionCloseDuringInferDoesNotDropResults(t *testing.T) {
+	for iter := 0; iter < 10; iter++ {
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var enteredOnce sync.Once
+		infer := func(ctx context.Context, requests []BatchRequest) (BatchResult, error) {
+			enteredOnce.Do(func() { close(entered) })
+			<-release
+			return batchSumInfer(ctx, requests)
+		}
+		s, err := NewBatchSession(BatchConfig{MaxBatchSize: 4, MaxWaitTime: 2 * time.Millisecond, MaxPending: 16}, infer)
+		if err != nil {
+			t.Fatalf("iter %d NewBatchSession: %v", iter, err)
+		}
+		if err := s.Start(context.Background()); err != nil {
+			t.Fatalf("iter %d Start: %v", iter, err)
+		}
+		ch1, err := s.Submit(context.Background(), 10)
+		if err != nil {
+			t.Fatalf("iter %d Submit1: %v", iter, err)
+		}
+		ch2, err := s.Submit(context.Background(), 20)
+		if err != nil {
+			t.Fatalf("iter %d Submit2: %v", iter, err)
+		}
+		<-entered
+		closeDone := make(chan struct{})
+		go func() {
+			_ = s.Close()
+			close(closeDone)
+		}()
+		// Tunggu sampai Close benar-benar membatalkan ctx sesi, baru
+		// lepas infer agar ia sukses sesudah pembatalan.
+		deadline := time.Now().Add(2 * time.Second)
+		for s.ctx.Err() == nil {
+			if time.Now().After(deadline) {
+				t.Fatalf("iter %d: session ctx never cancelled by Close", iter)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		close(release)
+		for i, ch := range []<-chan *Result{ch1, ch2} {
+			select {
+			case result := <-ch:
+				// Hasil (sukses atau error ctx akibat Close) wajib
+				// terkirim; yang membuktikan bug adalah penerimaan,
+				// bukan nilai Err.
+				if result == nil {
+					t.Fatalf("iter %d req %d: nil result delivered", iter, i+1)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("iter %d req %d: result dropped after Close during infer (caller would hang forever)", iter, i+1)
+			}
+		}
+		<-closeDone
+	}
+}
+
 // TestBatchNilReceiver menguji metode dengan receiver nil.
 func TestBatchNilReceiver(t *testing.T) {
 	var s *BatchSession

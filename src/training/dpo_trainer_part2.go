@@ -137,9 +137,20 @@ func sequenceLogProb(logits []float32, dims []int64, ids []int64, promptLen int)
 	return total / float64(count), nil
 }
 
+// negativeLogSigmoid menghitung -log(sigmoid(x)) = softplus(-x)
+// secara stabil: untuk x sangat negatif, sigmoid(x) underflow ke
+// 0 dan bentuk naif -log(sigmoid(x)) menjadi +Inf padahal nilai
+// sejatinya finite (≈ -x).
+func negativeLogSigmoid(x float64) float64 {
+	if x >= 0 {
+		return math.Log1p(math.Exp(-x))
+	}
+	return -x + math.Log1p(math.Exp(x))
+}
+
 func computeDPOLoss(policyChosen, policyRejected, refChosen, refRejected float64, chosenLogits, rejectedLogits *autograd.Variable, chosenDims, rejectedDims []int64, chosenIDs, rejectedIDs []int64, promptLen int, beta float64) (float64, []float32, []float32, error) {
 	logRatio := beta * ((policyChosen - refChosen) - (policyRejected - refRejected))
-	loss := -math.Log(sigmoid(logRatio))
+	loss := negativeLogSigmoid(logRatio)
 	// dLoss/d(policyChosen)= -beta*(1-sigmoid(logRatio)), dLoss/d(policyRejected)= beta*(1-sigmoid(logRatio))
 	weightChosen := -beta * (1 - sigmoid(logRatio))
 	weightRejected := beta * (1 - sigmoid(logRatio))

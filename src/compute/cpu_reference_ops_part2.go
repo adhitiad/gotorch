@@ -298,12 +298,15 @@ func decodeFloat(dt dtype.DType, raw []byte) (float64, error) {
 }
 
 // encodeFloat menulis nilai ke byte storage dengan pembulatan ke dtype target.
+// Konversi FP16/BF16 dilakukan langsung dari float64 (single rounding):
+// lewat float32 adalah double rounding yang salah 1 ulp pada kasus
+// tepat-di-atas-halfway (klaim kontrak di cpu_reference.go).
 func encodeFloat(dt dtype.DType, value float64, raw []byte) {
 	switch dt {
 	case dtype.Float16:
-		binary.LittleEndian.PutUint16(raw, uint16(tensor.Float32ToFloat16Bits(float32(value))))
+		binary.LittleEndian.PutUint16(raw, uint16(tensor.Float64ToFloat16Bits(value)))
 	case dtype.BFloat16:
-		binary.LittleEndian.PutUint16(raw, uint16(tensor.Float32ToBFloat16Bits(float32(value))))
+		binary.LittleEndian.PutUint16(raw, uint16(tensor.Float64ToBFloat16Bits(value)))
 	case dtype.Float32:
 		binary.LittleEndian.PutUint32(raw, math.Float32bits(float32(value)))
 	default:

@@ -35,7 +35,15 @@ type csvLimitedReader struct {
 	lineBytes  int64
 	inQuotes   bool
 	fieldStart bool
-	exceeded   bool
+	// pendingQuote berarti byte terakhir chunk sebelumnya adalah '"'
+	// di dalam quotes yang belum dapat diputuskan: ia adalah separuh
+	// pertama escape "" bila byte berikutnya juga '"', atau quote
+	// penutup bila bukan. Tanpa state ini, escape yang terbelah antar
+	// chunk membuat pelacak kehilangan sinkronisasi (mengira quote
+	// penutup) dan newline tertanam berikutnya me-reset budget,
+	// membiarkan record raksasa teralokasi penuh lolos limiter.
+	pendingQuote bool
+	exceeded     bool
 }
 
 func (l *csvLimitedReader) Read(p []byte) (int, error) {
@@ -55,15 +63,38 @@ func (l *csvLimitedReader) Read(p []byte) (int, error) {
 	n, err := l.r.Read(p)
 	for i := 0; i < n; i++ {
 		b := p[i]
+		if l.pendingQuote {
+			l.pendingQuote = false
+			if b == '"' {
+				// Separuh kedua escape "" yang terbelah antar-chunk:
+				// tetap di dalam quotes.
+				l.lineBytes++
+				l.fieldStart = false
+				continue
+			}
+			// Quote sebelumnya adalah penutup; byte ini diproses
+			// sebagai byte luar-quote di bawah.
+			l.inQuotes = false
+		}
 		if l.inQuotes {
 			if b == '"' {
-				if i+1 < n && p[i+1] == '"' {
-					i++
+				if i+1 < n {
+					if p[i+1] == '"' {
+						i++
+						l.lineBytes += 2
+					} else {
+						l.inQuotes = false
+						l.lineBytes++
+					}
 				} else {
-					l.inQuotes = false
+					// Byte terakhir chunk: tunda keputusan sampai
+					// byte pertama chunk berikut (pendingQuote).
+					l.pendingQuote = true
+					l.lineBytes++
 				}
+			} else {
+				l.lineBytes++
 			}
-			l.lineBytes++
 			l.fieldStart = false
 			continue
 		}

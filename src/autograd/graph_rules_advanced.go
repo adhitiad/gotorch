@@ -168,6 +168,14 @@ func graphReduceAxisRule(g *Tape, grad, input *Variable, axes []int, keepDims, m
 	}
 	rank := len(dims)
 	seen := make([]bool, rank)
+	// Axes kosong berarti semua sumbu (semantik normalizeAxes orde-1);
+	// tanpa normalisasi ini count tetap 1 dan keepShape tidak
+	// menyusutkan dimensi mana pun (skala mean orde-2 salah).
+	if len(axes) == 0 {
+		for i := range seen {
+			seen[i] = true
+		}
+	}
 	for _, axis := range axes {
 		ax := axis
 		if ax < 0 {

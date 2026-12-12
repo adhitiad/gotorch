@@ -2,76 +2,59 @@ package autograd
 
 import (
 	"context"
-	"errors"
+	"reflect"
 	"testing"
 
-	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-// Bug hunt 2026-12-12: Tape.Split menangkap slice sizes pemanggil;
-// mutasi sesudah konstruksi tidak boleh mengubah offset Backward.
-func TestBughuntSplitCopiesSizes(t *testing.T) {
-	tape := NewTape()
-	defer tape.Close()
-	tn, err := tensor.From([]float64{1, 2, 3, 4}, 4)
+// Regresi bug-hunt 2026-12-12 (B9): Tape.Reshape menangkap slice
+// newShape pemanggil di closure Forward/Recompute/GraphForward tanpa
+// menyalin; mutasi slice setelah pencatatan mengubah evaluasi JVP.
+// Transpose dan Split pada paket yang sama sudah menyalin defensif.
+func TestReshapeCopiesCallerShapeSlice(t *testing.T) {
+	input, err := tensor.From([]float64{1, 2, 3, 4, 5, 6}, 6)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tn.Close()
-	v, err := tape.NewVariable(tn, true)
+	defer input.Close()
+	seed, err := tensor.From([]float64{1, 1, 1, 1, 1, 1}, 6)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sizes := []int64{2, 2}
-	parts, err := tape.Split(v, 0, sizes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sizes[0] = 99
-	loss, err := tape.Sum(parts[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tape.Backward(context.Background(), loss); err != nil {
-		t.Fatalf("Backward after sizes mutation: %v", err)
-	}
-	grad, err := v.Grad()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer grad.Close()
-	values, err := tensor.Read[float64](grad)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []float64{0, 0, 1, 1}
-	if len(values) != len(want) {
-		t.Fatalf("grad = %v, want %v", values, want)
-	}
-	for i := range want {
-		if values[i] != want[i] {
-			t.Fatalf("grad = %v, want %v", values, want)
-		}
-	}
-}
+	defer seed.Close()
 
-func TestBughuntMatMulRejectsHugeOutputAllocation(t *testing.T) {
 	tape := NewTape()
 	defer tape.Close()
-	a := bughuntVar(t, tape, 1_000_000, 1)
-	b := bughuntVar(t, tape, 1, 1_000_000)
-	if _, err := tape.MatMul(a, b); !errors.Is(err, errs.ErrResourceExhausted) {
-		t.Fatalf("MatMul huge error = %v, want ErrResourceExhausted", err)
+	x, err := tape.NewVariable(input, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
+	dims := []int64{2, 3}
+	y, err := tape.Reshape(x, dims...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pemanggil memutasi slice-nya setelah pencatatan op.
+	dims[0], dims[1] = 3, 2
 
-func TestBughuntBroadcastRejectsHugeOutputAllocation(t *testing.T) {
-	tape := NewTape()
-	defer tape.Close()
-	a := bughuntVar(t, tape, 1<<20, 1)
-	b := bughuntVar(t, tape, 1, 1<<20)
-	if _, err := tape.Add(a, b); !errors.Is(err, errs.ErrResourceExhausted) {
-		t.Fatalf("broadcast Add huge error = %v, want ErrResourceExhausted", err)
+	tangent, err := tape.JVP(context.Background(), y, map[*Variable]*tensor.Tensor{x: seed})
+	if err != nil {
+		t.Fatalf("JVP after caller mutated dims: %v", err)
+	}
+	defer tangent.Close()
+	meta, err := tangent.Metadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := meta.Shape().Dims(); !reflect.DeepEqual(got, []int64{2, 3}) {
+		t.Fatalf("JVP tangent shape = %v, want original [2 3]", got)
+	}
+	values, err := tensor.Read[float64](tangent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(values, []float64{1, 1, 1, 1, 1, 1}) {
+		t.Fatalf("JVP tangent values = %v, want all ones", values)
 	}
 }

@@ -5,6 +5,7 @@ package quantization
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -52,6 +53,9 @@ func QuantizeInt4(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error) 
 	if err := params.Validate(); err != nil {
 		return nil, err
 	}
+	if params.Rounding == RoundingStochastic {
+		return nil, fmt.Errorf("%w: stochastic rounding requires an explicit RNG that QuantParams does not carry; use nearest, floor, or ceil", errs.ErrUnsupportedOperation)
+	}
 	meta, err := t.Metadata()
 	if err != nil {
 		return nil, err
@@ -67,6 +71,11 @@ func QuantizeInt4(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error) 
 		if err != nil {
 			return nil, err
 		}
+		for _, v := range values {
+			if math.IsNaN(float64(v)) {
+				return nil, fmt.Errorf("%w: cannot quantize NaN to int4", errs.ErrInvalidArgument)
+			}
+		}
 		qvalues := make([]int8, numel)
 		if err := quantizeFloat32ToInt4(values, params, dims, qvalues); err != nil {
 			return nil, err
@@ -76,6 +85,11 @@ func QuantizeInt4(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error) 
 		values, err := tensor.Read[float64](t)
 		if err != nil {
 			return nil, err
+		}
+		for _, v := range values {
+			if math.IsNaN(v) {
+				return nil, fmt.Errorf("%w: cannot quantize NaN to int4", errs.ErrInvalidArgument)
+			}
 		}
 		qvalues := make([]int8, numel)
 		if err := quantizeFloat64ToInt4(values, params, dims, qvalues); err != nil {
@@ -182,7 +196,7 @@ func quantizeFloat32ToInt4(values []float32, params QuantParams, dims []int64, q
 		scale := params.Scales[0]
 		zp := params.ZeroPoints[0]
 		for i, v := range values {
-			qvalues[i] = quantizeFloat32ToInt4Scalar(float64(v), scale, zp)
+			qvalues[i] = quantizeFloat32ToInt4ScalarPolicy(float64(v), scale, zp, params.Rounding)
 		}
 	case SchemePerChannel:
 		return quantizePerChannelFloat32ToInt4(values, params, dims, qvalues)
@@ -206,7 +220,7 @@ func quantizeFloat64ToInt4(values []float64, params QuantParams, dims []int64, q
 		scale := params.Scales[0]
 		zp := params.ZeroPoints[0]
 		for i, v := range values {
-			qvalues[i] = quantizeFloat64ToInt4Scalar(v, scale, zp)
+			qvalues[i] = quantizeFloat64ToInt4ScalarPolicy(v, scale, zp, params.Rounding)
 		}
 	case SchemePerChannel:
 		return quantizePerChannelFloat64ToInt4(values, params, dims, qvalues)
@@ -220,9 +234,16 @@ func quantizeFloat64ToInt4(values []float64, params QuantParams, dims []int64, q
 	return nil
 }
 
-// quantizeFloat32ToInt4Scalar mengonversi satu nilai float32 ke int4.
+// quantizeFloat32ToInt4Scalar mengonversi satu nilai float32 ke int4
+// (nearest).
 func quantizeFloat32ToInt4Scalar(v float64, scale float64, zp int64) int8 {
-	q := saturateQuantize(v, scale, zp)
+	return quantizeFloat32ToInt4ScalarPolicy(v, scale, zp, RoundingNearest)
+}
+
+// quantizeFloat32ToInt4ScalarPolicy mengonversi satu nilai float32
+// ke int4 sesuai kebijakan pembulatan.
+func quantizeFloat32ToInt4ScalarPolicy(v float64, scale float64, zp int64, policy RoundingPolicy) int8 {
+	q := saturateQuantizePolicy(v, scale, zp, policy)
 	if q < Int4Min {
 		q = Int4Min
 	}
@@ -232,9 +253,16 @@ func quantizeFloat32ToInt4Scalar(v float64, scale float64, zp int64) int8 {
 	return int8(q)
 }
 
-// quantizeFloat64ToInt4Scalar mengonversi satu nilai float64 ke int4.
+// quantizeFloat64ToInt4Scalar mengonversi satu nilai float64 ke int4
+// (nearest).
 func quantizeFloat64ToInt4Scalar(v float64, scale float64, zp int64) int8 {
-	q := saturateQuantize(v, scale, zp)
+	return quantizeFloat64ToInt4ScalarPolicy(v, scale, zp, RoundingNearest)
+}
+
+// quantizeFloat64ToInt4ScalarPolicy mengonversi satu nilai float64
+// ke int4 sesuai kebijakan pembulatan.
+func quantizeFloat64ToInt4ScalarPolicy(v float64, scale float64, zp int64, policy RoundingPolicy) int8 {
+	q := saturateQuantizePolicy(v, scale, zp, policy)
 	if q < Int4Min {
 		q = Int4Min
 	}
@@ -294,7 +322,7 @@ func quantizePerChannelFloat32ToInt4(values []float32, params QuantParams, dims 
 		for o := int64(0); o < outerSize; o++ {
 			base := (o*numChannels + c) * channelSize
 			for i := int64(0); i < channelSize; i++ {
-				qvalues[base+i] = quantizeFloat32ToInt4Scalar(float64(values[base+i]), scale, zp)
+				qvalues[base+i] = quantizeFloat32ToInt4ScalarPolicy(float64(values[base+i]), scale, zp, params.Rounding)
 			}
 		}
 	}
@@ -327,7 +355,7 @@ func quantizePerChannelFloat64ToInt4(values []float64, params QuantParams, dims 
 		for o := int64(0); o < outerSize; o++ {
 			base := (o*numChannels + c) * channelSize
 			for i := int64(0); i < channelSize; i++ {
-				qvalues[base+i] = quantizeFloat64ToInt4Scalar(values[base+i], scale, zp)
+				qvalues[base+i] = quantizeFloat64ToInt4ScalarPolicy(values[base+i], scale, zp, params.Rounding)
 			}
 		}
 	}
@@ -339,7 +367,7 @@ func quantizePerBlockFloat32ToInt4(values []float32, params QuantParams, dims []
 	if params.BlockSize <= 0 {
 		return fmt.Errorf("%w: per_block block size must be positive, got %d", errs.ErrInvalidArgument, params.BlockSize)
 	}
-	numBlocks := (int64(len(values)) + params.BlockSize - 1) / params.BlockSize
+	numBlocks := blockedCeilBlocks(int64(len(values)), params.BlockSize)
 	if int64(len(params.Scales)) != numBlocks || int64(len(params.ZeroPoints)) != numBlocks {
 		return fmt.Errorf("%w: per_block scales/zero points count %d != blocks %d", errs.ErrInvalidArgument, len(params.Scales), numBlocks)
 	}
@@ -352,7 +380,7 @@ func quantizePerBlockFloat32ToInt4(values []float32, params QuantParams, dims []
 			end = int64(len(values))
 		}
 		for i := start; i < end; i++ {
-			qvalues[i] = quantizeFloat32ToInt4Scalar(float64(values[i]), scale, zp)
+			qvalues[i] = quantizeFloat32ToInt4ScalarPolicy(float64(values[i]), scale, zp, params.Rounding)
 		}
 	}
 	return nil

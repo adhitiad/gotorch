@@ -119,29 +119,42 @@ func simdMatMulFloat32(ctx context.Context, dst, a, b []float32, rowStart, rowEn
 	const lanes = 8
 	n := int(nDim)
 	kN := int(kDim)
+	// Akumulasi dalam float64 (scratch per baris, dipakai ulang
+	// antar baris dalam panggilan ini) lalu konversi sekali ke
+	// float32 di akhir baris: sama dengan referensi Pure Go.
+	// Akumulator float32 lama overflow ke Inf untuk suku-suku
+	// besar yang akhirnya saling meniadakan (regresi numerik A3).
+	scratch := make([]float64, n)
 	for row := rowStart; row < rowEnd; row++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		base := int(row * nDim)
 		acc := dst[base : base+n]
-		for i := range acc {
-			acc[i] = 0
+		for i := range scratch {
+			scratch[i] = 0
 		}
 		aBase := int(row * kDim)
 		for kk := 0; kk < kN; kk++ {
-			aVal := archsimd.BroadcastFloat32x8(a[aBase+kk])
+			// Dua Float64x4 (rendah/tinggi) per blok float32x8:
+			// Float64x8 membutuhkan instruksi di luar AVX2.
+			aVal := archsimd.BroadcastFloat64x4(float64(a[aBase+kk]))
 			bBase := kk * n
 			col := 0
 			for ; col+lanes <= n; col += lanes {
-				accV := archsimd.LoadFloat32x8(acc[col:])
 				bV := archsimd.LoadFloat32x8(b[bBase+col:])
-				aVal.Mul(bV).Add(accV).Store(acc[col:])
+				loAcc := archsimd.LoadFloat64x4(scratch[col : col+4])
+				aVal.Mul(bV.GetLo().ConvertToFloat64()).Add(loAcc).Store(scratch[col : col+4])
+				hiAcc := archsimd.LoadFloat64x4(scratch[col+4 : col+8])
+				aVal.Mul(bV.GetHi().ConvertToFloat64()).Add(hiAcc).Store(scratch[col+4 : col+8])
 			}
-			av := a[aBase+kk]
+			av := float64(a[aBase+kk])
 			for ; col < n; col++ {
-				acc[col] += av * b[bBase+col]
+				scratch[col] += av * float64(b[bBase+col])
 			}
+		}
+		for i, v := range scratch {
+			acc[i] = float32(v)
 		}
 	}
 	return nil

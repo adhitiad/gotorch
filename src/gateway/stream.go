@@ -69,7 +69,20 @@ func (s *sseWriter) disarmWriteDeadlineWatcher() {
 	_ = http.NewResponseController(s.w).SetWriteDeadline(time.Time{})
 }
 
+// writeEvent menulis satu event SSE di bawah mu. Semua jalur
+// penulisan (emit dari backend, event error terminal, chunk akhir)
+// wajib terserialisasi di sini: goroutine emit yang ditinggalkan
+// relay stream router dapat masih berada di dalam write yang
+// terblokir saat jalur error terminal berjalan pada goroutine lain,
+// dan ResponseWriter tidak aman untuk penulisan konkuren. Pemanggil
+// yang sudah memegang mu memakai writeEventLocked.
 func (s *sseWriter) writeEvent(event string, value any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writeEventLocked(event, value)
+}
+
+func (s *sseWriter) writeEventLocked(event string, value any) error {
 	s.armWriteDeadlineWatcher()
 	if s.ctx != nil {
 		if err := s.ctx.Err(); err != nil {
@@ -93,6 +106,12 @@ func (s *sseWriter) writeEvent(event string, value any) error {
 }
 
 func (s *sseWriter) writeDone() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writeDoneLocked()
+}
+
+func (s *sseWriter) writeDoneLocked() error {
 	s.armWriteDeadlineWatcher()
 	if s.ctx != nil {
 		if err := s.ctx.Err(); err != nil {
@@ -144,16 +163,22 @@ func (s *Server) serveChatStream(w http.ResponseWriter, r *http.Request, ctx con
 			ID: baseID, Object: "chat.completion.chunk", Created: created, Model: modelID,
 			Choices: []chatChoice{{Index: 0, Delta: &deltaJSON{Content: delta}}},
 		}
-		return sw.writeEvent("", chunk)
+		return sw.writeEventLocked("", chunk)
 	}
 
 	usage, err := generate(ctx, emit)
 	if err != nil {
 		done(false)
+		// tooBig ditulis emit di bawah mu; baca snapshot di bawah mu
+		// yang sama (goroutine emit yang ditinggalkan relay dapat
+		// masih menulis saat ini).
+		sw.mu.Lock()
+		tooBig := sw.tooBig
+		sw.mu.Unlock()
 		code, message := "internal_error", "internal error"
 		errType := "internal_error"
 		switch {
-		case sw.tooBig:
+		case tooBig:
 			code, message, errType = "response_too_large", "response too large", "invalid_request_error"
 		case errors.Is(err, errs.ErrResourceExhausted):
 			code, message, errType = "limit_exceeded", "request exceeds configured limit", "rate_limit_error"
@@ -171,12 +196,12 @@ func (s *Server) serveChatStream(w http.ResponseWriter, r *http.Request, ctx con
 	usage = usage.normalized()
 	finish := finishReason(usage, maxTokens)
 	sw.mu.Lock()
-	finalErr := sw.writeEvent("", chatChunk{
+	finalErr := sw.writeEventLocked("", chatChunk{
 		ID: baseID, Object: "chat.completion.chunk", Created: created, Model: modelID,
 		Choices: []chatChoice{{Index: 0, Delta: &deltaJSON{}, FinishReason: &finish}},
 	})
 	if finalErr == nil {
-		finalErr = sw.writeDone()
+		finalErr = sw.writeDoneLocked()
 	}
 	sw.mu.Unlock()
 	done(finalErr == nil)

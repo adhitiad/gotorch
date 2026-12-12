@@ -27,6 +27,13 @@ func Cast(src *Tensor, target dtype.DType) (*Tensor, error) {
 	if meta.DType() == target {
 		return src.Copy()
 	}
+	// Integer -> integer dilakukan eksak tanpa perantara float64:
+	// lewat float64 membulatkan nilai di atas 2^53 (mis. int64/uint64
+	// di dekat 2^63) sebelum saturasi, menghasilkan nilai salah pada
+	// cast yang seharusnya eksak atau saturasi murni integer.
+	if isIntegerDType(meta.DType()) && isIntegerDType(target) {
+		return castIntegerExact(src, meta.DType(), target, meta.Shape().Dims())
+	}
 	values, err := readAsFloat64(src, meta.DType())
 	if err != nil {
 		return nil, err
@@ -41,6 +48,344 @@ func Cast(src *Tensor, target dtype.DType) (*Tensor, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func isIntegerDType(dt dtype.DType) bool {
+	switch dt {
+	case dtype.Bool, dtype.Int8, dtype.Int16, dtype.Int32, dtype.Int64,
+		dtype.Uint8, dtype.Uint16, dtype.Uint32, dtype.Uint64:
+		return true
+	default:
+		return false
+	}
+}
+
+func isUnsignedIntegerDType(dt dtype.DType) bool {
+	switch dt {
+	case dtype.Uint8, dtype.Uint16, dtype.Uint32, dtype.Uint64:
+		return true
+	default:
+		return false
+	}
+}
+
+// castIntegerExact mengonversi antar dtype integer/bool dengan
+// saturasi per target, tanpa konversi float perantara.
+func castIntegerExact(src *Tensor, srcDType, target dtype.DType, dims []int64) (*Tensor, error) {
+	dst, err := NewTensor(target, dims...)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (*Tensor, error) {
+		_ = dst.Close()
+		return nil, err
+	}
+	if isUnsignedIntegerDType(srcDType) {
+		// Sumber unsigned dibaca sebagai uint64 penuh.
+		values, err := readAsUint64(src, srcDType)
+		if err != nil {
+			return fail(err)
+		}
+		switch target {
+		case dtype.Bool:
+			out := make([]bool, len(values))
+			for i, v := range values {
+				out[i] = v != 0
+			}
+			return dst, Write(dst, out)
+		case dtype.Int8:
+			return dst, Write(dst, saturateUintToInt8(values))
+		case dtype.Int16:
+			return dst, Write(dst, saturateUintToInt16(values))
+		case dtype.Int32:
+			return dst, Write(dst, saturateUintToInt32(values))
+		case dtype.Int64:
+			return dst, Write(dst, saturateUintToInt64(values))
+		case dtype.Uint8:
+			return dst, Write(dst, saturateUintToUint8(values))
+		case dtype.Uint16:
+			return dst, Write(dst, saturateUintToUint16(values))
+		case dtype.Uint32:
+			return dst, Write(dst, saturateUintToUint32(values))
+		case dtype.Uint64:
+			return dst, Write(dst, values)
+		}
+		return fail(fmt.Errorf("%w: cast to %s is not supported", errs.ErrUnsupportedDType, target))
+	}
+	// Sumber signed/bool dibaca sebagai int64 penuh.
+	values, err := readAsInt64(src, srcDType)
+	if err != nil {
+		return fail(err)
+	}
+	switch target {
+	case dtype.Bool:
+		out := make([]bool, len(values))
+		for i, v := range values {
+			out[i] = v != 0
+		}
+		return dst, Write(dst, out)
+	case dtype.Int8:
+		return dst, Write(dst, saturateIntToInt8(values))
+	case dtype.Int16:
+		return dst, Write(dst, saturateIntToInt16(values))
+	case dtype.Int32:
+		return dst, Write(dst, saturateIntToInt32(values))
+	case dtype.Int64:
+		return dst, Write(dst, values)
+	case dtype.Uint8:
+		return dst, Write(dst, saturateIntToUint8(values))
+	case dtype.Uint16:
+		return dst, Write(dst, saturateIntToUint16(values))
+	case dtype.Uint32:
+		return dst, Write(dst, saturateIntToUint32(values))
+	case dtype.Uint64:
+		return dst, Write(dst, saturateIntToUint64(values))
+	}
+	return fail(fmt.Errorf("%w: cast to %s is not supported", errs.ErrUnsupportedDType, target))
+}
+
+func readAsInt64(src *Tensor, dt dtype.DType) ([]int64, error) {
+	switch dt {
+	case dtype.Bool:
+		v, err := Read[bool](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]int64, len(v))
+		for i, x := range v {
+			if x {
+				out[i] = 1
+			}
+		}
+		return out, nil
+	case dtype.Int8:
+		v, err := Read[int8](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]int64, len(v))
+		for i, x := range v {
+			out[i] = int64(x)
+		}
+		return out, nil
+	case dtype.Int16:
+		v, err := Read[int16](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]int64, len(v))
+		for i, x := range v {
+			out[i] = int64(x)
+		}
+		return out, nil
+	case dtype.Int32:
+		v, err := Read[int32](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]int64, len(v))
+		for i, x := range v {
+			out[i] = int64(x)
+		}
+		return out, nil
+	case dtype.Int64:
+		return Read[int64](src)
+	default:
+		return nil, fmt.Errorf("%w: cast from %s is not supported", errs.ErrUnsupportedDType, dt)
+	}
+}
+
+func readAsUint64(src *Tensor, dt dtype.DType) ([]uint64, error) {
+	switch dt {
+	case dtype.Uint8:
+		v, err := Read[uint8](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]uint64, len(v))
+		for i, x := range v {
+			out[i] = uint64(x)
+		}
+		return out, nil
+	case dtype.Uint16:
+		v, err := Read[uint16](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]uint64, len(v))
+		for i, x := range v {
+			out[i] = uint64(x)
+		}
+		return out, nil
+	case dtype.Uint32:
+		v, err := Read[uint32](src)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]uint64, len(v))
+		for i, x := range v {
+			out[i] = uint64(x)
+		}
+		return out, nil
+	case dtype.Uint64:
+		return Read[uint64](src)
+	default:
+		return nil, fmt.Errorf("%w: cast from %s is not supported", errs.ErrUnsupportedDType, dt)
+	}
+}
+
+func clampInt64(v, lo, hi int64) int64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func saturateIntToInt8(v []int64) []int8 {
+	out := make([]int8, len(v))
+	for i, x := range v {
+		out[i] = int8(clampInt64(x, math.MinInt8, math.MaxInt8))
+	}
+	return out
+}
+
+func saturateIntToInt16(v []int64) []int16 {
+	out := make([]int16, len(v))
+	for i, x := range v {
+		out[i] = int16(clampInt64(x, math.MinInt16, math.MaxInt16))
+	}
+	return out
+}
+
+func saturateIntToInt32(v []int64) []int32 {
+	out := make([]int32, len(v))
+	for i, x := range v {
+		out[i] = int32(clampInt64(x, math.MinInt32, math.MaxInt32))
+	}
+	return out
+}
+
+func saturateIntToUint8(v []int64) []uint8 {
+	out := make([]uint8, len(v))
+	for i, x := range v {
+		out[i] = uint8(clampInt64(x, 0, math.MaxUint8))
+	}
+	return out
+}
+
+func saturateIntToUint16(v []int64) []uint16 {
+	out := make([]uint16, len(v))
+	for i, x := range v {
+		out[i] = uint16(clampInt64(x, 0, math.MaxUint16))
+	}
+	return out
+}
+
+func saturateIntToUint32(v []int64) []uint32 {
+	out := make([]uint32, len(v))
+	for i, x := range v {
+		out[i] = uint32(clampInt64(x, 0, math.MaxUint32))
+	}
+	return out
+}
+
+func saturateIntToUint64(v []int64) []uint64 {
+	out := make([]uint64, len(v))
+	for i, x := range v {
+		if x < 0 {
+			out[i] = 0
+		} else {
+			out[i] = uint64(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToInt8(v []uint64) []int8 {
+	out := make([]int8, len(v))
+	for i, x := range v {
+		if x > math.MaxInt8 {
+			out[i] = math.MaxInt8
+		} else {
+			out[i] = int8(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToInt16(v []uint64) []int16 {
+	out := make([]int16, len(v))
+	for i, x := range v {
+		if x > math.MaxInt16 {
+			out[i] = math.MaxInt16
+		} else {
+			out[i] = int16(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToInt32(v []uint64) []int32 {
+	out := make([]int32, len(v))
+	for i, x := range v {
+		if x > math.MaxInt32 {
+			out[i] = math.MaxInt32
+		} else {
+			out[i] = int32(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToInt64(v []uint64) []int64 {
+	out := make([]int64, len(v))
+	for i, x := range v {
+		if x > math.MaxInt64 {
+			out[i] = math.MaxInt64
+		} else {
+			out[i] = int64(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToUint8(v []uint64) []uint8 {
+	out := make([]uint8, len(v))
+	for i, x := range v {
+		if x > math.MaxUint8 {
+			out[i] = math.MaxUint8
+		} else {
+			out[i] = uint8(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToUint16(v []uint64) []uint16 {
+	out := make([]uint16, len(v))
+	for i, x := range v {
+		if x > math.MaxUint16 {
+			out[i] = math.MaxUint16
+		} else {
+			out[i] = uint16(x)
+		}
+	}
+	return out
+}
+
+func saturateUintToUint32(v []uint64) []uint32 {
+	out := make([]uint32, len(v))
+	for i, x := range v {
+		if x > math.MaxUint32 {
+			out[i] = math.MaxUint32
+		} else {
+			out[i] = uint32(x)
+		}
+	}
+	return out
 }
 
 func readAsFloat64(src *Tensor, dt dtype.DType) ([]float64, error) {
@@ -219,13 +564,15 @@ func writeFromFloat64(dst *Tensor, dt dtype.DType, values []float64) error {
 	case dtype.Float16:
 		v := make([]Float16Bits, len(values))
 		for i, x := range values {
-			v[i] = Float32ToFloat16Bits(float32(x))
+			// Langsung dari float64: lewat float32 adalah double
+			// rounding yang dapat salah 1 ulp pada kasus halfway.
+			v[i] = Float64ToFloat16Bits(x)
 		}
 		return Write(dst, v)
 	case dtype.BFloat16:
 		v := make([]BFloat16Bits, len(values))
 		for i, x := range values {
-			v[i] = Float32ToBFloat16Bits(float32(x))
+			v[i] = Float64ToBFloat16Bits(x)
 		}
 		return Write(dst, v)
 	case dtype.Float32:
@@ -284,8 +631,17 @@ func saturatingUint(x float64, maxV uint64) uint64 {
 // bawah setengah subnormal terkecil menjadi nol bertanda, dan NaN menjadi
 // quiet NaN.
 func Float32ToFloat16Bits(v float32) Float16Bits {
-	negative := math.Signbit(float64(v))
-	a := math.Abs(float64(v))
+	return Float64ToFloat16Bits(float64(v))
+}
+
+// Float64ToFloat16Bits mengonversi float64 langsung ke bit pattern IEEE 754
+// binary16 dengan satu kali pembulatan round-to-nearest-even dari presisi
+// sumber. (Konversi lewat float32 adalah double rounding: nilai sedikit di
+// atas halfway binary16 dapat terbulat turun ke halfway persis di float32
+// lalu ties-to-even ke arah yang salah, berbeda 1 ulp.)
+func Float64ToFloat16Bits(v float64) Float16Bits {
+	negative := math.Signbit(v)
+	a := math.Abs(v)
 	sign := uint16(0)
 	if negative {
 		sign = 1
@@ -370,6 +726,52 @@ func Float32ToBFloat16Bits(v float32) BFloat16Bits {
 		rounded++
 	}
 	return BFloat16Bits(rounded)
+}
+
+// Float64ToBFloat16Bits mengonversi float64 langsung ke bit pattern
+// bfloat16 dengan satu kali round-to-nearest-even dari presisi sumber.
+// (Bfloat16 berbagi layout float32 — exponent 8 bit bias 127 — bukan
+// float64, sehingga memotong bit float64 tidak menghasilkan pattern
+// yang benar; konversi dilakukan secara aritmetika seperti jalur
+// Float16.) NaN tetap NaN; overflow menjadi +/-Inf.
+func Float64ToBFloat16Bits(v float64) BFloat16Bits {
+	negative := math.Signbit(v)
+	a := math.Abs(v)
+	sign := uint16(0)
+	if negative {
+		sign = 1
+	}
+	if math.IsNaN(a) {
+		return BFloat16Bits(sign<<15 | 0x7FC0)
+	}
+	if a == 0 {
+		return BFloat16Bits(sign << 15)
+	}
+	if math.IsInf(a, 0) {
+		return BFloat16Bits(sign<<15 | 0x7F80)
+	}
+	if a < 0x1p-126 {
+		// Subnormal bfloat16: kelipatan 2^-133.
+		scaled := math.RoundToEven(a * 0x1p133)
+		if scaled == 0 {
+			return BFloat16Bits(sign << 15)
+		}
+		if scaled >= 128 {
+			return BFloat16Bits(sign<<15 | 0x0080)
+		}
+		return BFloat16Bits(sign<<15 | uint16(scaled))
+	}
+	frac, exp := math.Frexp(a)
+	e := exp - 1
+	mant := math.RoundToEven((2*frac - 1) * 128)
+	if mant == 128 {
+		mant = 0
+		e++
+	}
+	if e > 127 {
+		return BFloat16Bits(sign<<15 | 0x7F80)
+	}
+	return BFloat16Bits(sign<<15 | uint16(e+127)<<7 | uint16(mant))
 }
 
 // BFloat16BitsToFloat32 mengonversi bit pattern bfloat16 ke float32. Pergeseran

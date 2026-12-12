@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 
@@ -266,9 +267,19 @@ func (it *BatchIterator) buildBatch(batcher *Batcher, dataset Dataset, sampler S
 	return batch, nil
 }
 
+// saturatingAddInt64 menambahkan dua int64 non-negatif dengan
+// saturasi ke MaxInt64 alih-alih wrap negatif (regresi D5-3).
+func saturatingAddInt64(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
 // checkBatchBudget menjumlahkan estimasi ukuran sampel dalam batch dan
-// menolak batch yang melebihi anggaran. Penjumlahan berhenti begitu
-// anggaran terlampaui sehingga tidak ada overflow pada akumulasi.
+// menolak batch yang melebihi anggaran. Perbandingan dilakukan
+// sebelum penjumlahan (size > limit-total) sehingga akumulasi tidak
+// pernah overflow int64 dan melewati anggaran (regresi D5-3).
 func (it *BatchIterator) checkBatchBudget(batch *Batch) error {
 	var total int64
 	for _, sample := range batch.Samples() {
@@ -279,10 +290,14 @@ func (it *BatchIterator) checkBatchBudget(batch *Batch) error {
 		if size < 0 {
 			return fmt.Errorf("%w: negative sample size estimate %d", errs.ErrInvalidArgument, size)
 		}
-		total += size
-		if total > it.maxBatchBytes {
-			return fmt.Errorf("%w: batch exceeds memory budget: estimate %d bytes > limit %d bytes", errs.ErrInvalidArgument, total, it.maxBatchBytes)
+		if size > it.maxBatchBytes-total {
+			estimate := total + size
+			if estimate < 0 {
+				estimate = math.MaxInt64
+			}
+			return fmt.Errorf("%w: batch exceeds memory budget: estimate %d bytes > limit %d bytes", errs.ErrInvalidArgument, estimate, it.maxBatchBytes)
 		}
+		total += size
 	}
 	return nil
 }

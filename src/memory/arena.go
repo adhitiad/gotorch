@@ -354,6 +354,30 @@ func (s *arenaStorage) WriteAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
+// DirectBytes mengimplementasikan storage.DirectAccess: sub-slice arena
+// tepat milik alokasi handle ini (di-rebase ke offset 0 logis handle),
+// sehingga perbandingan span antar-handle arena yang disjoint tetap
+// presisi dan sibling retain atas alokasi yang sama terdeteksi
+// tumpang tindih oleh penjaga aliasing compute. Kontrak pinjaman sama
+// dengan heap storage.
+func (s *arenaStorage) DirectBytes() ([]byte, bool) {
+	if s == nil {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.released || s.allocation == nil {
+		return nil, false
+	}
+	a := s.allocation
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.released || a.refs <= 0 || a.arena == nil || a.arena.data == nil || a.offset < 0 || a.size < 0 || a.offset > int64(len(a.arena.data)) || a.size > int64(len(a.arena.data))-a.offset {
+		return nil, false
+	}
+	return a.arena.data[a.offset : a.offset+a.size], true
+}
+
 func alignUp8(offset int64) int64 {
 	remainder := offset % 8
 	if remainder == 0 {

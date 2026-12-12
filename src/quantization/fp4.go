@@ -148,8 +148,13 @@ func QuantizeFP4Blocked(t *tensor.Tensor, blockSize int64) (*FP4BlockedTensor, e
 	if err != nil {
 		return nil, err
 	}
+	for _, v := range values {
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return nil, fmt.Errorf("%w: FP4 quantization requires finite values", errs.ErrInvalidArgument)
+		}
+	}
 
-	numBlocks := (numel + blockSize - 1) / blockSize
+	numBlocks := blockedCeilBlocks(numel, blockSize)
 	absmaxes := make([]float32, numBlocks)
 	packedLen := (numel + 1) / 2
 	packed := make([]uint8, packedLen)
@@ -169,12 +174,15 @@ func QuantizeFP4Blocked(t *tensor.Tensor, blockSize int64) (*FP4BlockedTensor, e
 		}
 		absmaxes[b] = absmax
 
-		invAbsmax := float32(1)
-		if absmax > 0 {
-			invAbsmax = 1 / absmax
-		}
+		// Rasio via float64 (alasan sama dengan NF4): resiprokal
+		// float32 overflow ke +Inf untuk absmax subnormal.
 		for i := start; i < end; i++ {
-			normalized := values[i] * invAbsmax
+			var normalized float32
+			if absmax > 0 {
+				normalized = float32(float64(values[i]) / float64(absmax))
+			} else {
+				normalized = values[i]
+			}
 			// Clamp ke rentang FP4 [0, 3] untuk nilai positif dan [-3, 0]
 			// untuk negatif.
 			if normalized > 3 {

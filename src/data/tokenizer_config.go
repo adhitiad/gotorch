@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -36,6 +37,34 @@ const (
 )
 
 const maxTokenizerConfigFileBytes int64 = 32 << 20
+
+// containedTokenizerAsset menyelesaikan nama aset tokenizer di dalam
+// direktori sumbernya, menolak symlink yang keluar dari direktori
+// setelah resolusi dan target non-reguler. Direktori tokenizer berasal
+// dari artefak tak tepercaya (unduhan/ekstraksi), sehingga symlink
+// seperti vocab.json -> ../../secret.json tidak boleh diikuti.
+func containedTokenizerAsset(dir string, name string) (string, error) {
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: cannot resolve tokenizer directory %q: %w", errs.ErrInvalidArgument, dir, err)
+	}
+	realPath, err := filepath.EvalSymlinks(filepath.Join(dir, name))
+	if err != nil {
+		return "", fmt.Errorf("%w: cannot resolve tokenizer asset %q: %w", errs.ErrInvalidArgument, name, err)
+	}
+	rel, err := filepath.Rel(realDir, realPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: tokenizer asset %q escapes its source directory", errs.ErrInvalidArgument, name)
+	}
+	info, err := os.Stat(realPath)
+	if err != nil {
+		return "", fmt.Errorf("%w: cannot stat tokenizer asset %q: %w", errs.ErrInvalidArgument, name, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: tokenizer asset %q is not a regular file", errs.ErrInvalidArgument, name)
+	}
+	return realPath, nil
+}
 
 func readTokenizerConfigFile(path string) ([]byte, error) {
 	file, err := os.Open(path)
@@ -168,12 +197,20 @@ func FromDirectory(dir string) (*TokenizerConfig, error) {
 		name := entry.Name()
 		switch name {
 		case VocabJSON:
-			if err := cfg.loadVocabJSON(filepath.Join(dir, name)); err != nil {
+			path, err := containedTokenizerAsset(dir, name)
+			if err != nil {
+				return nil, err
+			}
+			if err := cfg.loadVocabJSON(path); err != nil {
 				return nil, err
 			}
 			hasVocab = true
 		case VocabTXT:
-			if err := cfg.loadVocabTXT(filepath.Join(dir, name)); err != nil {
+			path, err := containedTokenizerAsset(dir, name)
+			if err != nil {
+				return nil, err
+			}
+			if err := cfg.loadVocabTXT(path); err != nil {
 				return nil, err
 			}
 			hasVocab = true
@@ -186,19 +223,35 @@ func FromDirectory(dir string) (*TokenizerConfig, error) {
 		name := entry.Name()
 		switch name {
 		case MergesTXT:
-			if err := cfg.loadMergesTXT(filepath.Join(dir, name)); err != nil {
+			path, err := containedTokenizerAsset(dir, name)
+			if err != nil {
+				return nil, err
+			}
+			if err := cfg.loadMergesTXT(path); err != nil {
 				return nil, err
 			}
 		case AddedTokensJSON:
-			if err := cfg.loadAddedTokensJSON(filepath.Join(dir, name)); err != nil {
+			path, err := containedTokenizerAsset(dir, name)
+			if err != nil {
+				return nil, err
+			}
+			if err := cfg.loadAddedTokensJSON(path); err != nil {
 				return nil, err
 			}
 		case SpecialTokensMapJSON:
-			if err := cfg.loadSpecialTokensMapJSON(filepath.Join(dir, name)); err != nil {
+			path, err := containedTokenizerAsset(dir, name)
+			if err != nil {
+				return nil, err
+			}
+			if err := cfg.loadSpecialTokensMapJSON(path); err != nil {
 				return nil, err
 			}
 		case TokenizerConfigJSON:
-			if err := cfg.loadTokenizerConfigJSON(filepath.Join(dir, name)); err != nil {
+			path, err := containedTokenizerAsset(dir, name)
+			if err != nil {
+				return nil, err
+			}
+			if err := cfg.loadTokenizerConfigJSON(path); err != nil {
 				return nil, err
 			}
 		}

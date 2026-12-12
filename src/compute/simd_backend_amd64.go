@@ -204,7 +204,14 @@ func simdUnaryFloat64(ctx context.Context, dst, a []float64, operation string) e
 }
 func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 	const lanes = 8
-	var acc archsimd.Float32x8
+	// Akumulator lane dilebarkan ke float64 sebelum penjumlahan:
+	// parsial float32 dapat overflow ke Inf pada data adversarial
+	// yang jumlah float64-nya finite (regresi numerik A3), sedangkan
+	// referensi Pure Go mengakumulasi float32 dalam float64.
+	// Setiap blok float32x8 dilebarkan sebagai dua Float64x4
+	// (rendah/tinggi); Float64x8 membutuhkan instruksi di luar
+	// AVX2 dan dapat fault pada CPU ber-AVX2 saja.
+	var accLo, accHi archsimd.Float64x4
 	i := 0
 	for ; i+lanes <= len(a); i += lanes {
 		if i&4095 == 0 {
@@ -212,13 +219,19 @@ func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 				return 0, err
 			}
 		}
-		acc = acc.Add(archsimd.LoadFloat32x8(a[i:]))
+		v := archsimd.LoadFloat32x8(a[i:])
+		accLo = accLo.Add(v.GetLo().ConvertToFloat64())
+		accHi = accHi.Add(v.GetHi().ConvertToFloat64())
 	}
-	var tmp [8]float32
-	acc.Store(tmp[:])
+	var tmpLo, tmpHi [4]float64
+	accLo.Store(tmpLo[:])
+	accHi.Store(tmpHi[:])
 	var sum float64
-	for _, v := range tmp {
-		sum += float64(v)
+	for _, v := range tmpLo {
+		sum += v
+	}
+	for _, v := range tmpHi {
+		sum += v
 	}
 	for ; i < len(a); i++ {
 		if i&4095 == 0 {

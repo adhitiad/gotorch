@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/data"
@@ -172,6 +173,29 @@ func (g *TextGenerator) maxNewTokens(req TextRequest, limits TextLimits, promptL
 	return maxNew, nil
 }
 
+// stopStringMatcher mencocokkan stop string terhadap teks
+// terakumulasi antar token: potongan token terakhir yang mungkin
+// menjadi awalan stop string dipertahankan agar kecocokan lintas
+// batas token terdeteksi (regresi D3-4).
+type stopStringMatcher struct {
+	needle string
+	tail   string
+}
+
+func (m *stopStringMatcher) matches(token string) bool {
+	if m.needle == "" {
+		return false
+	}
+	m.tail += token
+	if strings.HasSuffix(m.tail, m.needle) {
+		return true
+	}
+	if excess := len(m.tail) - (len(m.needle) - 1); excess > 0 {
+		m.tail = m.tail[excess:]
+	}
+	return false
+}
+
 func (g *TextGenerator) stopCondition(maxNew int) generation.StopCondition {
 	stops := make([]generation.StopCondition, 0, 2+len(g.StopStrings))
 	stops = append(stops, generation.StopOnMaxTokens(maxNew))
@@ -179,8 +203,11 @@ func (g *TextGenerator) stopCondition(maxNew int) generation.StopCondition {
 		stops = append(stops, generation.StopOnToken(g.StopTokenIDs...))
 	}
 	for _, s := range g.StopStrings {
-		stopStr := s
-		stops = append(stops, func(_ int64, token string, _ []int64) bool { return token == stopStr })
+		if s == "" {
+			continue
+		}
+		matcher := &stopStringMatcher{needle: s}
+		stops = append(stops, func(_ int64, token string, _ []int64) bool { return matcher.matches(token) })
 	}
 	return generation.CompositeStopCondition(stops...)
 }
@@ -199,6 +226,9 @@ func (g *TextGenerator) Generate(ctx context.Context, req TextRequest) (*TextRes
 func (g *TextGenerator) GenerateStream(ctx context.Context, req TextRequest, emit func(generation.GenerationResult) error) (*TextResult, error) {
 	if g == nil {
 		return nil, fmt.Errorf("%w: text generator is nil", errs.ErrInvalidArgument)
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -228,7 +258,17 @@ func (g *TextGenerator) generateStreamLocked(ctx context.Context, req TextReques
 	gen.PrefixCacheKey = g.PrefixCacheKey
 	gen.PrefillChunkSize = g.PrefillChunkSize
 	if g.Tokenizer != nil {
-		gen.TokenToString = func(id int64) string { return g.Tokenizer.Token(id) }
+		// Potongan per token hasil Decode satu ID: special token
+		// dilewati dan marker continuation dibuang oleh Decode,
+		// bukan concatenation mentah Token() (regresi D3-5).
+		// Fallback ke Token() bila decode per token gagal (mis.
+		// fragmen byte UTF-8 parsial pada tokenizer BPE).
+		gen.TokenToString = func(id int64) string {
+			if decoded, err := g.Tokenizer.Decode(ctx, []int64{id}); err == nil {
+				return decoded
+			}
+			return g.Tokenizer.Token(id)
+		}
 	}
 	results, err := gen.GenerateStream(ctx, promptIDs, g.stopCondition(maxNew), emit)
 	if err != nil {
@@ -240,6 +280,14 @@ func (g *TextGenerator) generateStreamLocked(ctx context.Context, req TextReques
 		out.TokenStrings = append(out.TokenStrings, r.Token)
 		out.Text += r.Token
 	}
+	// Text adalah hasil Decode atas seluruh urutan (special token
+	// dilewati, marker continuation dibuang), bukan concatenasi
+	// potongan mentah (regresi D3-5).
+	if g.Tokenizer != nil {
+		if decoded, err := g.Tokenizer.Decode(ctx, out.GeneratedIDs); err == nil {
+			out.Text = decoded
+		}
+	}
 	return out, nil
 }
 
@@ -249,6 +297,9 @@ func (g *TextGenerator) generateStreamLocked(ctx context.Context, req TextReques
 func (g *TextGenerator) GenerateBatch(ctx context.Context, requests []TextRequest) ([]TextResult, error) {
 	if g == nil {
 		return nil, fmt.Errorf("%w: text generator is nil", errs.ErrInvalidArgument)
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

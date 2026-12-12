@@ -39,7 +39,10 @@ func (r *MLPRegressor) saveCheckpoint(path string, epoch int64) error {
 		}
 	}
 	genState := r.gen.State()
-	checkpoint := NewCheckpoint(epoch, r.trainer.Progress().Step, r.opt.LearningRate(), genState.Seed, modelState)
+	// Epoch parameter adalah epok run ini; base kumulatif dari
+	// Restore ditambahkan di sini (satu titik untuk semua pemanggil:
+	// Checkpoint dan best-checkpoint hook).
+	checkpoint := NewCheckpoint(epoch+r.epochBase, r.stepBase+r.trainer.Progress().Step, r.opt.LearningRate(), genState.Seed, modelState)
 	checkpoint.RNGDrawCount = int64(genState.DrawCount)
 	checkpoint.SchedulerStep = decodedSched.Step
 	checkpoint.SchedulerLR = decodedSched.CurrentLearningRate
@@ -79,5 +82,10 @@ func (r *MLPRegressor) Restore(path string) error {
 		return err
 	}
 	r.gen = result.RestoreRNG()
+	// Pulihkan progres kumulatif agar Checkpoint segera sesudah
+	// Restore (dan sesudah training lanjutan) menulis lineage yang
+	// benar, bukan nol/run-terakhir saja (regresi D5-1).
+	r.epochBase = result.Checkpoint.Epoch
+	r.stepBase = result.Checkpoint.Step
 	return nil
 }

@@ -2,7 +2,7 @@ package generation
 
 import (
 	"fmt"
-	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -53,18 +53,21 @@ func (k PrefixCacheKey) IsZero() bool {
 
 func (k PrefixCacheKey) String() string {
 	k = k.normalized()
+	// Setiap nilai di-quote Go-syntax (strconv.Quote): encoding
+	// lama field=value digabung "|" tidak injektif — nilai yang
+	// mengandung "|" dan "=" dapat bertabrakan antar field dan
+	// berbagi KV cache antar identitas terbukti berbeda (D3-2).
 	parts := []string{
-		"model=" + k.ModelRevision,
-		"tokenizer=" + k.Tokenizer,
-		"adapter=" + k.Adapter,
-		"dtype=" + k.DType,
-		"quant=" + k.Quantization,
-		"pos=" + k.PositionConfig,
-		"attn=" + k.AttentionConfig,
-		"tenant=" + k.Tenant,
-		"policy=" + k.PolicyDomain,
+		"model=" + strconv.Quote(k.ModelRevision),
+		"tokenizer=" + strconv.Quote(k.Tokenizer),
+		"adapter=" + strconv.Quote(k.Adapter),
+		"dtype=" + strconv.Quote(k.DType),
+		"quant=" + strconv.Quote(k.Quantization),
+		"pos=" + strconv.Quote(k.PositionConfig),
+		"attn=" + strconv.Quote(k.AttentionConfig),
+		"tenant=" + strconv.Quote(k.Tenant),
+		"policy=" + strconv.Quote(k.PolicyDomain),
 	}
-	sort.Strings(parts[4:6]) // keep stable; no-op but explicit
 	return strings.Join(parts, "|")
 }
 

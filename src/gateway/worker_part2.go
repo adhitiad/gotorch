@@ -3,7 +3,6 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -121,6 +120,10 @@ func (h *workerHandler) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeWorkerError(w, http.StatusBadGateway, "worker_error")
 		return
 	}
+	if int64(len(text)) > h.cfg.MaxResponseBytes {
+		writeWorkerError(w, http.StatusBadGateway, "worker_error")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"text": text, "usage": usage.normalized()})
 }
@@ -150,27 +153,29 @@ func (h *workerHandler) handleChatStream(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
+	// Stream worker memakai sseWriter yang sama dengan gateway utama:
+	// batas byte respons total (MaxResponseBytes), serialisasi write
+	// lewat mutex, dan write deadline yang dipasang watcher saat ctx
+	// request batal — sehingga klien lambat yang berhenti membaca
+	// tidak menahan handler/backend selamanya di dalam Write.
+	sw := &sseWriter{w: w, flusher: flusher, max: h.cfg.MaxResponseBytes, ctx: r.Context()}
+	defer sw.disarmWriteDeadlineWatcher()
 	emit := func(delta string) error {
-		data, err := json.Marshal(map[string]string{"delta": delta})
-		if err != nil {
-			return err
+		sw.mu.Lock()
+		defer sw.mu.Unlock()
+		sw.bytes += int64(len(delta))
+		if sw.max > 0 && sw.bytes > sw.max {
+			sw.tooBig = true
+			return errResponseTooLarge
 		}
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
-			return err
-		}
-		flusher.Flush()
-		return nil
+		return sw.writeEventLocked("", map[string]string{"delta": delta})
 	}
 	usage, err := h.cfg.Chat.GenerateStream(r.Context(), req.Prompt, req.MaxTokens, emit)
 	if err != nil {
-		data, _ := json.Marshal(map[string]any{"error": map[string]string{"code": "worker_error"}})
-		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", data)
-		flusher.Flush()
+		_ = sw.writeEvent("error", map[string]any{"error": map[string]string{"code": "worker_error"}})
 		return
 	}
-	data, _ := json.Marshal(map[string]any{"done": true, "usage": usage.normalized()})
-	_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
-	flusher.Flush()
+	_ = sw.writeEvent("", map[string]any{"done": true, "usage": usage.normalized()})
 }
 
 func (h *workerHandler) handleEmbed(w http.ResponseWriter, r *http.Request) {

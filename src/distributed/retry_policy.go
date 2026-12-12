@@ -3,6 +3,7 @@ package distributed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand"
 	"sync"
 	"time"
@@ -24,6 +25,9 @@ type RetryBudget struct {
 }
 
 // NewRetryBudget membuat RetryBudget baru dengan batas maksimum percobaan.
+// resetInterval <= 0 berarti tidak ada reset periodik otomatis: budget
+// hanya pulih lewat Reset per kunci. (Nilai nol sebelumnya membuat
+// maybeReset selalu terpicu dan budget tidak pernah habis.)
 func NewRetryBudget(maxAttempts int, resetInterval time.Duration) *RetryBudget {
 	if maxAttempts <= 0 {
 		maxAttempts = 1
@@ -83,12 +87,16 @@ func (rb *RetryBudget) Reset(key IdempotencyKey) {
 }
 
 // maybeReset mengatur ulang semua budget jika interval reset telah terlewati.
-// Dipanggil dengan mutex sudah dihold.
+// Dipanggil dengan mutex sudah dihold. Interval non-positif menonaktifkan
+// reset periodik. Saat reset terpicu seluruh map dibersihkan (kunci baru
+// mendapat alokasi penuh secara malas di CanRetry/Consume), sehingga map
+// tidak tumbuh tanpa batas oleh kunci lama yang tidak pernah dipakai lagi.
 func (rb *RetryBudget) maybeReset() {
+	if rb.resetInterval <= 0 {
+		return
+	}
 	if time.Since(rb.lastReset) >= rb.resetInterval {
-		for key := range rb.remaining {
-			rb.remaining[key] = rb.maxAttempts
-		}
+		clear(rb.remaining)
 		rb.lastReset = time.Now()
 	}
 }
@@ -250,14 +258,23 @@ type RetryResult struct {
 
 // RetryExecutor mengeksekusi fungsi dengan retry policy yang ditentukan.
 // Panggilan konkuren dengan idempotency key yang sama dijalankan tunggal
-// (singleflight lokal): pengikut menunggu pemimpin selesai lalu membaca
-// hasil dari store, bukan mengeksekusi fn kedua secara paralel.
+// (singleflight lokal): pengikut menunggu pemimpin selesai lalu menerima
+// hasil yang sama (sukses maupun gagal) dari flight, bukan mengeksekusi
+// fn kedua secara paralel atau berurutan.
 type RetryExecutor struct {
 	policy   RetryPolicy
 	budget   *RetryBudget
 	store    *IdempotencyStore
 	mu       sync.Mutex
-	inflight map[IdempotencyKey]chan struct{}
+	inflight map[IdempotencyKey]*retryFlight
+}
+
+// retryFlight adalah satu panggilan pemimpin yang sedang berjalan.
+// err ditulis sebelum done ditutup; pengikut membaca err hanya setelah
+// done tertutup, sehingga terbebas dari race tanpa lock tambahan.
+type retryFlight struct {
+	done chan struct{}
+	err  error
 }
 
 // NewRetryExecutor membuat RetryExecutor baru. Policy nol memakai
@@ -278,43 +295,63 @@ func NewRetryExecutor(policy RetryPolicy, budget *RetryBudget, store *Idempotenc
 // retryable dan budget masih tersedia, fungsi akan diulang.
 func (re *RetryExecutor) Execute(ctx context.Context, key IdempotencyKey, fn func() error) error {
 	// Singleflight per idempotency key: hanya satu goroutine mengeksekusi
-	// fn; panggilan konkuren dengan kunci sama menunggu lalu membaca
-	// hasil dari store. Tanpa ini, cek store di awal adalah
-	// check-then-act dan kedua panggilan mengeksekusi fn secara paralel.
-	if re.store != nil {
-		for {
-			if result, ok := re.store.Get(key); ok {
-				if err, ok := result.(error); ok && err != nil {
-					return err
-				}
-				return nil
-			}
-			re.mu.Lock()
-			if re.inflight == nil {
-				re.inflight = make(map[IdempotencyKey]chan struct{})
-			}
-			if done, busy := re.inflight[key]; busy {
-				re.mu.Unlock()
-				select {
-				case <-done:
-					continue
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
-			done := make(chan struct{})
-			re.inflight[key] = done
-			re.mu.Unlock()
-			defer func() {
-				re.mu.Lock()
-				delete(re.inflight, key)
-				close(done)
-				re.mu.Unlock()
-			}()
-			break
-		}
+	// fn; panggilan konkuren dengan kunci sama menunggu flight pemimpin
+	// lalu menerima hasil yang sama persis (termasuk error), sehingga
+	// kegagalan pemimpin tidak memicu setiap pengikut mengeksekusi fn
+	// lagi secara berurutan. Hasil sukses juga dicatat ke store oleh
+	// pemimpin untuk pemanggilan berurutan sesudahnya; kegagalan tidak
+	// dicatat, sehingga pemanggilan baru sesudah flight selesai boleh
+	// mencoba lagi.
+	if re.store == nil {
+		return re.executeWithRetry(ctx, key, fn)
 	}
+	for {
+		if result, ok := re.store.Get(key); ok {
+			if err, ok := result.(error); ok && err != nil {
+				return err
+			}
+			return nil
+		}
+		re.mu.Lock()
+		if re.inflight == nil {
+			re.inflight = make(map[IdempotencyKey]*retryFlight)
+		}
+		if flight, busy := re.inflight[key]; busy {
+			re.mu.Unlock()
+			select {
+			case <-flight.done:
+				return flight.err
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		flight := &retryFlight{done: make(chan struct{})}
+		re.inflight[key] = flight
+		re.mu.Unlock()
+		// Panic pemimpin dipulihkan menjadi error flight: tanpa ini
+		// panic melewati delete/close dan flight beracun permanen
+		// per kunci — semua pengikut berblokir selamanya (D2-3),
+		// konsisten dengan pola EffectRegistry.Do di workflow.
+		func() {
+			defer func() {
+				if p := recover(); p != nil {
+					flight.err = fmt.Errorf("%w: retry leader panic: %v", errs.ErrInvalidState, p)
+				}
+			}()
+			flight.err = re.executeWithRetry(ctx, key, fn)
+		}()
+		re.mu.Lock()
+		delete(re.inflight, key)
+		close(flight.done)
+		re.mu.Unlock()
+		return flight.err
+	}
+}
 
+// executeWithRetry menjalankan loop retry itu sendiri (tanpa lapisan
+// singleflight): budget, cek konteks, eksekusi fn, dan pencatatan
+// sukses ke idempotency store.
+func (re *RetryExecutor) executeWithRetry(ctx context.Context, key IdempotencyKey, fn func() error) error {
 	var lastErr error
 	attempts := re.policy.MaxAttempts
 	if attempts < 1 {
@@ -388,7 +425,6 @@ func isRetryable(err error) bool {
 	// ErrInvalidArgument, ErrInvalidState, dll biasanya tidak retryable.
 	if errors.Is(err, errs.ErrInvalidArgument) ||
 		errors.Is(err, errs.ErrInvalidState) ||
-		errors.Is(err, errs.ErrInvalidGraph) ||
 		errors.Is(err, errs.ErrInvalidGraph) {
 		return false
 	}

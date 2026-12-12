@@ -5,11 +5,26 @@ package quantization
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// scaledScaleProductFloat32 menghitung acc * scaleA * scaleB sebagai
+// float32 tanpa pernah membentuk produk skala mentah: skala
+// terdekomposisi menjadi mantissa x 2^eksponen (Frexp) sehingga
+// produk skala 1e40 tidak overflow ke +Inf pada float32 sebelum
+// pembatalan dengan acc == 0 (regresi B7: 0 * Inf = NaN).
+func scaledScaleProductFloat32(acc, scaleA, scaleB float64) float32 {
+	if acc == 0 {
+		return 0
+	}
+	mA, eA := math.Frexp(scaleA)
+	mB, eB := math.Frexp(scaleB)
+	return float32(math.Ldexp(acc*(mA*mB), eA+eB))
+}
 
 // QuantizedMatMul melakukan perkalian matriks terkuantisasi: C = A * B
 // di mana A dan B adalah tensor int2D int8. Output adalah tensor float32
@@ -81,13 +96,13 @@ func QuantizedMatMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor
 		for j := int64(0); j < N; j++ {
 			scaleB := scalesB[j]
 			zpB := zpsB[j]
-			var acc float32
+			var acc float64
 			for k := int64(0); k < K; k++ {
-				qa := float32(valuesA[i*K+k]) - float32(zpA)
-				qb := float32(valuesB[k*N+j]) - float32(zpB)
+				qa := float64(valuesA[i*K+k]) - float64(zpA)
+				qb := float64(valuesB[k*N+j]) - float64(zpB)
 				acc += qa * qb
 			}
-			out[i*N+j] = acc * float32(scaleA*scaleB)
+			out[i*N+j] = scaledScaleProductFloat32(acc, scaleA, scaleB)
 		}
 	}
 
@@ -190,14 +205,19 @@ func QuantizedAdd(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor.Te
 	scaleB := paramsB.Scales[0]
 	zpB := paramsB.ZeroPoints[0]
 
-	// Konversi ke float, tambah, lalu kuantisasi kembali dengan skala A.
+	// Rasio terhadap skala A dihitung dalam bentuk terfaktor
+	// diffA + diffB*(scaleB/scaleA) dengan rasio skala via Frexp:
+	// cast float32 lama overflow ke +Inf/underflow ke 0 untuk skala
+	// float64 ekstrem yang sah (regresi B5).
+	mA, eA := math.Frexp(scaleA)
+	mB, eB := math.Frexp(scaleB)
 	out := make([]int8, numel)
 	for i := int64(0); i < numel; i++ {
-		fa := float32(int64(valuesA[i])-zpA) * float32(scaleA)
-		fb := float32(int64(valuesB[i])-zpB) * float32(scaleB)
-		fc := fa + fb
+		diffA := float64(valuesA[i]) - float64(zpA)
+		diffB := float64(valuesB[i]) - float64(zpB)
+		ratio := diffA + math.Ldexp(diffB*(mB/mA), eB-eA)
 		// Kuantisasi kembali ke int8 dengan skala A.
-		q := saturateQuantize(float64(fc), scaleA, zpA)
+		q := saturateQuantizeRatio(ratio, zpA)
 		if q < Int8Min {
 			q = Int8Min
 		}
@@ -270,19 +290,19 @@ func QuantizedMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor.Te
 		return nil, fmt.Errorf("%w: quantized mul requires per_tensor parameters, got %q and %q",
 			errs.ErrUnsupportedOperation, paramsA.Scheme, paramsB.Scheme)
 	}
-	scaleA := paramsA.Scales[0]
 	zpA := paramsA.ZeroPoints[0]
-	scaleB := paramsB.Scales[0]
 	zpB := paramsB.ZeroPoints[0]
-	scaleOut := scaleA * scaleB
 
+	// Skala saling meniadakan secara eksak pada rasio output:
+	// ((diffA*scaleA)*(diffB*scaleB)) / (scaleA*scaleB) = diffA*diffB.
+	// Bentuk terfaktor ini tidak pernah membentuk produk/rasio skala
+	// mentah yang dapat overflow/underflow (regresi B5).
 	out := make([]int8, numel)
 	for i := int64(0); i < numel; i++ {
-		fa := float32(int64(valuesA[i])-zpA) * float32(scaleA)
-		fb := float32(int64(valuesB[i])-zpB) * float32(scaleB)
-		fc := fa * fb
+		diffA := float64(valuesA[i]) - float64(zpA)
+		diffB := float64(valuesB[i]) - float64(zpB)
 		// Kuantisasi kembali ke int8 dengan skala output.
-		q := saturateRoundToInt64(float64(fc) / scaleOut)
+		q := saturateRoundToInt64(diffA * diffB)
 		if q < Int8Min {
 			q = Int8Min
 		}
@@ -366,7 +386,7 @@ func QuantizedMatMulBlockwise(a, b *tensor.Tensor, paramsA, paramsB BlockWeightQ
 		blockIA := i / paramsA.BlockM
 		for j := int64(0); j < N; j++ {
 			blockJB := j / paramsB.BlockN
-			var acc float32
+			var acc float64
 			for k := int64(0); k < K; k++ {
 				blockKA := k / paramsA.BlockN
 				blockKB := k / paramsB.BlockM
@@ -379,11 +399,15 @@ func QuantizedMatMulBlockwise(a, b *tensor.Tensor, paramsA, paramsB BlockWeightQ
 				scaleB := paramsB.Scales[blockIdxB]
 				zpB := paramsB.ZeroPoints[blockIdxB]
 
-				qa := float32(valuesA[i*K+k]) - float32(zpA)
-				qb := float32(valuesB[k*N+j]) - float32(zpB)
-				acc += qa * qb * float32(scaleA*scaleB)
+				qa := float64(valuesA[i*K+k]) - float64(zpA)
+				qb := float64(valuesB[k*N+j]) - float64(zpB)
+				// Produk skala per suku difaktorkan via Frexp agar
+				// tidak overflow ke +Inf pada float32 (kelas B7).
+				mA, eA := math.Frexp(scaleA)
+				mB, eB := math.Frexp(scaleB)
+				acc += math.Ldexp(qa*qb*(mA*mB), eA+eB)
 			}
-			out[i*N+j] = acc
+			out[i*N+j] = float32(acc)
 		}
 	}
 

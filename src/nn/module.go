@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"sort"
 	"sync"
 
@@ -29,6 +30,13 @@ type ModuleBase struct {
 	buffers  map[string]*Buffer
 	training bool
 	closed   bool
+	// parent adalah satu-satunya pemilik pohon modul ini (nil bila
+	// belum terdaftar). Registrasi anak yang sudah ber-parent lain
+	// ditolak agar Close satu parent tidak menguras parent lain dan
+	// Parameters() tidak memuat parameter yang sama dua kali
+	// (regresi D4-3). Hanya terindeks untuk modul yang ModuleBase-nya
+	// dapat diekstrak moduleBaseOf.
+	parent *ModuleBase
 }
 
 // NewModule membuat ModuleBase dengan nama yang divalidasi.
@@ -76,36 +84,64 @@ func (m *ModuleBase) RegisterModule(child Module) error {
 	if base := moduleBaseOf(child); base != nil && base.subtreeContains(m) {
 		return fmt.Errorf("%w: module %q membentuk siklus dengan %q", errs.ErrInvalidArgument, name, m.name)
 	}
+	// Kepemilikan single-parent: anak yang ModuleBase-nya dapat
+	// diekstrak hanya boleh terdaftar pada satu parent. Klaim
+	// dilakukan dengan memegang lock anak selama registrasi
+	// diserialisasi terhadap klaim konkuren ke parent lain
+	// (regresi D4-3); lock anak dilepas sebelum Train diteruskan.
+	childBase := moduleBaseOf(child)
+	if childBase != nil {
+		childBase.mu.Lock()
+		if childBase.parent != nil && childBase.parent != m {
+			childBase.mu.Unlock()
+			return fmt.Errorf("%w: module %q already has a parent", errs.ErrInvalidArgument, name)
+		}
+	}
+	unlockChild := func() {
+		if childBase != nil {
+			childBase.mu.Unlock()
+		}
+	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
+		unlockChild()
 		return errs.ErrInvalidState
 	}
 	if _, exists := m.params[name]; exists {
 		m.mu.Unlock()
+		unlockChild()
 		return fmt.Errorf("%w: duplicate module name %q", errs.ErrInvalidArgument, name)
 	}
 	if _, exists := m.buffers[name]; exists {
 		m.mu.Unlock()
+		unlockChild()
 		return fmt.Errorf("%w: duplicate module name %q", errs.ErrInvalidArgument, name)
 	}
 	for _, existing := range m.children {
 		if existing.Name() == name {
 			m.mu.Unlock()
+			unlockChild()
 			return fmt.Errorf("%w: duplicate module name %q", errs.ErrInvalidArgument, name)
 		}
 	}
 	m.children = append(m.children, child)
+	if childBase != nil {
+		childBase.parent = m
+	}
 	training := m.training
 	m.mu.Unlock()
+	unlockChild()
 	child.Train(training)
 	return nil
 }
 
 // moduleBaseOf mengekstrak *ModuleBase dari modul yang merupakan
-// *ModuleBase itu sendiri atau struct yang meng-embed *ModuleBase
-// (pola seluruh modul nn/transformer/peft). Nilai nil untuk modul
-// kustom tanpa embed tersebut.
+// *ModuleBase itu sendiri, meng-embed *ModuleBase, atau menyimpan
+// *ModuleBase pada field ter-ekspor bernama (pola delegasi modul
+// kustom). Field tak-terekspor tidak dapat diekstrak via refleksi
+// yang aman; siklus yang terbentuk melaluinya dicegah agar tidak
+// fatal oleh penjaga kedalaman traversal di bawah.
 func moduleBaseOf(mod Module) *ModuleBase {
 	if base, ok := mod.(*ModuleBase); ok {
 		return base
@@ -122,17 +158,96 @@ func moduleBaseOf(mod Module) *ModuleBase {
 	elemType := elem.Type()
 	for i := 0; i < elemType.NumField(); i++ {
 		structField := elemType.Field(i)
-		if !structField.Anonymous || structField.Type != baseType {
+		if structField.Type != baseType {
 			continue
 		}
 		field := elem.Field(i)
-		if field.IsNil() {
-			return nil
+		if !field.CanInterface() || field.IsNil() {
+			continue
 		}
 		base, _ := field.Interface().(*ModuleBase)
-		return base
+		if base != nil {
+			return base
+		}
 	}
 	return nil
+}
+
+// maxModuleTraversalDepth membatasi rekursi traversal pohon modul
+// (Parameters/Buffers/Train) per goroutine. Pohon modul sah jauh lebih
+// dangkal dari batas ini; kedalaman berlebih berarti siklus yang
+// terbentuk melalui modul kustom yang tidak dapat diinspeksi
+// pendaftar (field base tak-terekspor), yang tanpa penjaga ini
+// menyebabkan stack overflow fatal. Pada batas tercapai traversal
+// berhenti (Parameters/Buffers mengembalikan nil, Train berhenti
+// merekurse) alih-alih membunuh proses.
+const maxModuleTraversalDepth = 256
+
+var (
+	moduleTraversalMu    sync.Mutex
+	moduleTraversalDepth = make(map[uint64]int)
+)
+
+// enterModuleTraversal menandai masuk satu level traversal pada
+// goroutine pemanggil. ok=false berarti batas kedalaman tercapai.
+func enterModuleTraversal() (uint64, bool) {
+	gid := currentGoroutineID()
+	if gid == 0 {
+		return 0, true
+	}
+	moduleTraversalMu.Lock()
+	defer moduleTraversalMu.Unlock()
+	depth := moduleTraversalDepth[gid] + 1
+	if depth > maxModuleTraversalDepth {
+		return gid, false
+	}
+	moduleTraversalDepth[gid] = depth
+	return gid, true
+}
+
+func exitModuleTraversal(gid uint64) {
+	if gid == 0 {
+		return
+	}
+	moduleTraversalMu.Lock()
+	defer moduleTraversalMu.Unlock()
+	if depth := moduleTraversalDepth[gid] - 1; depth <= 0 {
+		delete(moduleTraversalDepth, gid)
+	} else {
+		moduleTraversalDepth[gid] = depth
+	}
+}
+
+// currentGoroutineID mengekstrak ID goroutine dari header
+// runtime.Stack (baris pertama stabil di semua versi Go). 0 bila
+// penguraian gagal; pemanggil lalu berjalan tanpa penjaga kedalaman.
+func currentGoroutineID() uint64 {
+	var buf [64]byte
+	n := runtime.Stack(buf[:], false)
+	b := buf[:n]
+	const prefix = "goroutine "
+	if len(b) < len(prefix) {
+		return 0
+	}
+	for i := 0; i < len(prefix); i++ {
+		if b[i] != prefix[i] {
+			return 0
+		}
+	}
+	var id uint64
+	digits := 0
+	for i := len(prefix); i < len(b); i++ {
+		c := b[i]
+		if c < '0' || c > '9' {
+			break
+		}
+		id = id*10 + uint64(c-'0')
+		digits++
+	}
+	if digits == 0 {
+		return 0
+	}
+	return id
 }
 
 // subtreeContains melaporkan apakah target ada di dalam subtree
@@ -186,6 +301,16 @@ func (m *ModuleBase) ReplaceModule(old, replacement Module) error {
 	if base := moduleBaseOf(replacement); base != nil && replacement != old && base.subtreeContains(m) {
 		return fmt.Errorf("%w: replacement module %q membentuk siklus dengan %q", errs.ErrInvalidArgument, replacementName, m.name)
 	}
+	if replacement != old {
+		if rb := moduleBaseOf(replacement); rb != nil {
+			rb.mu.RLock()
+			ownedElsewhere := rb.parent != nil && rb.parent != m
+			rb.mu.RUnlock()
+			if ownedElsewhere {
+				return fmt.Errorf("%w: replacement module %q already has a parent", errs.ErrInvalidArgument, replacementName)
+			}
+		}
+	}
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -196,6 +321,20 @@ func (m *ModuleBase) ReplaceModule(old, replacement Module) error {
 			m.children[index] = replacement
 			training := m.training
 			m.mu.Unlock()
+			// Perbarui kepemilikan single-parent sesudah lock parent
+			// dilepas (pola yang sama seperti Train di bawah).
+			if rb := moduleBaseOf(replacement); rb != nil && replacement != old {
+				rb.mu.Lock()
+				rb.parent = m
+				rb.mu.Unlock()
+			}
+			if ob := moduleBaseOf(old); ob != nil && replacement != old {
+				ob.mu.Lock()
+				if ob.parent == m {
+					ob.parent = nil
+				}
+				ob.mu.Unlock()
+			}
 			replacement.Train(training)
 			return nil
 		}
@@ -251,10 +390,17 @@ func (m *ModuleBase) RegisterBuffer(name string, buffer *Buffer) error {
 }
 
 // Parameters mengembalikan seluruh parameter pohon modul, diurutkan berdasarkan nama.
+// Siklus melalui modul kustom yang tidak dapat diinspeksi pendaftar
+// dihentikan oleh penjaga kedalaman traversal (hasil nil pada batas).
 func (m *ModuleBase) Parameters() []NamedParameter {
 	if m == nil {
 		return nil
 	}
+	gid, ok := enterModuleTraversal()
+	if !ok {
+		return nil
+	}
+	defer exitModuleTraversal(gid)
 	m.mu.RLock()
 	local := make([]NamedParameter, 0, len(m.params))
 	for name, parameter := range m.params {
@@ -277,6 +423,11 @@ func (m *ModuleBase) Buffers() []NamedBuffer {
 	if m == nil {
 		return nil
 	}
+	gid, ok := enterModuleTraversal()
+	if !ok {
+		return nil
+	}
+	defer exitModuleTraversal(gid)
 	m.mu.RLock()
 	local := make([]NamedBuffer, 0, len(m.buffers))
 	for name, buffer := range m.buffers {
@@ -297,11 +448,23 @@ func (m *ModuleBase) Buffers() []NamedBuffer {
 }
 
 // Train mengatur mode latih untuk modul dan seluruh anaknya.
+// Pada modul yang sudah ditutup, Train adalah no-op: mode tidak
+// berubah dan anak (yang sudah ikut tertutup dan terkuras) tidak
+// disentuh (regresi D4-6).
 func (m *ModuleBase) Train(enabled bool) {
 	if m == nil {
 		return
 	}
+	gid, ok := enterModuleTraversal()
+	if !ok {
+		return
+	}
+	defer exitModuleTraversal(gid)
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
 	m.training = enabled
 	children := append([]Module(nil), m.children...)
 	m.mu.Unlock()

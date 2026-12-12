@@ -82,6 +82,17 @@ func TestBuildQuantizedCompatibilityManifest(t *testing.T) {
 	if strings.Contains(joinedUnsupported, "Q6_K: size-registered") {
 		t.Fatalf("Q6_K must no longer be listed as size-only: %v", manifest.Unsupported)
 	}
+
+	// BF16 (TASK_39 T39.1): tipe GGML distinct yang terdekode lewat
+	// jalur referensi dense; executable tanpa klaim parity, dan bukan
+	// target packed (dibuktikan TestGGUFLoadBF16ReferenceForward).
+	bf16 := find("gguf", "llama", "BF16")
+	if bf16 == nil {
+		t.Fatal("missing gguf llama BF16 entry")
+	}
+	if !bf16.Levels.Executable || bf16.Levels.ParityVerified {
+		t.Fatalf("bf16 levels = %+v, want executable without parity claim", bf16.Levels)
+	}
 }
 
 func TestQuantizedCompatibilityManifestDeterministicAndTamper(t *testing.T) {

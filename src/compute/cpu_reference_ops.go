@@ -299,6 +299,13 @@ func (b *ReferenceCPUBackend) executeFusedMatMulRelu(ctx context.Context, spec K
 // Urutan akumulasi dalam satu elemen output tetap serial per dimensi-k
 // yang sama seperti jalur rank-2, sehingga hasil batched identik per batch.
 func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
+	// Penjaga aliasing seperti jalur generik rank-2: penulisan per-baris
+	// menyelang dengan pembacaan baris/batch berikutnya, sehingga output
+	// yang berbagi storage dengan input akan menimpa input yang belum
+	// dibaca (hasil salah senyap + race antar worker paralel).
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return fmt.Errorf("%w: in-place aliased batched matmul output is not supported; use a separate output storage", errs.ErrInvalidArgument)
+	}
 	aDims := call.Inputs[0].Metadata.Shape().Dims()
 	bDims := call.Inputs[1].Metadata.Shape().Dims()
 	outDims := out.Metadata.Shape().Dims()

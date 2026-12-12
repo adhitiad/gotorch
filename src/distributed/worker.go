@@ -163,6 +163,12 @@ func (w *WorkerManager) Register(identity Identity) error {
 			if existing.Rank != identity.Rank {
 				return fmt.Errorf("%w: rejoining worker %q must keep rank %d", errs.ErrInvalidDistributedID, identity.WorkerID, existing.Rank)
 			}
+			// Rank bisa sudah diambil worker live lain sesudah
+			// worker ini Left (mapping dihapus saat Leave); rejoin
+			// tidak boleh menimpa pemilik rank saat ini (D2-1).
+			if occupant, taken := w.byRank[identity.Rank]; taken && occupant != existing {
+				return fmt.Errorf("%w: rank %d already taken", errs.ErrInvalidDistributedID, identity.Rank)
+			}
 			now := time.Now()
 			member := &Member{
 				Identity: identity,
@@ -278,9 +284,17 @@ func (w *WorkerManager) Leave(workerID WorkerID) error {
 	if !ok {
 		return fmt.Errorf("%w: worker %q not found", errs.ErrInvalidDistributedID, workerID)
 	}
+	// Leave kedua adalah no-op sukses: tanpa guard ini ia menghapus
+	// mapping rank yang kini dimiliki worker lain yang mendaftar
+	// ulang pada rank yang sama sesudah Leave pertama (D2-1).
+	if member.State == MemberStateLeft {
+		return nil
+	}
 	member.State = MemberStateLeft
 	member.LastSeen = time.Now()
-	delete(w.byRank, member.Rank)
+	if occupant, taken := w.byRank[member.Rank]; taken && occupant == member {
+		delete(w.byRank, member.Rank)
+	}
 	w.version++
 	return nil
 }

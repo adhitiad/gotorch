@@ -67,6 +67,17 @@ type CalibrationStats struct {
 	SumSq float64
 	// AbsValues menyimpan semua nilai absolut untuk perhitungan persentil.
 	AbsValues []float64
+
+	// Keadaan Welford terskala untuk Mean/StdDev yang tahan overflow:
+	// nilai disimpan sebagai v / 2^scaleExp dengan |v| < 2^scaleExp,
+	// sehingga delta dan m2 tidak overflow untuk nilai ~1e200/1e308
+	// yang nilai kuadrat mentahnya overflow ke Inf (regresi B12).
+	// tracked false berarti statistik dibangun manual lewat field
+	// terekspor (bukan Update/Merge) dan StdDev memakai rumus lama.
+	tracked     bool
+	scaleExp    int
+	welfordMean float64
+	welfordM2   float64
 }
 
 // Update menambahkan satu nilai ke statistik kalibrasi.
@@ -89,10 +100,42 @@ func (s *CalibrationStats) Update(v float64) {
 	}
 	s.Sum += v
 	s.SumSq += v * v
+
+	// Welford terskala: skala pangkat-dua mengikuti magnitudo nilai
+	// terbesar; saat skala naik, mean/m2 yang tersimpan diskalakan
+	// ulang secara eksak dengan pangkat yang sama. Nilai terskala
+	// selalu < 1 sehingga delta * delta2 tidak pernah overflow.
+	absV := math.Abs(v)
+	_, exp := math.Frexp(absV)
+	if !s.tracked {
+		s.tracked = true
+		s.scaleExp = exp
+		s.welfordMean = 0
+		s.welfordM2 = 0
+	} else if exp > s.scaleExp {
+		shift := s.scaleExp - exp
+		s.welfordMean = math.Ldexp(s.welfordMean, shift)
+		s.welfordM2 = math.Ldexp(s.welfordM2, 2*shift)
+		s.scaleExp = exp
+	}
+	scaledV := math.Ldexp(v, -s.scaleExp)
+	n := float64(s.Count + 1)
+	delta := scaledV - s.welfordMean
+	s.welfordMean += delta / n
+	delta2 := scaledV - s.welfordMean
+	s.welfordM2 += delta * delta2
+
 	s.Count++
 	s.AbsValues = append(s.AbsValues, math.Abs(v))
 	if s.Count > 0 {
-		s.Mean = s.Sum / float64(s.Count)
+		if sumFinite := !math.IsInf(s.Sum, 0) && !math.IsNaN(s.Sum); sumFinite {
+			s.Mean = s.Sum / float64(s.Count)
+		} else {
+			// Sum mentah overflow (mis. dua nilai 1e308); mean
+			// Welford terskala tetap finite dan eksak untuk
+			// nilai identik.
+			s.Mean = math.Ldexp(s.welfordMean, s.scaleExp)
+		}
 	}
 }
 
@@ -114,11 +157,45 @@ func (s *CalibrationStats) Merge(other *CalibrationStats) {
 	if other.AbsMax > s.AbsMax {
 		s.AbsMax = other.AbsMax
 	}
-	s.Sum += other.Sum
-	s.SumSq += other.SumSq
-	s.Count += other.Count
-	if s.Count > 0 {
-		s.Mean = s.Sum / float64(s.Count)
+	if s.tracked && other.tracked {
+		// Gabungan paralel Welford (Chan et al.) dalam koordinat
+		// terskala bersama: kedua mean/m2 dibawa ke skala terbesar
+		// dengan Ldexp eksak; delta dari dua nilai terskala (< 1)
+		// tidak overflow.
+		targetExp := s.scaleExp
+		if other.scaleExp > targetExp {
+			targetExp = other.scaleExp
+		}
+		sMean := math.Ldexp(s.welfordMean, s.scaleExp-targetExp)
+		sM2 := math.Ldexp(s.welfordM2, 2*(s.scaleExp-targetExp))
+		oMean := math.Ldexp(other.welfordMean, other.scaleExp-targetExp)
+		oM2 := math.Ldexp(other.welfordM2, 2*(other.scaleExp-targetExp))
+		total := s.Count + other.Count
+		delta := oMean - sMean
+		combinedMean := sMean + delta*(float64(other.Count)/float64(total))
+		combinedM2 := sM2 + oM2 + delta*delta*(float64(s.Count)*float64(other.Count)/float64(total))
+		s.welfordMean = combinedMean
+		s.welfordM2 = combinedM2
+		s.scaleExp = targetExp
+		s.Sum += other.Sum
+		s.SumSq += other.SumSq
+		s.Count = total
+		if !math.IsInf(s.Sum, 0) && !math.IsNaN(s.Sum) {
+			s.Mean = s.Sum / float64(s.Count)
+		} else {
+			s.Mean = math.Ldexp(s.welfordMean, s.scaleExp)
+		}
+	} else {
+		// Salah satu sisi dibangun manual lewat field terekspor;
+		// keadaan Welford tidak lagi lengkap sehingga StdDev
+		// kembali ke rumus Sum/SumSq lama.
+		s.tracked = false
+		s.Sum += other.Sum
+		s.SumSq += other.SumSq
+		s.Count += other.Count
+		if s.Count > 0 {
+			s.Mean = s.Sum / float64(s.Count)
+		}
 	}
 	s.AbsValues = append(s.AbsValues, other.AbsValues...)
 }
@@ -127,6 +204,17 @@ func (s *CalibrationStats) Merge(other *CalibrationStats) {
 func (s *CalibrationStats) StdDev() float64 {
 	if s.Count == 0 {
 		return 0
+	}
+	if s.tracked {
+		// Variansi dihitung dalam koordinat terskala lalu dibawa
+		// kembali dengan Ldexp: tidak ada Inf - Mean^2 untuk nilai
+		// identik ekstrem dan tidak ada kuadrat mentah yang
+		// overflow untuk nilai ~1e200.
+		variance := s.welfordM2 / float64(s.Count)
+		if variance < 0 {
+			variance = 0
+		}
+		return math.Ldexp(math.Sqrt(variance), s.scaleExp)
 	}
 	variance := s.SumSq/float64(s.Count) - s.Mean*s.Mean
 	if variance < 0 {

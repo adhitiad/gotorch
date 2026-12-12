@@ -88,11 +88,22 @@ func fanInOut(value *tensor.Tensor) (int, int, error) {
 		if dims[0] <= 0 {
 			return 0, 0, fmt.Errorf("%w: fan-out dimension %d must be positive", errs.ErrInvalidShape, dims[0])
 		}
-		if dims[len(dims)-1] > int64(math.MaxInt) || dims[0] > int64(math.MaxInt) {
+		if dims[len(dims)-1] > int64(math.MaxInt) || dims[0] > int64(math.MaxInt) || dims[1] > int64(math.MaxInt) {
 			return 0, 0, errs.ErrShapeOverflow
 		}
-		receptive := count / int(dims[0])
-		return receptive, int(dims[0]), nil
+		if dims[1] <= 0 {
+			return 0, 0, fmt.Errorf("%w: fan-in dimension %d must be positive", errs.ErrInvalidShape, dims[1])
+		}
+		// Konvensi PyTorch untuk bobot konvolusi
+		// [out, in/groups, kernel...]: fan_in = in/groups * receptive,
+		// fan_out = out * receptive, dengan receptive = produk dimensi
+		// kernel. Karena count = out * in/groups * receptive, bentuk
+		// eksaknya fan_in = count/out dan fan_out = count/(in/groups).
+		// Mengembalikan fan_out = out saja menghilangkan faktor
+		// receptive (regresi C2 untuk kernel > 1).
+		fanIn := count / int(dims[0])
+		fanOut := count / int(dims[1])
+		return fanIn, fanOut, nil
 	}
 }
 

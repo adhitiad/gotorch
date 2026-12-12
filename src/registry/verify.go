@@ -119,6 +119,15 @@ func registryBase(registryPath string) (string, error) {
 	return resolved, nil
 }
 
+// ContainedPath menyelesaikan relative terhadap base yang sudah
+// ter-resolve dan menolak hasil yang keluar dari base setelah
+// symlink dievaluasi (bila jalur ada). Dipakai jalur CLI yang
+// mengingest berkas model ke CAS agar symlink tidak diikuti
+// keluar dari direktori model (regresi D5-4).
+func ContainedPath(base, relative string) (string, error) {
+	return containedPath(base, relative)
+}
+
 func containedPath(base, relative string) (string, error) {
 	candidate := filepath.Join(base, filepath.FromSlash(relative))
 	abs, err := filepath.Abs(candidate)

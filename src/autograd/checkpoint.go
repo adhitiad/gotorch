@@ -68,13 +68,16 @@ func (t *Tape) ApplyCheckpoint(name string, inputs []*Variable, output *tensor.T
 	}
 	id := len(t.nodes)
 	t.nodes = append(t.nodes, &graphNode{
-		value:        snapshot,
-		requiresGrad: requiresGrad,
-		inputs:       parentIDs,
-		opName:       name,
-		backward:     operation.Backward,
-		recompute:    operation.Recompute,
-		checkpointed: true,
+		value:         snapshot,
+		requiresGrad:  requiresGrad,
+		inputs:        parentIDs,
+		opName:        name,
+		backward:      operation.Backward,
+		forward:       operation.Forward,
+		recompute:     operation.Recompute,
+		graphForward:  operation.GraphForward,
+		graphBackward: operation.GraphBackward,
+		checkpointed:  true,
 	})
 	return &Variable{tape: t, id: id}, nil
 }

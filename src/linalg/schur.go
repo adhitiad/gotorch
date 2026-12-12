@@ -85,15 +85,35 @@ func hessenberg(a []float64, n int) (h, z []float64) {
 }
 
 // wilkinsonShift memilih nilai eigen blok 2x2 yang lebih dekat ke a22.
+// Diskriminan dihitung pada blok yang diskalakan pangkat-dua per
+// magnitudo maksimumnya: delta*delta + a12*a21 mentah overflow ke Inf
+// untuk entri ~1e200 (shift menjadi −Inf, Givens NaN, Schur gagal
+// konvergen pada matriks yang eigenvalue-nya finite).
 func wilkinsonShift(a11, a12, a21, a22 complex128) complex128 {
-	half := (a11 + a22) / 2
-	delta := (a11 - a22) / 2
-	disc := cmplx.Sqrt(delta*delta + a12*a21)
-	first, second := half+disc, half-disc
-	if cmplx.Abs(first-a22) < cmplx.Abs(second-a22) {
-		return first
+	scale := cmplx.Abs(a11)
+	for _, v := range []complex128{a12, a21, a22} {
+		if av := cmplx.Abs(v); av > scale {
+			scale = av
+		}
 	}
-	return second
+	if scale == 0 {
+		return 0
+	}
+	_, exp := math.Frexp(scale)
+	factor := math.Ldexp(1, -exp)
+	scaled := func(z complex128) complex128 {
+		return complex(real(z)*factor, imag(z)*factor)
+	}
+	s11, s12, s21, s22 := scaled(a11), scaled(a12), scaled(a21), scaled(a22)
+	half := (s11 + s22) / 2
+	delta := (s11 - s22) / 2
+	disc := cmplx.Sqrt(delta*delta + s12*s21)
+	first, second := half+disc, half-disc
+	shift := second
+	if cmplx.Abs(first-s22) < cmplx.Abs(second-s22) {
+		shift = first
+	}
+	return complex(math.Ldexp(real(shift), exp), math.Ldexp(imag(shift), exp))
 }
 
 // qrSweep menjalankan satu langkah QR bergeser mu pada blok aktif [lo..hi]
@@ -147,17 +167,24 @@ func schurComplex(hReal, zReal []float64, n int) (t, z []complex128, err error) 
 	if n == 0 {
 		return t, z, nil
 	}
-	scale := complexMaxAbs(t)
 	const eps = 2.220446049250313e-16
 	hi := n - 1
 	iterations := 0
 	for hi >= 0 {
 		lo := hi
 		for lo > 0 {
-			threshold := eps * (cmplx.Abs(t[(lo-1)*n+lo-1]) + cmplx.Abs(t[lo*n+lo]))
-			if floor := eps * scale; threshold < floor {
-				threshold = floor
+			// Kriteria deflasi lokal ala LAPACK hanya terhadap kedua
+			// entri diagonal tetangga. Lantai global eps*scale yang
+			// lama menolkan subdiagonal sah pada matriks berskala
+			// campur ekstrem (mis. superdiagonal 1e200 dengan
+			// subdiagonal 2e184) dan menghasilkan eigenvalue salah.
+			// Jumlah dijenuhkan ke MaxFloat64 agar eps*sum tidak
+			// overflow ke +Inf untuk diagonal ~1e308.
+			diagSum := cmplx.Abs(t[(lo-1)*n+lo-1]) + cmplx.Abs(t[lo*n+lo])
+			if math.IsInf(diagSum, 0) {
+				diagSum = math.MaxFloat64
 			}
+			threshold := eps * diagSum
 			if cmplx.Abs(t[lo*n+lo-1]) <= threshold {
 				t[lo*n+lo-1] = 0
 				break

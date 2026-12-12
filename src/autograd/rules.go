@@ -182,26 +182,29 @@ func divBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.
 	if err != nil {
 		return nil, err
 	}
-	// d/dy x/y = -x/y^2
-	y2, err := multiplyNumberTensors(inputs[1], inputs[1])
+	// d/dy x/y = -x/y^2, dihitung sebagai -((x/y)*grad)/y: membentuk
+	// y*y sebagai tensor dtype input overflow/underflow semu untuk
+	// |y| besar/kecil (mis. y=1e20 float32 -> y*y=+Inf -> grad 0),
+	// padahal intermediate x/y adalah nilai output forward itu sendiri.
+	ratio, err := divideNumberTensors(inputs[0], inputs[1])
 	if err != nil {
 		_ = leftFull.Close()
 		return nil, err
 	}
-	xOverY2, err := divideNumberTensors(inputs[0], y2)
-	_ = y2.Close()
+	prod, err := multiplyNumberTensors(ratio, gradOutput)
+	_ = ratio.Close()
 	if err != nil {
 		_ = leftFull.Close()
 		return nil, err
 	}
-	negXOverY2, err := negateNumberTensor(xOverY2)
+	xOverY2, err := divideNumberTensors(prod, inputs[1])
+	_ = prod.Close()
+	if err != nil {
+		_ = leftFull.Close()
+		return nil, err
+	}
+	rightFull, err := negateNumberTensor(xOverY2)
 	_ = xOverY2.Close()
-	if err != nil {
-		_ = leftFull.Close()
-		return nil, err
-	}
-	rightFull, err := multiplyNumberTensors(gradOutput, negXOverY2)
-	_ = negXOverY2.Close()
 	if err != nil {
 		_ = leftFull.Close()
 		return nil, err
@@ -234,31 +237,33 @@ func divForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor.T
 		}
 	}
 	if tangents[1] != nil {
-		y2, err := multiplyNumberTensors(inputs[1], inputs[1])
+		// Suku y: -((x/y)*tangent)/y — hindari intermediate y*y dalam
+		// dtype input yang overflow/underflow semu (lihat divBackward).
+		ratio, err := divideNumberTensors(inputs[0], inputs[1])
 		if err != nil {
 			if result != nil {
 				_ = result.Close()
 			}
 			return nil, err
 		}
-		xOverY2, err := divideNumberTensors(inputs[0], y2)
-		_ = y2.Close()
+		prod, err := multiplyNumberTensors(ratio, tangents[1])
+		_ = ratio.Close()
 		if err != nil {
 			if result != nil {
 				_ = result.Close()
 			}
 			return nil, err
 		}
-		neg, err := negateNumberTensor(xOverY2)
-		_ = xOverY2.Close()
+		scaled, err := divideNumberTensors(prod, inputs[1])
+		_ = prod.Close()
 		if err != nil {
 			if result != nil {
 				_ = result.Close()
 			}
 			return nil, err
 		}
-		term, err := multiplyNumberTensors(tangents[1], neg)
-		_ = neg.Close()
+		term, err := negateNumberTensor(scaled)
+		_ = scaled.Close()
 		if err != nil {
 			if result != nil {
 				_ = result.Close()

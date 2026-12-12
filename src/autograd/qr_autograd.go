@@ -268,12 +268,14 @@ func qrRForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor.T
 	if err != nil {
 		return nil, err
 	}
-	// L = upper(Z) + strictUpper(Z)^T.
+	// Phi = dR·R^{-1} segitiga atas dengan Phi_ij = Z_ij + Z_ji untuk
+	// i<j (dari Z = Ω + Phi, Ω skew-simetris): itu upper(Z) +
+	// strictLower(Z)^T, BUKAN transpose strictUpper (yang menaruh
+	// salinan di segitiga bawah dan merusak triangularitas dR).
 	lmat := upperPart(z, n)
-	su := strictUpper(z, n)
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			lmat[j*n+i] = su[i*n+j]
+			lmat[i*n+j] += z[j*n+i]
 		}
 	}
 	dr := denseMatMul(lmat, n, n, r, n)

@@ -185,6 +185,29 @@ func maxAbs(values []float64) float64 {
 	return scale
 }
 
+// scaledByPowerOfTwo mengembalikan salinan values yang diskalakan
+// dengan 2^-exp sehingga magnitudo maksimum berada di [0.5, 1), beserta
+// exp. Penskalaan pangkat-dua eksak untuk nilai normal (hanya dapat
+// underflow untuk entri yang jauh di bawah maksimum, tak terpisahkan
+// secara relatif). SVD sisi-satu Jacobi dan Eigen Jacobi mengkuadratkan
+// entri secara mentah; tanpa penskalaan ini kuadrat overflow ke +Inf
+// untuk entri >= ~1e154 dan menghasilkan konvergensi/penilaian yang
+// salah secara senyap. Pemanggil mengembalikan skala pada hasil akhir
+// dengan math.Ldexp(value, exp).
+func scaledByPowerOfTwo(values []float64) ([]float64, int) {
+	max := maxAbs(values)
+	out := make([]float64, len(values))
+	if max == 0 || math.IsInf(max, 0) || math.IsNaN(max) {
+		copy(out, values)
+		return out, 0
+	}
+	_, exp := math.Frexp(max)
+	for i, v := range values {
+		out[i] = math.Ldexp(v, -exp)
+	}
+	return out, exp
+}
+
 // frobenius menghitung norma Frobenius dari values dengan penskalaan
 // gaya BLAS dnrm2 agar kuadrat antara tidak overflow untuk nilai finite
 // besar. NaN mendominasi Inf, sesuai jalur NormL2.

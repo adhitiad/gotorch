@@ -46,10 +46,14 @@ func (t *TCPTransport) acceptLoop() {
 	for {
 		conn, err := t.ln.Accept()
 		if err != nil {
+			// Backoff interruptible: error Accept persisten (mis.
+			// EMFILE) sebelumnya berputar ketat membakar satu core.
+			// Jeda kecil yang dapat diinterupsi done mempertahankan
+			// responsivitas shutdown dan pemulihan cepat.
 			select {
 			case <-t.done:
 				return
-			default:
+			case <-time.After(10 * time.Millisecond):
 			}
 			continue
 		}

@@ -28,7 +28,12 @@ func newBaseScheduler(base float64, evaluate func(int64) float64) (*baseSchedule
 	if !(base > 0) || math.IsInf(base, 0) || evaluate == nil {
 		return nil, errs.ErrInvalidArgument
 	}
-	return &baseScheduler{base: base, current: base, evaluate: evaluate}, nil
+	// Nilai awal adalah evaluate(0), bukan selalu base: untuk semua
+	// jadwal bawaan keduanya sama KECUALI warmup yang evaluate(0) =
+	// start. Menginisialisasi warmup ke base membuatnya melaporkan
+	// (dan menyimpan ke checkpoint) LR puncak sebelum langkah
+	// pertama (regresi C6).
+	return &baseScheduler{base: base, current: evaluate(0), evaluate: evaluate}, nil
 }
 
 func (s *baseScheduler) Step(optimizer Optimizer) error {
@@ -72,7 +77,7 @@ func (s *baseScheduler) Reset() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.step = 0
-	s.current = s.base
+	s.current = s.evaluate(0)
 	return nil
 }
 

@@ -55,12 +55,17 @@ func (t *Tape) Reshape(input *Variable, newShape ...int64) (*Variable, error) {
 	if t == nil {
 		return nil, errs.ErrInvalidArgument
 	}
+	// Snapshot bentuk: closure Forward/Recompute/GraphForward menangkap
+	// slice ini, sehingga mutasi slice pemanggil sesudah pencatatan
+	// tidak boleh mengubah op yang tercatat (konsisten dengan Transpose
+	// dan Split yang menyalin defensif).
+	targetShape := append([]int64(nil), newShape...)
 	value, err := input.Value()
 	if err != nil {
 		return nil, err
 	}
 	defer value.Close()
-	out, err := reshapeNumberTensor(value, append([]int64(nil), newShape...))
+	out, err := reshapeNumberTensor(value, targetShape)
 	if err != nil {
 		return nil, err
 	}
@@ -83,19 +88,19 @@ func (t *Tape) Reshape(input *Variable, newShape ...int64) (*Variable, error) {
 			if len(tangents) != 1 || tangents[0] == nil {
 				return nil, errs.ErrNoGradient
 			}
-			return reshapeNumberTensor(tangents[0], newShape)
+			return reshapeNumberTensor(tangents[0], targetShape)
 		},
 		Recompute: func(_ context.Context, inputs []*tensor.Tensor) (*tensor.Tensor, error) {
 			if len(inputs) != 1 {
 				return nil, errs.ErrInvalidArgument
 			}
-			return reshapeNumberTensor(inputs[0], newShape)
+			return reshapeNumberTensor(inputs[0], targetShape)
 		},
 		GraphForward: func(g *Tape, inputs []*Variable) (*Variable, error) {
 			if len(inputs) != 1 {
 				return nil, errs.ErrInvalidArgument
 			}
-			return g.Reshape(inputs[0], newShape...)
+			return g.Reshape(inputs[0], targetShape...)
 		},
 		GraphBackward: func(g *Tape, grad *Variable, inputs []*Variable) ([]*Variable, error) {
 			if len(inputs) != 1 {

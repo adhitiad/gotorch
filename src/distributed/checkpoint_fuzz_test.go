@@ -43,7 +43,11 @@ func FuzzDistributedCheckpointUnmarshalBinary(f *testing.F) {
 		if err := decoded.UnmarshalBinary(data); err != nil {
 			return
 		}
-		if decoded.Version != DefaultDistributedCheckpointVersion {
+		// Versi legacy 1 memang diterima UnmarshalBinary sebagai jalur
+		// migrasi (lihat TestDistributedCheckpointV1LegacyAndTrailing);
+		// invariant yang benar: decode yang sukses hanya menghasilkan
+		// versi legacy atau versi saat ini, tidak pernah versi lain.
+		if decoded.Version != legacyDistributedCheckpointVersion && decoded.Version != DefaultDistributedCheckpointVersion {
 			t.Fatalf("distributed checkpoint version %d tidak didukung", decoded.Version)
 		}
 		if decoded.WorldSize == 0 || decoded.Rank >= decoded.WorldSize {

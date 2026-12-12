@@ -24,5 +24,16 @@ func (r *TransformerRecipe) Restore(path string) error {
 		return err
 	}
 	r.gen = result.RestoreRNG()
+	// Pulihkan progres kumulatif (pola LoadedModelRecipe) agar
+	// Checkpoint segera sesudah Restore berhasil dan training
+	// lanjutan mengakumulasikannya (regresi D5-1). lastResult
+	// sintetis menandai "sudah pernah run" dengan epok run ini = 0;
+	// epochBase membawa epok milik checkpoint.
+	r.epochBase = result.Checkpoint.Epoch
+	r.totalBatches = result.Checkpoint.Step
+	r.lastResult = &TrainResult{}
+	if r.trainer != nil {
+		r.trainer.discardAccumulation()
+	}
 	return nil
 }

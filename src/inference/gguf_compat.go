@@ -165,7 +165,7 @@ func BuildQuantizedCompatibilityManifest(platform string) (QuantizedCompatibilit
 	// Entri GGUF per arsitektur dan tipe yang dapat didekode. Parity
 	// terhadap framework eksternal tidak diklaim: evidence yang ada adalah
 	// golden sintetis self-consistency.
-	ggufEvidence := []string{"TestGGUFLoadAndForward", "TestGGUFLoadRejectsMissingTensor", "TestGGUFGeneratorForwardUsesFullHistory", "TestGGUFIncrementalMatchesFullRecomputeGreedy", "TestGGUFIncrementalManualForwardMatchesFullHistory", "TestGGUFIncrementalPrefixSeedReconstruction", "TestQ6KGoldenDyadicBlocks", "TestGGUFLoadQ6KReferenceForward"}
+	ggufEvidence := []string{"TestGGUFLoadAndForward", "TestGGUFLoadRejectsMissingTensor", "TestGGUFGeneratorForwardUsesFullHistory", "TestGGUFIncrementalMatchesFullRecomputeGreedy", "TestGGUFIncrementalManualForwardMatchesFullHistory", "TestGGUFIncrementalPrefixSeedReconstruction", "TestQ6KGoldenDyadicBlocks", "TestGGUFLoadQ6KReferenceForward", "TestGGMLBF16GoldenDecode", "TestGGUFLoadBF16ReferenceForward"}
 	for _, arch := range SupportedGGUFArchitectures() {
 		for _, ggmlType := range interop.GGMLTypes() {
 			manifest.Entries = append(manifest.Entries, QuantizedCompatibilityEntry{

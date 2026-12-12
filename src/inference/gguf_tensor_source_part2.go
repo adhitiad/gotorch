@@ -113,7 +113,7 @@ func (s *GGUFTensorSource) DotPackedFloat32(ctx context.Context, input []float32
 			return 0, false, err
 		}
 	}
-	out, err := interop.DotGGMLTensorFloat32(input, info.Type, packed)
+	out, err := interop.DotGGMLTensorFloat32Context(ctx, input, info.Type, packed)
 	if err != nil {
 		// Fallback eksplisit: caller boleh materialisasi penuh bila perlu.
 		return 0, false, err
@@ -164,6 +164,12 @@ func (s *GGUFTensorSource) MatVecPackedFloat32(ctx context.Context, input []floa
 	}
 	out := make([]float32, outSize)
 	for row := int64(0); row < outSize; row++ {
+		// Periksa ctx per baris: tanpa ini cancel di tengah matriks
+		// besar tidak berpengaruh sampai seluruh loop selesai, dan
+		// fungsi dapat melaporkan sukses sesudah pembatalan.
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
 		var rowView []byte
 		if hasMapped {
 			if rowBytes > 0 && row > (int64(^uint64(0)>>1))/rowBytes {
@@ -181,11 +187,14 @@ func (s *GGUFTensorSource) MatVecPackedFloat32(ctx context.Context, input []floa
 			}
 			rowView = rowBuf
 		}
-		dot, err := interop.DotGGMLTensorFloat32(input, info.Type, rowView)
+		dot, err := interop.DotGGMLTensorFloat32Context(ctx, input, info.Type, rowView)
 		if err != nil {
 			return nil, false, err
 		}
 		out[row] = float32(dot)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
 	}
 	return out, true, nil
 }

@@ -11,6 +11,23 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
+// invokeNodeHandler menjalankan Node.Handler dengan pemulihan panic:
+// handler adalah kode aplikasi yang dapat panic atas input apa pun, dan
+// executeNode berjalan di goroutine engine (paralel/stream) sehingga
+// panic yang tidak dipulihkan membunuh seluruh proses tanpa jalur
+// pemulihan bagi pemanggil. Panic diubah menjadi error
+// ErrInvalidState yang kemudian dibungkus *RunError oleh pemanggil,
+// konsisten dengan perlakuan panic handler di rag/data loader.
+func invokeNodeHandler(node *Node, ctx context.Context, in NodeInput) (value any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			value = nil
+			err = fmt.Errorf("%w: node %s handler panic: %v", errs.ErrInvalidState, node.ID, p)
+		}
+	}()
+	return node.Handler(ctx, in)
+}
+
 type execState struct {
 	mu             sync.Mutex
 	run            *Run
@@ -271,7 +288,7 @@ func (st *execState) executeNode(ctx context.Context, node *Node, workflowInput 
 		st.mu.Unlock()
 
 		st.emit(node, TraceStart, step, iter)
-		value, err := node.Handler(ctx, NodeInput{
+		value, err := invokeNodeHandler(node, ctx, NodeInput{
 			WorkflowInput: workflowInput,
 			Inputs:        inputs,
 			Previous:      previous,
@@ -306,9 +323,6 @@ func (st *execState) executeNode(ctx context.Context, node *Node, workflowInput 
 		tokensUsed := st.run.TokensUsed
 		st.mu.Unlock()
 
-		if effectKey != "" {
-			st.commitEffect(effectKey, node.ID, iter)
-		}
 		st.emit(node, TraceFinish, step, iter)
 		if st.budget.MaxTokens > 0 && tokensUsed > st.budget.MaxTokens {
 			st.emitBudget(node, step, iter)
@@ -317,6 +331,13 @@ func (st *execState) executeNode(ctx context.Context, node *Node, workflowInput 
 		if st.budget.MaxOutputBytes > 0 && outputBytes > st.budget.MaxOutputBytes {
 			st.emitBudget(node, step, iter)
 			return nil, false, budgetError(node.ID, step, "output byte budget %d exceeded (%d used)", st.budget.MaxOutputBytes, outputBytes)
+		}
+		// Commit efek hanya sesudah semua penolakan pasca-handler
+		// (budget token/output) lolos: run yang gagal budget tidak
+		// boleh menandai efek ter-commit, karena retry akan
+		// melewatkan handler secara diam-diam (regresi D2-4).
+		if effectKey != "" {
+			st.commitEffect(effectKey, node.ID, iter)
 		}
 		previous = value
 		output = value

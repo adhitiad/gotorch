@@ -173,16 +173,29 @@ func sampleLogits(values []float64, cfg SamplingConfig, rng *rand.Rand) (int64, 
 	}
 	probs, logProbs = softmaxLogProbs(scaled)
 	randVal := rng.Float64()
+	selectedID := pickByCumulative(probs, randVal)
+	return selectedID, logProbs[selectedID], nil
+}
+
+// pickByCumulative memilih indeks berdasarkan nilai acak dalam
+// [0,1) terhadap interval kumulatif probabilitas [prev, curr).
+// Perbandingan ketat (<) memastikan token berprobabilitas nol
+// tidak pernah terpilih pada randVal == 0 (kumulatif tetap 0),
+// dan fallback untuk total yang ter-rounding di bawah 1 adalah
+// token positif terakhir, bukan token terakhir apa pun (regresi C8).
+func pickByCumulative(probs []float64, randVal float64) int64 {
 	cumulative := 0.0
-	selectedID := int64(len(probs) - 1)
+	lastPositive := int64(len(probs) - 1)
 	for i, p := range probs {
+		if p > 0 {
+			lastPositive = int64(i)
+		}
 		cumulative += p
-		if randVal <= cumulative {
-			selectedID = int64(i)
-			break
+		if randVal < cumulative {
+			return int64(i)
 		}
 	}
-	return selectedID, logProbs[selectedID], nil
+	return lastPositive
 }
 
 // softmaxLogProbs menghitung probabilitas dan log-probabilitas yang stabil
@@ -201,9 +214,12 @@ func softmaxLogProbs(values []float64) ([]float64, []float64) {
 		probs[i] = math.Exp(v - maxVal)
 		sum += probs[i]
 	}
+	logSum := math.Log(sum)
 	for i := range probs {
 		probs[i] /= sum
-		logProbs[i] = math.Log(probs[i])
+		// log-probabilitas langsung dari log-sum-exp: tetap finite
+		// untuk logit yang probabilitasnya underflow ke 0.
+		logProbs[i] = (values[i] - maxVal) - logSum
 	}
 	return probs, logProbs
 }

@@ -43,31 +43,42 @@ func floatControl(ctx *Context, elementType dtype.DType, dims []int64, values ..
 
 // Reshape mengubah bentuk tensor tanpa mengubah urutan data.
 func Reshape(ctx *Context, input *autograd.Variable, dims ...int64) (*autograd.Variable, error) {
-	control, err := intControl(ctx, dims...)
-	if err != nil {
-		return nil, err
-	}
 	data, err := variableData(input)
 	if err != nil {
 		return nil, err
 	}
+	// Validasi/hitung output SEBELUM membuat control leaf di tape:
+	// kegagalan tidak boleh meninggalkan node yatim (partial commit,
+	// regresi D4-4).
+	output, err := reshapeData(data, dims)
+	if err != nil {
+		return nil, err
+	}
+	control, err := intControl(ctx, dims...)
+	if err != nil {
+		return nil, err
+	}
 	return applyOperation(ctx, OpReshape, []*autograd.Variable{input, control}, func() (tensorData, error) {
-		return reshapeData(data, dims)
+		return output, nil
 	})
 }
 
 // Transpose memutar sumbu tensor menurut permutasi axes yang eksplisit.
 func Transpose(ctx *Context, input *autograd.Variable, axes ...int64) (*autograd.Variable, error) {
-	control, err := intControl(ctx, axes...)
-	if err != nil {
-		return nil, err
-	}
 	data, err := variableData(input)
 	if err != nil {
 		return nil, err
 	}
+	output, err := transposeData(data, axes)
+	if err != nil {
+		return nil, err
+	}
+	control, err := intControl(ctx, axes...)
+	if err != nil {
+		return nil, err
+	}
 	return applyOperation(ctx, OpTranspose, []*autograd.Variable{input, control}, func() (tensorData, error) {
-		return transposeData(data, axes)
+		return output, nil
 	})
 }
 

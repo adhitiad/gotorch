@@ -39,6 +39,31 @@ func (s *poolStorage) WriteAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
+// DirectBytes mengimplementasikan storage.DirectAccess: slice backing
+// alokasi pool diserahkan untuk pinjaman sinkron (mis. penjaga aliasing
+// compute dan fast-path kernel). Tanpa ini storagesOverlap menganggap
+// sibling retain atas alokasi yang sama sebagai disjoint. Kontrak
+// pinjaman sama dengan heap storage: peminjam tidak boleh menyimpan
+// slice melewati operasi sinkron, dan handle harus tetap hidup selama
+// pinjaman berlangsung.
+func (s *poolStorage) DirectBytes() ([]byte, bool) {
+	if s == nil {
+		return nil, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.released || s.allocation == nil {
+		return nil, false
+	}
+	a := s.allocation
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.released || a.refs <= 0 || a.data == nil || a.size < 0 || a.size > int64(len(a.data)) {
+		return nil, false
+	}
+	return a.data[:a.size], true
+}
+
 func (p *Pool) release(a *poolAllocation) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

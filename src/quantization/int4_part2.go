@@ -11,7 +11,7 @@ func quantizePerBlockFloat64ToInt4(values []float64, params QuantParams, dims []
 	if params.BlockSize <= 0 {
 		return fmt.Errorf("%w: per_block block size must be positive, got %d", errs.ErrInvalidArgument, params.BlockSize)
 	}
-	numBlocks := (int64(len(values)) + params.BlockSize - 1) / params.BlockSize
+	numBlocks := blockedCeilBlocks(int64(len(values)), params.BlockSize)
 	if int64(len(params.Scales)) != numBlocks || int64(len(params.ZeroPoints)) != numBlocks {
 		return fmt.Errorf("%w: per_block scales/zero points count %d != blocks %d", errs.ErrInvalidArgument, len(params.Scales), numBlocks)
 	}
@@ -24,7 +24,7 @@ func quantizePerBlockFloat64ToInt4(values []float64, params QuantParams, dims []
 			end = int64(len(values))
 		}
 		for i := start; i < end; i++ {
-			qvalues[i] = quantizeFloat64ToInt4Scalar(values[i], scale, zp)
+			qvalues[i] = quantizeFloat64ToInt4ScalarPolicy(values[i], scale, zp, params.Rounding)
 		}
 	}
 	return nil
@@ -68,7 +68,7 @@ func dequantizePerBlockInt4ToFloat32(qvalues []int8, params QuantParams, dims []
 	if params.BlockSize <= 0 {
 		return fmt.Errorf("%w: per_block block size must be positive, got %d", errs.ErrInvalidArgument, params.BlockSize)
 	}
-	numBlocks := (int64(len(qvalues)) + params.BlockSize - 1) / params.BlockSize
+	numBlocks := blockedCeilBlocks(int64(len(qvalues)), params.BlockSize)
 	if int64(len(params.Scales)) != numBlocks || int64(len(params.ZeroPoints)) != numBlocks {
 		return fmt.Errorf("%w: per_block scales/zero points count %d != blocks %d", errs.ErrInvalidArgument, len(params.Scales), numBlocks)
 	}

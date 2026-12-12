@@ -111,6 +111,201 @@ func TestNormInfPropagatesNaN(t *testing.T) {
 	}
 }
 
+// Regresi B7: SVD one-sided Jacobi mengkuadratkan entri mentah;
+// untuk entri >= ~1e154 kuadrat overflow ke +Inf, kondisi konvergensi
+// menjadi Inf <= Inf (selalu benar) dan singular value menjadi Inf.
+func TestSVDHugeEntriesFiniteSingularValues(t *testing.T) {
+	a := mustF64Tensor(t, []float64{1e200, 1e200, 0, 0}, 2, 2)
+	defer a.Close()
+	u, s, vt, err := SVD(a)
+	if err != nil {
+		t.Fatalf("SVD huge: %v", err)
+	}
+	defer u.Close()
+	defer s.Close()
+	defer vt.Close()
+	sv, err := tensor.Read[float64](s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want0 := math.Sqrt2 * 1e200
+	if math.IsInf(sv[0], 0) || math.IsNaN(sv[0]) || math.Abs(sv[0]-want0)/want0 > 1e-12 {
+		t.Fatalf("SVD singular[0] = %v, want finite ~%v", sv[0], want0)
+	}
+	if sv[1] != 0 {
+		t.Fatalf("SVD singular[1] = %v, want 0 for rank-1 matrix", sv[1])
+	}
+}
+
+// Regresi B8: target konvergensi Eigen dari norma Frobenius mentah
+// overflow ke +Inf untuk entri ~1.2e308, sehingga Jacobi menyatakan
+// konvergen tanpa rotasi dan mengembalikan diagonal sebagai nilai.
+func TestEigenHugeEntriesConverges(t *testing.T) {
+	a := mustF64Tensor(t, []float64{
+		0, 0, 1.2e308,
+		0, 1.2e308, 0,
+		1.2e308, 0, 0,
+	}, 3, 3)
+	defer a.Close()
+	values, _, err := Eigen(a)
+	if err != nil {
+		t.Fatalf("Eigen huge: %v", err)
+	}
+	defer values.Close()
+	got, err := tensor.Read[float64](values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []float64{-1.2e308, 1.2e308, 1.2e308}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("eigenvalues = %v, want %v", got, want)
+		}
+	}
+}
+
+// Regresi B6: MatMul broadcast dan LeastSquares mengalokasikan produk
+// dimensi tanpa batas backing-store kanonik (amplifikasi dari input
+// kecil yang sudah termaterialisasi menjadi alokasi fatal).
+func TestMatMulAndLeastSquaresRejectOversizedBroadcast(t *testing.T) {
+	a := mustF64Tensor(t, make([]float64, 200000), 100000, 1, 2)
+	defer a.Close()
+	b := mustF64Tensor(t, make([]float64, 100000), 1, 2, 50000)
+	defer b.Close()
+	if _, err := MatMul(a, b); !errors.Is(err, errs.ErrResourceExhausted) {
+		t.Fatalf("MatMul broadcast huge err = %v, want ErrResourceExhausted", err)
+	}
+
+	m := mustF64Tensor(t, make([]float64, 100000), 1, 100000)
+	defer m.Close()
+	rhs := mustF64Tensor(t, make([]float64, 100000), 1, 100000)
+	defer rhs.Close()
+	if _, err := LeastSquares(m, rhs); !errors.Is(err, errs.ErrResourceExhausted) {
+		t.Fatalf("LeastSquares huge err = %v, want ErrResourceExhausted", err)
+	}
+}
+
+// Regresi B1: lantai global eps*scale pada deflasi Schur menolkan
+// subdiagonal sah 2e184 (di bawah eps*1e200) dan mengembalikan
+// eigenvalue diagonal yang salah.
+func TestSchurBadlyScaledNoFalseDeflation(t *testing.T) {
+	a := mustF64Tensor(t, []float64{1, 1e200, 2e184, 2}, 2, 2)
+	defer a.Close()
+	tform, _, err := Schur(a)
+	if err != nil {
+		t.Fatalf("Schur: %v", err)
+	}
+	defer tform.Close()
+	diag, err := tensor.Read[complex128](tform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []float64{real(diag[0]), real(diag[3])}
+	want := 1.4142135623730951e192
+	for _, g := range got {
+		gv := math.Abs(g)
+		if math.Abs(gv-want)/want > 1e-9 {
+			t.Fatalf("Schur badly scaled eigenvalues = %v, want approx ±%v", got, want)
+		}
+	}
+}
+
+// Regresi B2: Wilkinson shift mengkuadratkan entri mentah — overflow
+// ke Inf menghasilkan shift −Inf dan Givens NaN; Schur gagal pada
+// matriks berskala 1e200 yang eigenvalue-nya finite.
+func TestSchurHugeEntriesConverges(t *testing.T) {
+	a := mustF64Tensor(t, []float64{1e200, 1e200, 1e200, -1e200}, 2, 2)
+	defer a.Close()
+	tform, _, err := Schur(a)
+	if err != nil {
+		t.Fatalf("Schur huge: %v", err)
+	}
+	defer tform.Close()
+	diag, err := tensor.Read[complex128](tform)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := math.Sqrt2 * 1e200
+	got := []float64{real(diag[0]), real(diag[3])}
+	for _, g := range got {
+		if math.IsInf(g, 0) || math.IsNaN(g) || math.Abs(math.Abs(g)-want)/want > 1e-9 {
+			t.Fatalf("Schur huge eigenvalues = %v, want approx ±%v", got, want)
+		}
+	}
+}
+
+// Regresi B3: toleransi global 1e-12*maxAbs pada pencarian vektor
+// null lama menolak pivot sah kecil absolut (satu-satunya entri
+// kolom 0) pada matriks berskala campur, mengembalikan eigenvector
+// yang salah. Pengganti triangular (complexTriangularNullVector)
+// menyelesaikannya tanpa lantai absolut global.
+func TestEigenGeneralBadlyScaledEigenvector(t *testing.T) {
+	a := mustF64Tensor(t, []float64{0, 1e200, 0, 1}, 2, 2)
+	defer a.Close()
+	values, vectors, err := EigenGeneral(a)
+	if err != nil {
+		t.Fatalf("EigenGeneral: %v", err)
+	}
+	defer values.Close()
+	defer vectors.Close()
+	vals, err := tensor.Read[complex128](values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vecs, err := tensor.Read[complex128](vectors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cari kolom untuk eigenvalue 1; residual ||A v − λ v|| harus
+	// kecil relatif terhadap skala matriks (1e200).
+	idx := -1
+	for i, lv := range vals {
+		if lv == 1 {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		t.Fatalf("eigenvalues = %v, want one equal to 1", vals)
+	}
+	v0, v1 := vecs[idx], vecs[2+idx]
+	r0 := 1e200*v1 - v0 // A v − λv komponen 0: (0*v0 + 1e200*v1) − 1*v0
+	r1 := 0 * v1        // komponen 1: v1 − v1
+	residual := math.Hypot(cmplxAbs(r0), cmplxAbs(r1))
+	if residual > 1e-12 {
+		t.Fatalf("eigenvector for λ=1 residual = %v (v=[%v %v]), want ~0", residual, v0, v1)
+	}
+	// Vektor benar ternormalisasi ≈ [1, 1e-200]: komponen kedua kecil
+	// tetapi tak-nol; vektor salah [1,0] memiliki v1 == 0 persis.
+	if v1 == 0 || cmplxAbs(v0)/cmplxAbs(v1) < 1e190 {
+		t.Fatalf("eigenvector for λ=1 = [%v %v], want ratio |v0/v1| ≈ 1e200", v0, v1)
+	}
+}
+
+func cmplxAbs(z complex128) float64 {
+	return math.Hypot(real(z), imag(z))
+}
+
+// Regresi B4: toleransi singular global 1e-12*scale menolak
+// diag(1e20, 1) yang eliminasinya eksak.
+func TestSolveBadlyScaledDiagonal(t *testing.T) {
+	a := mustF64Tensor(t, []float64{1e20, 0, 0, 1}, 2, 2)
+	defer a.Close()
+	b := mustF64Tensor(t, []float64{1e20, 1}, 2)
+	defer b.Close()
+	x, err := Solve(a, b)
+	if err != nil {
+		t.Fatalf("Solve diag(1e20,1): %v", err)
+	}
+	defer x.Close()
+	got, err := tensor.Read[float64](x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0] != 1 || got[1] != 1 {
+		t.Fatalf("Solve diag(1e20,1) x = %v, want [1 1]", got)
+	}
+}
+
 func TestSolveRejectsNonFiniteInputs(t *testing.T) {
 	a := mustF64Tensor(t, []float64{math.NaN(), 0, 0, 1}, 2, 2)
 	defer a.Close()

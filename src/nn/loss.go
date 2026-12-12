@@ -32,6 +32,9 @@ func (l *MSELoss) Forward(ctx *Context, prediction, target *autograd.Variable) (
 	if l == nil || l.ModuleBase == nil {
 		return nil, errs.ErrInvalidArgument
 	}
+	if l.IsClosed() {
+		return nil, fmt.Errorf("%w: mse loss %q is closed", errs.ErrInvalidState, l.Name())
+	}
 	predictionData, err := variableData(prediction)
 	if err != nil {
 		return nil, err
@@ -70,6 +73,9 @@ func NewCrossEntropyLoss(name string) (*CrossEntropyLoss, error) {
 func (l *CrossEntropyLoss) Forward(ctx *Context, logits, target *autograd.Variable) (*autograd.Variable, error) {
 	if l == nil || l.ModuleBase == nil || ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
+	}
+	if l.IsClosed() {
+		return nil, fmt.Errorf("%w: cross entropy loss %q is closed", errs.ErrInvalidState, l.Name())
 	}
 	logitsData, err := variableData(logits)
 	if err != nil {

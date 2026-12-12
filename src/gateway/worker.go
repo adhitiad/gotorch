@@ -266,6 +266,12 @@ type WorkerHandlerConfig struct {
 	MaxEmbedInputs int
 	// MaxEmbedInputBytes membatasi byte per input embedding (default 64 KiB).
 	MaxEmbedInputBytes int
+	// MaxResponseBytes membatasi total byte teks respons chat (stream
+	// dihitung per delta kumulatif, non-stream per teks penuh);
+	// nol berarti default gateway (4 MiB). Handler worker dapat
+	// dijangkau langsung tanpa router, jadi batas stream ditegakkan
+	// di sini juga, bersama write deadline untuk klien lambat.
+	MaxResponseBytes int64
 	// Tracer, bila diisi, merekam span server worker.rpc per request
 	// setelah autentikasi token lolos. Konteks trace dari header masuk
 	// tetap diteruskan ke backend meski tracer nil.
@@ -288,6 +294,9 @@ func (c WorkerHandlerConfig) withDefaults() WorkerHandlerConfig {
 	if c.MaxEmbedInputBytes == 0 {
 		c.MaxEmbedInputBytes = 64 << 10
 	}
+	if c.MaxResponseBytes == 0 {
+		c.MaxResponseBytes = 4 << 20
+	}
 	return c
 }
 
@@ -301,7 +310,7 @@ func NewWorkerHandler(cfg WorkerHandlerConfig) (http.Handler, error) {
 	}
 	cfg = cfg.withDefaults()
 	if cfg.MaxBodyBytes < 0 || cfg.MaxPromptBytes < 0 || cfg.MaxTokensCap < 0 ||
-		cfg.MaxEmbedInputs < 0 || cfg.MaxEmbedInputBytes < 0 {
+		cfg.MaxEmbedInputs < 0 || cfg.MaxEmbedInputBytes < 0 || cfg.MaxResponseBytes < 0 {
 		return nil, fmt.Errorf("%w: worker handler limits must be non-negative", errs.ErrInvalidArgument)
 	}
 	h := &workerHandler{cfg: cfg}

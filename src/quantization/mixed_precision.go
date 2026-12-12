@@ -277,15 +277,19 @@ func (e *MixedPrecisionExecutor) Accumulate(name string, gradient []float32, lr 
 	copy(updated, values)
 	for i := range updated {
 		g := float64(gradient[i]) / scale
-		updated[i] -= float32(lr * g)
+		// ClampGradients membatasi GRADIEN sesudah unscale (sesuai
+		// dokumentasi field), bukan nilai parameter hasil update:
+		// meng-clamp parameter akan memotong bobot sah yang besar
+		// berapapun gradiennya.
 		if e.policy.ClampGradients {
-			if updated[i] > 1e4 {
-				updated[i] = 1e4
+			if g > 1e4 {
+				g = 1e4
 			}
-			if updated[i] < -1e4 {
-				updated[i] = -1e4
+			if g < -1e4 {
+				g = -1e4
 			}
 		}
+		updated[i] -= float32(lr * g)
 	}
 
 	// Simpan kembali sesuai ParamDtype, lalu commit salinan kerja.

@@ -54,7 +54,9 @@ func (s *RequestScheduler) SubmitRequest(ctx context.Context, input any, meta Re
 		if queueLimit < 0 {
 			queueLimit = 0
 		}
-		hasSpace := s.fair.Len() < queueLimit || (queueLimit == 0 && s.fair.Len() == 0 && s.adm.activeRequests < s.cfg.Workers)
+		activeHasSpace := (s.admission.MaxActiveRequests <= 0 || s.adm.activeRequests < s.admission.MaxActiveRequests) &&
+			(s.admission.MaxActiveTokens <= 0 || s.adm.activeTokens+meta.Cost.TotalTokens <= s.admission.MaxActiveTokens)
+		hasSpace := (s.fair.Len() < queueLimit || (queueLimit == 0 && s.fair.Len() == 0 && s.adm.activeRequests < s.cfg.Workers)) && activeHasSpace
 		if err := s.admit(meta, s.fair.Len(), maxWait); err != nil {
 			if !(!hasSpace && maxWait > 0 && errors.Is(err, errs.ErrResourceExhausted)) {
 				// if queue is full and wait allowed, fall through to wait

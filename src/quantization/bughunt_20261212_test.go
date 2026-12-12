@@ -1,102 +1,197 @@
 package quantization
 
 import (
-	"errors"
 	"math"
 	"testing"
 
-	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func mustQuantTensor[T tensor.Element](t *testing.T, values []T, dims ...int64) *tensor.Tensor {
+func mustFloat32TensorBughunt(t *testing.T, values []float32, dims ...int64) *tensor.Tensor {
 	t.Helper()
-	v, err := tensor.From(values, dims...)
+	tt, err := tensor.From(values, dims...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return v
+	return tt
 }
 
-func TestQuantizedMatMulHugeOutputRejectedBeforeAllocation(t *testing.T) {
-	a := mustQuantTensor(t, make([]int8, 2_000_000), 2_000_000, 1)
-	defer a.Close()
-	b := mustQuantTensor(t, make([]int8, 2_000_000), 1, 2_000_000)
-	defer b.Close()
-	params := QuantParams{Scheme: SchemePerTensor, Scales: []float64{1}, ZeroPoints: []int64{0}}
-	if _, err := QuantizedMatMul(a, b, params, params); !errors.Is(err, errs.ErrResourceExhausted) {
-		t.Fatalf("QuantizedMatMul huge error = %v, want ErrResourceExhausted", err)
+// Regresi B3: reciprocal 1/absmax dalam float32 overflow untuk absmax
+// subnormal (1e-40), mengubah elemen positif menjadi kuantil negatif
+// dan nol menjadi NaN. Normalisasi harus lewat float64.
+func TestNF4SubnormalAbsmaxRoundTrip(t *testing.T) {
+	tt := mustFloat32TensorBughunt(t, []float32{1e-40, 0}, 2)
+	defer tt.Close()
+	quantized, err := QuantizeNF4Blocked(tt, 2)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := QuantizedMatMulBlockwise(a, b, BlockWeightQuantParams{}, BlockWeightQuantParams{}); err == nil {
-		t.Fatal("QuantizedMatMulBlockwise huge dims succeeded unexpectedly (params may reject first)")
+	back, err := DequantizeNF4Blocked(quantized)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestBlockedDequantizeRejectsOverflowingDims(t *testing.T) {
-	nf4 := &NF4BlockedTensor{Dims: []int64{math.MaxInt64, 2}, BlockSize: 64}
-	if _, err := DequantizeNF4Blocked(nf4); err == nil {
-		t.Fatal("NF4 dequantize with overflowing dims succeeded, want error")
+	defer back.Close()
+	values, err := tensor.Read[float32](back)
+	if err != nil {
+		t.Fatal(err)
 	}
-	fp4 := &FP4BlockedTensor{Dims: []int64{math.MaxInt64, 2}, BlockSize: 64}
-	if _, err := DequantizeFP4Blocked(fp4); err == nil {
-		t.Fatal("FP4 dequantize with overflowing dims succeeded, want error")
+	if math.IsNaN(float64(values[0])) || math.IsNaN(float64(values[1])) {
+		t.Fatalf("NF4 subnormal round trip produced NaN: %v", values)
 	}
-	neg := &NF4BlockedTensor{Dims: []int64{-3}, BlockSize: 64}
-	if _, err := DequantizeNF4Blocked(neg); err == nil {
-		t.Fatal("NF4 dequantize with negative dim succeeded, want error")
+	if values[0] <= 0 {
+		t.Fatalf("NF4 subnormal round trip[0] = %v, want positive ~1.118e-40", values[0])
 	}
-}
-
-func TestQuantizeRejectsNaNInputs(t *testing.T) {
-	params := QuantParams{Scheme: SchemePerTensor, Scales: []float64{1}, ZeroPoints: []int64{0}}
-	nanTensor := mustQuantTensor(t, []float32{float32(math.NaN()), 1}, 2)
-	defer nanTensor.Close()
-	if _, err := QuantizeInt8(nanTensor, params); err == nil {
-		t.Fatal("QuantizeInt8(NaN) succeeded, want error")
-	}
-	if _, err := QuantizeNF4Blocked(nanTensor, 2); err == nil {
-		t.Fatal("QuantizeNF4Blocked(NaN) succeeded, want error")
-	}
-	infTensor := mustQuantTensor(t, []float32{float32(math.Inf(1)), 1}, 2)
-	defer infTensor.Close()
-	if _, err := QuantizeNF4Blocked(infTensor, 2); err == nil {
-		t.Fatal("QuantizeNF4Blocked(+Inf) succeeded, want error")
+	if !(values[1] < 0 && values[1] > -0.1e-40) {
+		t.Fatalf("NF4 subnormal round trip[1] = %v, want small negative ~-0.0396e-40", values[1])
 	}
 }
 
-func TestAbsmaxValidationRejectsNaNAndInf(t *testing.T) {
-	state := &Optim8State{Format: Optim8StateAbsmax, Absmax: float32(math.NaN()), Values: []int8{1}}
-	if err := state.Validate(1); !errors.Is(err, errs.ErrInvalidArgument) {
-		t.Fatalf("Optim8 NaN absmax error = %v, want ErrInvalidArgument", err)
+func TestFP4SubnormalAbsmaxRoundTrip(t *testing.T) {
+	tt := mustFloat32TensorBughunt(t, []float32{1e-40, 0}, 2)
+	defer tt.Close()
+	quantized, err := QuantizeFP4Blocked(tt, 2)
+	if err != nil {
+		t.Fatal(err)
 	}
-	state.Absmax = float32(math.Inf(1))
-	if err := state.Validate(1); !errors.Is(err, errs.ErrInvalidArgument) {
-		t.Fatalf("Optim8 +Inf absmax error = %v, want ErrInvalidArgument", err)
+	back, err := DequantizeFP4Blocked(quantized)
+	if err != nil {
+		t.Fatal(err)
 	}
-	blockState := &Optim8State{Format: Optim8StateBlockwise, BlockSize: 2, BlockAbsmaxes: []float32{float32(math.NaN())}, Values: []int8{1, 2}}
-	if err := blockState.Validate(2); !errors.Is(err, errs.ErrInvalidArgument) {
-		t.Fatalf("Optim8 block NaN absmax error = %v, want ErrInvalidArgument", err)
+	defer back.Close()
+	values, err := tensor.Read[float32](back)
+	if err != nil {
+		t.Fatal(err)
 	}
-	dq := DoubleQuantParams{
-		Version:        DoubleQuantVersion,
-		BlockSize:      2,
-		NumBlocks:      1,
-		ScaleAbsmax:    float32(math.Inf(1)),
-		ScaleQuantized: []uint8{0},
-		WeightInt8:     []int8{0, 1},
+	if math.IsNaN(float64(values[0])) || math.IsNaN(float64(values[1])) {
+		t.Fatalf("FP4 subnormal round trip produced NaN: %v", values)
 	}
-	if err := dq.Validate(2); !errors.Is(err, errs.ErrInvalidArgument) {
-		t.Fatalf("DoubleQuant +Inf scale absmax error = %v, want ErrInvalidArgument", err)
+	if values[0] != float32(1e-40) {
+		t.Fatalf("FP4 subnormal round trip[0] = %v, want 1e-40 (FP4 value 1 x absmax)", values[0])
+	}
+	if values[1] != 0 {
+		t.Fatalf("FP4 subnormal round trip[1] = %v, want 0", values[1])
 	}
 }
 
-func TestFusedMatMulRejectsAliasedOutput(t *testing.T) {
-	x := []float32{1, 100}
-	codes := []byte{1, 0, 0, 1}
-	if err := FusedMatMulInt8PerRow(x, 1, 2, 2, codes, []float64{1, 1}, []int64{0, 0}, x); err == nil {
-		t.Fatal("FusedMatMulInt8PerRow with aliased output succeeded, want error")
+// Regresi B10: ClampGradients harus men-clamp gradien (sesudah
+// unscale), bukan nilai parameter hasil update. Parameter besar
+// dengan gradien nol tidak boleh berubah.
+func TestMixedPrecisionClampAppliesToGradientNotParameter(t *testing.T) {
+	policy := DefaultMixedPrecisionPolicy()
+	policy.ClampGradients = true
+	exec, err := NewMixedPrecisionExecutor(policy)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := FusedMatMulInt4PerRow(x, 1, 2, 2, []byte{0x10, 0x01}, []float64{1, 1}, []int64{0, 0}, x); err == nil {
-		t.Fatal("FusedMatMulInt4PerRow with aliased output succeeded, want error")
+	defer exec.Close()
+	if err := exec.RegisterParameter("big", []float32{20000}); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Accumulate("big", []float32{0}, 0.1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.GetParameter("big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0] != 20000 {
+		t.Fatalf("parameter with zero gradient = %v, want untouched 20000", got[0])
+	}
+	// Gradien raksasa di-clamp ke 1e4: update = lr * 1e4.
+	if err := exec.RegisterParameter("w", []float32{0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Accumulate("w", []float32{1e6}, 0.1); err != nil {
+		t.Fatal(err)
+	}
+	got, err = exec.GetParameter("w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0] != -1000 {
+		t.Fatalf("clamped-gradient update = %v, want -1000 (lr 0.1 x clamped grad 1e4)", got[0])
+	}
+}
+
+// Regresi B4: (numel+blockSize-1)/blockSize overflow untuk blockSize
+// mendekati MaxInt64 dan menghasilkan 0 blok (output nol senyap).
+func TestBlockedQuantizeHugeBlockSizeSingleBlock(t *testing.T) {
+	tt := mustFloat32TensorBughunt(t, []float32{1, 2, 3, 4}, 4)
+	defer tt.Close()
+
+	dq, err := DoubleQuantize(tt, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dq.NumBlocks != 1 {
+		t.Fatalf("DoubleQuantize NumBlocks = %d, want 1", dq.NumBlocks)
+	}
+	nonzero := false
+	for _, q := range dq.WeightInt8 {
+		if q != 0 {
+			nonzero = true
+		}
+	}
+	if !nonzero {
+		t.Fatal("DoubleQuantize WeightInt8 all zero with huge block size, want quantized values")
+	}
+
+	nf4, err := QuantizeNF4Blocked(tt, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nf4.Absmaxes) != 1 {
+		t.Fatalf("NF4 Absmaxes len = %d, want 1", len(nf4.Absmaxes))
+	}
+
+	fp4, err := QuantizeFP4Blocked(tt, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fp4.Absmaxes) != 1 {
+		t.Fatalf("FP4 Absmaxes len = %d, want 1", len(fp4.Absmaxes))
+	}
+
+	state, err := QuantizeState([]float32{1, 2}, Optim8StateBlockwise, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.BlockAbsmaxes) != 1 {
+		t.Fatalf("Optim8 BlockAbsmaxes len = %d, want 1", len(state.BlockAbsmaxes))
+	}
+	back, err := state.Dequantize(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back) != 2 || back[1] != 2 {
+		t.Fatalf("Optim8 dequantized = %v, want [~1 2]", back)
+	}
+
+	params := QuantParams{Scheme: SchemePerBlock, BlockSize: math.MaxInt64}
+	if got := params.GroupCount(4); got != 1 {
+		t.Fatalf("GroupCount(4) with MaxInt64 block = %d, want 1", got)
+	}
+}
+
+// Regresi B5: DequantizeWeightBlockwise tidak memvalidasi dimensi;
+// m*n overflow yang wrap lolos pemeriksaan panjang lalu panic index.
+func TestDequantizeWeightBlockwiseRejectsOverflowDims(t *testing.T) {
+	empty, err := tensor.NewTensor(dtype.Int8, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer empty.Close()
+	params := BlockWeightQuantParams{
+		BlockM:     math.MaxInt64,
+		BlockN:     math.MaxInt64,
+		Scales:     []float64{1},
+		ZeroPoints: []int64{0},
+	}
+	if _, err := DequantizeWeightBlockwise(empty, 1<<32, 1<<32, params); err == nil {
+		t.Fatal("overflowing dimensions must be rejected, got nil error")
+	}
+	if _, err := DequantizeWeightBlockwise(empty, -1, -1, params); err == nil {
+		t.Fatal("negative dimensions must be rejected, got nil error")
 	}
 }

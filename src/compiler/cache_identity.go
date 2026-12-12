@@ -337,7 +337,12 @@ func lowerGraphCached(g *Graph, selector *KernelSelector, maxWorkers int, cache 
 		sel = NewKernelSelector(nil)
 	}
 	opts2 := opts
-	if len(opts2.BackendPreference) == 0 {
+	// Selector adalah otoritas lowering: identitas cache SELALU
+	// diturunkan darinya bila preferensinya terdefinisi. Backend-
+	// Preference opsi yang konflik dulu hanya mengisi identitas
+	// (bukan lowering), sehingga plan backend lain tersimpan/
+	// disajikan di bawah kunci yang salah (regresi D5-5).
+	if len(sel.preference) > 0 {
 		opts2.BackendPreference = append([]compute.BackendKind(nil), sel.preference...)
 	}
 	if opts2.MaxWorkers == 0 {

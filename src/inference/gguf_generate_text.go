@@ -133,8 +133,11 @@ func (g *GGUFGenerator) buildStopCondition(maxNew int) generation.StopCondition 
 		stops = append(stops, generation.StopOnToken(g.stopTokenIDs...))
 	}
 	for _, s := range g.stopStrings {
-		stopStr := s
-		stops = append(stops, func(_ int64, token string, _ []int64) bool { return token == stopStr })
+		if s == "" {
+			continue
+		}
+		matcher := &stopStringMatcher{needle: s}
+		stops = append(stops, func(_ int64, token string, _ []int64) bool { return matcher.matches(token) })
 	}
 	return generation.CompositeStopCondition(stops...)
 }

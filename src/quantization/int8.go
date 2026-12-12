@@ -29,6 +29,9 @@ func QuantizeInt8(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error) 
 	if err := params.Validate(); err != nil {
 		return nil, err
 	}
+	if params.Rounding == RoundingStochastic {
+		return nil, fmt.Errorf("%w: stochastic rounding requires an explicit RNG that QuantParams does not carry; use nearest, floor, or ceil", errs.ErrUnsupportedOperation)
+	}
 	meta, err := t.Metadata()
 	if err != nil {
 		return nil, err
@@ -140,7 +143,7 @@ func quantizeFloat32ToInt8(values []float32, params QuantParams, dims []int64, q
 		scale := params.Scales[0]
 		zp := params.ZeroPoints[0]
 		for i, v := range values {
-			qvalues[i] = quantizeFloat32(float64(v), scale, zp)
+			qvalues[i] = quantizeFloat32Policy(float64(v), scale, zp, params.Rounding)
 		}
 	case SchemePerChannel:
 		return quantizePerChannelFloat32(values, params, dims, qvalues)
@@ -164,7 +167,7 @@ func quantizeFloat64ToInt8(values []float64, params QuantParams, dims []int64, q
 		scale := params.Scales[0]
 		zp := params.ZeroPoints[0]
 		for i, v := range values {
-			qvalues[i] = quantizeFloat64(v, scale, zp)
+			qvalues[i] = quantizeFloat64Policy(v, scale, zp, params.Rounding)
 		}
 	case SchemePerChannel:
 		return quantizePerChannelFloat64(values, params, dims, qvalues)
@@ -178,14 +181,33 @@ func quantizeFloat64ToInt8(values []float64, params QuantParams, dims []int64, q
 	return nil
 }
 
-// saturateRoundToInt64 membulatkan rasio dan menjenuhkan ke rentang
-// int64 TANPA konversi float->int di luar rentang (bug-hunt D3):
-// int64(1e30) pada arsitektur umum menghasilkan MinInt64, yang
-// kemudian "terjepit" clamp ke batas bawah — saturasi berbalik
-// tanda. Perbandingan dilakukan dalam float64 sebelum konversi;
-// float64(math.MaxInt64) == 2^63 sehingga rasio >= itu dijenuhkan.
+// saturateRoundToInt64 membulatkan rasio (nearest) dan menjenuhkan
+// ke rentang int64 TANPA konversi float->int di luar rentang
+// (bug-hunt D3): int64(1e30) pada arsitektur umum menghasilkan
+// MinInt64, yang kemudian "terjepit" clamp ke batas bawah — saturasi
+// berbalik tanda. Perbandingan dilakukan dalam float64 sebelum
+// konversi; float64(math.MaxInt64) == 2^63 sehingga rasio >= itu
+// dijenuhkan.
 func saturateRoundToInt64(ratio float64) int64 {
-	r := math.Round(ratio)
+	return saturateRoundPolicyToInt64(ratio, RoundingNearest)
+}
+
+// saturateRoundPolicyToInt64 membulatkan rasio sesuai kebijakan
+// deterministik (nearest/floor/ceil) lalu menjenuhkan ke int64.
+// RoundingStochastic tidak sampai ke sini dari jalur publik
+// (QuantizeInt8/QuantizeInt4 menolaknya secara eksplisit karena
+// QuantParams tidak membawa RNG); untuk pemanggil internal lama
+// nilainya diperlakukan sebagai nearest.
+func saturateRoundPolicyToInt64(ratio float64, policy RoundingPolicy) int64 {
+	var r float64
+	switch policy {
+	case RoundingFloor:
+		r = math.Floor(ratio)
+	case RoundingCeil:
+		r = math.Ceil(ratio)
+	default:
+		r = math.Round(ratio)
+	}
 	if r >= float64(math.MaxInt64) {
 		return math.MaxInt64
 	}
@@ -198,7 +220,13 @@ func saturateRoundToInt64(ratio float64) int64 {
 // saturateQuantize adalah saturateRoundToInt64(v/scale) + zp dengan
 // penjumlahan jenuh agar zp positif tidak wrap dari MaxInt64.
 func saturateQuantize(v float64, scale float64, zp int64) int64 {
-	q := saturateRoundToInt64(v / scale)
+	return saturateQuantizePolicy(v, scale, zp, RoundingNearest)
+}
+
+// saturateQuantizePolicy adalah saturateQuantize dengan kebijakan
+// pembulatan eksplisit.
+func saturateQuantizePolicy(v float64, scale float64, zp int64, policy RoundingPolicy) int64 {
+	q := saturateRoundPolicyToInt64(v/scale, policy)
 	if zp > 0 && q > math.MaxInt64-zp {
 		return math.MaxInt64
 	}
@@ -208,9 +236,30 @@ func saturateQuantize(v float64, scale float64, zp int64) int64 {
 	return q + zp
 }
 
-// quantizeFloat32 mengonversi satu nilai float32 ke int8.
+// saturateQuantizeRatio membulatkan rasio yang sudah diskalakan
+// (nearest) lalu menambahkan zp dengan penjumlahan jenuh. Dipakai
+// jalur kernel yang menghitung rasio dalam bentuk terfaktor agar
+// skala ekstrem tidak overflow sebelum pembatalan.
+func saturateQuantizeRatio(ratio float64, zp int64) int64 {
+	q := saturateRoundToInt64(ratio)
+	if zp > 0 && q > math.MaxInt64-zp {
+		return math.MaxInt64
+	}
+	if zp < 0 && q < math.MinInt64-zp {
+		return math.MinInt64
+	}
+	return q + zp
+}
+
+// quantizeFloat32 mengonversi satu nilai float32 ke int8 (nearest).
 func quantizeFloat32(v float64, scale float64, zp int64) int8 {
-	q := saturateQuantize(v, scale, zp)
+	return quantizeFloat32Policy(v, scale, zp, RoundingNearest)
+}
+
+// quantizeFloat32Policy mengonversi satu nilai float32 ke int8
+// sesuai kebijakan pembulatan.
+func quantizeFloat32Policy(v float64, scale float64, zp int64, policy RoundingPolicy) int8 {
+	q := saturateQuantizePolicy(v, scale, zp, policy)
 	if q < Int8Min {
 		q = Int8Min
 	}
@@ -220,9 +269,15 @@ func quantizeFloat32(v float64, scale float64, zp int64) int8 {
 	return int8(q)
 }
 
-// quantizeFloat64 mengonversi satu nilai float64 ke int8.
+// quantizeFloat64 mengonversi satu nilai float64 ke int8 (nearest).
 func quantizeFloat64(v float64, scale float64, zp int64) int8 {
-	q := saturateQuantize(v, scale, zp)
+	return quantizeFloat64Policy(v, scale, zp, RoundingNearest)
+}
+
+// quantizeFloat64Policy mengonversi satu nilai float64 ke int8
+// sesuai kebijakan pembulatan.
+func quantizeFloat64Policy(v float64, scale float64, zp int64, policy RoundingPolicy) int8 {
+	q := saturateQuantizePolicy(v, scale, zp, policy)
 	if q < Int8Min {
 		q = Int8Min
 	}
@@ -285,7 +340,7 @@ func quantizePerChannelFloat32(values []float32, params QuantParams, dims []int6
 		for o := int64(0); o < outerSize; o++ {
 			base := (o*numChannels + c) * channelSize
 			for i := int64(0); i < channelSize; i++ {
-				qvalues[base+i] = quantizeFloat32(float64(values[base+i]), scale, zp)
+				qvalues[base+i] = quantizeFloat32Policy(float64(values[base+i]), scale, zp, params.Rounding)
 			}
 		}
 	}
@@ -318,7 +373,7 @@ func quantizePerChannelFloat64(values []float64, params QuantParams, dims []int6
 		for o := int64(0); o < outerSize; o++ {
 			base := (o*numChannels + c) * channelSize
 			for i := int64(0); i < channelSize; i++ {
-				qvalues[base+i] = quantizeFloat64(values[base+i], scale, zp)
+				qvalues[base+i] = quantizeFloat64Policy(values[base+i], scale, zp, params.Rounding)
 			}
 		}
 	}
@@ -330,7 +385,7 @@ func quantizePerBlockFloat32(values []float32, params QuantParams, dims []int64,
 	if params.BlockSize <= 0 {
 		return fmt.Errorf("%w: per_block block size must be positive, got %d", errs.ErrInvalidArgument, params.BlockSize)
 	}
-	numBlocks := (int64(len(values)) + params.BlockSize - 1) / params.BlockSize
+	numBlocks := blockedCeilBlocks(int64(len(values)), params.BlockSize)
 	if int64(len(params.Scales)) != numBlocks || int64(len(params.ZeroPoints)) != numBlocks {
 		return fmt.Errorf("%w: per_block scales/zero points count %d != blocks %d", errs.ErrInvalidArgument, len(params.Scales), numBlocks)
 	}
@@ -343,7 +398,7 @@ func quantizePerBlockFloat32(values []float32, params QuantParams, dims []int64,
 			end = int64(len(values))
 		}
 		for i := start; i < end; i++ {
-			qvalues[i] = quantizeFloat32(float64(values[i]), scale, zp)
+			qvalues[i] = quantizeFloat32Policy(float64(values[i]), scale, zp, params.Rounding)
 		}
 	}
 	return nil
@@ -354,7 +409,7 @@ func quantizePerBlockFloat64(values []float64, params QuantParams, dims []int64,
 	if params.BlockSize <= 0 {
 		return fmt.Errorf("%w: per_block block size must be positive, got %d", errs.ErrInvalidArgument, params.BlockSize)
 	}
-	numBlocks := (int64(len(values)) + params.BlockSize - 1) / params.BlockSize
+	numBlocks := blockedCeilBlocks(int64(len(values)), params.BlockSize)
 	if int64(len(params.Scales)) != numBlocks || int64(len(params.ZeroPoints)) != numBlocks {
 		return fmt.Errorf("%w: per_block scales/zero points count %d != blocks %d", errs.ErrInvalidArgument, len(params.Scales), numBlocks)
 	}
@@ -367,7 +422,7 @@ func quantizePerBlockFloat64(values []float64, params QuantParams, dims []int64,
 			end = int64(len(values))
 		}
 		for i := start; i < end; i++ {
-			qvalues[i] = quantizeFloat64(values[i], scale, zp)
+			qvalues[i] = quantizeFloat64Policy(values[i], scale, zp, params.Rounding)
 		}
 	}
 	return nil

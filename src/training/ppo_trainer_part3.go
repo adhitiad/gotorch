@@ -90,18 +90,37 @@ func computePPOGrad(logits []float32, dims []int64, ids []int64, promptLen int, 
 	return grad
 }
 
-// computePolicyEntropy menghitung aproksimasi entropi softmax dari logits policy.
-func computePolicyEntropy(logits []float32, dims []int64) float64 {
+// computePolicyEntropy menghitung rata-rata entropi softmax policy
+// atas posisi completion yang dinilai gradien PPO (s dari
+// promptLen-1 sampai min(idsLen-1, seqLen-1)), persis rentang loop
+// computePPOGrad. Sebelumnya entropi dilaporkan dari loss
+// dirata-rata atas semua posisi termasuk prompt sementara gradien
+// entropinya hanya atas posisi completion, sehingga nilai loss
+// dan gradiennya tidak konsisten (regresi C5).
+func computePolicyEntropy(logits []float32, dims []int64, promptLen int, idsLen int) float64 {
 	if len(dims) < 3 || len(logits) == 0 {
 		return 0
 	}
+	seqLen := int(dims[len(dims)-2])
 	vocabSize := int(dims[len(dims)-1])
-	if vocabSize <= 0 {
+	if seqLen <= 0 || vocabSize <= 0 {
+		return 0
+	}
+	start := promptLen - 1
+	if start < 0 {
+		start = 0
+	}
+	end := idsLen - 1
+	if end > seqLen-1 {
+		end = seqLen - 1
+	}
+	if end <= start {
 		return 0
 	}
 	var totalEntropy float64
 	var count int
-	for base := 0; base < len(logits); base += vocabSize {
+	for s := start; s < end; s++ {
+		base := s * vocabSize
 		if base+vocabSize > len(logits) {
 			break
 		}
@@ -118,11 +137,13 @@ func computePolicyEntropy(logits []float32, dims []int64) float64 {
 			exps[i] = math.Exp(float64(v - maxLogit))
 			sumExp += exps[i]
 		}
+		logSumExp := math.Log(sumExp)
 		var entropy float64
-		for i := 0; i < vocabSize; i++ {
+		for i, v := range slice {
+			logp := float64(v-maxLogit) - logSumExp
 			p := exps[i] / sumExp
 			if p > 0 {
-				entropy -= p * math.Log(p)
+				entropy -= p * logp
 			}
 		}
 		totalEntropy += entropy

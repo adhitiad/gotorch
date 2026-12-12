@@ -271,8 +271,8 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 	// Value loss: (value_pred - reward)^2.
 	valueLoss := 0.5 * (valuePred - sample.Reward) * (valuePred - sample.Reward)
 
-	// Entropy bonus (aproksimasi dari softmax entropy pada logits policy).
-	entropy := computePolicyEntropy(policyLogits, policyDims)
+	// Entropy bonus atas posisi completion yang sama dengan gradien.
+	entropy := computePolicyEntropy(policyLogits, policyDims, promptLen, len(inputIDs))
 
 	// Total loss: policy + value_coef * value - entropy_coef * entropy + kl_coef * KL.
 	totalLoss := policyLoss + t.config.ValueLossCoef*valueLoss - t.config.EntropyCoef*entropy + t.klCoef*kl

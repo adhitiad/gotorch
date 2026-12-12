@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -15,11 +16,29 @@ func (r *Router) maxAttemptsEffective(req RouteRequest) int {
 	return 1
 }
 
+// executeOnRecovered menjalankan executeOn dengan pemulihan panic:
+// executor/backend adalah kode aplikasi yang dapat panic atas
+// input klien, dan runJob berjalan di goroutine internal yang
+// tidak dapat di-recover pemanggil — panic yang tidak dipulihkan
+// membunuh seluruh proses gateway. Panic diubah menjadi error
+// job biasa (jalur retry/failover yang sama seperti kegagalan
+// executor), konsisten dengan pemulihan panic scheduler/workflow
+// (regresi D2-6).
+func (r *Router) executeOnRecovered(ctx context.Context, cand *candidate, j *job) (result RouteResult, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			result = RouteResult{}
+			err = fmt.Errorf("%w: executor panic: %v", errs.ErrInvalidState, p)
+		}
+	}()
+	return r.executeOn(ctx, cand, j)
+}
+
 func (r *Router) runJob(j *job) {
 	defer r.wg.Done()
 	cand := j.cand
 	j.execStart = r.now()
-	result, err := r.executeOn(j.ctx, cand, j)
+	result, err := r.executeOnRecovered(j.ctx, cand, j)
 	dur := r.now().Sub(j.execStart)
 	var ttft time.Duration
 	if j.hasFirstDelta {
@@ -127,7 +146,14 @@ func (r *Router) executeStream(ctx context.Context, cand *candidate, j *job) (Ro
 			// goroutine yang terblokir di sini hanya tersisa untuk Emit
 			// kustom yang mengabaikan konteks.)
 			emitErr := make(chan error, 1)
-			go func(d string) { emitErr <- req.Emit(d) }(delta)
+			go func(d string) {
+				defer func() {
+					if p := recover(); p != nil {
+						emitErr <- fmt.Errorf("%w: emit panic: %v", errs.ErrInvalidState, p)
+					}
+				}()
+				emitErr <- req.Emit(d)
+			}(delta)
 			select {
 			case err := <-emitErr:
 				if err != nil {

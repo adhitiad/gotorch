@@ -17,9 +17,9 @@ var halfDtypes = []dtype.DType{dtype.Float16, dtype.BFloat16}
 func encodeHalf(dt dtype.DType, v float64) uint16 {
 	switch dt {
 	case dtype.Float16:
-		return uint16(tensor.Float32ToFloat16Bits(float32(v)))
+		return uint16(tensor.Float64ToFloat16Bits(v))
 	case dtype.BFloat16:
-		return uint16(tensor.Float32ToBFloat16Bits(float32(v)))
+		return uint16(tensor.Float64ToBFloat16Bits(v))
 	default:
 		panic("encodeHalf: not a 16-bit float dtype")
 	}

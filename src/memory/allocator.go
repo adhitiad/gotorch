@@ -85,6 +85,21 @@ type budgetStorage struct {
 	released bool
 }
 
+// DirectBytes mengimplementasikan storage.DirectAccess dengan
+// mendelegasikan ke storage dasar bila ia mendukungnya. Tanpa ini
+// sibling retain atas alokasi berbudget invisible terhadap penjaga
+// aliasing compute (storagesOverlap hanya melihat pointer wrapper).
+func (s *budgetStorage) DirectBytes() ([]byte, bool) {
+	if s.isReleased() {
+		return nil, false
+	}
+	direct, ok := s.inner.(storage.DirectAccess)
+	if !ok {
+		return nil, false
+	}
+	return direct.DirectBytes()
+}
+
 // ReadAt meneruskan ke storage dasar.
 func (s *budgetStorage) ReadAt(p []byte, off int64) (int, error) {
 	if s.isReleased() {

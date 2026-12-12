@@ -232,7 +232,10 @@ func MatMul(a, b *tensor.Tensor) (*tensor.Tensor, error) {
 		return nil, err
 	}
 	outDims := append(append([]int64(nil), outBatch...), m, n)
-	total, err := productOf(outDims)
+	// Output broadcast dapat jauh melampaui kedua input yang sudah
+	// termaterialisasi; batasi dengan budget alokasi kanonik yang sama
+	// seperti Outer/Diag sebelum membuat slice kerja float64.
+	total, err := checkedAllocCount(outDims, 8)
 	if err != nil {
 		return nil, err
 	}

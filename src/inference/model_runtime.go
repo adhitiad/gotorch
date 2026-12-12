@@ -119,6 +119,27 @@ type ModelRuntime struct {
 	inflightCount int64
 	inflightZero  chan struct{}
 	loadErr       error
+	// backendClosed menandai backend sudah ditutup tepat sekali
+	// oleh jalur mana pun (load gagal atau Close) agar Close
+	// berikutnya tidak memanggil backend.Close kedua kali (D3-6).
+	backendClosed bool
+}
+
+// closeBackendOnce menutup backend tepat sekali sepanjang
+// lifecycle runtime. Pemanggil tidak boleh memegang rt.mu.
+func (rt *ModelRuntime) closeBackendOnce(ctx context.Context) error {
+	rt.mu.Lock()
+	if rt.backendClosed {
+		rt.mu.Unlock()
+		return nil
+	}
+	rt.backendClosed = true
+	backend := rt.backend
+	rt.mu.Unlock()
+	if backend == nil {
+		return nil
+	}
+	return backend.Close(ctx)
 }
 
 // NewModelRuntime membuat runtime model dalam status New.
@@ -201,7 +222,7 @@ func (rt *ModelRuntime) Load(ctx context.Context) error {
 		rt.loadErr = fmt.Errorf("%s: %w", stage, err)
 		rt.cond.Broadcast()
 		rt.mu.Unlock()
-		_ = rt.backend.Close(context.Background())
+		_ = rt.closeBackendOnce(context.Background())
 		return rt.loadErr
 	}
 	steps := []struct {
@@ -379,7 +400,7 @@ func (rt *ModelRuntime) Close(ctx context.Context) error {
 		rt.state = RuntimeStateClosed
 		rt.cond.Broadcast()
 		rt.mu.Unlock()
-		return rt.backend.Close(ctx)
+		return rt.closeBackendOnce(ctx)
 	}
 	if rt.state == RuntimeStateReady {
 		rt.beginDrainLocked()
@@ -404,7 +425,7 @@ func (rt *ModelRuntime) Close(ctx context.Context) error {
 	rt.state = RuntimeStateClosed
 	rt.cond.Broadcast()
 	rt.mu.Unlock()
-	return rt.backend.Close(ctx)
+	return rt.closeBackendOnce(ctx)
 }
 
 // Unload adalah alias Close untuk semantik lifecycle model.

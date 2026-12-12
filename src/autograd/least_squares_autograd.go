@@ -45,10 +45,46 @@ func (t *Tape) LeastSquares(a, b *Variable) (*Variable, error) {
 	return t.applyOperation(op, []*Variable{a, b}, out)
 }
 
-// leastSquaresNormal memvalidasi A (m x n) dan menghitung A^T A.
-func leastSquaresNormal(a []float64, m, n int) []float64 {
-	at := denseTranspose(a, m, n)
-	return denseMatMul(at, n, m, a, n)
+// leastSquaresSVDFactors memvalidasi rank kolom penuh A (m x n) dari
+// singular value-nya dan mengembalikan faktor SVD tereduksi. Toleransi
+// relatif terhadap s[0] (bukan s[0]^2 seperti persamaan normal), mirip
+// batas di linalg.LeastSquares: masalah berkondisi baik sampai ~1e8
+// tetap dapat di-backward dengan akurat via SVD, sedangkan persamaan
+// normal menghancurkan presisi kuadratik (cond(A^T A) = cond(A)^2) dan
+// menolaknya sebagai singular.
+func leastSquaresSVDFactors(input *tensor.Tensor, m, n int) (u, s, vt []float64, err error) {
+	u, s, vt, _, _, _, err = svdDecomposition(input)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(s) < n {
+		return nil, nil, nil, fmt.Errorf("%w: matrix is rank-deficient (underdetermined for full-column-rank gradient)", errs.ErrInvalidState)
+	}
+	const eps = 2.220446049250313e-16
+	limit := float64(m)
+	if n > m {
+		limit = float64(n)
+	}
+	tol := limit * eps * s[0]
+	for _, sv := range s {
+		if !(sv > tol) {
+			return nil, nil, nil, fmt.Errorf("%w: singular value %g at or below rank tolerance %g", errs.ErrInvalidState, sv, tol)
+		}
+	}
+	return u, s, vt, nil
+}
+
+// leastSquaresNormalInvApply menghitung (A^T A)^{-1} X = V Σ^{-2} V^T X
+// dari faktor SVD A = U Σ V^T (A harus full column rank).
+func leastSquaresNormalInvApply(vt []float64, s []float64, n int, x []float64, cols int) []float64 {
+	t1 := denseMatMul(vt, n, n, x, cols)
+	for i := 0; i < n; i++ {
+		inv := 1 / (s[i] * s[i])
+		for c := 0; c < cols; c++ {
+			t1[i*cols+c] *= inv
+		}
+	}
+	return denseMatMul(denseTranspose(vt, n, n), n, n, t1, cols)
 }
 
 // leastSquaresResidual menghitung r = b - A*x untuk b m x cols.
@@ -88,11 +124,11 @@ func leastSquaresBackward(_ context.Context, gradOutput *tensor.Tensor, inputs [
 	if len(xdims) == 2 {
 		cols = int(xdims[1])
 	}
-	normal := leastSquaresNormal(av, m, n)
-	z, err := solveDense(normal, n, gx, cols)
+	_, sValues, vtValues, err := leastSquaresSVDFactors(inputs[0], m, n)
 	if err != nil {
 		return nil, fmt.Errorf("least squares gradient requires full column rank: %w", err)
 	}
+	z := leastSquaresNormalInvApply(vtValues, sValues, n, gx, cols)
 	db := denseMatMul(av, m, n, z, cols)
 	bv, _, bdims, err := readNumbers(inputs[1])
 	if err != nil {
@@ -152,9 +188,13 @@ func leastSquaresForward(_ context.Context, inputs []*tensor.Tensor, tangents []
 		if err != nil {
 			return nil, err
 		}
-		bdims := []int64{int64(m)}
-		if cols > 1 {
-			bdims = []int64{int64(m), int64(cols)}
+		// Bentuk tangent harus sama dengan B primal apa adanya —
+		// termasuk rank-2 satu kolom [m,1] (perbaikan yang sama
+		// seperti backward di baris bawah); mematok [m] saat cols==1
+		// menolak tangent [m,1] yang sah.
+		_, _, bdims, err := readNumbers(inputs[1])
+		if err != nil {
+			return nil, err
 		}
 		if !sameDims(bdims, dbdims) {
 			return nil, errs.ErrGradientShapeMismatch
@@ -180,10 +220,23 @@ func leastSquaresForward(_ context.Context, inputs []*tensor.Tensor, tangents []
 	if rhs == nil {
 		return nil, errs.ErrNoGradient
 	}
-	at := denseTranspose(av, m, n)
-	normalRHS := denseMatMul(at, n, m, rhs, cols)
+	// dx = A^+ rhs + (A^T A)^{-1} dA^T r, rhs = dB - dA x, via faktor
+	// SVD (bukan persamaan normal): A^+ = V Σ^{-1} U^T dan
+	// (A^T A)^{-1} = V Σ^{-2} V^T.
+	uValues, sValues, vtValues, err := leastSquaresSVDFactors(inputs[0], m, n)
+	if err != nil {
+		return nil, fmt.Errorf("least squares gradient requires full column rank: %w", err)
+	}
+	// Suku 1: V Σ^{-1} U^T rhs.
+	utRHS := denseMatMul(denseTranspose(uValues, m, n), n, m, rhs, cols)
+	for i := 0; i < n; i++ {
+		inv := 1 / sValues[i]
+		for c := 0; c < cols; c++ {
+			utRHS[i*cols+c] *= inv
+		}
+	}
+	dx := denseMatMul(denseTranspose(vtValues, n, n), n, n, utRHS, cols)
 	if tangents[0] != nil {
-		// dx = N^{-1}[A^T db + dA^T r - A^T dA x], dengan r = b - A x.
 		bv, _, _, err := readNumbers(inputs[1])
 		if err != nil {
 			return nil, err
@@ -195,14 +248,10 @@ func leastSquaresForward(_ context.Context, inputs []*tensor.Tensor, tangents []
 		}
 		dat := denseTranspose(da, m, n)
 		contribution := denseMatMul(dat, n, m, residual, cols)
-		for i := range normalRHS {
-			normalRHS[i] += contribution[i]
+		term2 := leastSquaresNormalInvApply(vtValues, sValues, n, contribution, cols)
+		for i := range dx {
+			dx[i] += term2[i]
 		}
-	}
-	normal := denseMatMul(at, n, m, av, n)
-	dx, err := solveDense(normal, n, normalRHS, cols)
-	if err != nil {
-		return nil, fmt.Errorf("least squares gradient requires full column rank: %w", err)
 	}
 	if len(xdims) == 2 {
 		return numberTensor(dt, dx, int64(n), int64(cols))

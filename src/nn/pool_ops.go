@@ -34,6 +34,13 @@ func poolLayout(input tensorData, config []int64) (poolShape, error) {
 	if shape.batch <= 0 || shape.channels <= 0 || shape.height <= 0 || shape.width <= 0 {
 		return poolShape{}, errs.ErrInvalidShape
 	}
+	// Kernel lebih besar dari input terpadding harus ditolak sebelum
+	// pembagian: untuk stride >= 2 numeror negatif kecil terpotong
+	// ke 0 oleh pembagian integer Go dan rumus output menghasilkan
+	// 1 secara keliru, sehingga jendela terpotong diam-diam (C7).
+	if shape.kernelH > shape.height+2*shape.pad || shape.kernelW > shape.width+2*shape.pad {
+		return poolShape{}, errs.ErrInvalidShape
+	}
 	shape.outHeight = (shape.height+2*shape.pad-shape.kernelH)/shape.stride + 1
 	shape.outWidth = (shape.width+2*shape.pad-shape.kernelW)/shape.stride + 1
 	if shape.outHeight <= 0 || shape.outWidth <= 0 ||

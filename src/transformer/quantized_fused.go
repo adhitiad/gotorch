@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -209,7 +210,11 @@ func (q *QuantizedLinear) forwardFused(ctx *nn.Context, input *autograd.Variable
 	if err != nil {
 		return nil, err
 	}
-	opName := fmt.Sprintf("transformer.quantized_linear.%p", q)
+	// Nama operasi unik per forward: tape mempertahankan registrasi
+	// pertama untuk nama yang sama, sehingga nama per-layer akan
+	// membuat backward forward berikutnya memakai spec forward
+	// pertama secara diam-diam bila bobot dimutasi di antaranya.
+	opName := fmt.Sprintf("transformer.quantized_linear.%p.%d", q, atomic.AddUint64(&q.fusedSeq, 1))
 	operation := autograd.Operation{
 		Name: opName,
 		Backward: func(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor.Tensor, _ *tensor.Tensor) ([]*tensor.Tensor, error) {

@@ -115,38 +115,57 @@ func svdDecomposition(input *tensor.Tensor) (u, s, vt []float64, dt dtype.DType,
 	return uv, sv, vv, dt, m, n, nil
 }
 
-// svdGapFactor memvalidasi singular value terpisah dan mengembalikan
-// F_ij = 1/(s_j^2 - s_i^2) untuk i != j.
-func svdGapFactor(s []float64, n int, dt dtype.DType) ([]float64, error) {
+// svdValidateGaps memvalidasi singular value untuk gradien SVD:
+// semuanya positif (relatif terhadap toleransi) dan terpisah satu sama
+// lain. Singular value nol/kecil yang lolos sebelumnya menghasilkan
+// NaN senyap lewat pembagian 0/0 pada suku komplementer; kontrak
+// Tape.SVD memang mensyaratkan singular value positif semua.
+func svdValidateGaps(s []float64, n int, dt dtype.DType) error {
 	if n == 0 {
-		return []float64{}, nil
+		return nil
 	}
 	scale := s[0]
 	if scale <= 0 {
-		return nil, fmt.Errorf("%w: SVD gradient requires positive singular values", errs.ErrInvalidState)
+		return fmt.Errorf("%w: SVD gradient requires positive singular values", errs.ErrInvalidState)
 	}
 	tolerance := 1e-12 * scale
 	if dt == dtype.Float32 {
 		tolerance = 1e-6 * scale
 	}
-	f := make([]float64, n*n)
 	for i := 0; i < n; i++ {
+		if s[i] <= tolerance {
+			return fmt.Errorf("%w: SVD gradient requires positive singular values (s[%d]=%g)", errs.ErrInvalidState, i, s[i])
+		}
 		for j := 0; j < n; j++ {
 			if i == j {
 				continue
 			}
 			diff := s[j] - s[i]
 			if diff <= tolerance && diff >= -tolerance {
-				return nil, fmt.Errorf("%w: repeated singular values are not differentiable", errs.ErrInvalidState)
+				return fmt.Errorf("%w: repeated singular values are not differentiable", errs.ErrInvalidState)
 			}
-			f[i*n+j] = 1 / (s[j]*s[j] - s[i]*s[i])
 		}
 	}
-	return f, nil
+	return nil
+}
+
+// svdGapQuotient menghitung (x*sj + y*si) / (sj^2 - si^2) secara stabil
+// dengan menskalakan pasangan (si, sj) per maksimumnya sebelum
+// mengkuadratkan: bentuk mentah overflow ke Inf (s ~1e200) atau
+// underflow ke 0 (s ~1e-200) dan menghasilkan NaN/Inf untuk gradien
+// yang seharusnya finite berorde 1/s.
+func svdGapQuotient(x, y, si, sj float64) float64 {
+	sm := si
+	if sj > sm {
+		sm = sj
+	}
+	siS, sjS := si/sm, sj/sm
+	denom := (sjS - siS) * (sjS + siS)
+	return (x*sjS + y*siS) / denom / sm
 }
 
 // svdCoefficient membentuk C dari GU = U^T gU, GV = V^T gV, dan gS.
-func svdCoefficient(gu, gv, gs, s, f []float64, n int) []float64 {
+func svdCoefficient(gu, gv, gs, s []float64, n int) []float64 {
 	c := make([]float64, n*n)
 	for i := 0; i < n; i++ {
 		c[i*n+i] = gs[i]
@@ -155,9 +174,8 @@ func svdCoefficient(gu, gv, gs, s, f []float64, n int) []float64 {
 		for j := i + 1; j < n; j++ {
 			a := gu[i*n+j] - gu[j*n+i]
 			b := gv[i*n+j] - gv[j*n+i]
-			fij := f[i*n+j]
-			c[i*n+j] = (a*s[j] - b*s[i]) * fij
-			c[j*n+i] = (a*s[i] - b*s[j]) * fij
+			c[i*n+j] = svdGapQuotient(a, -b, s[i], s[j])
+			c[j*n+i] = svdGapQuotient(-b, a, s[i], s[j])
 		}
 	}
 	return c
@@ -182,8 +200,7 @@ func svdUBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 	if err != nil {
 		return nil, err
 	}
-	f, err := svdGapFactor(s, n, dt)
-	if err != nil {
+	if err := svdValidateGaps(s, n, dt); err != nil {
 		return nil, err
 	}
 	gu, _, gdims, err := readNumbers(gradOutput)
@@ -196,7 +213,7 @@ func svdUBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tensor
 	ut := denseTranspose(u, m, n)
 	guu := denseMatMul(ut, n, m, gu, n)
 	zeros := make([]float64, n*n)
-	c := svdCoefficient(guu, zeros, make([]float64, n), s, f, n)
+	c := svdCoefficient(guu, zeros, make([]float64, n), s, n)
 	term := denseMatMul(denseMatMul(u, m, n, c, n), m, n, vt, n)
 	projected := orthogonalProjection(u, m, n, gu)
 	scaled := svdScaleColumns(projected, m, n, s)
@@ -248,8 +265,7 @@ func svdVTBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tenso
 	if err != nil {
 		return nil, err
 	}
-	f, err := svdGapFactor(s, n, dt)
-	if err != nil {
+	if err := svdValidateGaps(s, n, dt); err != nil {
 		return nil, err
 	}
 	gvt, _, gdims, err := readNumbers(gradOutput)
@@ -267,7 +283,7 @@ func svdVTBackward(_ context.Context, gradOutput *tensor.Tensor, inputs []*tenso
 		gvv[i] = -gvv[i]
 	}
 	zeros := make([]float64, n*n)
-	c := svdCoefficient(zeros, gvv, make([]float64, n), s, f, n)
+	c := svdCoefficient(zeros, gvv, make([]float64, n), s, n)
 	grad := denseMatMul(denseMatMul(u, m, n, c, n), m, n, vt, n)
 	gradTensor, err := numberTensor(dt, grad, int64(m), int64(n))
 	if err != nil {
@@ -291,8 +307,7 @@ func svdUForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor.
 	if err != nil {
 		return nil, err
 	}
-	f, err := svdGapFactor(s, n, dt)
-	if err != nil {
+	if err := svdValidateGaps(s, n, dt); err != nil {
 		return nil, err
 	}
 	da, _, dadims, err := readNumbers(tangents[0])
@@ -306,7 +321,7 @@ func svdUForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor.
 	omega := make([]float64, n*n)
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			omega[i*n+j] = (mm[i*n+j]*s[j] + mm[j*n+i]*s[i]) * f[i*n+j]
+			omega[i*n+j] = svdGapQuotient(mm[i*n+j], mm[j*n+i], s[i], s[j])
 			omega[j*n+i] = -omega[i*n+j]
 		}
 	}
@@ -351,8 +366,7 @@ func svdVTForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor
 	if err != nil {
 		return nil, err
 	}
-	f, err := svdGapFactor(s, n, dt)
-	if err != nil {
+	if err := svdValidateGaps(s, n, dt); err != nil {
 		return nil, err
 	}
 	da, _, dadims, err := readNumbers(tangents[0])
@@ -366,7 +380,7 @@ func svdVTForward(_ context.Context, inputs []*tensor.Tensor, tangents []*tensor
 	psi := make([]float64, n*n)
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			value := -(s[i]*mm[i*n+j] + s[j]*mm[j*n+i]) * f[i*n+j]
+			value := svdGapQuotient(-mm[j*n+i], -mm[i*n+j], s[i], s[j])
 			psi[i*n+j] = value
 			psi[j*n+i] = -value
 		}

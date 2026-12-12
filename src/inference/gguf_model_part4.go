@@ -73,6 +73,9 @@ func attachLazyWeights(model *transformer.DecoderOnlyModel, sources map[string]T
 
 // loadWeights membangun sumber tensor lazy per parameter, mematerialisasi
 // on-demand saat bind, lalu melepas ref cache setelah parameter dimuat.
+// Pada setiap jalur error cache lokal di-Trim: cache tidak dikembalikan
+// kepada pemanggil pada kegagalan, sehingga tanpa Trim entry idle dan
+// reservasi budget-nya bocor.
 func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.DecoderOnlyModel, targetDType dtype.DType, skip map[string]bool) (*nn.StateDict, map[string]TensorSource, *TensorMaterializationCache, int, error) {
 	nameMap := model.ParameterNameMap() // logical -> actual
 	paramShapes := paramShapesByName(model)
@@ -93,23 +96,27 @@ func (l *GGUFModelLoader) loadWeights(ctx context.Context, model *transformer.De
 		actualName, ok := nameMap[logicalName]
 		if !ok {
 			_ = state.Close()
+			cache.Trim()
 			return nil, nil, nil, 0, fmt.Errorf("%w: no model parameter for logical name %q (GGUF tensor %q)", errs.ErrInvalidState, logicalName, ti.Name)
 		}
 		ti.Dimensions = bindDimsForParam(ti.Dimensions, paramShapes[actualName])
 		src, err := NewGGUFTensorSource(l.file, ti)
 		if err != nil {
 			_ = state.Close()
+			cache.Trim()
 			return nil, nil, nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
 		}
 		sources[actualName] = src
 		value, err := materializeForBind(ctx, cache, src, ti.Dimensions, targetDType)
 		if err != nil {
 			_ = state.Close()
+			cache.Trim()
 			return nil, nil, nil, 0, fmt.Errorf("tensor %q: %w", ti.Name, err)
 		}
 		if err := state.Put(actualName, value); err != nil {
 			_ = value.Close()
 			_ = state.Close()
+			cache.Trim()
 			return nil, nil, nil, 0, fmt.Errorf("tensor %q -> %q: %w", ti.Name, actualName, err)
 		}
 		loaded++

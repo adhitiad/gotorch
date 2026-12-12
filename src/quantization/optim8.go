@@ -66,7 +66,7 @@ func (s *Optim8State) NumBlocks(numel int64) int64 {
 	if s.Format != Optim8StateBlockwise || s.BlockSize <= 0 {
 		return 0
 	}
-	return (numel + s.BlockSize - 1) / s.BlockSize
+	return blockedCeilBlocks(numel, s.BlockSize)
 }
 
 // Validate memastikan state valid.
@@ -89,7 +89,7 @@ func (s *Optim8State) Validate(numel int64) error {
 		if s.BlockSize <= 0 {
 			return fmt.Errorf("%w: block size must be positive, got %d", errs.ErrInvalidArgument, s.BlockSize)
 		}
-		expectedBlocks := (numel + s.BlockSize - 1) / s.BlockSize
+		expectedBlocks := blockedCeilBlocks(numel, s.BlockSize)
 		if int64(len(s.BlockAbsmaxes)) != expectedBlocks {
 			return fmt.Errorf("%w: block absmaxes length %d != expected blocks %d", errs.ErrInvalidArgument, len(s.BlockAbsmaxes), expectedBlocks)
 		}
@@ -119,9 +119,11 @@ func (s *Optim8State) Dequantize(numel int64) ([]float32, error) {
 			values[i] = float32(s.Values[i])
 		}
 	case Optim8StateAbsmax:
-		scale := s.Absmax / 127.0
+		// Skala dalam float64: absmax subnormal dibagi 127 underflow
+		// ke 0 pada float32 dan menelan seluruh state (regresi B10).
+		scale := float64(s.Absmax) / 127.0
 		for i := range s.Values {
-			values[i] = float32(s.Values[i]) * scale
+			values[i] = float32(float64(s.Values[i]) * scale)
 		}
 	case Optim8StateBlockwise:
 		for b := int64(0); b < s.NumBlocks(numel); b++ {
@@ -130,9 +132,9 @@ func (s *Optim8State) Dequantize(numel int64) ([]float32, error) {
 			if end > numel {
 				end = numel
 			}
-			scale := s.BlockAbsmaxes[b] / 127.0
+			scale := float64(s.BlockAbsmaxes[b]) / 127.0
 			for i := start; i < end; i++ {
-				values[i] = float32(s.Values[i]) * scale
+				values[i] = float32(float64(s.Values[i]) * scale)
 			}
 		}
 	}
@@ -166,9 +168,9 @@ func QuantizeState(values []float32, format Optim8StateFormat, blockSize int64) 
 			absmax = 1
 		}
 		state.Absmax = absmax
-		scale := absmax / 127.0
+		scale := float64(absmax) / 127.0
 		for i, v := range values {
-			q := saturateRoundToInt64(float64(v) / float64(scale))
+			q := saturateRoundToInt64(float64(v) / scale)
 			if q < Int8Min {
 				q = Int8Min
 			}
@@ -182,7 +184,7 @@ func QuantizeState(values []float32, format Optim8StateFormat, blockSize int64) 
 			return nil, fmt.Errorf("%w: block size must be positive for blockwise format, got %d", errs.ErrInvalidArgument, blockSize)
 		}
 		state.BlockSize = blockSize
-		numBlocks := (numel + blockSize - 1) / blockSize
+		numBlocks := blockedCeilBlocks(numel, blockSize)
 		state.BlockAbsmaxes = make([]float32, numBlocks)
 		for b := int64(0); b < numBlocks; b++ {
 			start := b * blockSize
@@ -200,9 +202,9 @@ func QuantizeState(values []float32, format Optim8StateFormat, blockSize int64) 
 				absmax = 1
 			}
 			state.BlockAbsmaxes[b] = absmax
-			scale := absmax / 127.0
+			scale := float64(absmax) / 127.0
 			for i := start; i < end; i++ {
-				q := saturateRoundToInt64(float64(values[i]) / float64(scale))
+				q := saturateRoundToInt64(float64(values[i]) / scale)
 				if q < Int8Min {
 					q = Int8Min
 				}

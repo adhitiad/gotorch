@@ -44,6 +44,12 @@ func convLayout(input, weight tensorData, config []int64) (convShape, error) {
 	if weight.dims[1] != int64(shape.inChannels) {
 		return convShape{}, errs.ErrGradientShapeMismatch
 	}
+	// Sama seperti poolLayout: kernel yang melebihi input terpadding
+	// ditolak sebelum pembagian integer dapat menyamarkannya pada
+	// stride >= 2 (regresi C7).
+	if shape.kernelH > shape.height+2*shape.padding || shape.kernelW > shape.width+2*shape.padding {
+		return convShape{}, errs.ErrInvalidShape
+	}
 	shape.outHeight = (shape.height+2*shape.padding-shape.kernelH)/shape.stride + 1
 	shape.outWidth = (shape.width+2*shape.padding-shape.kernelW)/shape.stride + 1
 	if shape.outHeight <= 0 || shape.outWidth <= 0 ||

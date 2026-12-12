@@ -83,6 +83,27 @@ func solveDense(a []float64, n int, b []float64, cols int) ([]float64, error) {
 	}
 	m := append([]float64(nil), a...)
 	x := append([]float64(nil), b...)
+	// Ekuilibrasi baris pangkat-dua (eksak) sebelum eliminasi: tanpa
+	// ini toleransi singular global 1e-12*scale menolak matriks
+	// diagonal diag(1e20, 1) yang eliminasinya eksak.
+	for i := 0; i < n; i++ {
+		rowMax := 0.0
+		for j := 0; j < n; j++ {
+			if av := math.Abs(m[i*n+j]); av > rowMax {
+				rowMax = av
+			}
+		}
+		if rowMax == 0 {
+			continue
+		}
+		_, exp := math.Frexp(rowMax)
+		for j := 0; j < n; j++ {
+			m[i*n+j] = math.Ldexp(m[i*n+j], -exp)
+		}
+		for c := 0; c < cols; c++ {
+			x[i*cols+c] = math.Ldexp(x[i*cols+c], -exp)
+		}
+	}
 	scale := 0.0
 	for _, v := range m {
 		if av := math.Abs(v); av > scale {

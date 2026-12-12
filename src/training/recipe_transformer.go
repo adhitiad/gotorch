@@ -42,6 +42,9 @@ type TransformerRecipe struct {
 	totalBatches int64
 	stoppedEarly bool
 	lastEval     *EvalResult
+	// epochBase adalah epok kumulatif dari checkpoint yang
+	// di-Restore (regresi D5-1); totalBatches sudah kumulatif.
+	epochBase int64
 }
 
 // NewTransformerRecipe membentuk resep dari konfigurasi resep, konfigurasi

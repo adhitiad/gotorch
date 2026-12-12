@@ -190,18 +190,9 @@ func (s *BatchSession) processBatch(batch []BatchRequest) {
 
 	result, err := s.infer(ctx, batch)
 	if err != nil {
-		// Jika batch gagal, semua permintaan gagal. Pengiriman hasil
-		// tidak boleh memilih cabang stopping yang sudah tertutup:
-		// select Go memilih acak di antara cabang yang siap, sehingga
-		// sebagian pemanggil akan kehilangan hasil selamanya. Selama
-		// drain-on-Stop, ctx sesi masih hidup (hanya Close yang
-		// membatalkannya), jadi hanya ctx.Done yang membatalkan kirim.
+		// Jika batch gagal, semua permintaan gagal.
 		for _, req := range batch {
-			select {
-			case req.Result <- &Result{ID: req.ID, Err: err}:
-			case <-ctx.Done():
-				return
-			}
+			deliverBatchResult(req, &Result{ID: req.ID, Err: err})
 		}
 		return
 	}
@@ -211,22 +202,25 @@ func (s *BatchSession) processBatch(batch []BatchRequest) {
 		err = fmt.Errorf("%w: batch result length mismatch: IDs=%d data=%d errs=%d batch=%d",
 			errs.ErrInvalidState, len(result.IDs), len(result.Data), len(result.Errs), len(batch))
 		for _, req := range batch {
-			select {
-			case req.Result <- &Result{ID: req.ID, Err: err}:
-			case <-ctx.Done():
-				return
-			}
+			deliverBatchResult(req, &Result{ID: req.ID, Err: err})
 		}
 		return
 	}
 
 	for i, req := range batch {
-		select {
-		case req.Result <- &Result{ID: result.IDs[i], Data: result.Data[i], Err: result.Errs[i]}:
-		case <-ctx.Done():
-			return
-		}
+		deliverBatchResult(req, &Result{ID: result.IDs[i], Data: result.Data[i], Err: result.Errs[i]})
 	}
+}
+
+// deliverBatchResult menyampaikan tepat satu hasil ke channel hasil
+// request. Channel hasil berkapasitas 1 dan dibuat per-request di
+// Submit, dan processBatch adalah satu-satunya pengirim untuk request
+// tersebut, sehingga pengiriman ini tidak pernah memblokir dan tidak
+// boleh bersaing dengan ctx.Done(): ketika ctx sesi sudah batal,
+// select antara kirim-yang-siap dan Done memilih acak dan dapat
+// membuang hasil, membuat pemanggil menggantung selamanya.
+func deliverBatchResult(req BatchRequest, result *Result) {
+	req.Result <- result
 }
 
 // Stop menghentikan penerimaan permintaan baru tetapi menyelesaikan batch yang sedang diproses.

@@ -167,7 +167,7 @@ func (r *TransformerRecipe) saveCheckpoint(path string, epoch int64) error {
 		}
 	}
 	genState := r.gen.State()
-	checkpoint := NewCheckpoint(epoch, r.totalBatches, r.opt.LearningRate(), genState.Seed, modelState)
+	checkpoint := NewCheckpoint(epoch+r.epochBase, r.totalBatches, r.opt.LearningRate(), genState.Seed, modelState)
 	checkpoint.RNGDrawCount = int64(genState.DrawCount)
 	checkpoint.SchedulerStep = decodedSched.Step
 	checkpoint.SchedulerLR = decodedSched.CurrentLearningRate

@@ -41,6 +41,11 @@ type MLPRegressor struct {
 	iter      *data.BatchIterator
 	iterEpoch int
 	lastEval  *EvalResult
+	// epochBase/stepBase adalah progres kumulatif dari checkpoint
+	// yang di-Restore; Checkpoint menulis base + progres run ini
+	// sehingga lineage tidak hilang sesudah resume (regresi D5-1).
+	epochBase int64
+	stepBase  int64
 }
 
 // NewMLPRegressor membentuk resep MLP. Sampler boleh nil (checkpoint lalu

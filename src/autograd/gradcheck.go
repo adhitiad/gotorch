@@ -144,10 +144,20 @@ func CheckGradient(
 		if err := ctx.Err(); err != nil {
 			return GradientCheckResult{}, err
 		}
+		// Step per elemen diskalakan relatif terhadap magnitudo elemen:
+		// step tetap 1e-6 hilang total pada magnitudo besar (mis.
+		// x=1e16: ulp=2, dan perturbasi 1e-6 bahkan tidak mengubah
+		// nilai), membuat turunan numerik selalu 0 dan memvonis rule
+		// yang benar sebagai gagal. Lantai 8 ulp menjaga perturbasi
+		// tetap terwakili untuk step kustom yang sangat kecil.
+		elemStep := step * math.Max(1, math.Abs(inputValues[index]))
+		if cand := 8 * elementUlp(elementType, inputValues[index]); cand > elemStep {
+			elemStep = cand
+		}
 		plusValues := append([]float64(nil), inputValues...)
 		minusValues := append([]float64(nil), inputValues...)
-		plusValues[index] += step
-		minusValues[index] -= step
+		plusValues[index] += elemStep
+		minusValues[index] -= elemStep
 		plusTensor, err := numberTensor(elementType, plusValues, dimensions...)
 		if err != nil {
 			return GradientCheckResult{}, err
@@ -173,7 +183,7 @@ func CheckGradient(
 		if err := requireFiniteCheckValue(minusOutput, int64(index)); err != nil {
 			return GradientCheckResult{}, err
 		}
-		numerical := (plusOutput - minusOutput) / (2 * step)
+		numerical := (plusOutput - minusOutput) / (2 * elemStep)
 		analytical := analyticalValues[index]
 		absoluteError := math.Abs(analytical - numerical)
 		denominator := math.Max(math.Abs(analytical), math.Abs(numerical))
@@ -253,6 +263,31 @@ func evaluateScalar(ctx context.Context, fn ScalarFunction, input *tensor.Tensor
 		return 0, errs.ErrGradientShapeMismatch
 	}
 	return values[0], nil
+}
+
+// elementUlp mengembalikan ulp representasi dari v dalam dtype elemen
+// (jarak ke tetangga berikutnya yang lebih besar dalam magnitudo).
+// Non-finite menghasilkan 0 (step default tetap berlaku).
+func elementUlp(dt dtype.DType, v float64) float64 {
+	if dt == dtype.Float32 {
+		av := float32(math.Abs(v))
+		if math.IsInf(float64(av), 0) || math.IsNaN(float64(av)) {
+			return 0
+		}
+		if av == 0 {
+			return float64(math.Float32frombits(1))
+		}
+		next := math.Float32frombits(math.Float32bits(av) + 1)
+		return float64(next - av)
+	}
+	av := math.Abs(v)
+	if math.IsInf(av, 0) || math.IsNaN(av) {
+		return 0
+	}
+	if av == 0 {
+		return math.SmallestNonzeroFloat64
+	}
+	return math.Nextafter(av, math.Inf(1)) - av
 }
 
 func maxElements(value int) int {

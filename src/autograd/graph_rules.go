@@ -206,15 +206,18 @@ func graphDivRule(g *Tape, grad *Variable, inputs []*Variable) ([]*Variable, err
 	if err != nil {
 		return nil, err
 	}
-	square, err := g.Mul(inputs[1], inputs[1])
+	// -((x/y)*grad)/y: hindari g.Mul(y,y) sebagai intermediate graph —
+	// kuadrat dalam dtype input overflow/underflow semu (lihat
+	// divBackward di rules.go).
+	ratio, err := g.Div(inputs[0], inputs[1])
 	if err != nil {
 		return nil, err
 	}
-	numerator, err := g.Mul(grad, inputs[0])
+	numerator, err := g.Mul(ratio, grad)
 	if err != nil {
 		return nil, err
 	}
-	fraction, err := g.Div(numerator, square)
+	fraction, err := g.Div(numerator, inputs[1])
 	if err != nil {
 		return nil, err
 	}

@@ -14,7 +14,7 @@ func dequantizePerBlockInt8(qvalues []int8, params QuantParams, dims []int64, fv
 	if params.BlockSize <= 0 {
 		return fmt.Errorf("%w: per_block block size must be positive, got %d", errs.ErrInvalidArgument, params.BlockSize)
 	}
-	numBlocks := (int64(len(qvalues)) + params.BlockSize - 1) / params.BlockSize
+	numBlocks := blockedCeilBlocks(int64(len(qvalues)), params.BlockSize)
 	if int64(len(params.Scales)) != numBlocks || int64(len(params.ZeroPoints)) != numBlocks {
 		return fmt.Errorf("%w: per_block scales/zero points count %d != blocks %d", errs.ErrInvalidArgument, len(params.Scales), numBlocks)
 	}
@@ -170,6 +170,15 @@ func QuantizeWeightBlockwise(matrix []float32, m, n int64, params BlockWeightQua
 func DequantizeWeightBlockwise(q *tensor.Tensor, m, n int64, params BlockWeightQuantParams) ([]float32, error) {
 	if q == nil {
 		return nil, errs.ErrInvalidArgument
+	}
+	// Validasi dimensi yang sama dengan QuantizeWeightBlockwise:
+	// tanpa ini, m*n yang overflow wrap dapat lolos pemeriksaan
+	// panjang di bawah lalu panic index pada loop pertama.
+	if m <= 0 || n <= 0 {
+		return nil, fmt.Errorf("%w: matrix dimensions must be positive, got %d x %d", errs.ErrInvalidArgument, m, n)
+	}
+	if n > math.MaxInt64/m {
+		return nil, errs.ErrShapeOverflow
 	}
 	if err := params.Validate(m, n); err != nil {
 		return nil, err

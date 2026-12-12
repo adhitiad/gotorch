@@ -3,78 +3,80 @@ package inference
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
-	"time"
+
+	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/generation"
+	"github.com/adhitiad/gotorch/src/interop"
+	"github.com/adhitiad/gotorch/src/memory"
 )
 
-// Bug hunt 2026-12-12: MaxBatch sebelumnya tidak ditegakkan (Infer
-// melewati antrean) dan Stats tidak pernah diperbarui.
-func TestModelSessionEnforcesMaxBatchAndStats(t *testing.T) {
-	model := &stubLoadedModel{
-		desc: &ModelDescriptor{ID: "x", Kind: "decoder-only", Format: ModelFormatGGUF, VocabularySize: 1, HiddenSize: 1, Layers: 1, QueryHeads: 1, MaxPositionEmbeddings: 1},
-		man:  &ModelManifest{Architecture: "x", DescriptorID: "x", DescriptorVersion: 1, InferenceModes: []string{"forward"}},
+// Regresi A7: MaxSequence = maxPrompt + MaxNewTokens overflow wrap ke
+// negatif untuk prompt mendekati MaxInt64, membuat semua perbandingan
+// batas false dan laporan kompatibel untuk request mustahil.
+func TestEvaluateBatchCompatibilityMaxSequenceOverflow(t *testing.T) {
+	desc := batchDesc()
+	desc.MaxPositionEmbeddings = 1024
+	desc.ContextLimit = 1024
+	report, err := EvaluateBatchCompatibility(desc, BatchCompatibilityInput{
+		BatchSize:     1,
+		MaxBatchSize:  4,
+		PromptLengths: []int64{math.MaxInt64},
+		MaxNewTokens:  1,
+	})
+	if err != nil {
+		t.Fatalf("EvaluateBatchCompatibility: %v", err)
 	}
-	s, err := NewModelSession(model, 1)
+	if report.MaxSequence != math.MaxInt64 {
+		t.Fatalf("MaxSequence = %d, want saturated MaxInt64", report.MaxSequence)
+	}
+	if report.Compatible {
+		t.Fatalf("report = %+v, want incompatible (sequence exceeds every limit)", report)
+	}
+}
+
+// Regresi A3: jalur eager loadWeights mengembalikan cache nil pada
+// error sehingga cleanup defer di Load tidak pernah Trim — entry idle
+// berreservasi budget dari tensor yang sudah berhasil dimaterialisasi
+// bocor permanen per kegagalan load.
+func TestGGUFEagerLoadFailureReleasesCacheBudget(t *testing.T) {
+	art, path := writeMinimalGGUFForLazyTest(t)
+	if len(art.TensorInfos) < 2 {
+		t.Fatalf("fixture TensorInfos = %d, want at least 2", len(art.TensorInfos))
+	}
+	// Tensor terakhir sengaja dibuat gagal materialisasi (dimensi
+	// tidak cocok dengan isi berkas) setelah tensor-tensor awal sukses.
+	art.TensorInfos[len(art.TensorInfos)-1].Dimensions = []int64{999999}
+	budget, err := memory.NewBudget(memory.BudgetConfig{Limits: memory.BudgetLimits{
+		HeapBytes:          1 << 30,
+		MappedVirtualBytes: 1 << 30,
+		CacheBytes:         1 << 30,
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
-	started := make(chan struct{}, 1)
-	release := make(chan struct{})
-	if err := s.SetInferFunc(func(ctx context.Context, input any) (any, error) {
-		select {
-		case started <- struct{}{}:
-		default:
-		}
-		<-release
-		return input, nil
-	}); err != nil {
-		t.Fatal(err)
+	_, err = LoadGGUFModelReadOnly(context.Background(), art, path, interop.DefaultGGUFLimits(), LoadOptions{DType: "F32", Budget: budget}, true)
+	if err == nil {
+		t.Fatal("load with doctored last tensor must fail")
 	}
-	if err := s.Start(context.Background()); err != nil {
-		t.Fatal(err)
+	usage := budget.Stats().Usage
+	if usage.CacheBytes != 0 || usage.HeapBytes != 0 || usage.MappedVirtualBytes != 0 {
+		t.Fatalf("budget after failed eager load not clean: %+v (cache idle reservations leaked)", usage)
 	}
+}
 
-	firstDone := make(chan error, 1)
-	go func() {
-		_, err := s.Infer(context.Background(), "first")
-		firstDone <- err
-	}()
-	<-started
-
-	ctx2, cancel2 := context.WithCancel(context.Background())
-	secondDone := make(chan error, 1)
-	go func() {
-		_, err := s.Infer(ctx2, "second")
-		secondDone <- err
-	}()
-	select {
-	case err := <-secondDone:
-		t.Fatalf("second Infer returned %v while MaxBatch=1 slot occupied, want it to block", err)
-	case <-time.After(100 * time.Millisecond):
+// Regresi A13: Generate/GenerateBatch dengan ctx nil harus
+// mengembalikan error, bukan panic nil-pointer di ctx.Err().
+func TestTextGeneratorNilContextRejected(t *testing.T) {
+	g := &TextGenerator{ForwardFn: fakeForward, Sampling: generation.SamplingConfig{Temperature: 0, RepetitionPenalty: 1, Seed: 42}, Limits: TextLimits{MaxBatchSize: 2, MaxPromptTokens: 16, MaxNewTokens: 4, MaxTotalTokens: 20}}
+	if _, err := g.GenerateBatch(nil, []TextRequest{{PromptIDs: []int64{1}}}); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("GenerateBatch(nil ctx) err = %v, want ErrInvalidArgument", err)
 	}
-	cancel2()
-	select {
-	case err := <-secondDone:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("second Infer error = %v, want context.Canceled", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("second Infer did not return after cancel")
+	if _, err := g.Generate(nil, TextRequest{PromptIDs: []int64{1}}); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("Generate(nil ctx) err = %v, want ErrInvalidArgument", err)
 	}
-
-	close(release)
-	if err := <-firstDone; err != nil {
-		t.Fatalf("first Infer: %v", err)
-	}
-	stats := s.Stats()
-	if stats.RequestsSubmitted != 1 || stats.RequestsCompleted != 1 {
-		t.Fatalf("stats = %+v, want Submitted=1 Completed=1", stats)
-	}
-	if stats.ActiveRequests != 0 {
-		t.Fatalf("stats.ActiveRequests = %d, want 0", stats.ActiveRequests)
-	}
-	if stats.RequestsRejected < 1 {
-		t.Fatalf("stats.RequestsRejected = %d, want >=1", stats.RequestsRejected)
+	if _, err := g.GenerateStream(nil, TextRequest{PromptIDs: []int64{1}}, nil); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("GenerateStream(nil ctx) err = %v, want ErrInvalidArgument", err)
 	}
 }

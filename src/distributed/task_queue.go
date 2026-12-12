@@ -219,23 +219,34 @@ func NewTaskAssigner(policy TaskAssignmentPolicy) *TaskAssigner {
 // RegisterWorker mendaftarkan worker dengan antrian tugas sendiri.
 func (ta *TaskAssigner) RegisterWorker(workerID WorkerID, queueCapacity int) {
 	ta.mu.Lock()
-	defer ta.mu.Unlock()
+	old := ta.workers[workerID]
 	if _, exists := ta.workers[workerID]; !exists {
 		ta.order = append(ta.order, workerID)
 	}
 	ta.workers[workerID] = NewTaskQueue(queueCapacity)
+	ta.mu.Unlock()
+	// Queue lama ditutup (sesudah unlock, pola yang sama seperti
+	// Train/Close modul) agar pengirim yang terblokir padanya
+	// bangun dengan error alih-alih menggantung selamanya (D2-2).
+	if old != nil {
+		_ = old.Close()
+	}
 }
 
 // UnregisterWorker menghapus worker dari assigner.
 func (ta *TaskAssigner) UnregisterWorker(workerID WorkerID) {
 	ta.mu.Lock()
-	defer ta.mu.Unlock()
+	queue := ta.workers[workerID]
 	delete(ta.workers, workerID)
 	for index, id := range ta.order {
 		if id == workerID {
 			ta.order = append(ta.order[:index], ta.order[index+1:]...)
 			break
 		}
+	}
+	ta.mu.Unlock()
+	if queue != nil {
+		_ = queue.Close()
 	}
 }
 

@@ -117,8 +117,10 @@ func borrowedSpanOverlaps(arg Argument, length int64, target []byte) bool {
 // storagesOverlap melaporkan apakah dua storage berbagi alokasi yang sama:
 // handle identik, atau — untuk storage DirectAccess — byte backing yang
 // tumpang tindih (handle retain-saudara/view atas alokasi yang sama).
-// Storage tanpa DirectAccess yang bukan handle identik dianggap disjoint
-// (jalur baca/tulis biasa mereka tidak dapat diverifikasi lebih jauh).
+// Storage heap/pool/arena/budget (budget mendelegasikan ke dasarnya)
+// mengimplementasikan DirectAccess. Storage tanpa DirectAccess yang
+// bukan handle identik (file/mmap/lazy) dianggap disjoint (jalur
+// baca/tulis biasa mereka tidak dapat diverifikasi lebih jauh).
 func storagesOverlap(a, b storage.Storage) bool {
 	if sameStorage(a, b) {
 		return true

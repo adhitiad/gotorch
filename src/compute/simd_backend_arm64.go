@@ -207,7 +207,11 @@ func simdUnaryFloat64(ctx context.Context, dst, a []float64, operation string) e
 }
 func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 	const lanes = 4
-	var acc archsimd.Float32x4
+	// Akumulator lane dilebarkan ke float64 (NEON: dua akumulator
+	// Float64x2 untuk separuh rendah/tinggi tiap blok float32)
+	// sebelum penjumlahan; parsial float32 dapat overflow pada
+	// data adversarial yang jumlah float64-nya finite (A3).
+	var accLo, accHi archsimd.Float64x2
 	i := 0
 	for ; i+lanes <= len(a); i += lanes {
 		if i&4095 == 0 {
@@ -215,13 +219,19 @@ func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 				return 0, err
 			}
 		}
-		acc = acc.Add(archsimd.LoadFloat32x4(a[i:]))
+		v := archsimd.LoadFloat32x4(a[i:])
+		accLo = accLo.Add(v.ConvertLo2ToFloat64())
+		accHi = accHi.Add(v.HiToLo().ConvertLo2ToFloat64())
 	}
-	var tmp [4]float32
-	acc.Store(tmp[:])
+	var tmpLo, tmpHi [2]float64
+	accLo.Store(tmpLo[:])
+	accHi.Store(tmpHi[:])
 	var sum float64
-	for _, v := range tmp {
-		sum += float64(v)
+	for _, v := range tmpLo {
+		sum += v
+	}
+	for _, v := range tmpHi {
+		sum += v
 	}
 	for ; i < len(a); i++ {
 		if i&4095 == 0 {
@@ -273,29 +283,39 @@ func simdMatMulFloat32(ctx context.Context, dst, a, b []float32, rowStart, rowEn
 	const lanes = 4
 	n := int(nDim)
 	kN := int(kDim)
+	// Akumulasi dalam float64 (scratch per baris dipakai ulang
+	// antar baris) lalu konversi sekali ke float32 di akhir baris,
+	// sama dengan referensi Pure Go (regresi numerik A3). Blok
+	// float32x4 dilebarkan menjadi dua Float64x2 (rendah/tinggi).
+	scratch := make([]float64, n)
 	for row := rowStart; row < rowEnd; row++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		base := int(row * nDim)
 		acc := dst[base : base+n]
-		for i := range acc {
-			acc[i] = 0
+		for i := range scratch {
+			scratch[i] = 0
 		}
 		aBase := int(row * kDim)
 		for kk := 0; kk < kN; kk++ {
-			aVal := archsimd.BroadcastFloat32x4(a[aBase+kk])
+			aVal := archsimd.BroadcastFloat64x2(float64(a[aBase+kk]))
 			bBase := kk * n
 			col := 0
 			for ; col+lanes <= n; col += lanes {
-				accV := archsimd.LoadFloat32x4(acc[col:])
 				bV := archsimd.LoadFloat32x4(b[bBase+col:])
-				aVal.Mul(bV).Add(accV).Store(acc[col:])
+				loAcc := archsimd.LoadFloat64x2(scratch[col : col+2])
+				aVal.Mul(bV.ConvertLo2ToFloat64()).Add(loAcc).Store(scratch[col : col+2])
+				hiAcc := archsimd.LoadFloat64x2(scratch[col+2 : col+4])
+				aVal.Mul(bV.HiToLo().ConvertLo2ToFloat64()).Add(hiAcc).Store(scratch[col+2 : col+4])
 			}
-			av := a[aBase+kk]
+			av := float64(a[aBase+kk])
 			for ; col < n; col++ {
-				acc[col] += av * b[bBase+col]
+				scratch[col] += av * float64(b[bBase+col])
 			}
+		}
+		for i, v := range scratch {
+			acc[i] = float32(v)
 		}
 	}
 	return nil

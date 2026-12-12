@@ -104,22 +104,37 @@ func (l *LayerNorm) Forward(ctx *Context, input *autograd.Variable) (*autograd.V
 	if err != nil {
 		return nil, err
 	}
-	gammaVariable, err := ctx.Variable(l.Gamma)
-	if err != nil {
-		return nil, err
+	// Data gamma/beta dibaca dari tensor parameter yang dipinjam dan
+	// output dihitung sebelum binding leaf dibuat: kegagalan tidak
+	// boleh meninggalkan node yatim di tape (regresi D4-4).
+	gammaTensor := l.Gamma.Value()
+	if gammaTensor == nil {
+		return nil, fmt.Errorf("%w: layer norm gamma is closed", errs.ErrInvalidState)
 	}
-	betaVariable, err := ctx.Variable(l.Beta)
-	if err != nil {
-		return nil, err
-	}
-	gammaData, err := variableData(gammaVariable)
+	gammaData, err := dataOf(gammaTensor)
 	if err != nil {
 		return nil, err
 	}
 	if len(inputData.dims) == 0 || inputData.dims[len(inputData.dims)-1] != int64(len(gammaData.values)) {
 		return nil, errs.ErrGradientShapeMismatch
 	}
-	betaData, err := variableData(betaVariable)
+	betaTensor := l.Beta.Value()
+	if betaTensor == nil {
+		return nil, fmt.Errorf("%w: layer norm beta is closed", errs.ErrInvalidState)
+	}
+	betaData, err := dataOf(betaTensor)
+	if err != nil {
+		return nil, err
+	}
+	output, _, err := layerNormData(inputData, gammaData, betaData, l.Epsilon)
+	if err != nil {
+		return nil, err
+	}
+	gammaVariable, err := ctx.Variable(l.Gamma)
+	if err != nil {
+		return nil, err
+	}
+	betaVariable, err := ctx.Variable(l.Beta)
 	if err != nil {
 		return nil, err
 	}
@@ -129,8 +144,7 @@ func (l *LayerNorm) Forward(ctx *Context, input *autograd.Variable) (*autograd.V
 	}
 	inputs := []*autograd.Variable{input, gammaVariable, betaVariable, epsilon}
 	return applyOperation(ctx, OpLayerNorm, inputs, func() (tensorData, error) {
-		output, _, err := layerNormData(inputData, gammaData, betaData, l.Epsilon)
-		return output, err
+		return output, nil
 	})
 }
 
@@ -205,11 +219,19 @@ func (r *RMSNorm) Forward(ctx *Context, input *autograd.Variable) (*autograd.Var
 	if len(inputData.dims) == 0 || inputData.dims[len(inputData.dims)-1] != r.Features() {
 		return nil, errs.ErrGradientShapeMismatch
 	}
-	gammaVariable, err := ctx.Variable(r.Gamma)
+	gammaTensor := r.Gamma.Value()
+	if gammaTensor == nil {
+		return nil, fmt.Errorf("%w: rms norm gamma is closed", errs.ErrInvalidState)
+	}
+	gammaData, err := dataOf(gammaTensor)
 	if err != nil {
 		return nil, err
 	}
-	gammaData, err := variableData(gammaVariable)
+	output, _, err := rmsNormData(inputData, gammaData, r.Epsilon)
+	if err != nil {
+		return nil, err
+	}
+	gammaVariable, err := ctx.Variable(r.Gamma)
 	if err != nil {
 		return nil, err
 	}
@@ -219,8 +241,7 @@ func (r *RMSNorm) Forward(ctx *Context, input *autograd.Variable) (*autograd.Var
 	}
 	inputs := []*autograd.Variable{input, gammaVariable, epsilon}
 	return applyOperation(ctx, OpRMSNorm, inputs, func() (tensorData, error) {
-		output, _, err := rmsNormData(inputData, gammaData, r.Epsilon)
-		return output, err
+		return output, nil
 	})
 }
 

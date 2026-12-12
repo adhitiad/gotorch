@@ -73,6 +73,12 @@ func LeastSquares(a, b *tensor.Tensor) (*tensor.Tensor, error) {
 
 // leastSquaresDense menghitung solusi minimum-norm via SVD.
 func leastSquaresDense(a, b []float64, m, n, cols int) ([]float64, error) {
+	// x berukuran n*cols dapat teramplifikasi jauh melampaui input
+	// (mis. A 1xN dengan B 1xN); batasi sebelum alokasi apa pun.
+	xCount, err := checkedAllocCount([]int64{int64(n), int64(cols)}, 8)
+	if err != nil {
+		return nil, err
+	}
 	u, s, vt, err := svdDense(a, m, n)
 	if err != nil {
 		return nil, err
@@ -81,7 +87,7 @@ func leastSquaresDense(a, b []float64, m, n, cols int) ([]float64, error) {
 	if n < k {
 		k = n
 	}
-	x := make([]float64, n*cols)
+	x := make([]float64, xCount)
 	if k == 0 {
 		return x, nil
 	}

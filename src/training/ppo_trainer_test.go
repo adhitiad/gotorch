@@ -366,9 +366,11 @@ func TestComputePPOGrad(t *testing.T) {
 }
 
 func TestComputePolicyEntropy(t *testing.T) {
-	logits := []float32{0.1, 0.2, 0.3, 0.4}
-	dims := []int64{1, 1, 4}
-	entropy := computePolicyEntropy(logits, dims)
+	logits := []float32{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8}
+	dims := []int64{1, 2, 4}
+	// promptLen=1, idsLen=3: posisi yang dinilai adalah s=0
+	// (seqLen=2 membatasi end ke 1), entropi baris pertama.
+	entropy := computePolicyEntropy(logits, dims, 1, 3)
 	if entropy < 0 {
 		t.Fatalf("entropy = %g, want non-negative", entropy)
 	}

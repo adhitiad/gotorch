@@ -37,7 +37,7 @@ func (s *Scheduler) ParallelFor(ctx context.Context, total, chunk int, fn ChunkF
 	}
 	chunks := 1 + (total-1)/chunk
 
-	if isWorker(ctx) {
+	if isWorker(ctx) || s.isWorkerGoroutine() {
 		var result []error
 		for index := 0; index < chunks; index++ {
 			if err := ctx.Err(); err != nil {

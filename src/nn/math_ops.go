@@ -357,8 +357,13 @@ func concatTimeBackward(ctx context.Context, gradOutput *tensor.Tensor, inputs [
 	}
 	prefixValues := make([]float64, batch*length*columns)
 	promptValues := make([]float64, promptLength*columns)
-	copy(prefixValues, grad.values[:len(prefixValues)])
+	// Segmen prefix/prompt berselang per baris batch pada output;
+	// gradien prefix harus dikumpulkan per baris, bukan satu blok
+	// kontinu di awal gradOutput (salah untuk batch > 1).
 	for row := 0; row < batch; row++ {
+		prefixStart := row * (length + promptLength) * columns
+		copy(prefixValues[row*length*columns:(row+1)*length*columns],
+			grad.values[prefixStart:prefixStart+length*columns])
 		start := (row*(length+promptLength) + length) * columns
 		for index := 0; index < len(promptValues); index++ {
 			promptValues[index] += grad.values[start+index]

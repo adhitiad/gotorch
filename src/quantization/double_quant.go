@@ -57,10 +57,10 @@ func (p DoubleQuantParams) Validate(numel int64) error {
 	if p.BlockSize <= 0 {
 		return fmt.Errorf("%w: block size must be positive, got %d", errs.ErrInvalidArgument, p.BlockSize)
 	}
-	if p.NumBlocks <= 0 {
-		return fmt.Errorf("%w: num blocks must be positive, got %d", errs.ErrInvalidArgument, p.NumBlocks)
-	}
-	expectedBlocks := (numel + p.BlockSize - 1) / p.BlockSize
+	// NumBlocks == 0 hanya sah untuk numel == 0 (tensor kosong);
+	// kasus lain tertangkap oleh pemeriksaan kesamaan dengan
+	// jumlah blok yang diharapkan di bawah.
+	expectedBlocks := blockedCeilBlocks(numel, p.BlockSize)
 	if p.NumBlocks != expectedBlocks {
 		return fmt.Errorf("%w: num blocks %d != expected %d for numel %d and block size %d", errs.ErrInvalidArgument, p.NumBlocks, expectedBlocks, numel, p.BlockSize)
 	}
@@ -103,7 +103,7 @@ func DoubleQuantize(t *tensor.Tensor, blockSize int64) (*DoubleQuantParams, erro
 		return nil, err
 	}
 
-	numBlocks := (numel + blockSize - 1) / blockSize
+	numBlocks := blockedCeilBlocks(numel, blockSize)
 	weightInt8 := make([]int8, numel)
 	scaleQuantized := make([]uint8, numBlocks)
 
@@ -125,7 +125,9 @@ func DoubleQuantize(t *tensor.Tensor, blockSize int64) (*DoubleQuantParams, erro
 		blockScales[b] = absmax
 
 		// Kuantisasi bobot block ke int8: q = round(w / (absmax/127)).
-		quantScale := absmax / 127.0
+		// Skala kuantisasi dihitung dalam float64: absmax subnormal
+		// float32 dibagi 127 underflow ke 0 pada float32 (regresi B10).
+		quantScale := float64(absmax) / 127.0
 		if quantScale == 0 {
 			quantScale = 1
 		}
@@ -153,7 +155,8 @@ func DoubleQuantize(t *tensor.Tensor, blockSize int64) (*DoubleQuantParams, erro
 	}
 
 	// Langkah 3: kuantisasi skala block ke uint8: sq = round(s / (scaleAbsmax/255)).
-	scaleQuantScale := scaleAbsmax / 255.0
+	// Dalam float64 agar scaleAbsmax subnormal tidak underflow ke 0.
+	scaleQuantScale := float64(scaleAbsmax) / 255.0
 	for b := int64(0); b < numBlocks; b++ {
 		sq := saturateRoundToInt64(float64(blockScales[b]) / float64(scaleQuantScale))
 		if sq < 0 {
@@ -184,11 +187,13 @@ func DoubleDequantize(p *DoubleQuantParams, numel int64) (*tensor.Tensor, error)
 		return nil, err
 	}
 
-	// Dequantisasi skala block: s = sq * (scaleAbsmax / 255).
-	scaleQuantScale := p.ScaleAbsmax / 255.0
-	blockScales := make([]float32, p.NumBlocks)
+	// Dequantisasi skala block: s = sq * (scaleAbsmax / 255), dalam
+	// float64 agar skala subnormal tidak underflow ke 0 sebelum
+	// produk akhir dikonversi sekali ke float32.
+	scaleQuantScale := float64(p.ScaleAbsmax) / 255.0
+	blockScales := make([]float64, p.NumBlocks)
 	for b := int64(0); b < p.NumBlocks; b++ {
-		blockScales[b] = float32(p.ScaleQuantized[b]) * scaleQuantScale
+		blockScales[b] = float64(p.ScaleQuantized[b]) * scaleQuantScale
 	}
 
 	// Dequantisasi bobot: w = q * (blockScale / 127).
@@ -201,7 +206,7 @@ func DoubleDequantize(p *DoubleQuantParams, numel int64) (*tensor.Tensor, error)
 		}
 		quantScale := blockScales[b] / 127.0
 		for i := start; i < end; i++ {
-			values[i] = float32(p.WeightInt8[i]) * quantScale
+			values[i] = float32(float64(p.WeightInt8[i]) * quantScale)
 		}
 	}
 
@@ -221,6 +226,12 @@ func DoubleDequantize(p *DoubleQuantParams, numel int64) (*tensor.Tensor, error)
 func (p *DoubleQuantParams) MarshalBinary() ([]byte, error) {
 	if p == nil {
 		return nil, errs.ErrInvalidArgument
+	}
+	// Tolak params tidak valid pada waktu tulis, simetris dengan
+	// QuantParams.MarshalBinary dan UnmarshalBinary di bawah
+	// (regresi D5-6): jangan menulis artefak yang tidak terbaca.
+	if err := p.Validate(int64(len(p.WeightInt8))); err != nil {
+		return nil, err
 	}
 	buf := make([]byte, 0, 4+8+8+4+len(p.ScaleQuantized)+len(p.WeightInt8))
 	buf = binary.LittleEndian.AppendUint32(buf, p.Version)
@@ -257,7 +268,10 @@ func (p *DoubleQuantParams) UnmarshalBinary(data []byte) error {
 	scaleAbsmax := math.Float32frombits(binary.LittleEndian.Uint32(data[offset:]))
 	offset += 4
 
-	if blockSize <= 0 || blockSize > 1<<62 || numBlocks <= 0 {
+	// numBlocks == 0 sah hanya untuk payload bobot kosong; Validate
+	// pada decoded di bawah menegakkan kesesuaian itu. Negatif
+	// (bit tanda uint64) tetap ditolak di header.
+	if blockSize <= 0 || blockSize > 1<<62 || numBlocks < 0 {
 		return fmt.Errorf("%w: invalid double quant header", errs.ErrInvalidSerialization)
 	}
 	remaining := int64(len(data) - offset)

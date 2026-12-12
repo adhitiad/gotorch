@@ -211,10 +211,29 @@ func runRegistryCachePut(args []string) (any, cli.ErrorCode, error) {
 		return nil, cli.CodeExecution, err
 	}
 	base := filepath.Dir(*path)
-	modelDir := filepath.Join(base, filepath.FromSlash(entry.Directory))
+	absBase, err := filepath.Abs(base)
+	if err != nil {
+		return nil, cli.CodeExecution, fmt.Errorf("resolve registry directory: %w", err)
+	}
+	resolvedBase, err := filepath.EvalSymlinks(absBase)
+	if err != nil {
+		return nil, cli.CodeExecution, fmt.Errorf("resolve registry directory symlinks: %w", err)
+	}
+	// Kedua komponen jalur (direktori model dan berkas artefak)
+	// wajib contained setelah symlink dievaluasi, sama seperti
+	// jalur verify; tanpa ini symlink di dalam direktori model
+	// diikuti keluar pohon model ke dalam CAS (regresi D5-4).
+	modelDir, err := registry.ContainedPath(resolvedBase, entry.Directory)
+	if err != nil {
+		return nil, cli.CodeExecution, err
+	}
 	addresses := make(map[string]string, len(entry.Artifacts))
 	for _, art := range entry.Artifacts {
-		addr, _, err := cas.PutFile(filepath.Join(modelDir, filepath.FromSlash(art.Path)))
+		artifactPath, err := registry.ContainedPath(modelDir, art.Path)
+		if err != nil {
+			return nil, cli.CodeExecution, err
+		}
+		addr, _, err := cas.PutFile(artifactPath)
 		if err != nil {
 			return nil, cli.CodeExecution, err
 		}

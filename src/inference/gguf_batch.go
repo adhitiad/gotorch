@@ -14,6 +14,7 @@ package inference
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -150,7 +151,13 @@ func EvaluateBatchCompatibility(desc *ModelDescriptor, in BatchCompatibilityInpu
 		layout = CacheLayoutKVCache
 	}
 	report.CacheLayout = string(layout)
+	// Penjumlahan jenuh: maxPrompt + MaxNewTokens dapat overflow int64
+	// dan wrap negatif, yang akan membuat kedua perbandingan batas di
+	// bawah false dan laporan kompatibel untuk request mustahil.
 	report.MaxSequence = maxPrompt + int64(in.MaxNewTokens)
+	if in.MaxNewTokens > 0 && report.MaxSequence < maxPrompt {
+		report.MaxSequence = math.MaxInt64
+	}
 	report.ContextLimit = descContextLimit(desc)
 
 	var reasons []string

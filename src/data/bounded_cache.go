@@ -241,12 +241,12 @@ func (c *BoundedMemoryCache[V]) Put(ctx context.Context, key string, value V) er
 		entry.value = value
 		entry.size = size
 		entry.expiresAt = expiresAt
-		c.totalByte += size
+		c.totalByte = saturatingAddInt64(c.totalByte, size)
 		c.order.MoveToFront(element)
 	} else {
 		element := c.order.PushFront(&boundedCacheEntry[V]{key: key, value: value, size: size, expiresAt: expiresAt})
 		c.items[key] = element
-		c.totalByte += size
+		c.totalByte = saturatingAddInt64(c.totalByte, size)
 	}
 	evictErr := c.evictLocked()
 	var closeErr error

@@ -35,12 +35,16 @@ func Eigen(a *tensor.Tensor) (values, vectors *tensor.Tensor, err error) {
 			}
 		}
 	}
-	m := append([]float64(nil), av...)
+	// Penskalaan pangkat-dua sebelum Jacobi: norma Frobenius target dan
+	// jumlah kuadrat off-diagonal mentah overflow ke +Inf untuk entri
+	// ~1e308, yang membuat kriteria konvergensi selalu benar. Nilai
+	// eigen diskalakan balik saat dibaca dari diagonal.
+	m, scaleExp := scaledByPowerOfTwo(av)
 	v := make([]float64, n*n)
 	for i := 0; i < n; i++ {
 		v[i*n+i] = 1
 	}
-	scale := frobenius(av)
+	scale := frobenius(m)
 	target := relativeTolerance(dt) * scale
 	const maxSweeps = 100
 	converged := false
@@ -97,7 +101,7 @@ func Eigen(a *tensor.Tensor) (values, vectors *tensor.Tensor, err error) {
 	}
 	eigenvalues := make([]float64, n)
 	for i := 0; i < n; i++ {
-		eigenvalues[i] = m[i*n+i]
+		eigenvalues[i] = math.Ldexp(m[i*n+i], scaleExp)
 	}
 	order := make([]int, n)
 	for i := range order {

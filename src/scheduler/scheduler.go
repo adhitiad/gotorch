@@ -131,23 +131,28 @@ type job struct {
 // Close menghentikan penerimaan kerja, membatalkan konteks pekerjaan, menguras
 // antrean, lalu menunggu semua worker berhenti. Task wajib menghormati konteksnya.
 type Scheduler struct {
-	config    Config
-	tasks     chan *job
-	stop      chan struct{}
-	runCtx    context.Context
-	cancel    context.CancelFunc
-	submitMu  sync.Mutex
-	submitWG  sync.WaitGroup
-	workerWG  sync.WaitGroup
-	once      sync.Once
-	done      chan struct{}
-	closed    bool
-	running   atomic.Int64
-	submitted atomic.Uint64
-	completed atomic.Uint64
-	failed    atomic.Uint64
-	panics    atomic.Uint64
-	canceled  atomic.Uint64
+	config   Config
+	tasks    chan *job
+	stop     chan struct{}
+	runCtx   context.Context
+	cancel   context.CancelFunc
+	submitMu sync.Mutex
+	submitWG sync.WaitGroup
+	workerWG sync.WaitGroup
+	// workerIDs adalah himpunan ID goroutine pool worker untuk deteksi
+	// panggilan dari dalam worker yang tidak bergantung pada ctx yang
+	// diteruskan pemanggil (mis. context.Background()).
+	workerIDsMu sync.RWMutex
+	workerIDs   map[uint64]struct{}
+	once        sync.Once
+	done        chan struct{}
+	closed      bool
+	running     atomic.Int64
+	submitted   atomic.Uint64
+	completed   atomic.Uint64
+	failed      atomic.Uint64
+	panics      atomic.Uint64
+	canceled    atomic.Uint64
 }
 
 // New membuat scheduler dan langsung memulai worker sebanyak config.Workers.
@@ -157,12 +162,13 @@ func New(config Config) (*Scheduler, error) {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	s := &Scheduler{
-		config: config,
-		tasks:  make(chan *job, config.Queue),
-		stop:   make(chan struct{}),
-		runCtx: runCtx,
-		cancel: cancel,
-		done:   make(chan struct{}),
+		config:    config,
+		tasks:     make(chan *job, config.Queue),
+		stop:      make(chan struct{}),
+		runCtx:    runCtx,
+		cancel:    cancel,
+		done:      make(chan struct{}),
+		workerIDs: make(map[uint64]struct{}, config.Workers),
 	}
 	s.workerWG.Add(config.Workers)
 	for i := 0; i < config.Workers; i++ {
@@ -206,7 +212,8 @@ func (s *Scheduler) submit(ctx context.Context, fn Task, block bool) (*Future, e
 		return nil, ErrSchedulerClosed
 	}
 	// Pekerjaan bersarang dijalankan sebaris agar tidak memakan worker lain.
-	if isWorker(ctx) {
+	// Deteksi goroutine menutup bypass via ctx.Background() dari dalam task.
+	if isWorker(ctx) || s.isWorkerGoroutine() {
 		s.submitMu.Unlock()
 		s.submitted.Add(1)
 		s.executeJob(j)
@@ -239,9 +246,71 @@ func (s *Scheduler) submit(ctx context.Context, fn Task, block bool) (*Future, e
 
 func (s *Scheduler) worker() {
 	defer s.workerWG.Done()
+	id := currentGoroutineID()
+	if id != 0 {
+		s.workerIDsMu.Lock()
+		if s.workerIDs == nil {
+			s.workerIDs = make(map[uint64]struct{})
+		}
+		s.workerIDs[id] = struct{}{}
+		s.workerIDsMu.Unlock()
+		defer func() {
+			s.workerIDsMu.Lock()
+			delete(s.workerIDs, id)
+			s.workerIDsMu.Unlock()
+		}()
+	}
 	for j := range s.tasks {
 		s.executeJob(j)
 	}
+}
+
+// isWorkerGoroutine melaporkan apakah goroutine pemanggil adalah salah
+// satu goroutine pool worker scheduler ini, apa pun ctx yang dibawanya.
+// Ini menutup kelas deadlock "Close/Submit dari dalam task dengan
+// context.Background()" yang lolos dari penanda ctx workerKey.
+func (s *Scheduler) isWorkerGoroutine() bool {
+	id := currentGoroutineID()
+	if id == 0 {
+		return false
+	}
+	s.workerIDsMu.RLock()
+	defer s.workerIDsMu.RUnlock()
+	_, ok := s.workerIDs[id]
+	return ok
+}
+
+// currentGoroutineID mengekstrak ID goroutine dari header runtime.Stack.
+// Mengembalikan 0 bila penguraian gagal (pemanggil jatuh ke deteksi
+// berbasis ctx yang ada). Satu-satunya pemakaian stack di sini adalah
+// baris pertama ("goroutine <id> [...]:") yang stabil di semua versi Go.
+func currentGoroutineID() uint64 {
+	var buf [64]byte
+	n := runtime.Stack(buf[:], false)
+	b := buf[:n]
+	const prefix = "goroutine "
+	if len(b) < len(prefix) {
+		return 0
+	}
+	for i := 0; i < len(prefix); i++ {
+		if b[i] != prefix[i] {
+			return 0
+		}
+	}
+	var id uint64
+	digits := 0
+	for i := len(prefix); i < len(b); i++ {
+		c := b[i]
+		if c < '0' || c > '9' {
+			break
+		}
+		id = id*10 + uint64(c-'0')
+		digits++
+	}
+	if digits == 0 {
+		return 0
+	}
+	return id
 }
 
 func (s *Scheduler) executeJob(j *job) {
@@ -295,14 +364,19 @@ func (s *Scheduler) notifyError(err error) {
 // Close menghentikan penerimaan kerja dan menunggu pengurasan seluruh antrean.
 // Pemanggilan ulang aman dan mengembalikan hasil penutupan pertama.
 // Close tidak boleh dipanggil sinkron dari dalam task yang sedang berjalan
-// (ctx task ditandai workerKey dan ditolak di sini, karena shutdown menunggu
-// worker yang justru menunggu shutdown) maupun dari callback OnError yang
-// juga berjalan di goroutine worker — jalankan dari goroutine lain.
+// maupun dari callback OnError yang juga berjalan di goroutine worker —
+// jalankan dari goroutine lain. Panggilan dari worker ditolak berdasarkan
+// identitas goroutine pool (bukan hanya penanda ctx), sehingga lolosnya
+// context.Background() dari dalam task tidak dapat lagi menyebabkan
+// deadlock shutdown menunggu worker yang menunggu Close itu sendiri.
 func (s *Scheduler) Close(ctx context.Context) error {
 	if s == nil || isNil(ctx) {
 		return errs.ErrInvalidArgument
 	}
 	if isWorker, _ := ctx.Value(workerKey{}).(bool); isWorker {
+		return fmt.Errorf("%w: scheduler Close cannot be called from a worker task", errs.ErrInvalidState)
+	}
+	if s.isWorkerGoroutine() {
 		return fmt.Errorf("%w: scheduler Close cannot be called from a worker task", errs.ErrInvalidState)
 	}
 	s.once.Do(func() { go s.shutdown() })

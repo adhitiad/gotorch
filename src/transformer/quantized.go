@@ -81,6 +81,11 @@ type QuantizedLinear struct {
 	blockSize  int64
 	compute    dtype.DType
 	affine     quantization.QuantParams
+	// fusedSeq menghitung registrasi operasi fused per forward agar
+	// backward setiap forward memakai spec bobot pada saat forward
+	// itu dijalankan, bahkan bila bobot dimutasi di antara dua
+	// forward pada tape yang sama (regresi D5-2).
+	fusedSeq uint64
 }
 
 var _ Projector = (*QuantizedLinear)(nil)

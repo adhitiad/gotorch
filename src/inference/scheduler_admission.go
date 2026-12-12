@@ -155,8 +155,17 @@ func (s *RequestScheduler) admit(meta RequestMeta, queueLen int, maxWait time.Du
 	if maxQueue > 0 && queueLen >= maxQueue && maxWait <= 0 {
 		return fmt.Errorf("%w: scheduler queue full", errs.ErrResourceExhausted)
 	}
-	if maxActive > 0 && s.adm.activeRequests >= maxActive && maxQueue > 0 && queueLen >= maxQueue && maxWait <= 0 {
+	// Limit aktif ditegakkan tanpa syarat antrean: cabang lama
+	// mensyaratkan queue penuh sekaligus sehingga tidak pernah
+	// tercapai (subset dari pemeriksaan queue-full di atas), dan
+	// MaxActiveTokens tidak pernah dibandingkan sama sekali
+	// (regresi D3-1). SubmitRequest memperlakukan error ini sebagai
+	// "tidak ada ruang" dan menunggu bila maxWait mengizinkan.
+	if maxActive > 0 && s.adm.activeRequests >= maxActive {
 		return fmt.Errorf("%w: scheduler active request limit reached", errs.ErrResourceExhausted)
+	}
+	if cfg.MaxActiveTokens > 0 && s.adm.activeTokens+meta.Cost.TotalTokens > cfg.MaxActiveTokens {
+		return fmt.Errorf("%w: scheduler active token limit reached", errs.ErrResourceExhausted)
 	}
 	if cfg.MaxQueuedTokens > 0 && s.adm.queuedTokens+meta.Cost.TotalTokens > cfg.MaxQueuedTokens {
 		return fmt.Errorf("%w: scheduler queued token budget exceeded", errs.ErrResourceExhausted)

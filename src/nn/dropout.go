@@ -3,6 +3,7 @@ package nn
 import (
 	"fmt"
 	"math/rand"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -19,7 +20,11 @@ type DropoutConfig struct {
 type Dropout struct {
 	*ModuleBase
 	Probability float64
-	rng         *rand.Rand
+	// mu melindungi rng: *rand.Rand tidak aman untuk pemakaian
+	// konkuren, dan Forward dapat dipanggil bersamaan oleh banyak
+	// goroutine dengan Context/Tape terpisah pada modul yang sama.
+	mu  sync.Mutex
+	rng *rand.Rand
 }
 
 // NewDropout membuat modul dropout dengan RNG deterministik.
@@ -44,6 +49,9 @@ func (d *Dropout) Forward(ctx *Context, input *autograd.Variable) (*autograd.Var
 	if d == nil || d.ModuleBase == nil || ctx == nil || ctx.Tape == nil {
 		return nil, errs.ErrInvalidArgument
 	}
+	if d.IsClosed() {
+		return nil, fmt.Errorf("%w: dropout %q is closed", errs.ErrInvalidState, d.Name())
+	}
 	if !d.IsTraining() || d.Probability == 0 {
 		return input, nil
 	}
@@ -61,11 +69,13 @@ func (d *Dropout) Forward(ctx *Context, input *autograd.Variable) (*autograd.Var
 	values := make([]float64, len(data.values))
 	keepProbability := 1 - d.Probability
 	scale := 1 / keepProbability
+	d.mu.Lock()
 	for index := range values {
 		if d.rng.Float64() < keepProbability {
 			values[index] = scale
 		}
 	}
+	d.mu.Unlock()
 	if err := writeValues(mask, values); err != nil {
 		_ = mask.Close()
 		return nil, err

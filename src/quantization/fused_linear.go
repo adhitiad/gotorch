@@ -209,7 +209,7 @@ func FusedMatMulInt4PerRowTranspose[T fusedFloat](dy []T, batch, inDim, outDim i
 }
 
 func blockedNumBlocks(numel, blockSize int64) int64 {
-	return (numel + blockSize - 1) / blockSize
+	return blockedCeilBlocks(numel, blockSize)
 }
 
 func validateBlocked(op string, packed []byte, absmaxes []float32, inDim, outDim, blockSize int64) error {

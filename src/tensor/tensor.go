@@ -106,6 +106,21 @@ func NewTensorFromStorage(handle storage.Storage, offset int64, elementType dtyp
 	if err := storage.ValidateRange(handle.Size(), offset, size); err != nil {
 		return nil, fmt.Errorf("tensor: storage span: %w", err)
 	}
+	// Handle kosong yang sudah di-release berukuran 0 sama seperti
+	// handle kosong yang sah, sehingga span nol di atasnya lolos
+	// pemeriksaan rentang. Bedakan dengan Retain probe hanya pada
+	// jalur ukuran-nol ini: handle live berhasil di-retain (lalu
+	// segera dilepas), handle released menolak (regresi D4-5).
+	if handle.Size() == 0 {
+		retained, err := handle.Retain()
+		if err != nil {
+			return nil, fmt.Errorf("tensor: storage handle: %w", err)
+		}
+		if nilDependency(retained) {
+			return nil, fmt.Errorf("%w: storage returned a nil retained handle", errs.ErrInvalidState)
+		}
+		_ = retained.Release()
+	}
 	return &Tensor{metadata: metadata, storage: handle, offset: offset}, nil
 }
 
@@ -178,11 +193,16 @@ func (t *Tensor) Close() error {
 		t.closed = true
 		return nil
 	}
-	if err := t.storage.Release(); err != nil {
-		return fmt.Errorf("tensor: release storage: %w", err)
-	}
+	// Tandai terminal SEBELUM Release: bila Release gagal, tensor
+	// tetap tertutup permanen dan Close berikut adalah no-op sukses
+	// (idempoten), bukan retry Release yang gagal selamanya
+	// (regresi D4-5).
+	handle := t.storage
 	t.storage = nil
 	t.closed = true
+	if err := handle.Release(); err != nil {
+		return fmt.Errorf("tensor: release storage: %w", err)
+	}
 	return nil
 }
 

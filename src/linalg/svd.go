@@ -61,7 +61,10 @@ func svdDense(a []float64, m, n int) ([]float64, []float64, []float64, error) {
 	if k == 0 {
 		return []float64{}, []float64{}, []float64{}, nil
 	}
-	work := append([]float64(nil), a...)
+	// Penskalaan pangkat-dua sebelum Jacobi sisi-satu: alpha/beta/gamma
+	// adalah jumlah kuadrat mentah yang overflow untuk entri besar.
+	// Singular value diskalakan balik tepat sebelum pengembalian.
+	work, scaleExp := scaledByPowerOfTwo(a)
 	rows, cols := m, n
 	transposed := false
 	if rows < cols {
@@ -183,6 +186,9 @@ func svdDense(a []float64, m, n int) ([]float64, []float64, []float64, error) {
 		for j := 0; j < cols; j++ {
 			vt[i*cols+j] = v[j*cols+i]
 		}
+	}
+	for i := range sing {
+		sing[i] = math.Ldexp(sing[i], scaleExp)
 	}
 	if transposed {
 		return v, sing, transposeDense(u, rows, cols), nil

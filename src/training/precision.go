@@ -133,7 +133,7 @@ func castTensor(value *tensor.Tensor, dst dtype.DType) (*tensor.Tensor, error) {
 	case dtype.Float16:
 		bits := make([]tensor.Float16Bits, len(values))
 		for i, v := range values {
-			bits[i] = tensor.Float32ToFloat16Bits(float32(v))
+			bits[i] = tensor.Float64ToFloat16Bits(v)
 		}
 		if err := tensor.Write(dstTensor, bits); err != nil {
 			dstTensor.Close()
@@ -142,7 +142,7 @@ func castTensor(value *tensor.Tensor, dst dtype.DType) (*tensor.Tensor, error) {
 	case dtype.BFloat16:
 		bits := make([]tensor.BFloat16Bits, len(values))
 		for i, v := range values {
-			bits[i] = tensor.Float32ToBFloat16Bits(float32(v))
+			bits[i] = tensor.Float64ToBFloat16Bits(v)
 		}
 		if err := tensor.Write(dstTensor, bits); err != nil {
 			dstTensor.Close()

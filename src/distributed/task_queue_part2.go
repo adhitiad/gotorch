@@ -91,6 +91,10 @@ func (ta *TaskAssigner) RescheduleFailedWorker(ctx context.Context, workerID Wor
 			break
 		}
 	}
+	// Queue gagal sudah terkuras; tutup agar waiter Pop yang
+	// terblokir padanya bangun dengan error, bukan menggantung
+	// pada queue yatim (kelas D2-2).
+	_ = failedQueue.Close()
 	return result, nil
 }
 
@@ -108,13 +112,25 @@ func (ta *TaskAssigner) pickRescheduleWorkerLocked(healthy []WorkerID) (WorkerID
 		}
 		return "", fmt.Errorf("%w: no healthy queue with capacity", errs.ErrInvalidState)
 	case LeastLoadedTaskAssignment:
-		target := healthy[0]
-		best := ta.workers[target].Len()
-		for _, id := range healthy[1:] {
-			if load := ta.workers[id].Len(); load < best {
+		// Hanya queue dengan slot bebas yang boleh dipilih:
+		// membandingkan panjang saja memilih queue penuh
+		// terpendek dan pushExisting gagal walau kapasitas total
+		// mencukupi (regresi D2-5).
+		var target WorkerID
+		found := false
+		best := 0
+		for _, id := range healthy {
+			if ta.workers[id].freeCapacity() <= 0 {
+				continue
+			}
+			if load := ta.workers[id].Len(); !found || load < best {
 				target = id
 				best = load
+				found = true
 			}
+		}
+		if !found {
+			return "", fmt.Errorf("%w: no healthy queue with capacity", errs.ErrInvalidState)
 		}
 		return target, nil
 	default:

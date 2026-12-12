@@ -95,6 +95,10 @@ const (
 	// RoundingNearest membulatkan ke nilai terdekat (default).
 	RoundingNearest RoundingPolicy = iota
 	// RoundingStochastic membulatkan secara stokastik berdasarkan fraksi.
+	// Saat ini QuantizeInt8/QuantizeInt4 menolak kebijakan ini secara
+	// eksplisit (ErrUnsupportedOperation) karena QuantParams tidak
+	// membawa RNG; mendukungnya membutuhkan injeksi sumber acak yang
+	// eksplisit pada API, bukan keadaan global tersembunyi.
 	RoundingStochastic
 	// RoundingFloor membulatkan ke bawah.
 	RoundingFloor
@@ -236,7 +240,7 @@ func (p QuantParams) GroupCount(numElements int64) int64 {
 		if p.BlockSize <= 0 || numElements <= 0 {
 			return 0
 		}
-		return (numElements + p.BlockSize - 1) / p.BlockSize
+		return blockedCeilBlocks(numElements, p.BlockSize)
 	}
 	return 0
 }

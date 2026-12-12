@@ -37,13 +37,8 @@ func EigenGeneral(a *tensor.Tensor) (values, vectors *tensor.Tensor, err error) 
 		eigenvalues[i] = t[i*n+i]
 	}
 	eigenvectors := make([]complex128, n*n)
-	scratch := make([]complex128, n*n)
 	for i := 0; i < n; i++ {
-		copy(scratch, t)
-		for j := 0; j < n; j++ {
-			scratch[j*n+j] -= eigenvalues[i]
-		}
-		y, err := complexNullVector(scratch, n)
+		y, err := complexTriangularNullVector(t, n, i)
 		if err != nil {
 			return nil, nil, fmt.Errorf("eigenvector %d: %w", i, err)
 		}

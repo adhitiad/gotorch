@@ -113,13 +113,17 @@ func NewLinear(name string, config LinearConfig) (*Linear, error) {
 			return nil, err
 		}
 		weight, err = NewParameter("weight", value, true)
+		// NewParameter menyimpan salinan independen (Copy) dari value,
+		// jadi handle tensor sumber selalu ditutup di sini pada kedua
+		// jalur (sukses dan gagal), sama seperti createParameter;
+		// tanpa ini satu retained handle storage bocor per layer
+		// (regresi D4-1). Handle pemanggil lalu dilepas: parameter
+		// memiliki salinannya sendiri, bukan storage pinjaman.
+		_ = value.Close()
 		if err != nil {
-			_ = value.Close()
 			_ = base.Close()
 			return nil, err
 		}
-		// Tensor sudah me-retain storage; lepas referensi pembuat agar
-		// storage hanya dimiliki parameter (ownership transfer).
 		_ = config.WeightStorage.Release()
 	} else {
 		weight, err = createParameter("weight", elementType, []int64{config.Out, config.In}, rng, weightInit)
@@ -267,6 +271,9 @@ func (a *Activation) OpName() string {
 func (a *Activation) Forward(ctx *Context, input *autograd.Variable) (*autograd.Variable, error) {
 	if a == nil || a.ModuleBase == nil {
 		return nil, errs.ErrInvalidArgument
+	}
+	if a.IsClosed() {
+		return nil, fmt.Errorf("%w: activation %q is closed", errs.ErrInvalidState, a.Name())
 	}
 	return unaryOperation(ctx, a.op, input, a.compute)
 }
