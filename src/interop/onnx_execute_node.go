@@ -79,6 +79,10 @@ func (e *ONNXExecutor) executeNode(ctx context.Context, node *ONNXNode) error {
 			return e.executeLayerNormNode(ctx, node, inputTensors)
 		case "Gelu":
 			return e.executeGeluNode(ctx, node, inputTensors)
+		case "ReduceMax":
+			return e.executeReduceExtremeNode(ctx, node, inputTensors, false)
+		case "ReduceMin":
+			return e.executeReduceExtremeNode(ctx, node, inputTensors, true)
 		default:
 			return fmt.Errorf("%w: operator executor %q tidak memiliki kernel executor", errs.ErrUnsupportedOperation, node.OpType)
 		}

@@ -156,7 +156,7 @@ func validateONNXNode(node *ONNXNode, opset int64, produced map[string]struct{},
 
 func onnxPreservesShape(op string) bool {
 	switch op {
-	case "ReduceSum", "ReduceMean", "MatMul", "Gemm", "Reshape", "Transpose",
+	case "ReduceSum", "ReduceMean", "ReduceMax", "ReduceMin", "MatMul", "Gemm", "Reshape", "Transpose",
 		"Concat", "Conv", "MaxPool", "AveragePool", "LayerNorm":
 		return false
 	default:
@@ -218,7 +218,7 @@ func validateONNXNodeAttrs(node *ONNXNode, model *ONNXModel) error {
 		if text := attributeText(node, "approximate"); text != "" && text != "none" {
 			return fmt.Errorf("%w: Gelu approximate=%q", errs.ErrUnsupportedOperation, text)
 		}
-	case "ReduceSum", "ReduceMean":
+	case "ReduceSum", "ReduceMean", "ReduceMax", "ReduceMin":
 		if len(node.Inputs) < 2 || node.Inputs[1] == "" {
 			return fmt.Errorf("%w: %s requires a constant axes input", errs.ErrUnsupportedOperation, node.OpType)
 		}

@@ -263,6 +263,10 @@ var onnxExecutableRegistry = []ONNXExecutableOp{
 	{ONNXOp: "Tanh", Domain: "", MinOpset: 6, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpTanh, Notes: "eksekusi inferensi memakai kernel compute tanh"},
 	{ONNXOp: "ReduceSum", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axes", "keepdims", "noop_with_empty_axes"}, ShapeRule: ONNXShapeReduceAxes, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpSumAxes, Notes: "axes dari input konstan int64 atau atribut axes; keepdims default 0"},
 	{ONNXOp: "ReduceMean", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axes", "keepdims", "noop_with_empty_axes"}, ShapeRule: ONNXShapeReduceAxes, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMeanAxes, Notes: "axes dari input konstan int64 atau atribut axes; keepdims default 0"},
+	{ONNXOp: "Max", Domain: "", MinOpset: 8, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapeBroadcast, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMax, Notes: "maksimum elemen-wise; subset ini menerima tepat dua input"},
+	{ONNXOp: "Min", Domain: "", MinOpset: 8, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapeBroadcast, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMin, Notes: "minimum elemen-wise; subset ini menerima tepat dua input"},
+	{ONNXOp: "ReduceMax", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axes", "keepdims", "noop_with_empty_axes"}, ShapeRule: ONNXShapeReduceAxes, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.reduce_max", Notes: "reduksi maksimum atas axes konstan; kernel executor"},
+	{ONNXOp: "ReduceMin", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axes", "keepdims", "noop_with_empty_axes"}, ShapeRule: ONNXShapeReduceAxes, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.reduce_min", Notes: "reduksi minimum atas axes konstan; kernel executor"},
 	{ONNXOp: "MatMul", Domain: "", MinOpset: 9, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, ShapeRule: ONNXShapeMatMul, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpMatMul, Notes: "matmul rank>=2 dengan broadcast batch"},
 	// Jalur QDQ.
 	{ONNXOp: "QuantizeLinear", Domain: "", MinOpset: 13, MaxOpset: OpsetOpen, InputDTypes: []dtype.DType{dtype.Float32}, OutputDTypes: quantizedDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelQDQQuantize, KernelName: onnxKernelQuantizeLinear, Notes: "skala skalar atau per-channel sepanjang axis; saturasi ke rentang dtype output"},
@@ -295,6 +299,7 @@ var knownComputeKernelOps = map[string]struct{}{
 	compute.OpNeg: {}, compute.OpExp: {}, compute.OpLog: {},
 	compute.OpReLU: {}, compute.OpSigmoid: {}, compute.OpTanh: {},
 	compute.OpSumAxes: {}, compute.OpMeanAxes: {}, compute.OpMatMul: {},
+	compute.OpMax: {}, compute.OpMin: {},
 	compute.OpTranspose: {}, compute.OpReshape: {}, compute.OpSoftmax: {},
 	compute.OpConcat: {}, compute.OpConv2D: {},
 }

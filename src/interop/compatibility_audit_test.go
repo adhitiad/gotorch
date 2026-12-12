@@ -23,6 +23,7 @@ func TestCompatibilityAuditOperatorMatrix(t *testing.T) {
 	expectedOps := map[string]struct{}{
 		"Add": {}, "Sub": {}, "Mul": {}, "Div": {}, "Neg": {}, "Exp": {}, "Log": {},
 		"Relu": {}, "Sigmoid": {}, "Tanh": {}, "ReduceSum": {}, "ReduceMean": {},
+		"Max": {}, "Min": {}, "ReduceMax": {}, "ReduceMin": {},
 		"MatMul": {}, "Gemm": {}, "Reshape": {}, "Transpose": {}, "Softmax": {},
 		"LogSoftmax": {}, "Concat": {}, "Conv": {}, "MaxPool": {}, "AveragePool": {},
 		"LayerNorm": {}, "Gelu": {},

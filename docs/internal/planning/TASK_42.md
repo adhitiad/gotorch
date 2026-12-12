@@ -1,6 +1,6 @@
 # TASK 42 — ONNX & External-Framework Graph/Model Exchange
 
-> **Status:** In progress — T42.0 audit, T42.1 (both tranches), T42.2 TensorFlow frozen-graph boundary, and T42.4 compiler lowering complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), [T42.2 audit](../audit/TASK_42_AUDIT_T42.2.md), and [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md)); T42.3 and T42.5 remain planned. Broad framework compatibility is not claimed.
+> **Status:** In progress — T42.0 audit, T42.1 (both tranches), T42.2 TensorFlow frozen-graph boundary, T42.3 JAX/Flax StableHLO boundary (MLX NO-GO deferred on this host), and T42.4 compiler lowering complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), [T42.2 audit](../audit/TASK_42_AUDIT_T42.2.md), [T42.3 audit](../audit/TASK_42_AUDIT_T42.3.md), and [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md)); T42.5 remains planned. Broad framework compatibility is not claimed.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -49,12 +49,12 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ### T42.3 — JAX/Flax and MLX graph/model exchange
 
-- [ ] Select exact serialization/export paths and model families; do not infer support from framework name.
-- [ ] Reuse TASK_40 for parameter/checkpoint conversion and TASK_39 for tensor containers.
-- [ ] Map layout, parameter names, positional encoding, fused operators and dtype semantics explicitly.
-- [ ] Keep platform-specific MLX behavior separate from portable Go core.
+- [x] Select exact serialization/export paths and model families; do not infer support from framework name. (Evidence: [T42.3 audit](../audit/TASK_42_AUDIT_T42.3.md) §1–§2 — declared path is textual StableHLO from `jax.jit(...).lower(...).as_text("stablehlo")` (JAX 0.12.1), resolving the T42.0 `flatbuffers` gate with no new dependency; binary `jax.export.serialize()` explicitly not claimed. Model families pinned: JAX MLP/CNN/log-softmax/batched-matmul and Flax Dense/Conv modules. MLX is NO-GO/deferred on this host (no loadable runtime, re-verified this session), so no MLX support is inferred from the name.)
+- [x] Reuse TASK_40 for parameter/checkpoint conversion and TASK_39 for tensor containers. (Evidence: audit §4 — captured parameters become `ONNXModel` initializers through the shared tensor-container path (TASK_39); function-argument parameters become ordered graph inputs by JAX pytree flattening. Checkpoint-file conversion itself remains TASK_40's boundary and is not claimed here.)
+- [x] Map layout, parameter names, positional encoding, fused operators and dtype semantics explicitly. (Evidence: audit §2/§4 — convolution layout derived from StableHLO `dim_numbers` labels, rank-4 `reduce_window` declared as NHWC pooling, broadcast decomposed via Reshape+Mul(ones), private-function calls inlined so JAX-decomposed relu/softmax map per-op without fused claims, element-type mapping table f32/f64/f16/bf16/i1..ui64 with float-only executable registry semantics. Positional encoding needs no special case: it decomposes to already-mapped ops.)
+- [x] Keep platform-specific MLX behavior separate from portable Go core. (Evidence: no MLX code exists in core; MLX is documented NO-GO/deferred in audit §1 with the import-failure evidence — reopening requires a loadable MLX runtime, not a name-based claim.)
 
-**Acceptance:** every declared source has pinned graph/weight fixtures, architecture mapping and independent parity.
+**Acceptance:** every declared source has pinned graph/weight fixtures, architecture mapping and independent parity. (Evidence: audit §6 — eight pinned StableHLO fixtures under `src/interop/testdata/jax-stablehlo/` (JAX MLP/CNN/log_softmax/misc/shapes/batched-matmul, Flax MLP/CNN) execute via `ONNXExecutor` with parity against eager JAX/Flax outputs; sine/dynamic-shape/malformed inputs rejected explicitly; supporting ONNX Max/Min/ReduceMax/ReduceMin registry additions carry their own parity tests.)
 
 ### T42.4 — Compiler lowering and execution integration
 
