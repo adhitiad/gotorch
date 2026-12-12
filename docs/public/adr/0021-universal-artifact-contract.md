@@ -216,3 +216,23 @@ remain explicit non-claims of the adapter layer (see Consequences).
   built-in adapter/version, and
   `TestArtifactAdapterStatusNormalizeAndValidate` proves provider
   status cannot overstate the registered adapter.
+
+## Addendum — TASK_39 storage expansion (2026-12-12)
+
+TASK_39 (checkpoint B) extended this contract without changing its
+decisions above. The default registry now also registers NPY (format
+majors 1..3, documented descriptor subset, no pickle/object arrays),
+NPZ (container contract 1 over plain `.npy` zip entries, explicit
+override required, bounded decompression with CRC verification), and
+raw-manifest (`gotorch-raw-tensor` schema 1: explicit dtype, shape,
+byte order, layout, offset, length, and per-file/per-tensor SHA-256;
+no suffix inference). SafeTensors gained indexed-shard directory/
+index locators delegated to the TASK_32 resolver and on-demand
+per-tensor range reads (replacing the eager-copy loading mode of the
+original adapter; the HF builder path below is unchanged), and GGUF
+gained BF16 (upstream GGML type 30) as a distinct storage-decoded
+type. Formats were added additively inside `ArtifactSchemaVersion`
+1, with the new `zip-entry` storage encoding documenting NPZ virtual
+decompressed-archive byte ranges. Evidence:
+`docs/internal/audit/TASK_39_AUDIT_T39.0.md` and the TASK_39 section
+of MODEL_INTEROP.

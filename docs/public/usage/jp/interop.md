@@ -145,7 +145,7 @@ func main() {
 - `ParseSafetensorsIndex`、`ReadSafetensorsIndexFile`、`LoadSafetensorsWeights` は Safetensors のシャーディングされたインデックスと、上限付きの重み読み込みを提供します。欠落/予期しないキーの診断と決定的なマッピングを含みます。
 - `BuildAndLoadDecoderOnlyModel`、`BuildAndLoadDecoderOnlyModelFromDirectory`、`ExportDecoderOnlyModel`、`LoadModelBundle` は、宣言された llama/mistral/qwen2 レイアウト向けに decoder-only モデルバンドル（config、重み、tokenizer アセット、オプションの LoRA アダプター、`model-manifest.json`）を構築し、ラウンドトリップします。
 - `ParseModelCompatibilityManifest`、`ReadModelCompatibilityManifestFile`、`VerifyManifestFixtures` は、バージョン付き互換性マニフェスト（`ManifestVersion = 2`）をパースし、ダイジェスト検証付きパリティフィクスチャで検証します。
-- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact`、`ArtifactAdapterRegistry.Statuses` は共有アーティファクト契約（`ArtifactSchemaVersion = 1`）を実装します。`NewDefaultArtifactAdapterRegistry` は組み込みの SafeTensors、GGUF、ネイティブ、ONNX アダプターを既存パーサーの薄いラッパーとして登録します。
+- `ArtifactManifest`、`CanonicalTensorManifest`、`DetectArtifactHeader`、`DetectArtifactFile`、`OpenArtifact`、`InspectArtifact`、`ArtifactAdapterRegistry.Statuses` は共有アーティファクト契約（`ArtifactSchemaVersion = 1`）を実装します。`NewDefaultArtifactAdapterRegistry` は組み込みの SafeTensors、GGUF、ネイティブ、ONNX、NPY、NPZ、raw-manifest アダプターを既存パーサーまたは文書化されたサブセット・パーサーの薄いラッパーとして登録します（TASK_39）。
 
 ## モデルバンドル、マニフェスト、アーティファクト契約
 
@@ -158,7 +158,7 @@ func main() {
 - ONNX マトリクスのエントリは `StatusExperimental` です。このステータスはマッピングの範囲を示し、完全な数値的パリティを保証するものではありません。
 - 他の形式からの重みの自動変換はありません。シャード読み込みは検証済みの Safetensors のみを受け付けます。
 - decoder-only の構築とモデルバンドルのエクスポート/ロードは `llama`/`mistral`/`qwen2` レイアウトに限定され、`experimental` のままです。ローカルで環境ゲート付きの適格性確認を行うのは、ピン留めされた 1 つの SmolLM2 チェックポイントのみで、それ以外のチェックポイント、tokenizer、generation のサポートは主張しません。
-- 共有アーティファクト契約には組み込みアダプターが 4 つあり、いずれも `Statuses()` では `experimental` です。SafeTensors、GGUF（デコード可能な GGML サブセット）、ネイティブ（StateDict/checkpoint ペイロード）、ONNX（埋め込みグラフのみ）です。登録だけではそれらのサブセットを超えるサポートの主張にはなりません。
+- 共有アーティファクト契約には組み込みアダプターが 7 つあり、いずれも `Statuses()` では `experimental` です。SafeTensors（単一ファイルおよびインデックス付きシャード）、GGUF（BF16 ストレージ・デコードを含むデコード可能な GGML サブセット）、ネイティブ（StateDict/checkpoint ペイロード）、ONNX（埋め込みグラフのみ）、NPY（文書化された NumPy サブセット）、NPZ（制限付きのプレーンな `.npy` zip エントリ）、raw-manifest（明示的なスキーマ1マニフェストのみ）です。登録だけではそれらのサブセットを超えるサポートの主張にはなりません。
 - 信頼できないソースからのファイルについては、アプリケーションがチェックサムと上限を検証する必要があります。
 
 ## 関連項目

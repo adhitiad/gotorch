@@ -10,3 +10,29 @@ Makefile text eol=lf
 # Keep digest-verified model fixtures byte-identical on every platform.
 /src/registry/testdata/polyglot-python/*.json text eol=lf
 /src/registry/testdata/polyglot-python/*.safetensors binary
+/src/interop/testdata/pytorch-checkpoint/*.json text eol=lf
+/src/interop/testdata/pytorch-checkpoint/*.safetensors binary
+/src/interop/testdata/pytorch-checkpoint/*.pt binary
+/src/interop/testdata/pytorch-checkpoint/*.ckpt binary
+
+# The converter digest and dependency-lock digest in TASK_40 conversion
+# records cover these files byte for byte; line endings must not drift.
+tools/pytorch-checkpoint-converter/*.py text eol=lf
+tools/pytorch-checkpoint-converter/requirements.lock text eol=lf
+
+# Keep TASK_40 T40.3 golden framework fixtures byte-identical everywhere.
+/src/interop/testdata/tensorflow-checkpoint/*.safetensors binary
+/src/interop/testdata/tensorflow-checkpoint/*.index binary
+/src/interop/testdata/tensorflow-checkpoint/*.data-* binary
+/src/interop/testdata/tensorflow-checkpoint/checkpoint binary
+/src/interop/testdata/tensorflow-checkpoint/*.json text eol=lf
+/src/interop/testdata/jax-checkpoint/** binary
+/src/interop/testdata/jax-checkpoint/model.conversion.json text eol=lf
+/src/interop/testdata/mlx-checkpoint/*.safetensors binary
+/src/interop/testdata/mlx-checkpoint/*.json text eol=lf
+tools/tensorflow-checkpoint-converter/*.py text eol=lf
+tools/tensorflow-checkpoint-converter/requirements.lock text eol=lf
+tools/jax-checkpoint-converter/*.py text eol=lf
+tools/jax-checkpoint-converter/requirements.lock text eol=lf
+tools/mlx-checkpoint-converter/*.py text eol=lf
+tools/mlx-checkpoint-converter/requirements.lock text eol=lf

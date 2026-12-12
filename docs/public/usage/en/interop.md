@@ -145,7 +145,7 @@ func main() {
 - `ParseSafetensorsIndex`, `ReadSafetensorsIndexFile`, and `LoadSafetensorsWeights` provide the sharded Safetensors index and bounded weight loading with missing/unexpected-key diagnostics and deterministic mapping.
 - `BuildAndLoadDecoderOnlyModel`, `BuildAndLoadDecoderOnlyModelFromDirectory`, `ExportDecoderOnlyModel`, and `LoadModelBundle` assemble and round-trip a decoder-only model bundle (config, weights, tokenizer assets, optional LoRA adapter, `model-manifest.json`) for the declared llama/mistral/qwen2 layout.
 - `ParseModelCompatibilityManifest`, `ReadModelCompatibilityManifestFile`, and `VerifyManifestFixtures` parse and verify the versioned compatibility manifest (`ManifestVersion = 2`) with digest-checked parity fixtures.
-- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, `InspectArtifact`, and `ArtifactAdapterRegistry.Statuses` implement the shared artifact contract (`ArtifactSchemaVersion = 1`). `NewDefaultArtifactAdapterRegistry` registers built-in SafeTensors, GGUF, native, and ONNX adapters as thin wrappers over the existing parsers.
+- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, `InspectArtifact`, and `ArtifactAdapterRegistry.Statuses` implement the shared artifact contract (`ArtifactSchemaVersion = 1`). `NewDefaultArtifactAdapterRegistry` registers built-in SafeTensors, GGUF, native, ONNX, NPY, NPZ, and raw-manifest adapters as thin wrappers over the existing parsers or documented subset parsers (TASK_39).
 
 ## Model bundles, manifests and the artifact contract
 
@@ -158,7 +158,7 @@ func main() {
 - ONNX matrix entries have `StatusExperimental`; the status describes mapping coverage, not a guarantee of full numerical parity.
 - There is no automatic weight conversion from other formats; shard loading accepts validated Safetensors only.
 - Decoder-only assembly and model-bundle export/load are bounded to the `llama`/`mistral`/`qwen2` layout and stay `experimental`; exactly one pinned SmolLM2 checkpoint is qualified locally behind an environment gate, and no checkpoint, tokenizer or generation support beyond that subset is claimed.
-- The shared artifact contract has four built-in adapters, all `experimental` in `Statuses()`: SafeTensors, GGUF (decodable GGML subset), native (StateDict/checkpoint payloads), and ONNX (embedded graphs only). Registration alone is not a support claim beyond those subsets.
+- The shared artifact contract has seven built-in adapters, all `experimental` in `Statuses()`: SafeTensors (single-file and indexed-shard), GGUF (decodable GGML subset including BF16 storage decoding), native (StateDict/checkpoint payloads), ONNX (embedded graphs only), NPY (documented NumPy subset), NPZ (bounded plain-`.npy` zip entries), and raw-manifest (explicit schema-1 manifest only). Registration alone is not a support claim beyond those subsets.
 - Files from untrusted sources must still have their checksums and bounds verified by the application.
 
 ## See also

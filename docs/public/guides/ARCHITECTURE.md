@@ -67,7 +67,7 @@ Fleet lifecycle APIs and tooling cover typed enrollment, desired-state deploymen
 
 ### Distributed compute
 
-Distributed identity, worker, transport, collective, and topology contracts are present. Some bundled collective engines are deterministic in-process simulations; applications still provide transport and deployment membership. A production multi-node training or inference cluster is not established merely by the presence of distributed packages or a passing local test. See [distributed computing](DISTRIBUTED.md) and [fleet qualification](FLEET_QUALIFICATION.md).
+Distributed identity, worker, transport, collective, and topology contracts are present. The bundled local `CollectiveEngine` is a deterministic in-process simulation, while `NetworkCollectiveEngine` runs real collectives over a caller-provided transport (multi-process tested over TCP loopback); applications still provide transport, authentication, and deployment membership, and independent-physical-host qualification remains open (TASK_31). A production multi-node training or inference cluster is not established merely by the presence of distributed packages or a passing local test. See [distributed computing](DISTRIBUTED.md) and [fleet qualification](FLEET_QUALIFICATION.md).
 
 ### Optional cross-language compute
 

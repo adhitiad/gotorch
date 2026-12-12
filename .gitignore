@@ -53,6 +53,15 @@ Thumbs.db
 !/src/tensor/testdata/**
 !/src/training/testdata/
 !/src/training/testdata/**
+!/src/interop/testdata/
+!/src/interop/testdata/**
+
+# Checkpoint converter transients (TASK_40 tools/*-checkpoint-converter):
+# atomic-write ".partial" outputs and Orbax save staging directories are
+# never kept; the finished artifact/record are the output. Listed after
+# the testdata allowlist so leftovers inside fixture dirs stay ignored.
+*.partial
+*.orbax-checkpoint-tmp/
 
 # Planning/audit records under docs/internal/ are versioned in this
 # repository on purpose (evidence chain for task/gate claims); see

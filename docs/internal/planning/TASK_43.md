@@ -53,7 +53,7 @@ No format receives one blanket support level if only certain architectures, prod
 
 ### T43.1 — Cross-format fixture corpus
 
-- [ ] Build a license-reviewed, pinned fixture set for SafeTensors, GGUF, selected NPY/NPZ/raw manifests, converted PyTorch checkpoints, selected ONNX graphs and selected GPTQ/AWQ/EXL2 models.
+- [ ] Build a license-reviewed, pinned fixture set for SafeTensors, GGUF, selected NPY/NPZ/raw manifests, converted PyTorch checkpoints, converted TensorFlow/JAX-Flax-Orbax/MLX checkpoints (TASK_40 T40.5 handoff below), selected ONNX graphs and selected GPTQ/AWQ/EXL2 models.
 - [ ] Include malformed, adversarial, truncated, oversized, ambiguous and unsupported variants.
 - [ ] Keep large-model fixtures optional/downloadable and small deterministic fixtures in regular CI.
 - [ ] Record hashes, producer versions, licenses and source revisions.
@@ -68,6 +68,19 @@ No format receives one blanket support level if only certain architectures, prod
 - [ ] Run cross-format round-trip tests with explicit lossless/lossy classification and tolerances.
 
 **Acceptance:** each support-level promotion is backed by the corresponding level's tests; failures and unsupported cases are retained.
+
+#### TASK_40 migration handoff (added by TASK_40 T40.5)
+
+TASK_40 delivers converted artifacts at tensor-parity evidence level, plus probe-level forward parity for exactly defined tiny computations on the fixtures (see L2 evidence column). The matrix entries below are handed to TASK_43 as L2 inputs with probe-level L4-style checks on synthetic fixtures only; no L3+ (model assembled / inference / reference parity) claim is made by TASK_40 for real models, and promotion requires this task's own equivalent-model runs (§3: one blanket level per format is forbidden, L1 parseability is not L4 execution).
+
+| Converted artifact (fixture dir) | Producer/version pinned | L2 evidence already in repo | Still owed by TASK_43 (L3+) |
+|---|---|---|---|
+| `src/interop/testdata/pytorch-checkpoint/` (state dict + Lightning-shaped training checkpoint) | torch 2.12.0+cpu converter | `TestT402*`: record + source/output re-hash, keys/shapes/dtypes/payload digests, tied-weight alias group, skipped optimizer/scheduler/RNG keys. Probe-level forward parity: `TestT40ParityProbesMatchSourceFrameworkReferences/pytorch` (embed→norm→q_proj→lm_head probe vs torch float64 reference, 1e-12) | Full equivalent-model assembly from real converted checkpoints and forward/logit parity vs PyTorch reference at L3–L5 |
+| `src/interop/testdata/tensorflow-checkpoint/` | tensorflow 2.22.0 converter | `TestT403*`: TF V2 bundle re-hash, suffix-strip/slash mapping, skipped object-graph + save_counter. Probe-level forward parity vs TF float64 reference, 1e-12 (`TestT40ParityProbes*`) | Equivalent Keras/tf.Module assembly on real converted checkpoints and forward parity vs TF reference at L3–L5 |
+| `src/interop/testdata/jax-checkpoint/` | jax 0.12.1 / orbax 0.12.13 / flax 0.12.12 | `TestT403*`: Orbax dir re-hash (per-instance pinned source), `params/` prefix mapping, skipped step. Probe-level forward parity (Dense+LayerNorm+q probe) vs JAX float64 reference, 1e-12 (`TestT40ParityProbes*`) | Flax module assembly from real converted params and forward parity vs JAX reference at L3–L5 |
+| `src/interop/testdata/mlx-checkpoint/` | mlx declared 0.32.5, data-only adapter | `TestT403*`: package re-hash, verbatim names, config-derived architecture/version. Fixture is synthetic-by-construction (MLX runtime wheel does not load on the Windows reference host — TASK_40 T40.3 audit §3). Probe-level forward parity vs NumPy float64 package reference, 1e-12 (`TestT40ParityProbes*`) | Regenerate a runtime-produced MLX package when a loadable MLX runtime exists, then equivalent-model assembly and forward parity vs MLX reference at L3–L5 |
+
+Migration conformance tests to carry into this matrix: `TestT401*` (record contract, tamper/mismatch, unsafe-record rejection), `TestT402*` and `TestT403*` (golden payload parity), plus the per-tool Python negative suites under `tools/*-checkpoint-converter/test_convert_checkpoint.py` (dialect detection by structure, trust gates, optimizer/custom-class/object rejection, runtime/disk/log-hygiene bounds). Record these entries per §2 dimensions (producer/version, architecture/config and revision, dtype/layout/alias semantics, support level, limitations, evidence links) rather than as one blanket framework level.
 
 ### T43.3 — Competitive benchmarks and performance evidence
 

@@ -145,7 +145,7 @@ func main() {
 - `ParseSafetensorsIndex`, `ReadSafetensorsIndexFile`, dan `LoadSafetensorsWeights` menyediakan indeks shard Safetensors dan pemuatan bobot dengan batas, diagnostik kunci hilang/tidak terduga, serta pemetaan deterministik.
 - `BuildAndLoadDecoderOnlyModel`, `BuildAndLoadDecoderOnlyModelFromDirectory`, `ExportDecoderOnlyModel`, dan `LoadModelBundle` merakit serta melakukan round-trip model bundle decoder-only (config, bobot, aset tokenizer, adapter LoRA opsional, `model-manifest.json`) untuk layout llama/mistral/qwen2 yang dinyatakan.
 - `ParseModelCompatibilityManifest`, `ReadModelCompatibilityManifestFile`, dan `VerifyManifestFixtures` mem-parse serta memverifikasi compatibility manifest berversi (`ManifestVersion = 2`) dengan fixture paritas ber-digest.
-- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, `InspectArtifact`, dan `ArtifactAdapterRegistry.Statuses` mengimplementasikan kontrak artefak bersama (`ArtifactSchemaVersion = 1`). `NewDefaultArtifactAdapterRegistry` mendaftarkan adapter bawaan SafeTensors, GGUF, native, dan ONNX sebagai wrapper tipis di atas parser yang sudah ada.
+- `ArtifactManifest`, `CanonicalTensorManifest`, `DetectArtifactHeader`, `DetectArtifactFile`, `OpenArtifact`, `InspectArtifact`, dan `ArtifactAdapterRegistry.Statuses` mengimplementasikan kontrak artefak bersama (`ArtifactSchemaVersion = 1`). `NewDefaultArtifactAdapterRegistry` mendaftarkan adapter bawaan SafeTensors, GGUF, native, ONNX, NPY, NPZ, dan raw-manifest sebagai wrapper tipis di atas parser yang sudah ada atau parser subset terdokumentasi (TASK_39).
 
 ## Model bundle, manifest, dan kontrak artefak
 
@@ -158,7 +158,7 @@ func main() {
 - Entri matriks ONNX berstatus `StatusExperimental`; status ini menunjukkan cakupan pemetaan, bukan jaminan paritas numerik penuh.
 - Konversi bobot otomatis dari format lain belum tersedia; pemuatan shard hanya menerima Safetensors yang divalidasi.
 - Perakitan decoder-only dan ekspor/pemuatan model bundle dibatasi pada layout `llama`/`mistral`/`qwen2` dan tetap `experimental`; tepat satu checkpoint SmolLM2 ter-pin dikualifikasi secara lokal di balik environment gate, dan tidak ada klaim dukungan checkpoint, tokenizer, atau generation di luar subset itu.
-- Kontrak artefak bersama memiliki empat adapter bawaan, semuanya `experimental` di `Statuses()`: SafeTensors, GGUF (subset GGML yang dapat didekode), native (payload StateDict/checkpoint), dan ONNX (hanya graph embedded). Registrasi saja bukan klaim dukungan di luar subset tersebut.
+- Kontrak artefak bersama memiliki tujuh adapter bawaan, semuanya `experimental` di `Statuses()`: SafeTensors (berkas tunggal dan shard terindeks), GGUF (subset GGML yang dapat didekode termasuk dekode penyimpanan BF16), native (payload StateDict/checkpoint), ONNX (hanya graph embedded), NPY (subset NumPy terdokumentasi), NPZ (entri zip `.npy` polos yang dibatasi), dan raw-manifest (hanya lewat manifest skema-1 eksplisit). Registrasi saja bukan klaim dukungan di luar subset tersebut.
 - File dari sumber tidak tepercaya tetap harus diverifikasi checksum dan batasnya oleh aplikasi.
 
 ## Lihat juga
