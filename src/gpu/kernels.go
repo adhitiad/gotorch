@@ -74,16 +74,19 @@ func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDT
 	if binary && second.Bytes() != count*elementSize(computeDType) {
 		return fmt.Errorf("%w: second input bytes %d for %d elements of %s", errs.ErrInvalidArgument, second.Bytes(), count, computeDType)
 	}
-	inputData, err := input.snapshotBytes(ctx)
+	reads := []*DeviceTensor{input}
+	if binary {
+		reads = append(reads, second)
+	}
+	borrowed, err := borrowBuffers(ctx, reads, output)
 	if err != nil {
 		return err
 	}
+	defer borrowed.done()
+	inputData := borrowed.readData[0]
 	var secondData []byte
 	if binary {
-		secondData, err = second.snapshotBytes(ctx)
-		if err != nil {
-			return err
-		}
+		secondData = borrowed.readData[1]
 	}
 	for index := int64(0); index < count; index++ {
 		if index&1023 == 0 {
@@ -126,7 +129,7 @@ func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDT
 				}
 			}
 		}
-		if err := k.writeValue(ctx, output, computeDType, index, next); err != nil {
+		if err := putDeviceFloat(borrowed.writeData, computeDType, index, next); err != nil {
 			return err
 		}
 	}
@@ -166,10 +169,12 @@ func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType d
 	if input.Bytes() != numel*elementSize(computeDType) {
 		return fmt.Errorf("%w: reduction input bytes %d for %d elements of %s", errs.ErrInvalidArgument, input.Bytes(), numel, computeDType)
 	}
-	inputData, err := input.snapshotBytes(ctx)
+	borrowed, err := borrowBuffers(ctx, []*DeviceTensor{input}, output)
 	if err != nil {
 		return err
 	}
+	defer borrowed.done()
+	inputData := borrowed.readData[0]
 	var total float64
 	for index := int64(0); index < numel; index++ {
 		if index&1023 == 0 {
@@ -189,7 +194,7 @@ func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType d
 		}
 		total /= float64(numel)
 	}
-	return k.writeValue(ctx, output, computeDType, 0, total)
+	return putDeviceFloat(borrowed.writeData, computeDType, 0, total)
 }
 
 // MatMul executes the reference GPU matrix multiplication kernel on device buffers.
@@ -228,14 +233,13 @@ func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *
 	if right.Bytes() != rightDims[0]*rightDims[1]*elementSize(computeDType) {
 		return fmt.Errorf("%w: matmul right input bytes %d", errs.ErrInvalidArgument, right.Bytes())
 	}
-	leftData, err := left.snapshotBytes(ctx)
+	borrowed, err := borrowBuffers(ctx, []*DeviceTensor{left, right}, output)
 	if err != nil {
 		return err
 	}
-	rightData, err := right.snapshotBytes(ctx)
-	if err != nil {
-		return err
-	}
+	defer borrowed.done()
+	leftData := borrowed.readData[0]
+	rightData := borrowed.readData[1]
 	for row := int64(0); row < outDims[0]; row++ {
 		for col := int64(0); col < outDims[1]; col++ {
 			if err := ctx.Err(); err != nil {
@@ -256,7 +260,7 @@ func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *
 				}
 				total += x * y
 			}
-			if err := k.writeValue(ctx, output, computeDType, row*outDims[1]+col, total); err != nil {
+			if err := putDeviceFloat(borrowed.writeData, computeDType, row*outDims[1]+col, total); err != nil {
 				return err
 			}
 		}
@@ -276,54 +280,18 @@ func (k *KernelSet) checkOpen(buffer *DeviceTensor) error {
 	return nil
 }
 
-func (k *KernelSet) writeValue(ctx context.Context, buffer *DeviceTensor, computeDType dtype.DType, linear int64, value float64) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if buffer == nil {
-		return errs.ErrInvalidArgument
-	}
-	// Kunci handle (closed) lalu alloc bersama (data), urutan yang sama
-	// dengan metode buffer: tidak ada akses data tanpa kunci.
-	buffer.mu.RLock()
-	defer buffer.mu.RUnlock()
-	if buffer.closed {
-		return errs.ErrInvalidArgument
-	}
-	buffer.alloc.mu.Lock()
-	defer buffer.alloc.mu.Unlock()
-	width := elementSize(computeDType)
-	if width == 0 || linear < 0 || linear >= int64(len(buffer.alloc.data))/width {
-		return errs.ErrOutOfBounds
-	}
-	offset := linear * width
-	if offset+width > int64(len(buffer.alloc.data)) {
-		return errs.ErrOutOfBounds
-	}
-	raw := make([]byte, int(width))
-	if computeDType == dtype.Float32 {
-		binary.LittleEndian.PutUint32(raw, math.Float32bits(float32(value)))
-	} else {
-		binary.LittleEndian.PutUint64(raw, math.Float64bits(value))
-	}
-	start := int(offset)
-	end := start + int(width)
-	copy(buffer.alloc.data[start:end], raw)
-	return nil
-}
-
+// deviceFloat membaca satu elemen float langsung dari slice pinjaman
+// tanpa alokasi perantara.
 func deviceFloat(data []byte, computeDType dtype.DType, linear int64) (float64, error) {
 	width := elementSize(computeDType)
 	if width == 0 || linear < 0 || linear >= int64(len(data))/width {
 		return 0, errs.ErrOutOfBounds
 	}
-	offset := linear * width
-	raw := make([]byte, int(width))
-	copy(raw, data[int(offset):int(offset)+int(width)])
+	offset := int(linear * width)
 	if computeDType == dtype.Float32 {
-		return float64(math.Float32frombits(binary.LittleEndian.Uint32(raw))), nil
+		return float64(math.Float32frombits(binary.LittleEndian.Uint32(data[offset : offset+4]))), nil
 	}
-	return math.Float64frombits(binary.LittleEndian.Uint64(raw)), nil
+	return math.Float64frombits(binary.LittleEndian.Uint64(data[offset : offset+8])), nil
 }
 
 func elementSize(computeDType dtype.DType) int64 {

@@ -20,22 +20,47 @@ func (*noCopy) Unlock() {}
 // alloc.mu sehingga dua handle dari Retain tidak pernah race pada
 // array yang sama. Urutan kunci global di paket ini selalu
 // DeviceTensor.mu lalu alloc.mu.
+//
+// Reservasi budget melekat pada allocation, bukan per handle: hanya
+// handle pertama yang memesan, Retain menaikkan refs tanpa memesan
+// ulang, dan reservasi dilepas tepat saat refs mencapai nol (drop
+// terakhir). Dengan begitu data yang dibagi tidak pernah terhitung
+// ganda terhadap budget device.
 type deviceTensorAlloc struct {
-	mu   sync.RWMutex
-	data []byte
+	mu          sync.RWMutex
+	data        []byte
+	reservation accelerator.ResourceRequest
+	refs        int
+}
+
+func newDeviceTensorAlloc(data []byte, reservation accelerator.ResourceRequest) *deviceTensorAlloc {
+	return &deviceTensorAlloc{data: data, reservation: reservation, refs: 1}
+}
+
+// dropRef melepas satu referensi allocation; reservasi budget hanya
+// dilepas pada drop terakhir.
+func (a *deviceTensorAlloc) dropRef(owner *Transferer) error {
+	a.mu.Lock()
+	a.refs--
+	last := a.refs <= 0
+	reservation := a.reservation
+	a.mu.Unlock()
+	if !last {
+		return nil
+	}
+	return owner.budget.Release(reservation)
 }
 
 // DeviceTensor is an adapter-owned reference buffer for serialized tensor
 // bytes. It contains no vendor handle, exposes no memory alias, and must be
 // closed exactly once by its owner through Close (which is idempotent).
 type DeviceTensor struct {
-	noCopy      noCopy
-	mu          sync.RWMutex
-	descriptor  accelerator.BufferDescriptor
-	reservation accelerator.ResourceRequest
-	owner       *Transferer
-	alloc       *deviceTensorAlloc
-	closed      bool
+	noCopy     noCopy
+	mu         sync.RWMutex
+	descriptor accelerator.BufferDescriptor
+	owner      *Transferer
+	alloc      *deviceTensorAlloc
+	closed     bool
 }
 
 var _ accelerator.Buffer = (*DeviceTensor)(nil)
@@ -70,9 +95,8 @@ func (b *DeviceTensor) Close() error {
 	if b.owner == nil {
 		return errs.ErrInvalidState
 	}
-	err := b.owner.budget.Release(b.reservation)
 	b.closed = true
-	if err != nil {
+	if err := b.alloc.dropRef(b.owner); err != nil {
 		return fmt.Errorf("release gpu buffer: %w", err)
 	}
 	return nil
@@ -172,18 +196,18 @@ func (b *DeviceTensor) Retain() (storage.Storage, error) {
 	if b.closed || b.owner == nil {
 		return nil, fmt.Errorf("%w: gpu buffer is closed or has no owner", errs.ErrInvalidState)
 	}
-	// Create a new reservation for the retained buffer. Handle baru
-	// berbagi alloc yang sama (termasuk mutex-nya) sehingga akses data
-	// konkuren lewat handle mana pun tersinkronisasi.
-	reservation := accelerator.ResourceRequest{Bytes: b.descriptor.Bytes, Buffers: 1}
-	if err := b.owner.budget.Reserve(reservation); err != nil {
-		return nil, err
-	}
+	// Handle baru berbagi alloc yang sama (termasuk mutex-nya)
+	// sehingga akses data konkuren lewat handle mana pun
+	// tersinkronisasi. Tidak ada reservasi budget baru: allocation
+	// yang sama hanya menaikkan refs, reservasi dilepas pada drop
+	// terakhir.
+	b.alloc.mu.Lock()
+	b.alloc.refs++
+	b.alloc.mu.Unlock()
 	retained := &DeviceTensor{
-		descriptor:  b.descriptor,
-		reservation: reservation,
-		owner:       b.owner,
-		alloc:       b.alloc,
+		descriptor: b.descriptor,
+		owner:      b.owner,
+		alloc:      b.alloc,
 	}
 	return retained, nil
 }
@@ -201,7 +225,6 @@ func (b *DeviceTensor) Release() error {
 	if b.owner == nil {
 		return errs.ErrInvalidState
 	}
-	err := b.owner.budget.Release(b.reservation)
 	b.closed = true
-	return err
+	return b.alloc.dropRef(b.owner)
 }

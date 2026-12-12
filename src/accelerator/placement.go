@@ -1,6 +1,7 @@
 package accelerator
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -113,4 +114,31 @@ type Buffer interface {
 	Placement() Placement
 	Bytes() int64
 	Close() error
+}
+
+// BorrowedBuffer is an optional adapter-owned handle that can lend its
+// bytes to a callback without copying (borrowing ownership class).
+//
+// Lifetime contract: the slice passed to fn is borrowed — it is valid
+// only during the fn call, must never be retained, stored, or used
+// after fn returns, and the callback must not close, release, or
+// retain the buffer (or another handle sharing the same backing
+// allocation) from inside fn. A concurrent Close of any handle
+// sharing the allocation must not complete until every active borrow
+// has ended, so storage is never reused or freed under a live borrow.
+// Implementations that cannot expose host-addressable bytes (for
+// example physical device memory) may stage a copy internally or
+// return an unsupported-operation error, but the same lifetime
+// rules apply to any slice handed to fn. Asynchronous device work
+// must additionally fence stream/event completion before the
+// backing storage is reused or freed.
+type BorrowedBuffer interface {
+	Buffer
+	// WithBytes lends the buffer bytes read-only for the duration of
+	// fn. The context is checked before the borrow begins.
+	WithBytes(ctx context.Context, fn func([]byte) error) error
+	// WithBytesMut lends the buffer bytes for reading and writing for
+	// the duration of fn, exclusive against other borrows of the same
+	// backing allocation.
+	WithBytesMut(ctx context.Context, fn func([]byte) error) error
 }

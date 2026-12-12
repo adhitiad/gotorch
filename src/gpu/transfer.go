@@ -234,10 +234,9 @@ func (t *Transferer) AllocateDeviceBuffer(ctx context.Context, dt dtype.DType, n
 		Bytes:     bytes,
 	}
 	buffer := &DeviceTensor{
-		descriptor:  descriptor,
-		reservation: bufferReservation,
-		owner:       t,
-		alloc:       &deviceTensorAlloc{data: make([]byte, bytes)},
+		descriptor: descriptor,
+		owner:      t,
+		alloc:      newDeviceTensorAlloc(make([]byte, bytes), bufferReservation),
 	}
 	return buffer, accelerator.Receipt{Effective: descriptor, Bytes: bytes}, nil
 }
@@ -280,10 +279,9 @@ func (t *Transferer) WriteDeviceBuffer(ctx context.Context, dt dtype.DType, data
 		Bytes:     bytes,
 	}
 	buffer := &DeviceTensor{
-		descriptor:  descriptor,
-		reservation: bufferReservation,
-		owner:       t,
-		alloc:       &deviceTensorAlloc{data: make([]byte, bytes)},
+		descriptor: descriptor,
+		owner:      t,
+		alloc:      newDeviceTensorAlloc(make([]byte, bytes), bufferReservation),
 	}
 	if err := copyChecked(ctx, buffer.alloc.data, data); err != nil {
 		_ = buffer.Close()
@@ -324,10 +322,9 @@ func (a *hostToDeviceAdapter) Transfer(ctx context.Context, request accelerator.
 		return accelerator.Receipt{}, a.transferer.resourceError(hostToDeviceOperation, request, err)
 	}
 	buffer := &DeviceTensor{
-		descriptor:  request.Destination,
-		reservation: bufferReservation,
-		owner:       a.transferer,
-		alloc:       &deviceTensorAlloc{data: make([]byte, len(a.payload))},
+		descriptor: request.Destination,
+		owner:      a.transferer,
+		alloc:      newDeviceTensorAlloc(make([]byte, len(a.payload)), bufferReservation),
 	}
 	if err := copyChecked(ctx, buffer.alloc.data, a.payload); err != nil {
 		_ = buffer.Close()
