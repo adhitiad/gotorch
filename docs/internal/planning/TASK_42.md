@@ -1,6 +1,6 @@
 # TASK 42 — ONNX & External-Framework Graph/Model Exchange
 
-> **Status:** In progress — T42.0 audit, T42.1 (both tranches), T42.2 TensorFlow frozen-graph boundary, T42.3 JAX/Flax StableHLO boundary (MLX NO-GO deferred on this host), and T42.4 compiler lowering complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), [T42.2 audit](../audit/TASK_42_AUDIT_T42.2.md), [T42.3 audit](../audit/TASK_42_AUDIT_T42.3.md), and [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md)); T42.5 remains planned. Broad framework compatibility is not claimed.
+> **Status:** Complete — T42.0 audit, T42.1 (both tranches), T42.2 TensorFlow frozen-graph boundary, T42.3 JAX/Flax StableHLO boundary (MLX NO-GO deferred on this host), T42.4 compiler lowering, and T42.5 compatibility documentation complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), [T42.2 audit](../audit/TASK_42_AUDIT_T42.2.md), [T42.3 audit](../audit/TASK_42_AUDIT_T42.3.md), [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md), and [T42.5 audit](../audit/TASK_42_AUDIT_T42.5.md)). Broad framework compatibility is not claimed beyond the declared subsets.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -67,11 +67,11 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ### T42.5 — Compatibility documentation
 
-- [ ] Publish format, opset, operator, dtype, dynamic-shape, architecture and backend matrices.
-- [ ] Add migration/conversion documentation and exact unsupported-case lists.
-- [ ] Link every claim to TASK_43 evidence.
+- [x] Publish format, opset, operator, dtype, dynamic-shape, architecture and backend matrices. (Evidence: [T42.5 audit](../audit/TASK_42_AUDIT_T42.5.md) §1 — canonical published matrix in `docs/public/guides/GRAPH_COMPATIBILITY.md` (format, ONNX operator/opset grouping over the 33-op closed registry, TensorFlow and StableHLO subset tables, dtype matrix, dynamic-shape matrix, architecture/backend matrix), linked from `MODEL_INTEROP.md` and the public docs index; the per-operator ONNX opset/dtype table remains canonical in `MODEL_INTEROP.md` and was corrected to include Max/Min/ReduceMax/ReduceMin.)
+- [x] Add migration/conversion documentation and exact unsupported-case lists. (Evidence: audit §2 — per-format conversion steps (ONNX external-data opt-in, TensorFlow freeze-outside-core flow, JAX StableHLO text export and pytree parameter order, MLX no-path), weights-vs-graph boundary, reported-fallback semantics, and exact per-format unsupported lists mirroring the T42.1–T42.4 audits and current code behavior.)
+- [x] Link every claim to TASK_43 evidence. (Evidence: audit §3 — evidence index in the guide maps each claim family to exact Go test names, pinned fixture directories, and TASK_42 audits; `TestGraphExchangeDocsMatchRegistries` enforces doc/registry agreement in CI. Machine-readable TASK_43 records for graph formats remain T43.1/T43.4 work and are explicitly not claimed.)
 
-**Acceptance:** parser support, graph mapping, executable operator support and model parity remain separate statuses.
+**Acceptance:** parser support, graph mapping, executable operator support and model parity remain separate statuses. (Evidence: guide status semantics (§"How to read the statuses") record Parse/Map/Execute/Parity/Lower independently per format row; drift found and fixed during T42.5 — stale MODEL_INTEROP operator rows and the stale dynamic-shape sentence in KNOWN_LIMITATIONS — is listed in audit §3.)
 
 ## 4. Non-goals
 
@@ -82,8 +82,8 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ## 5. Definition of Done
 
-- [ ] Selected graph formats/operators have pinned specs and fixtures.
-- [ ] Graph import/export/execute parity is proven for every claimed subset.
-- [ ] Compiler integration reuses canonical GoTorch IR/runtime.
-- [ ] External runtimes remain optional.
-- [ ] Public claims match TASK_43 evidence.
+- [x] Selected graph formats/operators have pinned specs and fixtures. (Evidence: ONNX importer bounds and operator matrix in `src/interop` + `MODEL_INTEROP.md`; TensorFlow 2.22.0 frozen fixtures in `src/interop/testdata/tensorflow-graph/` (T42.2 audit §4); JAX 0.12.1/Flax 0.12.12 StableHLO fixtures in `src/interop/testdata/jax-stablehlo/` (T42.3 audit §6).)
+- [x] Graph import/execute parity is proven for every claimed subset (export is declared only for the canonical `ONNXModel` form via the ONNX exporter, with round-trip tests in the ONNX suite). (Evidence: T42.1 tranche audits (parity vs independent formulas), T42.2/T42.3 fixture parity vs eager source frameworks, T42.4 compiled-vs-executor parity.)
+- [x] Compiler integration reuses canonical GoTorch IR/runtime. (Evidence: T42.4 audit — `LowerONNXModel`/`RunCompiledONNX` over `src/compiler` Session, no second executor; TF static and StableHLO fallback-boundary tests.)
+- [x] External runtimes remain optional. (Evidence: T42.2/T42.3 — TensorFlow/JAX used only in external venv tooling to produce fixtures; core parsers are Pure Go with no framework dependency; MLX NO-GO documented instead of embedded.)
+- [x] Public claims match TASK_43 evidence. (Evidence: [T42.5 audit](../audit/TASK_42_AUDIT_T42.5.md) §3 — guide evidence index plus `TestGraphExchangeDocsMatchRegistries` drift enforcement; graph-format machine-readable TASK_43 records remain T43.1/T43.4 work and are not claimed.)
