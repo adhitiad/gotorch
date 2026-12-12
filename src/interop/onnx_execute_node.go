@@ -65,6 +65,15 @@ func (e *ONNXExecutor) executeNode(ctx context.Context, node *ONNXNode) error {
 		default:
 			return fmt.Errorf("%w: QOperator %q tidak memiliki kernel executor", errs.ErrUnsupportedOperation, node.OpType)
 		}
+	case ONNXKernelExecutorOp:
+		switch node.OpType {
+		case "Gemm":
+			return e.executeGemmNode(ctx, node, inputTensors)
+		case "LogSoftmax":
+			return e.executeLogSoftmaxNode(ctx, node, inputTensors)
+		default:
+			return fmt.Errorf("%w: operator executor %q tidak memiliki kernel executor", errs.ErrUnsupportedOperation, node.OpType)
+		}
 	case ONNXKernelCompute:
 		return e.executeComputeNode(ctx, node, inputTensors, entry)
 	default:
@@ -79,6 +88,15 @@ func (e *ONNXExecutor) executeComputeNode(ctx context.Context, node *ONNXNode, a
 
 	if entry.ShapeRule == ONNXShapeReduceAxes {
 		return e.executeReduceNode(ctx, node, alignedInputs, entry)
+	}
+	switch entry.ShapeRule {
+	case ONNXShapeTranspose:
+		return e.executeTransposeNode(ctx, node, alignedInputs, entry)
+	case ONNXShapeReshape:
+		return e.executeReshapeNode(ctx, node, alignedInputs, entry)
+	}
+	if entry.ComputeOp == compute.OpSoftmax {
+		return e.executeSoftmaxNode(ctx, node, alignedInputs, entry)
 	}
 
 	// Input komputasi: hilangkan placeholder input opsional yang kosong.

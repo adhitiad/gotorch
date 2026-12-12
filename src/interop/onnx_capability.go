@@ -81,7 +81,7 @@ func syntheticComputeInvocation(model *ONNXModel, node *ONNXNode, entry ONNXExec
 	// Input komputasi: untuk reduksi hanya input data (posisi 0); selain
 	// itu semua input non-kosong.
 	var inputNames []string
-	if entry.ShapeRule == ONNXShapeReduceAxes {
+	if entry.ShapeRule == ONNXShapeReduceAxes || entry.ShapeRule == ONNXShapeReshape {
 		if len(node.Inputs) == 0 || node.Inputs[0] == "" {
 			return compute.KernelSpec{}, compute.Invocation{}, "reduce input is missing"
 		}
@@ -140,6 +140,51 @@ func syntheticComputeInvocation(model *ONNXModel, node *ONNXNode, entry ONNXExec
 	switch entry.ShapeRule {
 	case ONNXShapePreserve:
 		outMeta := metas[0]
+		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
+		if entry.ComputeOp == compute.OpSoftmax {
+			axis, err := normalizeSoftmaxAxisNode(node, len(shapes[0].Dims()))
+			if err != nil {
+				return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+			}
+			spec.Axes = []int{axis}
+		}
+	case ONNXShapeTranspose:
+		perm, err := resolveTransposePerm(node, len(shapes[0].Dims()))
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		inDims := shapes[0].Dims()
+		outDims := make([]int64, len(inDims))
+		for pos, ax := range perm {
+			outDims[pos] = inDims[ax]
+		}
+		outShape, err := shape.New(outDims...)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outMeta, err := tensor.NewMetadata(outDType, outShape)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
+		spec.Axes = perm
+	case ONNXShapeReshape:
+		shapeValues, reason := negotiationReshapeShape(model, node)
+		if reason != "" {
+			return compute.KernelSpec{}, compute.Invocation{}, reason
+		}
+		outDims, err := onnxReshapeDims(shapes[0].Dims(), shapeValues)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outShape, err := shape.New(outDims...)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outMeta, err := tensor.NewMetadata(outDType, outShape)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
 		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
 	case ONNXShapeBroadcast:
 		outShape, err := tensor.BroadcastShapes(shapes...)
@@ -251,6 +296,33 @@ func negotiationReduceAxes(model *ONNXModel, node *ONNXNode) ([]int64, bool, str
 		return []int64{attr.Int}, keepDims, ""
 	}
 	return nil, keepDims, ""
+}
+
+// negotiationReshapeShape membaca tensor shape Reshape dari initializer
+// konstan model, meniru jalur executor. Mengembalikan string alasan bila
+// nilai shape tidak dapat diselesaikan pada negosiasi.
+func negotiationReshapeShape(model *ONNXModel, node *ONNXNode) ([]int64, string) {
+	if len(node.Inputs) < 2 || node.Inputs[1] == "" {
+		return nil, "reshape shape input is missing"
+	}
+	model.mu.RLock()
+	init, ok := model.initializers[node.Inputs[1]]
+	model.mu.RUnlock()
+	if !ok || init == nil {
+		return nil, "reshape shape input is not a constant initializer"
+	}
+	meta, err := init.Metadata()
+	if err != nil {
+		return nil, err.Error()
+	}
+	if meta.DType() != dtype.Int64 {
+		return nil, "reshape shape input must be int64"
+	}
+	values, err := tensor.Read[int64](init)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return values, ""
 }
 
 // capabilityMaxSyntheticElements membatasi jumlah elemen tensor sintetis

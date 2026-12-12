@@ -37,6 +37,11 @@ const (
 	// ONNXKernelQOperator menjalankan QOperator (MatMulInteger, QLinearAdd,
 	// DynamicQuantizeLinear) secara khusus dalam Go murni.
 	ONNXKernelQOperator
+	// ONNXKernelExecutorOp menjalankan operator khusus di dalam executor
+	// interop (mis. Gemm, LogSoftmax pada tranche T42.1) tanpa kernel
+	// compute backend. Seperti QOperator, jenis ini backend-independen
+	// pada negosiasi kapabilitas.
+	ONNXKernelExecutorOp
 )
 
 // String mengembalikan nama kanonik jenis kernel.
@@ -50,6 +55,8 @@ func (k ONNXKernelKind) String() string {
 		return "qdq_dequantize"
 	case ONNXKernelQOperator:
 		return "qoperator"
+	case ONNXKernelExecutorOp:
+		return "executor"
 	default:
 		return fmt.Sprintf("onnx_kernel_kind(%d)", uint8(k))
 	}
@@ -58,7 +65,7 @@ func (k ONNXKernelKind) String() string {
 // Validate memeriksa jenis kernel dikenal.
 func (k ONNXKernelKind) Validate() error {
 	switch k {
-	case ONNXKernelCompute, ONNXKernelQDQQuantize, ONNXKernelQDQDequantize, ONNXKernelQOperator:
+	case ONNXKernelCompute, ONNXKernelQDQQuantize, ONNXKernelQDQDequantize, ONNXKernelQOperator, ONNXKernelExecutorOp:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown ONNX kernel kind %d", errs.ErrInvalidArgument, uint8(k))
@@ -87,6 +94,12 @@ const (
 	// ONNXShapeMatMul: matmul rank>=2 dengan broadcast dimensi batch:
 	// [batch..., M, K] x [batch..., K, N] -> [batch..., M, N].
 	ONNXShapeMatMul
+	// ONNXShapeTranspose: output adalah permutasi dimensi input menurut
+	// atribut perm (default terbalik).
+	ONNXShapeTranspose
+	// ONNXShapeReshape: output berjumlah elemen sama dengan input dengan
+	// bentuk dari tensor shape int64 pada posisi input kedua.
+	ONNXShapeReshape
 )
 
 // String mengembalikan nama kanonik aturan bentuk.
@@ -108,6 +121,10 @@ func (r ONNXShapeRule) String() string {
 		return "qlinear_add_broadcast"
 	case ONNXShapeMatMul:
 		return "matmul"
+	case ONNXShapeTranspose:
+		return "transpose"
+	case ONNXShapeReshape:
+		return "reshape"
 	default:
 		return fmt.Sprintf("onnx_shape_rule(%d)", uint8(r))
 	}
@@ -117,7 +134,8 @@ func (r ONNXShapeRule) String() string {
 func (r ONNXShapeRule) Validate() error {
 	switch r {
 	case ONNXShapeBroadcast, ONNXShapePreserve, ONNXShapeMatMulRank2, ONNXShapeReduceAxes,
-		ONNXShapeDynamicQuantize, ONNXShapeMatMulInteger, ONNXShapeQLinearAddBroadcast, ONNXShapeMatMul:
+		ONNXShapeDynamicQuantize, ONNXShapeMatMulInteger, ONNXShapeQLinearAddBroadcast, ONNXShapeMatMul,
+		ONNXShapeTranspose, ONNXShapeReshape:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown ONNX shape rule %d", errs.ErrInvalidArgument, uint8(r))
@@ -243,6 +261,14 @@ var onnxExecutableRegistry = []ONNXExecutableOp{
 	{ONNXOp: "DynamicQuantizeLinear", Domain: "", MinOpset: 10, MaxOpset: OpsetOpen, InputDTypes: []dtype.DType{dtype.Float32}, OutputDTypes: []dtype.DType{dtype.Uint8, dtype.Float32}, ShapeRule: ONNXShapeDynamicQuantize, KernelKind: ONNXKernelQOperator, KernelName: onnxKernelDynamicQuantizeLinear, Notes: "kuantisasi per-tensor uint8; output skala float32 skalar dan titik nol uint8 skalar"},
 	{ONNXOp: "MatMulInteger", Domain: "", MinOpset: 10, MaxOpset: OpsetOpen, InputDTypes: []dtype.DType{dtype.Int8}, OutputDTypes: []dtype.DType{dtype.Int32}, ShapeRule: ONNXShapeMatMulInteger, KernelKind: ONNXKernelQOperator, KernelName: onnxKernelMatMulInteger, Notes: "input rank-2 int8 dengan titik nol skalar opsional; akumulasi int64 diperiksa terhadap rentang int32"},
 	{ONNXOp: "QLinearAdd", Domain: "", MinOpset: 10, MaxOpset: OpsetOpen, InputDTypes: quantizedDTypes, OutputDTypes: quantizedDTypes, ShapeRule: ONNXShapeQLinearAddBroadcast, KernelKind: ONNXKernelQOperator, KernelName: onnxKernelQLinearAdd, Notes: "penjumlahan terkuantisasi dengan skala skalar dan titik nol skalar opsional"},
+	// Tranche T42.1: operator yang sebelumnya parse-only kini executable.
+	// Gemm dan LogSoftmax berjalan sebagai kernel executor; Transpose,
+	// Reshape, dan Softmax berjalan melalui kernel compute backend.
+	{ONNXOp: "Gemm", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"alpha", "beta", "transA", "transB"}, ShapeRule: ONNXShapeMatMulRank2, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.gemm", Notes: "rank-2; transA harus 0; alpha/beta float; C broadcast ke [M,N]"},
+	{ONNXOp: "Reshape", Domain: "", MinOpset: 13, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"allowzero"}, ShapeRule: ONNXShapeReshape, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpReshape, Notes: "shape dari input int64; allowzero harus 0/absen (0 menyalin dimensi input)"},
+	{ONNXOp: "Transpose", Domain: "", MinOpset: 13, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"perm"}, ShapeRule: ONNXShapeTranspose, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpTranspose, Notes: "perm opsional; default membalik urutan sumbu"},
+	{ONNXOp: "Softmax", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpSoftmax, Notes: "axis default -1; stabil numerik di kernel backend"},
+	{ONNXOp: "LogSoftmax", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.log_softmax", Notes: "axis default -1; stabil numerik (log-sum-exp)"},
 }
 
 var knownComputeKernelOps = map[string]struct{}{
@@ -250,6 +276,7 @@ var knownComputeKernelOps = map[string]struct{}{
 	compute.OpNeg: {}, compute.OpExp: {}, compute.OpLog: {},
 	compute.OpReLU: {}, compute.OpSigmoid: {}, compute.OpTanh: {},
 	compute.OpSumAxes: {}, compute.OpMeanAxes: {}, compute.OpMatMul: {},
+	compute.OpTranspose: {}, compute.OpReshape: {}, compute.OpSoftmax: {},
 }
 
 // ExecutableOperators mengembalikan salinan entri registry eksekusi sehingga

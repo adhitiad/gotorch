@@ -248,3 +248,138 @@ func (e *ONNXExecutor) allocateNamedOutput(name string, dt dtype.DType, dims []i
 	}
 	return tensor.NewTensor(dt, dims...)
 }
+
+// resolveTransposePerm menyelesaikan atribut perm Transpose: dari atribut
+// ints bila ada, selain itu pembalikan urutan sumbu (default ONNX).
+// Permutasi divalidasi terhadap rank input.
+func resolveTransposePerm(node *ONNXNode, rank int) ([]int, error) {
+	var perm []int64
+	if attr, ok := node.Attributes["perm"]; ok {
+		if attr.Kind != ONNXAttributeInts {
+			return nil, fmt.Errorf("%w: operator %q atribut perm harus ints", errs.ErrInvalidArgument, node.OpType)
+		}
+		perm = attr.Ints
+	} else {
+		perm = make([]int64, rank)
+		for i := range perm {
+			perm[i] = int64(rank - 1 - i)
+		}
+	}
+	if len(perm) != rank {
+		return nil, fmt.Errorf("%w: operator %q permutasi %v tidak cocok dengan rank %d", errs.ErrInvalidArgument, node.OpType, perm, rank)
+	}
+	normalized := make([]int, rank)
+	seen := make(map[int]struct{}, rank)
+	for i, ax := range perm {
+		idx := ax
+		if idx < 0 {
+			idx += int64(rank)
+		}
+		if idx < 0 || idx >= int64(rank) {
+			return nil, fmt.Errorf("%w: operator %q sumbu perm %d di luar rank %d", errs.ErrInvalidArgument, node.OpType, ax, rank)
+		}
+		if _, dup := seen[int(idx)]; dup {
+			return nil, fmt.Errorf("%w: operator %q sumbu perm %d duplikat", errs.ErrInvalidArgument, node.OpType, ax)
+		}
+		seen[int(idx)] = struct{}{}
+		normalized[i] = int(idx)
+	}
+	return normalized, nil
+}
+
+// onnxReshapeDims menghitung bentuk output Reshape dari nilai tensor shape
+// dengan semantik allowzero=false ONNX: entri 0 menyalin dimensi input pada
+// indeks yang sama, tepat satu entri -1 disimpulkan dari jumlah elemen, dan
+// jumlah elemen harus cocok. Dipakai bersama jalur executor dan negosiasi.
+func onnxReshapeDims(inDims, shapeValues []int64) ([]int64, error) {
+	inNumel := int64(1)
+	for _, d := range inDims {
+		if d < 0 {
+			return nil, fmt.Errorf("%w: Reshape input dimensions must be static", errs.ErrInvalidArgument)
+		}
+		if d > 0 && inNumel > maxSafetensorsInt64/d {
+			return nil, fmt.Errorf("%w: Reshape input element count overflows", errs.ErrShapeOverflow)
+		}
+		inNumel *= d
+	}
+	outDims := make([]int64, len(shapeValues))
+	inferred := -1
+	knownNumel := int64(1)
+	for i, v := range shapeValues {
+		switch {
+		case v == -1:
+			if inferred >= 0 {
+				return nil, fmt.Errorf("%w: Reshape shape %v has more than one inferred dimension", errs.ErrInvalidArgument, shapeValues)
+			}
+			inferred = i
+			outDims[i] = -1
+		case v == 0:
+			if i >= len(inDims) {
+				return nil, fmt.Errorf("%w: Reshape shape entry 0 at position %d exceeds input rank %d", errs.ErrInvalidArgument, i, len(inDims))
+			}
+			outDims[i] = inDims[i]
+			if outDims[i] > 0 && knownNumel > maxSafetensorsInt64/outDims[i] {
+				return nil, fmt.Errorf("%w: Reshape output element count overflows", errs.ErrShapeOverflow)
+			}
+			knownNumel *= outDims[i]
+		case v < -1:
+			return nil, fmt.Errorf("%w: Reshape shape entry %d is invalid", errs.ErrInvalidArgument, v)
+		default:
+			outDims[i] = v
+			if knownNumel > maxSafetensorsInt64/v {
+				return nil, fmt.Errorf("%w: Reshape output element count overflows", errs.ErrShapeOverflow)
+			}
+			knownNumel *= v
+		}
+	}
+	if inferred >= 0 {
+		if knownNumel == 0 || inNumel%knownNumel != 0 {
+			return nil, fmt.Errorf("%w: Reshape cannot infer dimension for shape %v from %d elements", errs.ErrInvalidArgument, shapeValues, inNumel)
+		}
+		outDims[inferred] = inNumel / knownNumel
+	} else if knownNumel != inNumel {
+		return nil, fmt.Errorf("%w: Reshape shape %v has %d elements, input has %d", errs.ErrInvalidArgument, shapeValues, knownNumel, inNumel)
+	}
+	return outDims, nil
+}
+
+// normalizeSoftmaxAxisNode menyelesaikan atribut axis Softmax/LogSoftmax
+// (default -1) terhadap rank. Rank-0 hanya menerima axis 0/-1 dan
+// mengembalikan 0.
+func normalizeSoftmaxAxisNode(node *ONNXNode, rank int) (int, error) {
+	axis := attributeInt(node, "axis")
+	// attributeInt mengembalikan 0 untuk atribut absen; bedakan keberadaan.
+	if _, present := node.Attributes["axis"]; !present {
+		axis = -1
+	}
+	if rank == 0 {
+		if axis == 0 || axis == -1 {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("%w: operator %q sumbu %d di luar rank 0", errs.ErrInvalidArgument, node.OpType, axis)
+	}
+	idx := axis
+	if idx < 0 {
+		idx += int64(rank)
+	}
+	if idx < 0 || idx >= int64(rank) {
+		return 0, fmt.Errorf("%w: operator %q sumbu %d di luar rank %d", errs.ErrInvalidArgument, node.OpType, axis, rank)
+	}
+	return int(idx), nil
+}
+
+// attributeFloatValue membaca atribut float node (atau int sebagai numerik)
+// dengan nilai default bila absen.
+func attributeFloatValue(node *ONNXNode, name string, fallback float64) float64 {
+	attr, ok := node.Attributes[name]
+	if !ok {
+		return fallback
+	}
+	if attr.Kind == ONNXAttributeFloat {
+		return float64(attr.Float)
+	}
+	if attr.Kind == ONNXAttributeInt {
+		return float64(attr.Int)
+	}
+	return fallback
+}

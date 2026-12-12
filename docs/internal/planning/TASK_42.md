@@ -1,6 +1,6 @@
 # TASK 42 — ONNX & External-Framework Graph/Model Exchange
 
-> **Status:** In progress — T42.0 audit complete with conditional GO decisions per subtask (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md)); T42.1–T42.5 remain planned. Broad framework compatibility is not claimed.
+> **Status:** In progress — T42.0 audit and T42.1 tranche 1 complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md) and [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md)); T42.2–T42.5 and T42.1 tranche 2 remain planned. Broad framework compatibility is not claimed.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -31,12 +31,12 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ### T42.1 — ONNX opset and operator expansion
 
-- [ ] Extend only selected opset versions/operators with defined shape, dtype and layout semantics.
-- [ ] Add import, validation, export, execute and round-trip parity tests for each operator.
-- [ ] Validate graph limits, external-data references, symbolic dimensions and unsupported attributes.
-- [ ] Preserve atomic graph construction and stable unsupported diagnostics.
+- [x] Extend only selected opset versions/operators with defined shape, dtype and layout semantics. (Evidence: [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md) §1 — tranche 1 only per T42.0 §5: Gemm (11+, rank-2, transA=0), Reshape (13+, allowzero=0), Transpose (13+), Softmax (11+), LogSoftmax (11+) added to the closed executable registry with defined shape rules, dtype sets, and allowed attributes. Tranche 2 operators remain parse-only.)
+- [x] Add import, validation, export, execute and round-trip parity tests for each operator. (Evidence: audit §2 — `TestONNXExecutorGemm*`, `TestONNXExecutorReshape`, `TestONNXExecutorTranspose`, `TestONNXExecutorSoftmaxAndLogSoftmax`, and the Gemm→Softmax marshal/parse/execute round-trip with capability negotiation, all against manually computed expectations.)
+- [x] Validate graph limits, external-data references, symbolic dimensions and unsupported attributes. (Evidence: existing importer limits/external-data containment and attribute validation retained; executor re-checks transA/allowzero/attribute allowlist, dynamic declared dimensions remain rejected at execution, and output-element gates apply to inferred shapes — audit §1/§3.)
+- [x] Preserve atomic graph construction and stable unsupported diagnostics. (Evidence: builder/importer validation unchanged in structure; new operators reject unsupported attributes/dtypes/shapes with `ErrUnsupportedOperation`/`ErrUnsupportedDType`/`ErrInvalidArgument` before partial execution, covered by the tranche-1 rejection tests and the updated closed-registry rejection test now using Conv.)
 
-**Acceptance:** every newly claimed operator/opset has pinned reference fixtures and execute parity; parse-only operators remain non-executable.
+**Acceptance:** every newly claimed operator/opset has pinned reference fixtures and execute parity; parse-only operators remain non-executable. (Evidence: audit §2 — fixtures are Go-authored graphs via the existing builder (per T42.0 §4 selection; pip `onnx` unavailable in this environment) with independently computed expected values; Concat/Conv/MaxPool/AveragePool/LayerNorm/Gelu explicitly remain parse-only.)
 
 ### T42.2 — TensorFlow graph export/import boundary
 

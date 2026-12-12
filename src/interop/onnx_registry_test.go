@@ -43,9 +43,10 @@ func TestExecutableRegistryClosedAndValid(t *testing.T) {
 		}
 	}
 	// Ops yang diparsing tetapi belum dapat dieksekusi tidak boleh ada di
-	// registry (tertutup): Gemm, Reshape, Conv, dan kawan-kawannya harus
-	// ditolak executor secara eksplisit.
-	for _, op := range []string{"Gemm", "Reshape", "Transpose", "Softmax", "Conv", "MaxPool", "LayerNorm", "Gelu", "QLinearConv"} {
+	// registry (tertutup): Conv, MaxPool, LayerNorm, Gelu, dan kawanannya
+	// harus ditolak executor secara eksplisit. (Gemm/Reshape/Transpose/
+	// Softmax/LogSoftmax menjadi executable pada tranche T42.1.)
+	for _, op := range []string{"Concat", "Conv", "MaxPool", "AveragePool", "LayerNorm", "Gelu", "QLinearConv"} {
 		if _, ok := LookupExecutableOperator("", op, 22); ok {
 			t.Fatalf("operator %q must not be in the closed executable registry", op)
 		}
@@ -103,12 +104,14 @@ func TestONNXExecutorRejectsNonRegistryOperator(t *testing.T) {
 		},
 		Nodes: []ONNXNode{
 			{
-				Name:       "gemm",
-				OpType:     "Gemm",
+				// Conv tetap parse-only setelah tranche T42.1 (Gemm kini
+				// executable); uji ini menjaga penolakan registry tertutup.
+				Name:       "conv",
+				OpType:     "Conv",
 				Inputs:     []string{"x", "w"},
 				Outputs:    []string{"y"},
 				Attributes: map[string]ONNXAttribute{},
-				GoTorchOp:  nn.OpLinear,
+				GoTorchOp:  nn.OpConv2D,
 				Status:     StatusExperimental,
 			},
 		},
@@ -127,7 +130,7 @@ func TestONNXExecutorRejectsNonRegistryOperator(t *testing.T) {
 	x := mustTensorF32(t, []float32{1, 2, 3, 4}, 2, 2)
 	defer x.Close()
 	if _, err := executor.Run(context.Background(), map[string]*tensor.Tensor{"x": x}); !errors.Is(err, errs.ErrUnsupportedOperation) {
-		t.Fatalf("Gemm via executor: got %v, want ErrUnsupportedOperation (closed registry)", err)
+		t.Fatalf("Conv via executor: got %v, want ErrUnsupportedOperation (closed registry)", err)
 	}
 }
 
