@@ -81,7 +81,13 @@ func syntheticComputeInvocation(model *ONNXModel, node *ONNXNode, entry ONNXExec
 	// Input komputasi: untuk reduksi hanya input data (posisi 0); selain
 	// itu semua input non-kosong.
 	var inputNames []string
-	if entry.ShapeRule == ONNXShapeReduceAxes || entry.ShapeRule == ONNXShapeReshape {
+	if entry.ShapeRule == ONNXShapeConv {
+		// Kernel compute Conv hanya X dan W; bias ditambahkan executor.
+		if len(node.Inputs) < 2 || node.Inputs[0] == "" || node.Inputs[1] == "" {
+			return compute.KernelSpec{}, compute.Invocation{}, "conv inputs X and W are missing"
+		}
+		inputNames = []string{node.Inputs[0], node.Inputs[1]}
+	} else if entry.ShapeRule == ONNXShapeReduceAxes || entry.ShapeRule == ONNXShapeReshape {
 		if len(node.Inputs) == 0 || node.Inputs[0] == "" {
 			return compute.KernelSpec{}, compute.Invocation{}, "reduce input is missing"
 		}
@@ -168,6 +174,62 @@ func syntheticComputeInvocation(model *ONNXModel, node *ONNXNode, entry ONNXExec
 		}
 		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
 		spec.Axes = perm
+	case ONNXShapeConcat:
+		rank := len(shapes[0].Dims())
+		axis, err := resolveConcatAxis(node, rank)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outDims := append([]int64(nil), shapes[0].Dims()...)
+		var sum int64
+		for _, shp := range shapes {
+			dims := shp.Dims()
+			if len(dims) != rank {
+				return compute.KernelSpec{}, compute.Invocation{}, "concat input ranks differ"
+			}
+			for d := range dims {
+				if d != axis && dims[d] != outDims[d] {
+					return compute.KernelSpec{}, compute.Invocation{}, "concat non-axis dimensions differ"
+				}
+			}
+			sum, err = checkedArtifactAdd(sum, dims[axis])
+			if err != nil {
+				return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+			}
+		}
+		outDims[axis] = sum
+		outShape, err := shape.New(outDims...)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outMeta, err := tensor.NewMetadata(outDType, outShape)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
+		spec.Axes = []int{axis}
+	case ONNXShapeConv:
+		params, err := resolveONNXConvParams(node)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outDims, err := onnxConvOutputDims(shapes[0].Dims(), shapes[1].Dims(), params)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outShape, err := shape.New(outDims...)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		outMeta, err := tensor.NewMetadata(outDType, outShape)
+		if err != nil {
+			return compute.KernelSpec{}, compute.Invocation{}, err.Error()
+		}
+		invocation.Outputs = []compute.Argument{{Metadata: outMeta}}
+		spec.Stride = []int{int(params.stride[0]), int(params.stride[1])}
+		spec.Padding = []int{int(params.padding[0]), int(params.padding[1])}
+		spec.Dilation = []int{int(params.dilation[0]), int(params.dilation[1])}
+		spec.Groups = int(params.group)
 	case ONNXShapeReshape:
 		shapeValues, reason := negotiationReshapeShape(model, node)
 		if reason != "" {

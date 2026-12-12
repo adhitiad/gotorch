@@ -71,6 +71,14 @@ func (e *ONNXExecutor) executeNode(ctx context.Context, node *ONNXNode) error {
 			return e.executeGemmNode(ctx, node, inputTensors)
 		case "LogSoftmax":
 			return e.executeLogSoftmaxNode(ctx, node, inputTensors)
+		case "MaxPool":
+			return e.executePoolNode(ctx, node, inputTensors, false)
+		case "AveragePool":
+			return e.executePoolNode(ctx, node, inputTensors, true)
+		case "LayerNorm":
+			return e.executeLayerNormNode(ctx, node, inputTensors)
+		case "Gelu":
+			return e.executeGeluNode(ctx, node, inputTensors)
 		default:
 			return fmt.Errorf("%w: operator executor %q tidak memiliki kernel executor", errs.ErrUnsupportedOperation, node.OpType)
 		}
@@ -94,6 +102,10 @@ func (e *ONNXExecutor) executeComputeNode(ctx context.Context, node *ONNXNode, a
 		return e.executeTransposeNode(ctx, node, alignedInputs, entry)
 	case ONNXShapeReshape:
 		return e.executeReshapeNode(ctx, node, alignedInputs, entry)
+	case ONNXShapeConcat:
+		return e.executeConcatNode(ctx, node, alignedInputs, entry)
+	case ONNXShapeConv:
+		return e.executeConvNode(ctx, node, alignedInputs, entry)
 	}
 	if entry.ComputeOp == compute.OpSoftmax {
 		return e.executeSoftmaxNode(ctx, node, alignedInputs, entry)

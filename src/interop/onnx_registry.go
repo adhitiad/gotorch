@@ -100,6 +100,12 @@ const (
 	// ONNXShapeReshape: output berjumlah elemen sama dengan input dengan
 	// bentuk dari tensor shape int64 pada posisi input kedua.
 	ONNXShapeReshape
+	// ONNXShapeConcat: output adalah penggabungan input-input sepanjang
+	// atribut axis (dimensi lain harus sama).
+	ONNXShapeConcat
+	// ONNXShapeConv: output konvolusi 2D NCHW dari atribut
+	// kernel/padding/stride/dilation/group.
+	ONNXShapeConv
 )
 
 // String mengembalikan nama kanonik aturan bentuk.
@@ -125,6 +131,10 @@ func (r ONNXShapeRule) String() string {
 		return "transpose"
 	case ONNXShapeReshape:
 		return "reshape"
+	case ONNXShapeConcat:
+		return "concat"
+	case ONNXShapeConv:
+		return "conv"
 	default:
 		return fmt.Sprintf("onnx_shape_rule(%d)", uint8(r))
 	}
@@ -135,7 +145,7 @@ func (r ONNXShapeRule) Validate() error {
 	switch r {
 	case ONNXShapeBroadcast, ONNXShapePreserve, ONNXShapeMatMulRank2, ONNXShapeReduceAxes,
 		ONNXShapeDynamicQuantize, ONNXShapeMatMulInteger, ONNXShapeQLinearAddBroadcast, ONNXShapeMatMul,
-		ONNXShapeTranspose, ONNXShapeReshape:
+		ONNXShapeTranspose, ONNXShapeReshape, ONNXShapeConcat, ONNXShapeConv:
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown ONNX shape rule %d", errs.ErrInvalidArgument, uint8(r))
@@ -269,6 +279,15 @@ var onnxExecutableRegistry = []ONNXExecutableOp{
 	{ONNXOp: "Transpose", Domain: "", MinOpset: 13, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"perm"}, ShapeRule: ONNXShapeTranspose, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpTranspose, Notes: "perm opsional; default membalik urutan sumbu"},
 	{ONNXOp: "Softmax", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpSoftmax, Notes: "axis default -1; stabil numerik di kernel backend"},
 	{ONNXOp: "LogSoftmax", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.log_softmax", Notes: "axis default -1; stabil numerik (log-sum-exp)"},
+	// Tranche T42.1 kedua: sisa operator matriks kompatibilitas menjadi
+	// executable. Concat/Conv melalui kernel compute backend; pool,
+	// LayerNorm, dan Gelu sebagai kernel executor.
+	{ONNXOp: "Concat", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axis"}, ShapeRule: ONNXShapeConcat, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpConcat, Notes: "axis wajib; sumbu lain harus sama antar input"},
+	{ONNXOp: "Conv", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"auto_pad", "dilations", "group", "kernel_shape", "pads", "strides"}, ShapeRule: ONNXShapeConv, KernelKind: ONNXKernelCompute, ComputeOp: compute.OpConv2D, Notes: "2D NCHW; pads harus simetris per dimensi spasial; auto_pad harus NOTSET; bias opsional ditambah executor setelah kernel"},
+	{ONNXOp: "MaxPool", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"ceil_mode", "dilations", "kernel_shape", "pads", "storage_order", "strides"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.max_pool", Notes: "2D; storage_order harus 0; kernel_shape wajib"},
+	{ONNXOp: "AveragePool", Domain: "", MinOpset: 11, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"ceil_mode", "count_include_pad", "dilations", "kernel_shape", "pads", "strides"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.average_pool", Notes: "2D; count_include_pad harus 0; kernel_shape wajib"},
+	{ONNXOp: "LayerNorm", Domain: "", MinOpset: 17, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"axis", "epsilon", "stash_type"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.layer_norm", Notes: "normalisasi atas axis..akhir (default -1); scale wajib, B opsional; epsilon float default 1e-5; stash_type hanya 1"},
+	{ONNXOp: "Gelu", Domain: "", MinOpset: 20, MaxOpset: OpsetOpen, InputDTypes: floatDTypes, OutputDTypes: floatDTypes, AllowedAttributes: []string{"approximate"}, ShapeRule: ONNXShapePreserve, KernelKind: ONNXKernelExecutorOp, KernelName: "onnx.gelu", Notes: "approximate=none saja (erf eksak); varian tanh tidak didukung"},
 }
 
 var knownComputeKernelOps = map[string]struct{}{
@@ -277,6 +296,7 @@ var knownComputeKernelOps = map[string]struct{}{
 	compute.OpReLU: {}, compute.OpSigmoid: {}, compute.OpTanh: {},
 	compute.OpSumAxes: {}, compute.OpMeanAxes: {}, compute.OpMatMul: {},
 	compute.OpTranspose: {}, compute.OpReshape: {}, compute.OpSoftmax: {},
+	compute.OpConcat: {}, compute.OpConv2D: {},
 }
 
 // ExecutableOperators mengembalikan salinan entri registry eksekusi sehingga

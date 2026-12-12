@@ -368,8 +368,202 @@ func normalizeSoftmaxAxisNode(node *ONNXNode, rank int) (int, error) {
 	return int(idx), nil
 }
 
+// attributeIntsValue membaca atribut ints node; ok=false bila absen atau
+// bukan kinds ints.
+func attributeIntsValue(node *ONNXNode, name string) ([]int64, bool) {
+	attr, ok := node.Attributes[name]
+	if !ok || attr.Kind != ONNXAttributeInts {
+		return nil, false
+	}
+	return append([]int64(nil), attr.Ints...), true
+}
+
+// resolveConcatAxis menyelesaikan atribut axis Concat (wajib hadir pada
+// subset eksekusi ini) dan menormalisasikannya terhadap rank.
+func resolveConcatAxis(node *ONNXNode, rank int) (int, error) {
+	attr, present := node.Attributes["axis"]
+	if !present {
+		return 0, fmt.Errorf("%w: operator %q membutuhkan atribut axis", errs.ErrInvalidArgument, node.OpType)
+	}
+	if attr.Kind != ONNXAttributeInt {
+		return 0, fmt.Errorf("%w: operator %q atribut axis harus skalar int", errs.ErrInvalidArgument, node.OpType)
+	}
+	axis := attr.Int
+	if axis < 0 {
+		axis += int64(rank)
+	}
+	if axis < 0 || axis >= int64(rank) {
+		return 0, fmt.Errorf("%w: operator %q sumbu axis %d di luar rank %d", errs.ErrInvalidArgument, node.OpType, attr.Int, rank)
+	}
+	return int(axis), nil
+}
+
+// onnxConvParams adalah parameter spasial Conv yang sudah dinormalisasi.
+type onnxConvParams struct {
+	stride   [2]int64
+	padding  [2]int64 // simetris per dimensi: [padH, padW]
+	dilation [2]int64
+	group    int64
+}
+
+// resolveONNXConvParams membaca atribut Conv dengan subset yang
+// didukung executor: auto_pad NOTSET/tidak ada, pads simetris.
+func resolveONNXConvParams(node *ONNXNode) (onnxConvParams, error) {
+	params := onnxConvParams{stride: [2]int64{1, 1}, dilation: [2]int64{1, 1}, group: 1}
+	if text := attributeText(node, "auto_pad"); text != "" && text != "NOTSET" {
+		return params, fmt.Errorf("%w: operator %q auto_pad=%q tidak didukung (hanya NOTSET)", errs.ErrUnsupportedOperation, node.OpType, text)
+	}
+	pairAttr := func(name string, fallback [2]int64) ([2]int64, error) {
+		values, present := attributeIntsValue(node, name)
+		if !present {
+			return fallback, nil
+		}
+		if len(values) != 2 {
+			return fallback, fmt.Errorf("%w: operator %q atribut %s harus 2 elemen, dapat %v", errs.ErrInvalidArgument, node.OpType, name, values)
+		}
+		return [2]int64{values[0], values[1]}, nil
+	}
+	var err error
+	if params.stride, err = pairAttr("strides", params.stride); err != nil {
+		return params, err
+	}
+	if params.dilation, err = pairAttr("dilations", params.dilation); err != nil {
+		return params, err
+	}
+	if params.stride[0] < 1 || params.stride[1] < 1 || params.dilation[0] < 1 || params.dilation[1] < 1 {
+		return params, fmt.Errorf("%w: operator %q strides/dilations harus positif", errs.ErrInvalidArgument, node.OpType)
+	}
+	if pads, present := attributeIntsValue(node, "pads"); present {
+		if len(pads) != 4 {
+			return params, fmt.Errorf("%w: operator %q pads harus 4 elemen [begin,end] per dimensi, dapat %v", errs.ErrInvalidArgument, node.OpType, pads)
+		}
+		if pads[0] != pads[2] || pads[1] != pads[3] {
+			return params, fmt.Errorf("%w: operator %q pads asimetris %v tidak didukung kernel compute (pads harus simetris)", errs.ErrUnsupportedOperation, node.OpType, pads)
+		}
+		if pads[0] < 0 || pads[1] < 0 {
+			return params, fmt.Errorf("%w: operator %q pads harus tidak negatif", errs.ErrInvalidArgument, node.OpType)
+		}
+		params.padding = [2]int64{pads[0], pads[1]}
+	}
+	if attr, present := node.Attributes["group"]; present {
+		if attr.Kind == ONNXAttributeInt {
+			params.group = attr.Int
+		} else {
+			return params, fmt.Errorf("%w: operator %q atribut group harus int", errs.ErrInvalidArgument, node.OpType)
+		}
+		if params.group < 1 {
+			return params, fmt.Errorf("%w: operator %q group %d harus positif", errs.ErrInvalidArgument, node.OpType, params.group)
+		}
+	}
+	if kernelShape, present := attributeIntsValue(node, "kernel_shape"); present && len(kernelShape) != 2 {
+		return params, fmt.Errorf("%w: operator %q kernel_shape harus 2 elemen, dapat %v", errs.ErrInvalidArgument, node.OpType, kernelShape)
+	}
+	return params, nil
+}
+
+// onnxConvOutputDims menghitung bentuk output Conv2D NCHW dengan rumus
+// yang sama dengan kernel compute (divisibilitas grup termasuk).
+func onnxConvOutputDims(xDims, wDims []int64, params onnxConvParams) ([]int64, error) {
+	if len(xDims) != 4 || len(wDims) != 4 {
+		return nil, fmt.Errorf("%w: Conv membutuhkan input rank-4, dapat X %v W %v", errs.ErrInvalidArgument, xDims, wDims)
+	}
+	if params.group < 1 || xDims[1]%params.group != 0 || wDims[1] < 1 || wDims[0]%params.group != 0 {
+		return nil, fmt.Errorf("%w: Conv grup %d tidak cocok dengan channel X %v W %v", errs.ErrInvalidArgument, params.group, xDims, wDims)
+	}
+	if wDims[1] > maxSafetensorsInt64/params.group {
+		return nil, fmt.Errorf("%w: Conv output elements overflow", errs.ErrShapeOverflow)
+	}
+	if xDims[1] != wDims[1]*params.group {
+		return nil, fmt.Errorf("%w: Conv channel input %d tidak cocok dengan bobot %v pada grup %d", errs.ErrInvalidArgument, xDims[1], wDims, params.group)
+	}
+	outH := onnxConvOutSize(xDims[2], wDims[2], params.stride[0], params.padding[0], params.dilation[0])
+	outW := onnxConvOutSize(xDims[3], wDims[3], params.stride[1], params.padding[1], params.dilation[1])
+	if outH < 1 || outW < 1 {
+		return nil, fmt.Errorf("%w: Conv output size invalid for X %v W %v", errs.ErrInvalidArgument, xDims, wDims)
+	}
+	return []int64{xDims[0], wDims[0], outH, outW}, nil
+}
+
+func onnxConvOutSize(inSize, kernelSize, stride, padding, dilation int64) int64 {
+	effective := inSize + 2*padding - dilation*(kernelSize-1)
+	if effective < 1 {
+		return 0
+	}
+	return (effective-1)/stride + 1
+}
+
+// onnxPoolParams adalah parameter pooling 2D yang sudah dinormalisasi.
+type onnxPoolParams struct {
+	kernel   [2]int64
+	stride   [2]int64
+	pads     [4]int64 // [beginH, beginW, endH, endW]
+	dilation [2]int64
+	ceilMode bool
+}
+
+func resolveONNXPoolParams(node *ONNXNode) (onnxPoolParams, error) {
+	params := onnxPoolParams{stride: [2]int64{1, 1}, dilation: [2]int64{1, 1}}
+	kernel, present := attributeIntsValue(node, "kernel_shape")
+	if !present || len(kernel) != 2 {
+		return params, fmt.Errorf("%w: operator %q membutuhkan atribut kernel_shape 2 elemen", errs.ErrInvalidArgument, node.OpType)
+	}
+	params.kernel = [2]int64{kernel[0], kernel[1]}
+	if params.kernel[0] < 1 || params.kernel[1] < 1 {
+		return params, fmt.Errorf("%w: operator %q kernel_shape harus positif", errs.ErrInvalidArgument, node.OpType)
+	}
+	pairInto := func(name string, dst *[2]int64) error {
+		values, present := attributeIntsValue(node, name)
+		if !present {
+			return nil
+		}
+		if len(values) != 2 {
+			return fmt.Errorf("%w: operator %q atribut %s harus 2 elemen, dapat %v", errs.ErrInvalidArgument, node.OpType, name, values)
+		}
+		*dst = [2]int64{values[0], values[1]}
+		return nil
+	}
+	if err := pairInto("strides", &params.stride); err != nil {
+		return params, err
+	}
+	if err := pairInto("dilations", &params.dilation); err != nil {
+		return params, err
+	}
+	if params.stride[0] < 1 || params.stride[1] < 1 || params.dilation[0] < 1 || params.dilation[1] < 1 {
+		return params, fmt.Errorf("%w: operator %q strides/dilations harus positif", errs.ErrInvalidArgument, node.OpType)
+	}
+	if pads, present := attributeIntsValue(node, "pads"); present {
+		if len(pads) != 4 {
+			return params, fmt.Errorf("%w: operator %q pads harus 4 elemen, dapat %v", errs.ErrInvalidArgument, node.OpType, pads)
+		}
+		copy(params.pads[:], pads)
+		if params.pads[0] < 0 || params.pads[1] < 0 || params.pads[2] < 0 || params.pads[3] < 0 {
+			return params, fmt.Errorf("%w: operator %q pads harus tidak negatif", errs.ErrInvalidArgument, node.OpType)
+		}
+	}
+	params.ceilMode = attributeInt(node, "ceil_mode") != 0
+	return params, nil
+}
+
+// onnxPoolOutputDim menghitung satu dimensi output pooling mengikuti
+// rumus ONNX (floor, atau ceil dengan penyesuaian akhir jendela).
+func onnxPoolOutputDim(inSize, kernel, stride, padBegin, padEnd, dilation int64, ceilMode bool) int64 {
+	effective := inSize + padBegin + padEnd - dilation*(kernel-1)
+	if effective < 1 {
+		return 0
+	}
+	var out int64
+	if ceilMode {
+		out = (effective + stride - 1) / stride
+		if (out-1)*stride >= inSize+padBegin {
+			out--
+		}
+	} else {
+		out = (effective-1)/stride + 1
+	}
+	return out
+}
+
 // attributeFloatValue membaca atribut float node (atau int sebagai numerik)
-// dengan nilai default bila absen.
 func attributeFloatValue(node *ONNXNode, name string, fallback float64) float64 {
 	attr, ok := node.Attributes[name]
 	if !ok {
