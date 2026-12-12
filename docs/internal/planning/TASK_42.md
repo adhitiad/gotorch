@@ -1,6 +1,6 @@
 # TASK 42 — ONNX & External-Framework Graph/Model Exchange
 
-> **Status:** Planned — graph/model exchange specification only; broad framework compatibility is not claimed.
+> **Status:** In progress — T42.0 audit complete with conditional GO decisions per subtask (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md)); T42.1–T42.5 remain planned. Broad framework compatibility is not claimed.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -22,12 +22,12 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ### T42.0 — Graph exchange and operator capability audit
 
-- [ ] Inventory ONNX parser/exporter, opset bounds, shape inference, external tensor data, operator registry and execute-parity tests.
-- [ ] Map source-framework operators to GoTorch IR and compute kernels.
-- [ ] Identify unsupported control flow, dynamic shapes, custom domains, sparse/quantized and stateful operators.
-- [ ] Select exact model fixtures and source-framework/exporter versions.
+- [x] Inventory ONNX parser/exporter, opset bounds, shape inference, external tensor data, operator registry and execute-parity tests. (Evidence: [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md) §2 — importer IR 7..10/opset 7..22 with bounded limits, opt-in external data, exporter/builder round-trip, embedded-only artifact adapter, runtime shape inference in the executor, and the two distinct registries (25-operator compatibility matrix vs 18-operator closed executable registry) inventoried file:line.)
+- [x] Map source-framework operators to GoTorch IR and compute kernels. (Evidence: audit §3 — per-operator mapping to existing nn/compute kernels for all parse-only candidates; compiler IR and nncompile lowering assessed, with the ONNX→compiler.OpType mapping identified as explicit T42.4 work rather than assumed string equality.)
+- [x] Identify unsupported control flow, dynamic shapes, custom domains, sparse/quantized and stateful operators. (Evidence: audit §3 — enumerated unsupported classes with rejection points: If/Loop/Scan, non-default domains, sparse/string ops, QOperators beyond the selected three, dynamic dimensions at execution, non-2D conv/pool, arbitrary-axis concat, and the importer attribute rejections.)
+- [x] Select exact model fixtures and source-framework/exporter versions. (Evidence: audit §4 — torch 2.12.0+cpu export verified unavailable without the pip `onnx` package (fixture strategy: Go-authored graphs + torch-eager reference values); TensorFlow 2.22.0 SavedModel and frozen GraphDef verified producible; JAX 0.12.1 export serialization blocked on missing `flatbuffers`; MLX runtime unavailable on this host (NO-GO/deferred).)
 
-**Acceptance:** operator/opset gaps map to concrete implementations and tests, not protobuf parsing alone.
+**Acceptance:** operator/opset gaps map to concrete implementations and tests, not protobuf parsing alone. (Evidence: audit §§3, 5 — tranche-1/tranche-2 operator selection tied to existing kernels and per-operator parity tests, with explicit GO/NO-GO per subtask.)
 
 ### T42.1 — ONNX opset and operator expansion
 
