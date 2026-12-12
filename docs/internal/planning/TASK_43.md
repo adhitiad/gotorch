@@ -1,6 +1,6 @@
 # TASK 43 — Universal Interoperability Conformance & Competitive Validation
 
-> **Status:** Planned — conformance and release-gate specification only; no universal compatibility or superiority claim is made.
+> **Status:** In progress — T43.0 matrix schema and evidence model complete (`src/interop/compatibility_matrix.go`, TASK_41 records in `compatibility_matrix_t41.go`); T43.1–T43.4 remain planned. No universal compatibility or superiority claim is made.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P0 — final interoperability release gate.
@@ -44,12 +44,26 @@ No format receives one blanket support level if only certain architectures, prod
 
 ### T43.0 — Matrix schema and evidence model
 
-- [ ] Define a machine-readable compatibility record with stable schema version.
-- [ ] Link entries to TASK_38 adapter identity and exact source/fixture revisions.
-- [ ] Record support level, evidence, unsupported reason, limitations and review date.
-- [ ] Separate measured facts, reference parity, projections and untested combinations.
+- [x] Define a machine-readable compatibility record with stable schema version. (Evidence: `CompatibilityMatrix`/`CompatibilityRecord` schema v1 in `src/interop/compatibility_matrix.go` with sorted-key deterministic JSON round-trip, clone, and validation; tests `TestTask41CompatibilityMatrixValidates`, `TestCompatibilityMatrixRejections`.)
+- [x] Link entries to TASK_38 adapter identity and exact source/fixture revisions. (Evidence: records carry the TASK_38 `ArtifactFormatID` (validated against the known format registry) plus producer version and immutable model/artifact revision — TASK_41 rows pin HF revisions in `compatibility_matrix_t41.go`.)
+- [x] Record support level, evidence, unsupported reason, limitations and review date. (Evidence: `InteropSupportLevel` L0–L7, sorted-unique local evidence references (≤16, no URLs, same rules as TASK_38 adapter status), mandatory unsupported reason for projection/untested kinds, limitations text, `YYYY-MM-DD` review date, and verified-at source revision on every record.)
+- [x] Separate measured facts, reference parity, projections and untested combinations. (Evidence: `CompatibilityEvidenceKind` (measured/reference-parity/projection/untested) — elevated levels require measured or reference-parity evidence; projection/untested records are capped at L0 with a mandatory unsupported reason, enforced by `CompatibilityRecord.Validate`.)
 
-**Acceptance:** each entry is traceable to tests and immutable artifacts; missing evidence cannot be interpreted as support.
+**Acceptance:** each entry is traceable to tests and immutable artifacts; missing evidence cannot be interpreted as support. (Evidence: elevated-level records without evidence, URL evidence, and unsorted/duplicate evidence are rejected by validation tests. Scope note: the built-in matrix currently contains the TASK_41 rows below; rows for the remaining adapters/formats are T43.1/T43.2 work and are not claimed here.)
+
+#### Matrix rows landed with T43.0 (TASK_41 evidence link)
+
+| Producer/version | Architecture | Quantization | Level | Kind | Evidence anchor |
+|---|---|---|---|---|---|
+| `gptq-int4-qwen` @ `c34a4a91…` | qwen2 | GPTQ 4-bit g128 sym, qzeros output-packed | L4 | reference-parity | `TestPinnedGPTQFixtureQualification`, `TestPinnedQuantizedAssemblyForwardParity`, T41.2 audit |
+| `awq-gemm-qwen` @ `db09cd27…` | qwen2 | AWQ GEMM 4-bit g128 | L4 | reference-parity | `TestPinnedAWQFixtureQualification`, assembly parity, T41.2 audit |
+| `exl2-0.2.4-cgus` @ `65876023…` | qwen2 | EXL2 variable-bit (q_groups-derived) | L4 | reference-parity | `TestPinnedEXL2FixtureQualification`, assembly parity, T41.2 audit |
+| `fp8-e4m3fn-ocp` | any (tensor-level) | FP8 E4M3FN scalar scale | L2 | reference-parity | `TestDecodeFP8AgainstTorchGolden`, T41.6 audit |
+| `fp8-e5m2-ocp` | any (tensor-level) | FP8 E5M2 scalar scale | L2 | reference-parity | `TestDecodeFP8AgainstTorchGolden`, T41.6 audit |
+| `mxfp4-ocp` | any (tensor-level) | MXFP4 E2M1+E8M0/32 | L2 | measured | `TestDequantizeMXFP4WeightGolden`, T41.6 audit |
+| `nvfp4-nvidia` | any (tensor-level) | NVFP4 E2M1+E4M3/16+global | L2 | measured | `TestDequantizeNVFP4WeightGolden`, T41.6 audit |
+
+Machine-readable source: `Task41CompatibilityMatrix()` in `src/interop/compatibility_matrix_t41.go` (schema v1, platform `windows/amd64`, review date 2026-12-12, verified at source revision `dcb5ae1`). This also closes the last Definition-of-Done item of TASK_41 ("TASK_43 matrix links to exact evidence"). L5 is deliberately not claimed for the assembled rows: Qwen tokenizer ID parity has not been tested by the GoTorch tokenizer subset.
 
 ### T43.1 — Cross-format fixture corpus
 

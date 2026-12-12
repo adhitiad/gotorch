@@ -1,6 +1,6 @@
 # TASK 41 — GPTQ, AWQ & EXL2 Quantized Artifact Interoperability
 
-> **Status:** In progress — T41.0–T41.6 complete (see [T41.2–T41.4 audit](../audit/TASK_41_AUDIT_T41.2.md), [T41.5 audit](../audit/TASK_41_AUDIT_T41.5.md), and [T41.6 audit](../audit/TASK_41_AUDIT_T41.6.md)). Executable claims remain limited to the pinned single-file qwen2 GPTQ/AWQ/EXL2 checkpoints via the dequantized-fallback entry; FP8/MXFP4/NVFP4 are reference-decode only with no generic FP8 dtype and no execution claim. The remaining Definition-of-Done item is the TASK_43 matrix link.
+> **Status:** Complete — T41.0–T41.6 implemented and verified (see [T41.2–T41.4 audit](../audit/TASK_41_AUDIT_T41.2.md), [T41.5 audit](../audit/TASK_41_AUDIT_T41.5.md), and [T41.6 audit](../audit/TASK_41_AUDIT_T41.6.md)); the TASK_43 matrix now links these rows to exact evidence (`Task41CompatibilityMatrix`, T43.0). Executable claims remain limited to the pinned single-file qwen2 GPTQ/AWQ/EXL2 checkpoints via the dequantized-fallback entry; FP8/MXFP4/NVFP4 are reference-decode only with no generic FP8 dtype and no execution claim.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -109,4 +109,4 @@ GPTQ/AWQ tensors may be stored inside SafeTensors. Storage container and quantiz
 - [x] Packed tensors and quantization metadata validate safely. (Evidence: T41.1 contract plus T41.2/T41.3 tensor-set validation and rejection suites; adapter inspection fails on unknown declared quantization.)
 - [x] Reference decoding and model assembly are independently tested. (Evidence: parity/decode env-gated tests against the pinned BF16 base and synthetic always-on assembly test; audit §8.)
 - [x] Forward execution/performance are claimed only for qualified combinations. (Evidence: forward claimed only for the three pinned qwen2 single-file checkpoints via the dequantized fallback entry; performance claims await T41.5.)
-- [ ] TASK_43 matrix links to exact evidence.
+- [x] TASK_43 matrix links to exact evidence. (Evidence: machine-readable `Task41CompatibilityMatrix` records (schema v1, L4 for GPTQ/AWQ/EXL2, L2 for FP8/MXFP4/NVFP4) in `src/interop/compatibility_matrix_t41.go`, mirrored in the TASK_43.md T43.0 matrix table and the MODEL_INTEROP TASK_41 matrix; each record links TASK_38 safetensors adapter identity, pinned HF revisions, and sorted local test/audit evidence, validated by `TestTask41CompatibilityMatrixValidates`.)
