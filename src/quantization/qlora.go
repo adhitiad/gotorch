@@ -170,7 +170,11 @@ func (l *QLoRALayer) Forward(x *tensor.Tensor) (*tensor.Tensor, error) {
 	rank := l.LoRARank
 	scale := l.LoRAAlpha / float32(rank)
 
-	out := make([]float32, batch*outFeat)
+	outCount, err := checkedFloat32Count(batch, outFeat, "qlora forward")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
 
 	for bi := int64(0); bi < batch; bi++ {
 		for o := int64(0); o < outFeat; o++ {

@@ -28,6 +28,11 @@ var (
 // didukung direktori ini.
 const CapabilitySchemaVersion = 1
 
+// maxCapabilityOperators membatasi jumlah operator satu descriptor agar
+// worker terautentikasi tidak dapat memaksa direktori menyimpan/mengurutkan
+// slice operator tanpa batas.
+const maxCapabilityOperators = 4096
+
 // Task adalah kapabilitas tugas yang diiklankan worker.
 type Task string
 
@@ -128,6 +133,9 @@ func (d CapabilityDescriptor) Validate() error {
 		return fmt.Errorf("%w: invalid quantization %q", errs.ErrInvalidArgument, d.Quantization)
 	}
 	seenOps := map[string]bool{}
+	if len(d.Operators) > maxCapabilityOperators {
+		return fmt.Errorf("%w: operator count %d exceeds maximum %d", errs.ErrInvalidArgument, len(d.Operators), maxCapabilityOperators)
+	}
 	for _, op := range d.Operators {
 		if !validToken(op, 128) {
 			return fmt.Errorf("%w: invalid operator %q", errs.ErrInvalidArgument, op)

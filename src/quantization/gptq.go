@@ -122,7 +122,11 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 		}
 	}
 
-	out := make([]float32, int(outFeatures*inFeatures))
+	outCount, err := checkedFloat32Count(outFeatures, inFeatures, "GPTQ dequantize")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
 	for col := int64(0); col < outFeatures; col++ {
 		for row := int64(0); row < inFeatures; row++ {
 			packedRow := row / packFactor

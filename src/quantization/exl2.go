@@ -132,7 +132,11 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 		return nil, fmt.Errorf("EXL2 q_scale: %w", err)
 	}
 
-	out := make([]float32, int(cfg.OutFeatures*inFeatures))
+	outCount, err := checkedFloat32Count(cfg.OutFeatures, inFeatures, "EXL2 dequantize")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
 	var permutedRow int64
 	packedRowCursor := int64(0)
 	for groupIndex, groupSize := range cfg.GroupSizes {

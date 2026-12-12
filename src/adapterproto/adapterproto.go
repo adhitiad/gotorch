@@ -233,6 +233,9 @@ type Limits struct {
 	HandshakeTimeout time.Duration
 	// MaxCallDuration membatasi TimeoutMillis yang diterima server.
 	MaxCallDuration time.Duration
+	// MaxConnections membatasi connection konkuren yang diterima Serve;
+	// kelebihan ditutup segera tanpa handshake.
+	MaxConnections int
 }
 
 // DefaultLimits mengembalikan batas default yang diterapkan paket ini.
@@ -247,6 +250,7 @@ func DefaultLimits() Limits {
 		MaxCachedBytes:     64 << 20,
 		HandshakeTimeout:   5 * time.Second,
 		MaxCallDuration:    5 * time.Minute,
+		MaxConnections:     128,
 	}
 }
 
@@ -281,6 +285,9 @@ func (l Limits) Validate() error {
 	if l.MaxCallDuration <= 0 || l.MaxCallDuration > 24*time.Hour {
 		return fmt.Errorf("%w: MaxCallDuration must be in (0,24h]", errs.ErrInvalidArgument)
 	}
+	if l.MaxConnections <= 0 || l.MaxConnections > 10000 {
+		return fmt.Errorf("%w: MaxConnections must be in [1,10000]", errs.ErrInvalidArgument)
+	}
 	return nil
 }
 
@@ -312,6 +319,9 @@ func (l Limits) withDefaults() Limits {
 	}
 	if l.MaxCallDuration == 0 {
 		l.MaxCallDuration = def.MaxCallDuration
+	}
+	if l.MaxConnections == 0 {
+		l.MaxConnections = def.MaxConnections
 	}
 	return l
 }

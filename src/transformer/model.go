@@ -48,25 +48,28 @@ func NewDecoderOnlyModel(name string, desc ArchitectureDescriptor, cfg ModelConf
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(embedding); err != nil {
+		_ = embedding.Close()
+		return fail(err)
+	}
 	position, err := buildPositionEmbedding("position", resolved, rng)
 	if err != nil {
 		return fail(err)
 	}
-	model := &DecoderOnlyModel{ModuleBase: base, Embedding: embedding, Position: position, config: resolved, descriptor: desc}
-	if err := base.RegisterModule(embedding); err != nil {
-		return fail(err)
-	}
 	if position != nil {
 		if err := base.RegisterModule(position); err != nil {
+			_ = position.Close()
 			return fail(err)
 		}
 	}
+	model := &DecoderOnlyModel{ModuleBase: base, Embedding: embedding, Position: position, config: resolved, descriptor: desc}
 	for i := int64(0); i < resolved.Layers; i++ {
 		block, err := NewCausalDecoderBlock(fmt.Sprintf("layer%d", i), resolved.blockConfig(true, rng))
 		if err != nil {
 			return fail(err)
 		}
 		if err := base.RegisterModule(block); err != nil {
+			_ = block.Close()
 			return fail(err)
 		}
 		model.Blocks = append(model.Blocks, block)
@@ -76,6 +79,7 @@ func NewDecoderOnlyModel(name string, desc ArchitectureDescriptor, cfg ModelConf
 		return fail(err)
 	}
 	if err := base.RegisterModule(finalNorm); err != nil {
+		_ = finalNorm.Close()
 		return fail(err)
 	}
 	model.FinalNorm = finalNorm
@@ -94,6 +98,7 @@ func NewDecoderOnlyModel(name string, desc ArchitectureDescriptor, cfg ModelConf
 			return fail(err)
 		}
 		if err := base.RegisterModule(head); err != nil {
+			_ = head.Close()
 			return fail(err)
 		}
 		model.Head = head
@@ -213,25 +218,29 @@ func NewEncoderModel(name string, desc ArchitectureDescriptor, cfg ModelConfig) 
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(embedding); err != nil {
+		_ = embedding.Close()
+		return fail(err)
+	}
 	position, err := buildPositionEmbedding("position", resolved, rng)
 	if err != nil {
 		return fail(err)
+	}
+	if position != nil {
+		if err := base.RegisterModule(position); err != nil {
+			_ = position.Close()
+			return fail(err)
+		}
 	}
 	stack, err := NewEncoderStack("encoder", resolved.blockConfig(false, rng), int(resolved.Layers))
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(stack); err != nil {
+		_ = stack.Close()
+		return fail(err)
+	}
 	model := &EncoderModel{ModuleBase: base, Embedding: embedding, Position: position, Stack: stack, config: resolved, descriptor: desc}
-	for _, child := range []nn.Module{embedding, stack} {
-		if err := base.RegisterModule(child); err != nil {
-			return fail(err)
-		}
-	}
-	if position != nil {
-		if err := base.RegisterModule(position); err != nil {
-			return fail(err)
-		}
-	}
 	return model, nil
 }
 

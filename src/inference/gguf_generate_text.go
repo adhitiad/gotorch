@@ -118,7 +118,7 @@ func (g *GGUFGenerator) GenerateIDs(ctx context.Context, promptIDs []int64) (*Te
 		}
 	}
 	return &TextResult{
-		PromptTokenIDs: promptIDs,
+		PromptTokenIDs: append([]int64(nil), promptIDs...),
 		GeneratedIDs:   generatedIDs,
 		TokenStrings:   tokenStrings,
 		Text:           text,

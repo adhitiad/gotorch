@@ -10,6 +10,7 @@ import (
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // RuntimeBackend mengeksekusi kernel melalui Runtime vendor/fisik. Backend ini
@@ -37,16 +38,26 @@ func (b *RuntimeBackend) Name() string              { return b.runtime.Name() }
 func (b *RuntimeBackend) Kind() compute.BackendKind { return compute.BackendGPU }
 
 func (b *RuntimeBackend) Supports(spec compute.KernelSpec, call compute.Invocation) bool {
-	if (spec.DType != dtype.Float32 && spec.DType != dtype.Float64) || len(call.Outputs) != 1 {
+	if (spec.DType != dtype.Float32 && spec.DType != dtype.Float64) ||
+		spec.Layout != tensor.LayoutContiguous || len(call.Outputs) != 1 {
 		return false
+	}
+	out := call.Outputs[0].Metadata
+	if out.DType() != spec.DType || out.Layout() != tensor.LayoutContiguous {
+		return false
+	}
+	for _, in := range call.Inputs {
+		if in.Metadata.DType() != spec.DType {
+			return false
+		}
 	}
 	switch spec.Operation {
 	case compute.OpAdd, compute.OpSub, compute.OpMul, compute.OpDiv:
-		return len(call.Inputs) == 2
+		return len(call.Inputs) == 2 && sameShape(call.Inputs[0].Metadata, call.Inputs[1].Metadata) && sameShape(call.Inputs[0].Metadata, out)
 	case compute.OpNeg, compute.OpExp, compute.OpLog, compute.OpReLU:
-		return len(call.Inputs) == 1
+		return len(call.Inputs) == 1 && sameShape(call.Inputs[0].Metadata, out)
 	case compute.OpSum, compute.OpMean:
-		return len(call.Inputs) == 1 && call.Outputs[0].Metadata.Shape().Rank() == 0
+		return len(call.Inputs) == 1 && out.Shape().Rank() == 0
 	case compute.OpMatMul:
 		if len(call.Inputs) != 2 {
 			return false
@@ -60,6 +71,9 @@ func (b *RuntimeBackend) Supports(spec compute.KernelSpec, call compute.Invocati
 }
 
 func (b *RuntimeBackend) Execute(ctx context.Context, spec compute.KernelSpec, call compute.Invocation) error {
+	if isNilValue(ctx) {
+		return fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

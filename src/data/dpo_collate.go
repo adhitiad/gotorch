@@ -109,7 +109,10 @@ func (c *DPOCollate) Collate(ctx context.Context, samples []Sample, indices []in
 		if err != nil {
 			return nil, fmt.Errorf("%w: truncate chosen sample %d", err, position)
 		}
-		chosenMask := c.buildDPOLossMask(chosenEnc, chosenIDs, chosenStr)
+		chosenMask, err := c.buildDPOLossMask(ctx, chosenEnc, chosenIDs, chosenStr)
+		if err != nil {
+			return nil, fmt.Errorf("%w: chosen loss mask sample %d", err, position)
+		}
 
 		rejectedEnc, err := c.tokenizer.Encode(ctx, sampleObj.RejectedText())
 		if err != nil {
@@ -122,7 +125,10 @@ func (c *DPOCollate) Collate(ctx context.Context, samples []Sample, indices []in
 		if err != nil {
 			return nil, fmt.Errorf("%w: truncate rejected sample %d", err, position)
 		}
-		rejectedMask := c.buildDPOLossMask(rejectedEnc, rejectedIDs, rejectedStr)
+		rejectedMask, err := c.buildDPOLossMask(ctx, rejectedEnc, rejectedIDs, rejectedStr)
+		if err != nil {
+			return nil, fmt.Errorf("%w: rejected loss mask sample %d", err, position)
+		}
 
 		if len(chosenIDs) > maxLen {
 			maxLen = len(chosenIDs)
@@ -164,12 +170,15 @@ func (c *DPOCollate) Collate(ctx context.Context, samples []Sample, indices []in
 	return NewBatch(batchSamples, batchIndices)
 }
 
-func (c *DPOCollate) buildDPOLossMask(enc *Encoding, ids []int64, targetText string) []bool {
+func (c *DPOCollate) buildDPOLossMask(ctx context.Context, enc *Encoding, ids []int64, targetText string) ([]bool, error) {
 	mask := make([]bool, len(ids))
 	special := enc.SpecialTokensMask()
-	targetTokens := c.tokenizerEncodeTokens(targetText)
+	targetTokens, err := c.tokenizerEncodeTokens(ctx, targetText)
+	if err != nil {
+		return nil, err
+	}
 	if len(targetTokens) == 0 {
-		return mask
+		return mask, nil
 	}
 	targetIdx := len(targetTokens) - 1
 	for i := len(ids) - 1; i >= 0 && targetIdx >= 0; i-- {
@@ -181,17 +190,18 @@ func (c *DPOCollate) buildDPOLossMask(enc *Encoding, ids []int64, targetText str
 			targetIdx--
 		}
 	}
-	return mask
+	return mask, nil
 }
 
 // tokenizerEncodeTokens mengencode teks dan mengembalikan ID token.
 // Digunakan internal untuk mencari posisi target dalam loss mask.
-func (c *DPOCollate) tokenizerEncodeTokens(text string) []int64 {
-	enc, err := c.tokenizer.Encode(context.Background(), text)
+// Error encode diteruskan: mask kosong senyap akan merusak data latih.
+func (c *DPOCollate) tokenizerEncodeTokens(ctx context.Context, text string) ([]int64, error) {
+	enc, err := c.tokenizer.Encode(ctx, text)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return enc.IDs()
+	return enc.IDs(), nil
 }
 
 func padTo(ids []int64, max int, pad int64) []int64 {

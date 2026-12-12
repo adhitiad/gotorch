@@ -149,7 +149,9 @@ func (m *Manager) releaseCore(core *reservationCore) {
 	delete(m.active, core)
 	if core.idemKey != "" {
 		// Record idempotency dipertahankan sampai retensi habis agar
-		// retry yang sah tidak membebankan ulang.
+		// pemakaian ulang kunci dengan biaya/opsi berbeda tetap terdeteksi.
+		// Retry dengan biaya sama sesudah lepas membebankan ulang sebagai
+		// reservasi baru (lihat Reserve), bukan mengembalikan handle Done.
 		core.expiresAt = m.now().Add(m.idemRetention)
 	}
 }
@@ -191,6 +193,23 @@ func (m *Manager) sweepLocked(now time.Time) {
 			if key.index < windowIndex(window, now) {
 				delete(state.windows, key)
 			}
+		}
+	}
+	// Pangkas tenant yang sudah kosong total agar peta tenants tidak
+	// tumbuh seumur proses mengikuti tenant yang pernah aktif.
+	for tenant, state := range m.tenants {
+		if len(state.windows) > 0 || len(state.buckets) > 0 {
+			continue
+		}
+		empty := true
+		for _, value := range state.gauge {
+			if value != 0 {
+				empty = false
+				break
+			}
+		}
+		if empty {
+			delete(m.tenants, tenant)
 		}
 	}
 }

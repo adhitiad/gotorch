@@ -210,6 +210,24 @@ func (r *ToolRegistry) Invoke(ctx context.Context, policy ToolPolicy, call ToolC
 		return nil, fmt.Errorf("tool %s failed after %d attempt(s): %w", toolKey(tool.Name, tool.Version), attempts, lastErr)
 	}
 
+	if inflight != nil {
+		// Handler panic tidak boleh meracuni entri inflight selamanya:
+		// bersihkan entri dan bangunkan penunggu dengan error, lalu
+		// panic diteruskan ke pemanggil (yang boleh me-recover).
+		defer func() {
+			if p := recover(); p != nil {
+				r.mu.Lock()
+				if r.inflight[computedKey] == inflight {
+					inflight.err = fmt.Errorf("%w: tool handler panic: %v", errs.ErrInvalidState, p)
+					delete(r.inflight, computedKey)
+					close(inflight.done)
+				}
+				r.mu.Unlock()
+				panic(p)
+			}
+		}()
+	}
+
 	out, err := execute()
 	if inflight != nil {
 		r.mu.Lock()

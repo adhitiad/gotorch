@@ -17,6 +17,9 @@ func Solve(a, b *tensor.Tensor) (*tensor.Tensor, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ensureFinite(am, "solve matrix"); err != nil {
+		return nil, err
+	}
 	if adims[0] != adims[1] {
 		return nil, fmt.Errorf("%w: solve requires square matrix, got %dx%d", errs.ErrInvalidShape, adims[0], adims[1])
 	}
@@ -38,6 +41,9 @@ func Solve(a, b *tensor.Tensor) (*tensor.Tensor, error) {
 		if bn != n {
 			return nil, fmt.Errorf("%w: solve dimension mismatch %d and %d", errs.ErrInvalidShape, n, bn)
 		}
+		if err := ensureFinite(bv, "solve rhs"); err != nil {
+			return nil, err
+		}
 		x, err := solveDense(am, n, bv, 1)
 		if err != nil {
 			return nil, err
@@ -53,6 +59,9 @@ func Solve(a, b *tensor.Tensor) (*tensor.Tensor, error) {
 		}
 		if bdims[0] != n {
 			return nil, fmt.Errorf("%w: solve dimension mismatch %d and %d", errs.ErrInvalidShape, n, bdims[0])
+		}
+		if err := ensureFinite(bm, "solve rhs"); err != nil {
+			return nil, err
 		}
 		x, err := solveDense(am, n, bm, bdims[1])
 		if err != nil {

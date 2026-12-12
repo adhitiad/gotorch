@@ -15,8 +15,9 @@ import (
 
 // fusedWeightSpec adalah representasi bobot terkuantisasi yang siap kernel
 // fused: kode mentah plus skala/titik-nol per baris (format affine) atau
-// absmax per blok (format blocked). Spec tidak berubah sepanjang umur layer
-// (kode immutable) sehingga aman di-cache sekali.
+// absmax per blok (format blocked). Spec dibangun dari nilai parameter
+// terkini pada setiap forward (tanpa cache) karena LoadStateDict dapat
+// menulis kode/skala baru secara in-place.
 type fusedWeightSpec struct {
 	format     string
 	codes      []byte
@@ -26,11 +27,13 @@ type fusedWeightSpec struct {
 	blockSize  int64
 }
 
+// fusedSpecLazy membangun spec dari nilai parameter terkini pada setiap
+// panggilan. Cache sekali-per-layer sebelumnya menjadi basi setelah
+// LoadStateDict/Parameter.Update menulis kode/skala baru secara in-place,
+// sehingga Forward diam-diam memakai bobot lama. Biaya salinan kode per
+// forward adalah harga kebenaran untuk jalur fused ini.
 func (q *QuantizedLinear) fusedSpecLazy() (*fusedWeightSpec, error) {
-	q.specOnce.Do(func() {
-		q.specCache, q.specErr = q.buildFusedSpec()
-	})
-	return q.specCache, q.specErr
+	return q.buildFusedSpec()
 }
 
 func (q *QuantizedLinear) buildFusedSpec() (*fusedWeightSpec, error) {

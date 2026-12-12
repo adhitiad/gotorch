@@ -48,20 +48,44 @@ func NewEncoderDecoderModel(name string, desc ArchitectureDescriptor, cfg ModelC
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(srcEmbedding); err != nil {
+		_ = srcEmbedding.Close()
+		return fail(err)
+	}
 	tgtEmbedding, err := NewTokenEmbedding("tgt_embedding", resolved.VocabularySize, resolved.HiddenDim, resolved.ElementType, rng, resolved.SkeletonWeights)
 	if err != nil {
+		return fail(err)
+	}
+	if err := base.RegisterModule(tgtEmbedding); err != nil {
+		_ = tgtEmbedding.Close()
 		return fail(err)
 	}
 	srcPosition, err := buildPositionEmbedding("src_position", resolved, rng)
 	if err != nil {
 		return fail(err)
 	}
+	if srcPosition != nil {
+		if err := base.RegisterModule(srcPosition); err != nil {
+			_ = srcPosition.Close()
+			return fail(err)
+		}
+	}
 	tgtPosition, err := buildPositionEmbedding("tgt_position", resolved, rng)
 	if err != nil {
 		return fail(err)
 	}
+	if tgtPosition != nil {
+		if err := base.RegisterModule(tgtPosition); err != nil {
+			_ = tgtPosition.Close()
+			return fail(err)
+		}
+	}
 	encoder, err := NewEncoderStack("encoder", resolved.blockConfig(false, rng), int(resolved.Layers))
 	if err != nil {
+		return fail(err)
+	}
+	if err := base.RegisterModule(encoder); err != nil {
+		_ = encoder.Close()
 		return fail(err)
 	}
 	model := &EncoderDecoderModel{
@@ -74,24 +98,13 @@ func NewEncoderDecoderModel(name string, desc ArchitectureDescriptor, cfg ModelC
 		config:       resolved,
 		descriptor:   desc,
 	}
-	children := []nn.Module{srcEmbedding, encoder, tgtEmbedding}
-	if srcPosition != nil {
-		children = append(children, srcPosition)
-	}
-	if tgtPosition != nil {
-		children = append(children, tgtPosition)
-	}
-	for _, child := range children {
-		if err := base.RegisterModule(child); err != nil {
-			return fail(err)
-		}
-	}
 	for i := int64(0); i < resolved.Layers; i++ {
 		block, err := NewDecoderBlock(fmt.Sprintf("layer%d", i), resolved.blockConfig(true, rng))
 		if err != nil {
 			return fail(err)
 		}
 		if err := base.RegisterModule(block); err != nil {
+			_ = block.Close()
 			return fail(err)
 		}
 		model.DecoderBlocks = append(model.DecoderBlocks, block)
@@ -101,6 +114,7 @@ func NewEncoderDecoderModel(name string, desc ArchitectureDescriptor, cfg ModelC
 		return fail(err)
 	}
 	if err := base.RegisterModule(finalNorm); err != nil {
+		_ = finalNorm.Close()
 		return fail(err)
 	}
 	model.FinalNorm = finalNorm
@@ -119,6 +133,7 @@ func NewEncoderDecoderModel(name string, desc ArchitectureDescriptor, cfg ModelC
 			return fail(err)
 		}
 		if err := base.RegisterModule(head); err != nil {
+			_ = head.Close()
 			return fail(err)
 		}
 		model.Head = head

@@ -61,9 +61,11 @@ func NewRewardModel(name string, model nn.Module, valueHeadDim int64, elementTyp
 		return nil, err
 	}
 	if err := base.RegisterModule(model); err != nil {
+		_ = valueHead.Close()
 		return nil, err
 	}
 	if err := base.RegisterModule(valueHead); err != nil {
+		_ = valueHead.Close()
 		return nil, err
 	}
 	rm := &RewardModel{Module: base, model: model, valueHead: valueHead}
@@ -108,14 +110,32 @@ func (m *RewardModel) GetReward(ctx *nn.Context, input *autograd.Variable) (floa
 		return 0, err
 	}
 	defer rewardTensor.Close()
-	values, err := tensor.Read[float32](rewardTensor)
+	meta, err := rewardTensor.Metadata()
 	if err != nil {
 		return 0, err
 	}
-	if len(values) == 0 {
-		return 0, fmt.Errorf("%w: empty reward output", errs.ErrInvalidState)
+	var first float64
+	switch meta.DType() {
+	case dtype.Float64:
+		values, err := tensor.Read[float64](rewardTensor)
+		if err != nil {
+			return 0, err
+		}
+		if len(values) == 0 {
+			return 0, fmt.Errorf("%w: empty reward output", errs.ErrInvalidState)
+		}
+		first = values[0]
+	default:
+		values, err := tensor.Read[float32](rewardTensor)
+		if err != nil {
+			return 0, err
+		}
+		if len(values) == 0 {
+			return 0, fmt.Errorf("%w: empty reward output", errs.ErrInvalidState)
+		}
+		first = float64(values[0])
 	}
-	return float64(values[0]), nil
+	return first, nil
 }
 
 // Parameters mengembalikan parameter reward model.
@@ -155,6 +175,9 @@ func (c RewardTrainerConfig) Validate() error {
 	}
 	if c.LearningRate <= 0 {
 		return fmt.Errorf("%w: learning rate harus positif", errs.ErrInvalidArgument)
+	}
+	if c.GradientClipNorm < 0 {
+		return fmt.Errorf("%w: gradient clip norm must not be negative", errs.ErrInvalidArgument)
 	}
 	return nil
 }
@@ -202,7 +225,8 @@ func NewRewardTrainer(config *RewardTrainerConfig, model *RewardModel, optimizer
 	if callback == nil {
 		callback = CallbackFunc(func(context.Context, string, ...any) error { return nil })
 	}
-	return &RewardTrainer{config: config, model: model, optimizer: optimizer, tape: tape, ctx: ctx, callback: callback, numBatches: numBatches}, nil
+	configCopy := *config
+	return &RewardTrainer{config: &configCopy, model: model, optimizer: optimizer, tape: tape, ctx: ctx, callback: callback, numBatches: numBatches}, nil
 }
 
 // Train menjalankan loop pelatihan reward model.
@@ -212,6 +236,9 @@ func (t *RewardTrainer) Train(ctx context.Context, pairs []RewardPair) (*TrainRe
 	}
 	if ctx == nil {
 		return nil, context.Canceled
+	}
+	if len(pairs) == 0 {
+		return nil, fmt.Errorf("%w: reward trainer requires at least one pair", errs.ErrInvalidArgument)
 	}
 	t.lossSum = 0
 	t.metricSteps = 0
@@ -342,6 +369,12 @@ func (t *RewardTrainer) trainStep(ctx context.Context, pair RewardPair) (float64
 	rejectedGrad.Close()
 	if err != nil {
 		return 0, err
+	}
+	if t.config.GradientClipNorm > 0 {
+		clipper := NewGradientClipper(t.config.GradientClipNorm)
+		if _, _, err := clipper.Clip(t.ctx, t.getParameters()); err != nil {
+			return 0, err
+		}
 	}
 	if err := t.optimizer.Step(t.ctx, t.getParameters()); err != nil {
 		return 0, err

@@ -281,6 +281,9 @@ func Plan(plan *compiler.ExecutionPlan, memoryPlan *compiler.MemoryPlan) (PlanRe
 					if valueErr != nil {
 						return PlanReport{}, fmt.Errorf("step %d output %d: %w", step.ID, id, valueErr)
 					}
+					if valueSize > int64(1)<<62-byteCount {
+						return PlanReport{}, fmt.Errorf("%w: step %d byte estimate overflows", errs.ErrInvalidArgument, step.ID)
+					}
 					byteCount += valueSize
 				}
 			}

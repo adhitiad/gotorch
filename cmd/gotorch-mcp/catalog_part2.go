@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -38,7 +37,7 @@ func (c *Catalog) SkillDocs(name string) (string, error) {
 		return "", fmt.Errorf("invalid skill name %q", name)
 	}
 	path := filepath.Join(c.Root, ".agents", "skills", name, "SKILL.md")
-	data, err := os.ReadFile(path)
+	data, err := readBoundedCatalogFile(path)
 	if err != nil {
 		return "", fmt.Errorf("skill %q not found", name)
 	}

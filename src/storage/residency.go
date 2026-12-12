@@ -15,6 +15,7 @@ type Residency struct {
 	base     Storage
 	name     string
 	closed   bool
+	closing  bool
 	acquired int64
 }
 
@@ -60,21 +61,35 @@ func (r *Residency) Acquire() (Storage, error) {
 }
 
 // Close melepas handle dasar residency. Handle yang sudah di-Acquire tetap
-// valid sampai dilepas oleh pemiliknya masing-masing.
+// valid sampai dilepas oleh pemiliknya masing-masing. Bila Release gagal,
+// handle dasar dipertahankan khusus untuk retry Close (status tetap
+// closed sehingga Acquire tetap ditolak — handle mati tidak pernah
+// dihidupkan kembali); Close berikutnya mencoba Release lagi.
 func (r *Residency) Close() error {
 	if r == nil {
 		return errs.ErrStorageReleased
 	}
 	r.mu.Lock()
-	if r.closed || r.base == nil {
+	if r.base == nil {
 		r.mu.Unlock()
 		return errs.ErrStorageReleased
 	}
+	if r.closing {
+		r.mu.Unlock()
+		return fmt.Errorf("%w: residency close already in progress", errs.ErrInvalidState)
+	}
+	r.closing = true
 	r.closed = true
 	s := r.base
-	r.base = nil
 	r.mu.Unlock()
-	return s.Release()
+	err := s.Release()
+	r.mu.Lock()
+	r.closing = false
+	if err == nil && r.base == s {
+		r.base = nil
+	}
+	r.mu.Unlock()
+	return err
 }
 
 // Name mengembalikan nama/path sumber.

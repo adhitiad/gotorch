@@ -165,6 +165,15 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 
 	placement := NewGraphPlacement()
 
+	// ApplyValue ditunda sampai seluruh loop berhasil: menulis Device per
+	// node selama loop akan memutasi graph pemanggil secara parsial bila
+	// node berikutnya gagal ditempatkan dan Place mengembalikan error.
+	type pendingApply struct {
+		node     *Node
+		decision PlacementDecision
+	}
+	var pending []pendingApply
+
 	nodes := g.Nodes()
 	for _, n := range nodes {
 		out := n.Outputs[0]
@@ -192,7 +201,7 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 			d.Reason = "marker operation: no compute"
 			placement.Add(d)
 			placement.AddDiagnostic(n.ID, n.Op, dt, tensor.LayoutContiguous, "", compute.BackendReference, false, d.Reason, nil, nil)
-			placement.ApplyValue(n, d)
+			pending = append(pending, pendingApply{node: n, decision: d})
 			continue
 		}
 
@@ -227,7 +236,7 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 			d.Reason = fmt.Sprintf("adapter %s supports %s/%s at %s", reg.Name, op, dt, policy.MinCoverageStatus.String())
 			placement.Add(d)
 			placement.AddDiagnostic(n.ID, n.Op, dt, tensor.LayoutContiguous, reg.Name, compute.BackendInvalid, false, d.Reason, candidates, nil)
-			placement.ApplyValue(n, d)
+			pending = append(pending, pendingApply{node: n, decision: d})
 			placed = true
 			break
 		}
@@ -246,10 +255,13 @@ func Place(g *Graph, adapters []accelerator.AdapterRegistration, adapterDevices 
 			d.Reason = fmt.Sprintf("no adapter supports %s/%s at %s: CPU fallback", op, dt, policy.MinCoverageStatus.String())
 			placement.Add(d)
 			placement.AddDiagnostic(n.ID, n.Op, dt, tensor.LayoutContiguous, "", compute.BackendReference, true, d.Reason, candidates, rejected)
-			placement.ApplyValue(n, d)
+			pending = append(pending, pendingApply{node: n, decision: d})
 		}
 	}
 
+	for _, apply := range pending {
+		placement.ApplyValue(apply.node, apply.decision)
+	}
 	return placement, nil
 }
 

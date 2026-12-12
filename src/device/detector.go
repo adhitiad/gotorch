@@ -93,10 +93,19 @@ func bacaCPUInfo() (string, string) {
 func deteksiMemori() InfoMemori {
 	m := InfoMemori{}
 
-	// Coba baca dari /proc/meminfo (Linux).
+	// Baca meminfo Linux bila tersedia.
 	if total, tersedia := bacaMemInfoLinux(); total > 0 {
 		m.TotalBytes = total
 		m.TersediaBytes = tersedia
+		return m
+	}
+
+	// Platform lain (terutama Windows): pakai snapshot resource platform
+	// yang sudah portabel. Tanpa ini RAM selalu 0 di Windows dan gerbang
+	// wajib PraPelatihan selalu gagal walau mesin memadai.
+	if snap, err := platform.DetectResources("."); err == nil && snap.RAMTotalBytes > 0 {
+		m.TotalBytes = snap.RAMTotalBytes
+		m.TersediaBytes = snap.RAMFreeBytes
 		return m
 	}
 
@@ -142,28 +151,30 @@ func deteksiGPU() []InfoGPU {
 	// variabel lingkungan yang umum digunakan oleh backend akselerasi.
 	var gpus []InfoGPU
 
-	if _, ada := os.LookupEnv("CUDA_VISIBLE_DEVICES"); ada {
+	// Nilai env kosong berarti tidak ada perangkat yang diekspos
+	// (semantik CUDA_VISIBLE_DEVICES=""), bukan deteksi positif.
+	if v, ada := os.LookupEnv("CUDA_VISIBLE_DEVICES"); ada && v != "" {
 		gpus = append(gpus, InfoGPU{
 			Pabrikan: "NVIDIA",
 			Model:    "terdeteksi_via_CUDA_VISIBLE_DEVICES",
 			Memori:   0,
 		})
 	}
-	if _, ada := os.LookupEnv("DIRECTML"); ada {
+	if v, ada := os.LookupEnv("DIRECTML"); ada && v != "" {
 		gpus = append(gpus, InfoGPU{
 			Pabrikan: "Microsoft DirectML",
 			Model:    "terdeteksi_via_DIRECTML",
 			Memori:   0,
 		})
 	}
-	if _, ada := os.LookupEnv("TPU_VISIBLE_DEVICES"); ada {
+	if v, ada := os.LookupEnv("TPU_VISIBLE_DEVICES"); ada && v != "" {
 		gpus = append(gpus, InfoGPU{
 			Pabrikan: "Google",
 			Model:    "terdeteksi_via_TPU_VISIBLE_DEVICES",
 			Memori:   0,
 		})
 	}
-	if _, ada := os.LookupEnv("NPU_VISIBLE_DEVICES"); ada {
+	if v, ada := os.LookupEnv("NPU_VISIBLE_DEVICES"); ada && v != "" {
 		gpus = append(gpus, InfoGPU{
 			Pabrikan: "NPU",
 			Model:    "terdeteksi_via_NPU_VISIBLE_DEVICES",

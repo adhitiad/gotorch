@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -22,17 +23,25 @@ func SaveManifest(path string, manifest DatasetManifest) error {
 		return fmt.Errorf("encode manifest: %w", err)
 	}
 	data = append(data, '\n')
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	// Tulis ke file temp unik di direktori yang sama (bukan nama tetap
+	// path+".tmp" yang dapat diikuti symlink), lalu rename. Rename
+	// gagal tidak lagi menghapus manifest asli lebih dulu.
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".manifest-*.tmp")
+	if err != nil {
+		return fmt.Errorf("write manifest temp: %w", err)
+	}
+	tmp := tmpFile.Name()
+	defer os.Remove(tmp)
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("write manifest temp %q: %w", tmp, err)
+	}
+	if err := tmpFile.Close(); err != nil {
 		return fmt.Errorf("write manifest temp %q: %w", tmp, err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		// Windows rename tidak menggantikan target yang sudah ada.
-		_ = os.Remove(path)
-		if err2 := os.Rename(tmp, path); err2 != nil {
-			_ = os.Remove(tmp)
-			return fmt.Errorf("rename manifest %q: %w", path, err)
-		}
+		return fmt.Errorf("rename manifest %q: %w", path, err)
 	}
 	return nil
 }

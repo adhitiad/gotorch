@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -22,6 +23,7 @@ type PackedTensorBatch struct {
 	PositionIDs map[string]*tensor.Tensor
 	Lengths     map[string][]int64
 
+	mu     sync.Mutex
 	closed bool
 }
 
@@ -33,9 +35,15 @@ func (b *PackedTensorBatch) Len() int {
 	return len(b.Indices)
 }
 
-// Close menutup semua tensor yang dimiliki. Idempoten.
+// Close menutup semua tensor yang dimiliki. Idempoten dan aman untuk
+// pemanggilan konkuren.
 func (b *PackedTensorBatch) Close() error {
-	if b == nil || b.closed {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
 		return nil
 	}
 	b.closed = true

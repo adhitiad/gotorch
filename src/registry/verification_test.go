@@ -53,7 +53,10 @@ func TestAuthorizeActivationSignaturePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := []byte("manifest-payload")
+	payload, err := MarshalModelManifest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sig := ed25519.Sign(priv, payload)
 	root := TrustRoot{KeyID: "k1", Algorithm: "ed25519", PublicKey: hex.EncodeToString(pub)}
 	policy := SignaturePolicy{Required: true, TrustRoots: []TrustRoot{root}, Now: func() time.Time { return time.Unix(10, 0).UTC() }}
@@ -61,6 +64,15 @@ func TestAuthorizeActivationSignaturePolicy(t *testing.T) {
 	res, err := AuthorizeActivation(context.Background(), m, payload, sig, policy, Ed25519Verifier{}, 1024, resolver)
 	if err != nil || !res.SignatureOK || res.KeyID != "k1" || res.Decision != DecisionAllowed {
 		t.Fatalf("expected allowed signed, got res=%+v err=%v", res, err)
+	}
+	// Signature valid atas payload lain tidak terikat ke manifest ini:
+	// payload yang berbeda dari byte kanonik manifest harus ditolak
+	// meskipun signature-nya valid untuk payload tersebut.
+	otherPayload := []byte("some-other-payload")
+	otherSig := ed25519.Sign(priv, otherPayload)
+	res, err = AuthorizeActivation(context.Background(), m, otherPayload, otherSig, policy, Ed25519Verifier{}, 1024, resolver)
+	if err == nil || res.Decision != DecisionRejected {
+		t.Fatalf("expected payload-binding rejection, got res=%+v err=%v", res, err)
 	}
 	// missing signature
 	res, err = AuthorizeActivation(context.Background(), m, payload, nil, policy, Ed25519Verifier{}, 1024, resolver)

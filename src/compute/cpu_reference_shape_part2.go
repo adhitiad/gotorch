@@ -159,7 +159,8 @@ func (b *ReferenceCPUBackend) executeScatter(ctx context.Context, spec KernelSpe
 		return fmt.Errorf("%w: in-place aliased scatter output is not supported; use a separate output storage", errs.ErrInvalidArgument)
 	}
 	if storagesOverlap(out.Storage, data.Storage) {
-		sameMeta := out.Metadata.DType() == data.Metadata.DType() &&
+		sameMeta := out.Offset == data.Offset &&
+			out.Metadata.DType() == data.Metadata.DType() &&
 			equalDims(out.Metadata.Shape().Dims(), data.Metadata.Shape().Dims()) &&
 			reflect.DeepEqual(out.Metadata.Strides(), data.Metadata.Strides())
 		if !sameMeta {

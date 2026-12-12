@@ -5,6 +5,7 @@ package quantization
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -81,8 +82,8 @@ func (s *Optim8State) Validate(numel int64) error {
 	}
 	switch s.Format {
 	case Optim8StateAbsmax:
-		if s.Absmax <= 0 {
-			return fmt.Errorf("%w: absmax must be positive, got %g", errs.ErrInvalidArgument, s.Absmax)
+		if !(s.Absmax > 0) || math.IsInf(float64(s.Absmax), 1) {
+			return fmt.Errorf("%w: absmax must be positive and finite, got %g", errs.ErrInvalidArgument, s.Absmax)
 		}
 	case Optim8StateBlockwise:
 		if s.BlockSize <= 0 {
@@ -93,8 +94,8 @@ func (s *Optim8State) Validate(numel int64) error {
 			return fmt.Errorf("%w: block absmaxes length %d != expected blocks %d", errs.ErrInvalidArgument, len(s.BlockAbsmaxes), expectedBlocks)
 		}
 		for _, a := range s.BlockAbsmaxes {
-			if a <= 0 {
-				return fmt.Errorf("%w: block absmax must be positive, got %g", errs.ErrInvalidArgument, a)
+			if !(a > 0) || math.IsInf(float64(a), 1) {
+				return fmt.Errorf("%w: block absmax must be positive and finite, got %g", errs.ErrInvalidArgument, a)
 			}
 		}
 	}

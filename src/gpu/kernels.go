@@ -24,6 +24,9 @@ func NewKernelSet() *KernelSet { return &KernelSet{} }
 
 // Elementwise executes one unary or binary elementwise reference GPU kernel.
 func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDType dtype.DType, input *DeviceTensor, inputShape shape.Shape, second *DeviceTensor, secondShape shape.Shape, output *DeviceTensor, outputShape shape.Shape) error {
+	if isNilValue(ctx) {
+		return fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -64,6 +67,12 @@ func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDT
 	}
 	if output.Bytes() != count*elementSize(computeDType) {
 		return fmt.Errorf("%w: output bytes %d for %d elements of %s", errs.ErrInvalidArgument, output.Bytes(), count, computeDType)
+	}
+	if input.Bytes() != count*elementSize(computeDType) {
+		return fmt.Errorf("%w: input bytes %d for %d elements of %s", errs.ErrInvalidArgument, input.Bytes(), count, computeDType)
+	}
+	if binary && second.Bytes() != count*elementSize(computeDType) {
+		return fmt.Errorf("%w: second input bytes %d for %d elements of %s", errs.ErrInvalidArgument, second.Bytes(), count, computeDType)
 	}
 	inputData, err := input.snapshotBytes(ctx)
 	if err != nil {
@@ -126,6 +135,9 @@ func (k *KernelSet) Elementwise(ctx context.Context, operation string, computeDT
 
 // Reduce executes the sum or mean reference GPU kernel on one device buffer.
 func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType dtype.DType, input *DeviceTensor, inputShape shape.Shape, output *DeviceTensor, outputShape shape.Shape) error {
+	if isNilValue(ctx) {
+		return fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -150,6 +162,9 @@ func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType d
 	}
 	if output.Bytes() != elementSize(computeDType) {
 		return fmt.Errorf("%w: reduction output bytes %d", errs.ErrInvalidArgument, output.Bytes())
+	}
+	if input.Bytes() != numel*elementSize(computeDType) {
+		return fmt.Errorf("%w: reduction input bytes %d for %d elements of %s", errs.ErrInvalidArgument, input.Bytes(), numel, computeDType)
 	}
 	inputData, err := input.snapshotBytes(ctx)
 	if err != nil {
@@ -179,6 +194,9 @@ func (k *KernelSet) Reduce(ctx context.Context, operation string, computeDType d
 
 // MatMul executes the reference GPU matrix multiplication kernel on device buffers.
 func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *DeviceTensor, leftShape shape.Shape, right *DeviceTensor, rightShape shape.Shape, output *DeviceTensor, outputShape shape.Shape) error {
+	if isNilValue(ctx) {
+		return fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -203,6 +221,12 @@ func (k *KernelSet) MatMul(ctx context.Context, computeDType dtype.DType, left *
 	}
 	if output.Bytes() != outDims[0]*outDims[1]*elementSize(computeDType) {
 		return fmt.Errorf("%w: matmul output bytes %d", errs.ErrInvalidArgument, output.Bytes())
+	}
+	if left.Bytes() != leftDims[0]*leftDims[1]*elementSize(computeDType) {
+		return fmt.Errorf("%w: matmul left input bytes %d", errs.ErrInvalidArgument, left.Bytes())
+	}
+	if right.Bytes() != rightDims[0]*rightDims[1]*elementSize(computeDType) {
+		return fmt.Errorf("%w: matmul right input bytes %d", errs.ErrInvalidArgument, right.Bytes())
 	}
 	leftData, err := left.snapshotBytes(ctx)
 	if err != nil {

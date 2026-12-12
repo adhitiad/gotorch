@@ -269,6 +269,9 @@ func (s HealthSnapshot) Validate() error {
 	if w.Ready > w.Total || w.Loading > w.Total || w.Draining > w.Total || w.Unloaded > w.Total || w.Expired > w.Total {
 		return fmt.Errorf("%w: worker state count exceeds total", errs.ErrInvalidArgument)
 	}
+	if w.Ready+w.Loading+w.Draining+w.Unloaded+w.Expired != w.Total {
+		return fmt.Errorf("%w: worker state counts must sum to total", errs.ErrInvalidArgument)
+	}
 	if len(s.Queues) > MaxHealthQueues {
 		return fmt.Errorf("%w: health snapshot exceeds the queue bound", errs.ErrInvalidArgument)
 	}

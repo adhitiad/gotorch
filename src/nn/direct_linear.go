@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/rand"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/compute"
@@ -31,6 +32,7 @@ type DirectLinearConfig struct {
 // tape seperti PackedLinear; backward tidak didukung.
 type DirectLinear struct {
 	*ModuleBase
+	mu       sync.RWMutex
 	In       int64
 	Out      int64
 	Bias     *Parameter
@@ -129,18 +131,22 @@ func (l *DirectLinear) OutputDim() int64 {
 	return l.Out
 }
 
-// Close menutup modul dan tensor bobot miliknya.
+// Close menutup modul dan tensor bobot miliknya. Forward konkuren
+// selesai lebih dulu (kunci tulis menunggu pembaca), dan pemakaian
+// sesudah Close ditolak ErrInvalidState.
 func (l *DirectLinear) Close() error {
 	if l == nil {
 		return nil
 	}
 	var firstErr error
+	l.mu.Lock()
 	if l.weight != nil {
 		if err := l.weight.Close(); err != nil {
 			firstErr = err
 		}
 		l.weight = nil
 	}
+	l.mu.Unlock()
 	if err := l.ModuleBase.Close(); err != nil && firstErr == nil {
 		firstErr = err
 	}
@@ -164,6 +170,11 @@ func tensorArgument(t *tensor.Tensor) (compute.Argument, error) {
 func (l *DirectLinear) Forward(ctx *Context, input *autograd.Variable) (*autograd.Variable, error) {
 	if l == nil || l.ModuleBase == nil || ctx == nil || ctx.Tape == nil || input == nil {
 		return nil, errs.ErrInvalidArgument
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.IsClosed() || l.weight == nil {
+		return nil, fmt.Errorf("%w: direct linear %q is closed", errs.ErrInvalidState, l.Name())
 	}
 	inTensor, err := input.Value()
 	if err != nil {

@@ -81,8 +81,16 @@ func NewAudioEncoder(name string, cfg AudioEncoderConfig) (*AudioEncoder, error)
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(project); err != nil {
+		_ = project.Close()
+		return fail(err)
+	}
 	position, err := transformer.NewLearnedPositionEmbedding("position", cfg.MaxFrames, cfg.HiddenDim, elementType, rng)
 	if err != nil {
+		return fail(err)
+	}
+	if err := base.RegisterModule(position); err != nil {
+		_ = position.Close()
 		return fail(err)
 	}
 	intermediate := cfg.IntermediateDim
@@ -106,12 +114,11 @@ func NewAudioEncoder(name string, cfg AudioEncoderConfig) (*AudioEncoder, error)
 	if err != nil {
 		return fail(err)
 	}
-	encoder := &AudioEncoder{ModuleBase: base, Project: project, Position: position, Stack: stack, config: cfg}
-	for _, child := range []nn.Module{project, position, stack} {
-		if err := base.RegisterModule(child); err != nil {
-			return fail(err)
-		}
+	if err := base.RegisterModule(stack); err != nil {
+		_ = stack.Close()
+		return fail(err)
 	}
+	encoder := &AudioEncoder{ModuleBase: base, Project: project, Position: position, Stack: stack, config: cfg}
 	return encoder, nil
 }
 

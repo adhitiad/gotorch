@@ -14,6 +14,11 @@ import (
 // HeartbeatTimeout default distributed.ResourceLimits.
 const DefaultLeaseTTL = 15 * time.Second
 
+// maxDirectoryRecords membatasi jumlah record direktori agar worker
+// terautentikasi tidak dapat menumbuhkan direktori tanpa batas dengan
+// ModelID berbeda-beda (lease kedaluwarsa disapu saat Register).
+const maxDirectoryRecords = 4096
+
 // ModelState adalah state muat model pada satu registrasi. State ini
 // terpisah dari liveness proses: heartbeat segar dengan state loading
 // TIDAK membuat worker eligible.
@@ -228,7 +233,20 @@ func (d *Directory) Register(ctx context.Context, credential string, desc Capabi
 	now := d.now()
 	rec := &workerRecord{descriptor: cloneDescriptor(desc), state: ModelLoading, leaseUntil: now.Add(d.leaseTTL)}
 	d.mu.Lock()
-	d.records[dirKey(desc.WorkerID, desc.ModelID)] = rec
+	// Sapu lease kedaluwarsa sebelum memeriksa batas agar cap tidak
+	// menolak registrasi sah hanya karena record mati yang belum tersapu.
+	for key, existing := range d.records {
+		if !now.Before(existing.leaseUntil) {
+			delete(d.records, key)
+		}
+	}
+	key := dirKey(desc.WorkerID, desc.ModelID)
+	if _, exists := d.records[key]; !exists && len(d.records) >= maxDirectoryRecords {
+		d.mu.Unlock()
+		d.emitAudit("worker.register", desc.WorkerID, desc.ModelID, "denied")
+		return RegistrationView{}, fmt.Errorf("%w: worker directory record limit %d exceeded", errs.ErrResourceExhausted, maxDirectoryRecords)
+	}
+	d.records[key] = rec
 	view := rec.view(now)
 	d.mu.Unlock()
 	d.emitAudit("worker.register", desc.WorkerID, desc.ModelID, "ok")

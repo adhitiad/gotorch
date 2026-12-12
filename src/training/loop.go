@@ -296,6 +296,7 @@ func (l *EvalLoop) Run(ctx context.Context) (*EvalResult, error) {
 
 	l.metrics.Reset()
 
+	var completedBatches int64
 	for batchIndex := int64(0); batchIndex < l.numBatches; batchIndex++ {
 		if l.lc.stopRequested() {
 			break
@@ -314,10 +315,11 @@ func (l *EvalLoop) Run(ctx context.Context) (*EvalResult, error) {
 
 		l.metrics.Update("loss", loss, 1)
 		l.lc.completeBatch()
+		completedBatches++
 	}
 
 	result.Loss = l.metrics.Value("loss")
-	result.BatchCount = l.numBatches
+	result.BatchCount = completedBatches
 	result.Duration = time.Since(start)
 	result.Metrics = l.metrics.Values()
 

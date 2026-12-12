@@ -122,6 +122,11 @@ func (a StaticClientAuthenticator) Authenticate(_ context.Context, presentedKey 
 			!key.PreviousValidUntil.IsZero() && now.Before(key.PreviousValidUntil) &&
 			subtle.ConstantTimeCompare(presentedHash, key.PreviousHash) == 1
 		if currentOK || previousOK {
+			if matched != nil && matched.ID != key.ID {
+				// Hash yang sama terdaftar untuk dua identitas berbeda
+				// (salah provisioning): fail-closed, bukan last-wins.
+				return ClientIdentity{}, fmt.Errorf("%w: client credential is ambiguous", ErrClientUnauthorized)
+			}
 			matched = key
 		}
 	}

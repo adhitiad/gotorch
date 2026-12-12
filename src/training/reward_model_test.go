@@ -243,14 +243,8 @@ func TestRewardTrainerEmptyPairs(t *testing.T) {
 	}
 
 	result, err := trainer.Train(context.Background(), []RewardPair{})
-	if err != nil {
-		t.Fatalf("Train: %v", err)
-	}
-	if result.EpochsCompleted != 1 {
-		t.Fatalf("EpochsCompleted = %d, want 1", result.EpochsCompleted)
-	}
-	if result.FinalLoss != 0 {
-		t.Fatalf("FinalLoss = %g, want 0", result.FinalLoss)
+	if err == nil {
+		t.Fatalf("Train with empty pairs succeeded (%+v), want error (bug hunt 2026-12-12: previously fabricated success)", result)
 	}
 }
 

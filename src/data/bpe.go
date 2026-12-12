@@ -85,7 +85,10 @@ func (t *BPETokenizer) Encode(ctx context.Context, text string) (*Encoding, erro
 			specialMask = append(specialMask, false)
 		}
 
-		merged := t.applyMergesSpans(t.wordToUnitSpans(ws.word))
+		merged, err := t.applyMergesSpans(ctx, t.wordToUnitSpans(ws.word))
+		if err != nil {
+			return nil, err
+		}
 
 		for _, unit := range merged {
 			token := t.idToToken[unit.id]

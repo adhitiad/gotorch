@@ -24,6 +24,9 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 	if e.executor == nil {
 		return nil, fmt.Errorf("%w: nil executor", errs.ErrInvalidArgument)
 	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
 
 	stepResults := make(map[ValueID]any) // value id -> result value
 	for id, val := range e.inputs {

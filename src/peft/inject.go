@@ -225,9 +225,18 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 	originalWrapperCount := len(adapter.wrappers)
 	adapter.mu.Unlock()
 	var swapped []planned
+	origTrainable := make(map[*nn.Linear][2]bool)
 	failSwap := func(err error) (*InjectReport, error) {
 		for _, done := range swapped {
 			done.slot.set(done.linear)
+			if orig, ok := origTrainable[done.linear]; ok {
+				if done.linear.Weight != nil {
+					_ = done.linear.Weight.SetRequiresGrad(orig[0])
+				}
+				if done.linear.Bias != nil {
+					_ = done.linear.Bias.SetRequiresGrad(orig[1])
+				}
+			}
 		}
 		adapter.mu.Lock()
 		adapter.wrappers = adapter.wrappers[:originalWrapperCount]
@@ -264,6 +273,10 @@ func InjectLoRAIntoDecoderOnly(model *transformer.DecoderOnlyModel, adapter *Ada
 		adapter.mu.Unlock()
 		plan.slot.set(plan.wrapper)
 		swapped = append(swapped, plan)
+		origTrainable[plan.linear] = [2]bool{
+			plan.linear.Weight != nil && plan.linear.Weight.RequiresGrad(),
+			plan.linear.Bias != nil && plan.linear.Bias.RequiresGrad(),
+		}
 		if plan.linear.Weight != nil {
 			_ = plan.linear.Weight.SetRequiresGrad(false)
 		}

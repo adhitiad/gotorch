@@ -223,6 +223,7 @@ func (t *DPOTrainer) Train(ctx context.Context, samples []DPOSample) (*TrainResu
 				break
 			}
 			if err := t.callback.OnBatchStart(ctx, epoch, batchIndex); err != nil {
+				t.discardAccumulation()
 				return result, err
 			}
 			var sample DPOSample
@@ -232,6 +233,7 @@ func (t *DPOTrainer) Train(ctx context.Context, samples []DPOSample) (*TrainResu
 			loss, err := t.trainStep(ctx, sample)
 			if err != nil {
 				if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, 0, err); cbErr != nil {
+					t.discardAccumulation()
 					return result, cbErr
 				}
 				result.Error = err
@@ -243,11 +245,25 @@ func (t *DPOTrainer) Train(ctx context.Context, samples []DPOSample) (*TrainResu
 				break
 			}
 			if err := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, nil); err != nil {
+				t.discardAccumulation()
 				return result, err
 			}
 			epochLoss += loss
 			batchCount++
 		}
+
+		// Flush kelompok akumulasi parsial di akhir epoch (pola SFT);
+		// pada error/kansel kelompok dibuang tanpa optimizer step agar
+		// gradien sisa tidak mencemari Train berikutnya.
+		if result.Error == nil {
+			if err := t.finishAccumulationGroup(ctx); err != nil {
+				result.Error = err
+				epochResult.Error = err
+			}
+		} else {
+			t.discardAccumulation()
+		}
+
 		if result.Error != nil {
 			break
 		}
@@ -269,6 +285,48 @@ func (t *DPOTrainer) Train(ctx context.Context, samples []DPOSample) (*TrainResu
 		return result, cbErr
 	}
 	return result, result.Error
+}
+
+func (t *DPOTrainer) finishAccumulationGroup(ctx context.Context) (err error) {
+	if t.accumStep == 0 {
+		return nil
+	}
+	defer func() {
+		t.accumStep = 0
+		if err != nil {
+			_ = t.tape.ZeroGrad()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Gradien kelompok parsial sudah diskalakan 1/accumSteps per
+	// micro-batch saat seed; skala ulang ke rata-rata aktual kelompok
+	// (accumSteps/accumStep) agar langkah flush setara accum=1 seperti
+	// invarian SFT, bukan melangkah dengan faktor accumStep/accumSteps.
+	if t.accumSteps > 1 && t.accumStep > 0 {
+		if err := ScaleGradients(t.ctx, t.getParameters(), float64(t.accumSteps)/float64(t.accumStep)); err != nil {
+			return err
+		}
+	}
+	if t.config.GradientClipNorm > 0 {
+		clipper := NewGradientClipper(t.config.GradientClipNorm)
+		if _, _, err := clipper.Clip(t.ctx, t.getParameters()); err != nil {
+			return err
+		}
+	}
+	if err := t.optimizer.Step(t.ctx, t.getParameters()); err != nil {
+		return err
+	}
+	if err := t.tape.ZeroGrad(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *DPOTrainer) discardAccumulation() {
+	t.accumStep = 0
+	_ = t.tape.ZeroGrad()
 }
 
 func (t *DPOTrainer) trainStep(ctx context.Context, sample DPOSample) (float64, error) {
@@ -293,10 +351,10 @@ func (t *DPOTrainer) trainStep(ctx context.Context, sample DPOSample) (float64, 
 	chosenIDs := append(append([]int64{}, sample.PromptIDs...), sample.ChosenIDs...)
 	rejectedIDs := append(append([]int64{}, sample.PromptIDs...), sample.RejectedIDs...)
 	if len(chosenIDs) > t.config.MaxSeqLength {
-		chosenIDs = chosenIDs[:t.config.MaxSeqLength]
+		return 0, fmt.Errorf("%w: dpo chosen sequence length %d exceeds max %d", errs.ErrInvalidArgument, len(chosenIDs), t.config.MaxSeqLength)
 	}
 	if len(rejectedIDs) > t.config.MaxSeqLength {
-		rejectedIDs = rejectedIDs[:t.config.MaxSeqLength]
+		return 0, fmt.Errorf("%w: dpo rejected sequence length %d exceeds max %d", errs.ErrInvalidArgument, len(rejectedIDs), t.config.MaxSeqLength)
 	}
 
 	policyChosenLogps, policyChosenLogits, policyChosenDims, err := t.forwardLogProbs(t.forwardFn, chosenIDs, len(sample.PromptIDs))

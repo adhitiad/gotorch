@@ -51,9 +51,30 @@ func (s *Server) dispatch(ctx context.Context, state *connState, header Header, 
 		_ = state.writer.sendMessage(resultHeader(header), cached)
 		return
 	}
+	// Klaim eksekusi global per cacheKey: peta inFlight per-connection
+	// tidak cukup — panggilan yang sama pada koneksi lain (atau retry
+	// setelah putus) harus menunggu/menolak, bukan mengeksekusi handler
+	// dua kali. Klaim dilepas goroutine handler setelah cacheStore.
+	s.mu.Lock()
+	if s.executing == nil {
+		s.executing = make(map[string]struct{})
+	}
+	if _, dup := s.executing[cacheKey]; dup {
+		s.mu.Unlock()
+		fail(CodeDuplicateRequest, "request already in flight")
+		return
+	}
+	s.executing[cacheKey] = struct{}{}
+	s.mu.Unlock()
+	releaseClaim := func() {
+		s.mu.Lock()
+		delete(s.executing, cacheKey)
+		s.mu.Unlock()
+	}
 	state.mu.Lock()
 	if _, inFlight := state.inFlight[requestID]; inFlight {
 		state.mu.Unlock()
+		releaseClaim()
 		fail(CodeDuplicateRequest, "request already in flight")
 		return
 	}
@@ -62,6 +83,7 @@ func (s *Server) dispatch(ctx context.Context, state *connState, header Header, 
 	select {
 	case s.sem <- struct{}{}:
 	default:
+		releaseClaim()
 		fail(CodeResourceExhausted, "worker concurrency limit reached")
 		return
 	}
@@ -84,6 +106,7 @@ func (s *Server) dispatch(ctx context.Context, state *connState, header Header, 
 			state.mu.Lock()
 			delete(state.inFlight, requestID)
 			state.mu.Unlock()
+			releaseClaim()
 			cancel()
 		}()
 		// Handler adalah kode aplikasi: panic di dalamnya tidak boleh
@@ -171,7 +194,9 @@ func (s *Server) cacheStore(key string, data []byte) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.cache[key]; !exists {
+	if old, exists := s.cache[key]; exists {
+		s.cacheBytes += int64(len(data)) - int64(len(old))
+	} else {
 		s.cacheOrder = append(s.cacheOrder, key)
 		s.cacheBytes += int64(len(data))
 	}

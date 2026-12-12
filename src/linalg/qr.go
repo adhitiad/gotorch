@@ -23,56 +23,70 @@ func QR(a *tensor.Tensor) (q, r *tensor.Tensor, err error) {
 		k = n
 	}
 	rv := append([]float64(nil), av...)
-	qv := make([]float64, m*m)
-	for i := 0; i < m; i++ {
-		qv[i*m+i] = 1
-	}
+	// Reflektor disimpan sebagai vektor satuan (hasil penskalaan) dengan
+	// biaya memori m*k — sama dengan ukuran Q tereduksi — bukan membangun
+	// Q penuh m*m yang dapat melampaui input jauh (matriks tinggi-kurus).
+	units := make([][]float64, k)
 	v := make([]float64, m)
 	for j := 0; j < k; j++ {
-		var norm2 float64
+		scale := 0.0
 		for i := j; i < m; i++ {
-			norm2 += rv[i*n+j] * rv[i*n+j]
+			if ax := math.Abs(rv[i*n+j]); ax > scale {
+				scale = ax
+			}
 		}
-		if norm2 == 0 {
+		if scale == 0 {
 			continue
 		}
-		norm := math.Sqrt(norm2)
+		ssq := 0.0
+		for i := j; i < m; i++ {
+			r := rv[i*n+j] / scale
+			ssq += r * r
+		}
+		norm := scale * math.Sqrt(ssq)
 		alpha := -math.Copysign(norm, rv[j*n+j])
-		v[j] = rv[j*n+j] - alpha
-		for i := j + 1; i < m; i++ {
+		for i := j; i < m; i++ {
 			v[i] = rv[i*n+j]
 		}
-		var vnorm2 float64
-		for i := j; i < m; i++ {
-			vnorm2 += v[i] * v[i]
-		}
-		if vnorm2 == 0 {
+		v[j] -= alpha
+		if !normalizeSegment(v, j) {
 			continue
 		}
+		unit := make([]float64, m)
+		copy(unit[j:], v[j:])
+		units[j] = unit
 		for col := j; col < n; col++ {
 			var dot float64
 			for i := j; i < m; i++ {
-				dot += v[i] * rv[i*n+col]
+				dot += unit[i] * rv[i*n+col]
 			}
-			factor := 2 * dot / vnorm2
+			factor := 2 * dot
 			for i := j; i < m; i++ {
-				rv[i*n+col] -= factor * v[i]
-			}
-		}
-		for row := 0; row < m; row++ {
-			var dot float64
-			for i := j; i < m; i++ {
-				dot += qv[row*m+i] * v[i]
-			}
-			factor := 2 * dot / vnorm2
-			for i := j; i < m; i++ {
-				qv[row*m+i] -= factor * v[i]
+				rv[i*n+col] -= factor * unit[i]
 			}
 		}
 	}
+	// Q tereduksi = H_0 H_1 ... H_{k-1} [I_k; 0]: terapkan reflektor dari
+	// yang terakhir ke pertama pada identitas m x k.
 	qvReduced := make([]float64, m*k)
-	for i := 0; i < m; i++ {
-		copy(qvReduced[i*k:(i+1)*k], qv[i*m:i*m+k])
+	for i := 0; i < k; i++ {
+		qvReduced[i*k+i] = 1
+	}
+	for j := k - 1; j >= 0; j-- {
+		unit := units[j]
+		if unit == nil {
+			continue
+		}
+		for col := 0; col < k; col++ {
+			var dot float64
+			for i := j; i < m; i++ {
+				dot += unit[i] * qvReduced[i*k+col]
+			}
+			factor := 2 * dot
+			for i := j; i < m; i++ {
+				qvReduced[i*k+col] -= factor * unit[i]
+			}
+		}
 	}
 	rvReduced := make([]float64, k*n)
 	copy(rvReduced, rv[:k*n])

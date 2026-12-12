@@ -300,6 +300,7 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 				break
 			}
 			if err := t.callback.OnBatchStart(ctx, epoch, batchIndex); err != nil {
+				t.discardAccumulation()
 				return result, err
 			}
 
@@ -311,6 +312,7 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 			loss, err := t.trainStep(ctx, sample)
 			if err != nil {
 				if cbErr := t.callback.OnBatchEnd(ctx, epoch, batchIndex, 0, err); cbErr != nil {
+					t.discardAccumulation()
 					return result, cbErr
 				}
 				result.Error = err
@@ -323,11 +325,24 @@ func (t *PPOTrainer) Train(ctx context.Context, samples []PPOSample) (*TrainResu
 			}
 
 			if err := t.callback.OnBatchEnd(ctx, epoch, batchIndex, loss, nil); err != nil {
+				t.discardAccumulation()
 				return result, err
 			}
 
 			epochLoss += loss
 			batchCount++
+		}
+
+		// Flush kelompok akumulasi parsial di akhir epoch (pola SFT);
+		// pada error/kansel kelompok dibuang tanpa optimizer step agar
+		// gradien sisa tidak mencemari Train berikutnya.
+		if result.Error == nil {
+			if err := t.finishAccumulationGroup(ctx); err != nil {
+				result.Error = err
+				epochResult.Error = err
+			}
+		} else {
+			t.discardAccumulation()
 		}
 
 		if result.Error != nil {

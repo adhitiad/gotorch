@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/data"
@@ -179,16 +180,23 @@ func declaresInferenceMode(modes []string, want string) bool {
 // dan dicerminkan kembali ke cache yang sama setelah setiap langkah.
 // Kebijakan evict-oldest ditolak alih-alih menghasilkan posisi yang salah.
 type bundleForward struct {
+	mu           sync.Mutex
 	model        *transformer.DecoderOnlyModel
 	maxPositions int
 	cache        *generation.KVCache
 	state        *transformer.KVState
 	mirrored     int64
+	closed       bool
 }
 
 func (f *bundleForward) forward(ctx context.Context, inputIDs []int64, cache *generation.KVCache) (*tensor.Tensor, *generation.KVCache, error) {
 	if ctx == nil {
 		return nil, nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return nil, nil, fmt.Errorf("%w: text bundle is closed", errs.ErrInvalidState)
 	}
 	if len(inputIDs) == 0 {
 		return nil, nil, fmt.Errorf("%w: empty input token ids", errs.ErrInvalidArgument)
@@ -248,6 +256,9 @@ func (f *bundleForward) close() {
 	if f == nil {
 		return
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
 	if f.state != nil {
 		_ = f.state.Close()
 		f.state = nil

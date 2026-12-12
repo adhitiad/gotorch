@@ -106,18 +106,19 @@ type ModelRuntimeStats struct {
 
 // ModelRuntime mengelola lifecycle model dan eksekusi inferensi terbatas.
 type ModelRuntime struct {
-	mu         sync.Mutex
-	cond       *sync.Cond
-	state      RuntimeState
-	identity   ModelIdentity
-	caps       CapabilitySnapshot
-	limits     ModelLimits
-	backend    ModelBackend
-	stats      ModelRuntimeStats
-	runSlots   chan struct{}
-	drainCh    chan struct{}
-	inflightWG sync.WaitGroup
-	loadErr    error
+	mu            sync.Mutex
+	cond          *sync.Cond
+	state         RuntimeState
+	identity      ModelIdentity
+	caps          CapabilitySnapshot
+	limits        ModelLimits
+	backend       ModelBackend
+	stats         ModelRuntimeStats
+	runSlots      chan struct{}
+	drainCh       chan struct{}
+	inflightCount int64
+	inflightZero  chan struct{}
+	loadErr       error
 }
 
 // NewModelRuntime membuat runtime model dalam status New.
@@ -133,8 +134,28 @@ func NewModelRuntime(identity ModelIdentity, caps CapabilitySnapshot, limits Mod
 	}
 	rt := &ModelRuntime{state: RuntimeStateNew, identity: identity, caps: caps, limits: limits, backend: backend,
 		runSlots: make(chan struct{}, limits.MaxInFlight), drainCh: make(chan struct{})}
+	rt.inflightZero = make(chan struct{})
+	close(rt.inflightZero)
 	rt.cond = sync.NewCond(&rt.mu)
 	return rt, nil
+}
+
+// inflightIncLocked mencatat satu panggilan berjalan; dipanggil dengan
+// rt.mu terpegang. Channel zero dibuat ulang pada transisi 0->1.
+func (rt *ModelRuntime) inflightIncLocked() {
+	if rt.inflightCount == 0 {
+		rt.inflightZero = make(chan struct{})
+	}
+	rt.inflightCount++
+}
+
+// inflightDecLocked melepas satu panggilan berjalan; mencapai nol
+// menutup channel zero yang ditangkap Drain/Close.
+func (rt *ModelRuntime) inflightDecLocked() {
+	rt.inflightCount--
+	if rt.inflightCount == 0 {
+		close(rt.inflightZero)
+	}
 }
 
 func (rt *ModelRuntime) setStateLocked(state RuntimeState) { rt.state = state; rt.cond.Broadcast() }
@@ -280,13 +301,13 @@ func (rt *ModelRuntime) Run(ctx context.Context, input any) (any, error) {
 	rt.stats.InFlight++
 	rt.stats.QueueWaitNS += queueWait.Nanoseconds()
 	rt.stats.ReservedWS += rt.limits.WorkspaceBytesPerRun
-	rt.inflightWG.Add(1)
+	rt.inflightIncLocked()
 	rt.mu.Unlock()
 	defer func() {
 		rt.mu.Lock()
 		rt.stats.InFlight--
 		rt.stats.ReservedWS -= rt.limits.WorkspaceBytesPerRun
-		rt.inflightWG.Done()
+		rt.inflightDecLocked()
 		rt.cond.Broadcast()
 		rt.mu.Unlock()
 	}()
@@ -334,11 +355,10 @@ func (rt *ModelRuntime) Drain(ctx context.Context) error {
 		rt.mu.Unlock()
 		return fmt.Errorf("%w: cannot drain from %s", errs.ErrInvalidState, state)
 	}
+	zeroCh := rt.inflightZero
 	rt.mu.Unlock()
-	done := make(chan struct{})
-	go func() { rt.inflightWG.Wait(); close(done) }()
 	select {
-	case <-done:
+	case <-zeroCh:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -369,11 +389,10 @@ func (rt *ModelRuntime) Close(ctx context.Context) error {
 		rt.mu.Unlock()
 		return fmt.Errorf("%w: cannot close from %s", errs.ErrInvalidState, state)
 	}
+	zeroCh := rt.inflightZero
 	rt.mu.Unlock()
-	done := make(chan struct{})
-	go func() { rt.inflightWG.Wait(); close(done) }()
 	select {
-	case <-done:
+	case <-zeroCh:
 	case <-ctx.Done():
 		return ctx.Err()
 	}

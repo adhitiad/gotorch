@@ -3,6 +3,7 @@ package quantization
 import (
 	"fmt"
 	"math/bits"
+	"unsafe"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -37,11 +38,32 @@ func validateFusedDims(op string, xLen, outLen int, batch, inDim, outDim int64) 
 	return nil
 }
 
+// validateFusedNonAlias menolak slice input/output yang backing array-nya
+// tumpang tindih. Kernel menulis output per baris sambil masih membaca
+// baris input yang sama; alias parsial (mis. out = x[1:]) akan menimpa
+// elemen input yang belum dibaca.
+func validateFusedNonAlias[T fusedFloat](op string, x, out []T) error {
+	if len(x) == 0 || len(out) == 0 {
+		return nil
+	}
+	a0 := uintptr(unsafe.Pointer(unsafe.SliceData(x)))
+	a1 := a0 + uintptr(len(x))*unsafe.Sizeof(x[0])
+	b0 := uintptr(unsafe.Pointer(unsafe.SliceData(out)))
+	b1 := b0 + uintptr(len(out))*unsafe.Sizeof(out[0])
+	if a0 < b1 && b0 < a1 {
+		return fmt.Errorf("%w: %s input and output slices overlap", errs.ErrInvalidArgument, op)
+	}
+	return nil
+}
+
 // FusedMatMulInt8PerRow menghitung out[b,i] = scale[i] * (Σ_j code[i,j]*x[b,j]
 // − zp[i]*Σ_j x[b,j]) dengan code int8 bertanda. x adalah [batch,inDim],
 // out adalah [batch,outDim], codes adalah [outDim,inDim].
 func FusedMatMulInt8PerRow[T fusedFloat](x []T, batch, inDim, outDim int64, codes []byte, scales []float64, zeroPoints []int64, out []T) error {
 	if err := validateFusedDims("int8 fused matmul", len(x), len(out), batch, inDim, outDim); err != nil {
+		return err
+	}
+	if err := validateFusedNonAlias("int8 fused matmul", x, out); err != nil {
 		return err
 	}
 	if int64(len(codes)) != inDim*outDim || int64(len(scales)) != outDim || int64(len(zeroPoints)) != outDim {
@@ -70,6 +92,9 @@ func FusedMatMulInt8PerRow[T fusedFloat](x []T, batch, inDim, outDim int64, code
 // dx[b,j] = Σ_i dy[b,i] * scale[i] * (code[i,j] − zp[i]).
 func FusedMatMulInt8PerRowTranspose[T fusedFloat](dy []T, batch, inDim, outDim int64, codes []byte, scales []float64, zeroPoints []int64, dx []T) error {
 	if err := validateFusedDims("int8 fused transpose", len(dy), len(dx), batch, outDim, inDim); err != nil {
+		return err
+	}
+	if err := validateFusedNonAlias("int8 fused transpose", dy, dx); err != nil {
 		return err
 	}
 	if int64(len(codes)) != inDim*outDim || int64(len(scales)) != outDim || int64(len(zeroPoints)) != outDim {
@@ -118,6 +143,9 @@ func FusedMatMulInt4PerRow[T fusedFloat](x []T, batch, inDim, outDim int64, pack
 	if err := validateFusedDims("int4 fused matmul", len(x), len(out), batch, inDim, outDim); err != nil {
 		return err
 	}
+	if err := validateFusedNonAlias("int4 fused matmul", x, out); err != nil {
+		return err
+	}
 	numel := inDim * outDim
 	if int64(len(packed)) != int4PackedLen(numel) || int64(len(scales)) != outDim || int64(len(zeroPoints)) != outDim {
 		return fmt.Errorf("%w: int4 fused matmul packed/scales/zp lengths mismatch", errs.ErrInvalidArgument)
@@ -144,6 +172,9 @@ func FusedMatMulInt4PerRow[T fusedFloat](x []T, batch, inDim, outDim int64, pack
 // FusedMatMulInt4PerRowTranspose menghitung gradien input untuk format int4.
 func FusedMatMulInt4PerRowTranspose[T fusedFloat](dy []T, batch, inDim, outDim int64, packed []byte, scales []float64, zeroPoints []int64, dx []T) error {
 	if err := validateFusedDims("int4 fused transpose", len(dy), len(dx), batch, outDim, inDim); err != nil {
+		return err
+	}
+	if err := validateFusedNonAlias("int4 fused transpose", dy, dx); err != nil {
 		return err
 	}
 	numel := inDim * outDim
@@ -196,6 +227,9 @@ func fusedBlockedMatMul[T fusedFloat](op string, x []T, batch, inDim, outDim int
 	if err := validateFusedDims(op, len(x), len(out), batch, inDim, outDim); err != nil {
 		return err
 	}
+	if err := validateFusedNonAlias(op, x, out); err != nil {
+		return err
+	}
 	if err := validateBlocked(op, packed, absmaxes, inDim, outDim, blockSize); err != nil {
 		return err
 	}
@@ -234,6 +268,9 @@ func fusedBlockedMatMul[T fusedFloat](op string, x []T, batch, inDim, outDim int
 
 func fusedBlockedTranspose[T fusedFloat](op string, dy []T, batch, inDim, outDim int64, packed []byte, absmaxes []float32, blockSize int64, table *[16]float32, dx []T) error {
 	if err := validateFusedDims(op, len(dy), len(dx), batch, outDim, inDim); err != nil {
+		return err
+	}
+	if err := validateFusedNonAlias(op, dy, dx); err != nil {
 		return err
 	}
 	if err := validateBlocked(op, packed, absmaxes, inDim, outDim, blockSize); err != nil {

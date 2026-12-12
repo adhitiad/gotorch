@@ -3,8 +3,10 @@ package autograd
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -179,6 +181,12 @@ func (t *Tape) Hessian(ctx context.Context, target, wrt *Variable) (*tensor.Tens
 	}
 	if n > int64(^uint(0)>>1) {
 		return nil, errs.ErrShapeOverflow
+	}
+	if n > 0 && n > math.MaxInt64/n {
+		return nil, errs.ErrShapeOverflow
+	}
+	if n > 0 && n > (storage.MaxAllocationBytes/8)/n {
+		return nil, fmt.Errorf("%w: hessian element count for %d variables exceeds allocation limit", errs.ErrResourceExhausted, n)
 	}
 	size := int(n)
 	if !gradient.RequiresGrad() {

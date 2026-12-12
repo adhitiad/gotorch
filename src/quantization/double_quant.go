@@ -70,8 +70,8 @@ func (p DoubleQuantParams) Validate(numel int64) error {
 	if int64(len(p.WeightInt8)) != numel {
 		return fmt.Errorf("%w: weight int8 length %d != numel %d", errs.ErrInvalidArgument, len(p.WeightInt8), numel)
 	}
-	if p.ScaleAbsmax <= 0 {
-		return fmt.Errorf("%w: scale absmax must be positive, got %g", errs.ErrInvalidArgument, p.ScaleAbsmax)
+	if !(p.ScaleAbsmax > 0) || math.IsInf(float64(p.ScaleAbsmax), 1) {
+		return fmt.Errorf("%w: scale absmax must be positive and finite, got %g", errs.ErrInvalidArgument, p.ScaleAbsmax)
 	}
 	return nil
 }

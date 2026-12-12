@@ -23,6 +23,11 @@ type CPUExecutor struct {
 	plan      *ExecutionPlan
 	registry  *compute.Registry
 	constants map[ValueID]*tensor.Tensor
+	// constantsMu melindungi peta constants: LoadConstants menulis,
+	// executeConstant membaca, dan Close mengosongkan — ketiganya dapat
+	// berjalan konkuren (mis. Close pada jalur cancel) dan akses tak
+	// terlindungi adalah fatal error concurrent map access.
+	constantsMu sync.RWMutex
 	// workspaceBudget adalah batas workspace per-invocation dalam byte;
 	// nol berarti tanpa batas. Workspace adalah scratch internal kernel
 	// yang hidup hanya selama satu panggilan Execute.
@@ -80,9 +85,11 @@ func (e *CPUExecutor) LoadConstants(g *Graph) error {
 	if g == nil {
 		return fmt.Errorf("%w: nil graph", errs.ErrInvalidArgument)
 	}
+	e.constantsMu.Lock()
 	if e.constants == nil {
 		e.constants = make(map[ValueID]*tensor.Tensor)
 	}
+	e.constantsMu.Unlock()
 	for _, vid := range g.SortedValueIDs() {
 		data, ok := g.GetConstantValue(vid)
 		if !ok {
@@ -97,7 +104,9 @@ func (e *CPUExecutor) LoadConstants(g *Graph) error {
 		if err != nil {
 			return fmt.Errorf("constant value %d: %w", vid, err)
 		}
+		e.constantsMu.Lock()
 		e.constants[vid] = t
+		e.constantsMu.Unlock()
 	}
 	return nil
 }
@@ -110,18 +119,23 @@ func (e *CPUExecutor) Close() error {
 		return nil
 	}
 	e.releaseSlotTemplates()
-	if e.constants == nil {
+	// Ambil snapshot dan kosongkan peta di bawah lock, lalu tutup tensor
+	// di luar lock: Execute konkuren membaca peta yang sama.
+	e.constantsMu.Lock()
+	snapshot := e.constants
+	e.constants = nil
+	e.constantsMu.Unlock()
+	if len(snapshot) == 0 {
 		return nil
 	}
 	var firstErr error
-	for id, t := range e.constants {
+	for id, t := range snapshot {
 		if t == nil {
 			continue
 		}
 		if err := t.Close(); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("close constant %d: %w", id, err)
 		}
-		delete(e.constants, id)
 	}
 	return firstErr
 }
@@ -142,6 +156,9 @@ func (e *CPUExecutor) executeStep(ctx context.Context, step *ExecutionStep, inpu
 	}
 	if step == nil {
 		return fmt.Errorf("%w: nil step", errs.ErrInvalidArgument)
+	}
+	if ctx == nil {
+		return fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -184,13 +201,14 @@ func (e *CPUExecutor) executeConstant(step *ExecutionStep, inputs map[ValueID]an
 		}
 		return nil
 	}
-	if e.constants != nil {
-		if t, ok := e.constants[step.Outputs[0]]; ok {
-			for _, outID := range step.Outputs {
-				outputs[outID] = t
-			}
-			return nil
+	e.constantsMu.RLock()
+	t, ok := e.constants[step.Outputs[0]]
+	e.constantsMu.RUnlock()
+	if ok {
+		for _, outID := range step.Outputs {
+			outputs[outID] = t
 		}
+		return nil
 	}
 	return fmt.Errorf("%w: constant value for step %d output %d not provided", errs.ErrInvalidArgument, step.ID, step.Outputs[0])
 }

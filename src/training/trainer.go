@@ -42,8 +42,9 @@ func NewTrainer(config *Config, step TrainStep, callback Callback, numBatches in
 	if callback == nil {
 		callback = CallbackFunc(func(ctx context.Context, hook string, args ...any) error { return nil })
 	}
+	configCopy := *config
 	return &Trainer{
-		config:     config,
+		config:     &configCopy,
 		step:       step,
 		callback:   callback,
 		numBatches: numBatches,
@@ -56,7 +57,8 @@ func (t *Trainer) Config() *Config {
 	if t == nil {
 		return nil
 	}
-	return t.config
+	configCopy := *t.config
+	return &configCopy
 }
 
 // Train menjalankan loop pelatihan untuk jumlah epok yang dikonfigurasi.

@@ -87,6 +87,11 @@ type AsyncSink struct {
 	rejected  atomic.Uint64
 }
 
+// maxAsyncSinkCapacity adalah batas keras antrean async: channel sebesar
+// Capacity dialokasikan langsung saat konstruksi, sehingga Capacity tak
+// terbatas (mis. 1<<60) akan panic/OOM sebelum sink dipakai.
+const maxAsyncSinkCapacity = 100000
+
 // NewAsyncSink membuat sink asinkron (atau sinkron bila Capacity==0)
 // yang meneruskan ke next. Next nil ditolak eksplisit; gunakan
 // NopLogSink untuk membuang secara sadar.
@@ -96,6 +101,9 @@ func NewAsyncSink(next LogSink, cfg AsyncSinkConfig) (*AsyncSink, error) {
 	}
 	if cfg.Capacity < 0 {
 		return nil, fmt.Errorf("%w: async log capacity must not be negative", errs.ErrInvalidArgument)
+	}
+	if cfg.Capacity > maxAsyncSinkCapacity {
+		return nil, fmt.Errorf("%w: async log capacity %d exceeds limit %d", errs.ErrInvalidArgument, cfg.Capacity, maxAsyncSinkCapacity)
 	}
 	if cfg.MaxAge < 0 {
 		return nil, fmt.Errorf("%w: async log max age must not be negative", errs.ErrInvalidArgument)

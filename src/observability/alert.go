@@ -192,6 +192,14 @@ func (e *AlertEvaluator) Evaluate(rules []AlertRule, defs []SLODefinition, evals
 	if e.active == nil {
 		e.active = make(map[string]activeAlert)
 	}
+	// Rule yang tidak lagi ada dalam daftar dibersihkan: tanpa ini entri
+	// active (“sejak/firing”) bocor selamanya dan rule yang ditambah lagi
+	// nanti mewarisi timer basi.
+	for name := range e.active {
+		if _, present := seenRule[name]; !present {
+			delete(e.active, name)
+		}
+	}
 	var signals []AlertSignal
 	for _, rule := range rules {
 		def := defByName[rule.SLOName]

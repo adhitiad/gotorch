@@ -156,6 +156,20 @@ func (st *execState) snapshot(def *Definition, status RunStatus) *RunState {
 	return state
 }
 
+// effectCommitted melaporkan apakah efek sudah commit, baik di registry
+// eksternal (opts.Effects) maupun di record checkpoint yang direstore.
+// Tanpa pemeriksaan committedKeys, resume tanpa opts.Effects menjalankan
+// ulang handler berside-effect yang efeknya sudah ter-commit.
+func (st *execState) effectCommitted(key string) bool {
+	st.mu.Lock()
+	committed := st.committedKeys[key]
+	st.mu.Unlock()
+	if committed {
+		return true
+	}
+	return st.effects != nil && st.effects.Has(key)
+}
+
 func (st *execState) commitEffect(key, nodeID string, iteration int) {
 	st.mu.Lock()
 	if st.committedKeys == nil {
@@ -225,7 +239,7 @@ func (st *execState) executeNode(ctx context.Context, node *Node, workflowInput 
 		effectKey := ""
 		if node.IdempotencyKey != "" {
 			effectKey = fmt.Sprintf("%s|%s|%d", node.IdempotencyKey, node.ID, iter)
-			if st.effects != nil && st.effects.Has(effectKey) {
+			if st.effectCommitted(effectKey) {
 				// Efek iterasi ini sudah commit (mis. registry eksternal
 				// dipulihkan setelah crash): jangan ulang handler.
 				st.emit(node, TraceSkipped, st.peekStep(), iter)
@@ -234,13 +248,18 @@ func (st *execState) executeNode(ctx context.Context, node *Node, workflowInput 
 		}
 		// Reservasi atomik step (+ model call) sebelum handler jalan.
 		st.mu.Lock()
+		if st.run.StepsExecuted == math.MaxInt64 {
+			st.mu.Unlock()
+			st.emitBudget(node, st.run.StepsExecuted, iter)
+			return nil, false, budgetError(node.ID, st.run.StepsExecuted, "step counter overflow")
+		}
 		step := st.run.StepsExecuted + 1
 		if st.budget.MaxSteps > 0 && step > st.budget.MaxSteps {
 			st.mu.Unlock()
 			st.emitBudget(node, step, iter)
 			return nil, false, budgetError(node.ID, step, "step budget %d exceeded", st.budget.MaxSteps)
 		}
-		if node.Kind == NodeModel && st.budget.MaxModelCalls > 0 && st.run.ModelCalls+1 > st.budget.MaxModelCalls {
+		if node.Kind == NodeModel && st.budget.MaxModelCalls > 0 && (st.run.ModelCalls == math.MaxInt64 || st.run.ModelCalls+1 > st.budget.MaxModelCalls) {
 			st.mu.Unlock()
 			st.emitBudget(node, step, iter)
 			return nil, false, budgetError(node.ID, step, "model call budget %d exceeded", st.budget.MaxModelCalls)

@@ -9,6 +9,9 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,11 +66,58 @@ type Fetcher struct {
 	Policy   FetchPolicy
 	Progress ProgressSink
 
-	// mu menserialkan Fetch pada satu Fetcher: Fetch memakai path cache
-	// tetap (artifact.partial/artifact.bin) per ref, jadi panggilan
-	// konkuren untuk ref yang sama tanpa serialisasi saling merusak
-	// file parsial/final yang sama. Fetcher berbeda tetap paralel.
-	mu sync.Mutex
+	// fetcherDirLocks menserialkan Fetch lintas-instance untuk direktori
+	// cache+ref yang sama: mu per-instance tidak cukup karena dua
+	// Fetcher berbeda dengan CacheDir sama berbagi path
+	// artifact.partial/artifact.bin yang sama.
+}
+
+type fetcherDirLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+var (
+	fetcherDirLocksMu sync.Mutex
+	fetcherDirLocks   = make(map[string]*fetcherDirLock)
+)
+
+// fetcherDirKey menormalisasi path direktori cache menjadi kunci lock
+// kanonik: symlink diselesaikan dan (di Windows) kapitalisasi
+// disamakan, sehingga path teks berbeda yang menunjuk direktori sama
+// berbagi satu lock.
+func fetcherDirKey(dir string) string {
+	key := dir
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		key = resolved
+	}
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	return key
+}
+
+func lockFetcherDir(dir string) func() {
+	key := fetcherDirKey(dir)
+	fetcherDirLocksMu.Lock()
+	entry, ok := fetcherDirLocks[key]
+	if !ok {
+		entry = &fetcherDirLock{}
+		fetcherDirLocks[key] = entry
+	}
+	entry.refs++
+	fetcherDirLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		fetcherDirLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(fetcherDirLocks, key)
+		}
+		fetcherDirLocksMu.Unlock()
+	}
 }
 
 // NewFetcher membuat Fetcher dan memvalidasi kebijakan.
@@ -90,8 +140,6 @@ func (f *Fetcher) Fetch(ctx context.Context, req FetchRequest) (FetchResult, err
 	if f == nil || f.Source == nil {
 		return FetchResult{}, fmt.Errorf("%w: nil hub fetcher or source", errs.ErrInvalidArgument)
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	if err := f.Policy.Validate(); err != nil {
 		return FetchResult{}, err
 	}
@@ -112,6 +160,8 @@ func (f *Fetcher) Fetch(ctx context.Context, req FetchRequest) (FetchResult, err
 	if err != nil {
 		return FetchResult{}, err
 	}
+	unlockDir := lockFetcherDir(dir)
+	defer unlockDir()
 	auth, err := f.authorize(ctx, req.Ref)
 	if err != nil {
 		return FetchResult{}, err

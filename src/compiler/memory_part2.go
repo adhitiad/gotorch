@@ -66,25 +66,58 @@ func computePeakBytes(steps []ExecutionStep, values map[ValueID]*ValuePlan) (int
 }
 
 // computeMaxAllocators returns the peak number of simultaneously live
-// allocator slots over the execution steps.
+// allocator slots over the execution steps. Sweep-line atas interval
+// live-range setiap value (O(V log V)) menggantikan scan steps×values
+// lama yang kuadratik pada graph besar.
 func computeMaxAllocators(steps []ExecutionStep, values map[ValueID]*ValuePlan) (int64, error) {
 	if len(steps) == 0 {
 		return 0, nil
 	}
-	max := int64(0)
-	for i := range steps {
-		used := make(map[int64]bool, len(values))
-		for _, v := range values {
-			vi := v
-			if vi == nil || vi.LiveRange[0] == -1 || int(vi.LiveRange[0]) > i || int(vi.LiveRange[1]) < i {
-				continue
-			}
-			if vi.AllocatorID == -1 {
-				return 0, fmt.Errorf("%w: value %d has no allocator slot", errs.ErrInvalidArgument, vi.ID)
-			}
-			used[vi.AllocatorID] = true
+	type allocEvent struct {
+		step  int
+		id    int64
+		delta int
+	}
+	events := make([]allocEvent, 0, len(values)*2)
+	for _, v := range values {
+		vi := v
+		if vi == nil || vi.LiveRange[0] == -1 {
+			continue
 		}
-		if count := int64(len(used)); count > max {
+		start := int(vi.LiveRange[0])
+		end := int(vi.LiveRange[1])
+		if start < 0 || start >= len(steps) || end < start {
+			continue
+		}
+		if vi.AllocatorID == -1 {
+			return 0, fmt.Errorf("%w: value %d has no allocator slot", errs.ErrInvalidArgument, vi.ID)
+		}
+		if end >= len(steps) {
+			end = len(steps) - 1
+		}
+		events = append(events, allocEvent{step: start, id: vi.AllocatorID, delta: 1})
+		events = append(events, allocEvent{step: end + 1, id: vi.AllocatorID, delta: -1})
+	}
+	sort.Slice(events, func(i, j int) bool { return events[i].step < events[j].step })
+
+	live := make(map[int64]int)
+	distinct := 0
+	max := int64(0)
+	next := 0
+	for i := 0; i < len(steps); i++ {
+		for next < len(events) && events[next].step == i {
+			event := events[next]
+			next++
+			before := live[event.id]
+			after := before + event.delta
+			live[event.id] = after
+			if before == 0 && after > 0 {
+				distinct++
+			} else if before > 0 && after == 0 {
+				distinct--
+			}
+		}
+		if count := int64(distinct); count > max {
 			max = count
 		}
 	}

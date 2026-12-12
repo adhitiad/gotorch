@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -161,9 +162,9 @@ func broadcastBinary(left, right *tensor.Tensor, op func(float64, float64) (floa
 	}
 	// Hasil broadcast adalah alokasi baru yang dapat jauh lebih besar
 	// dari kedua input (amplifikasi); tolak yang melampaui batas
-	// alokasi runtime Go alih-alih panic makeslice/OOM fatal.
-	if total > (1<<48)/8 {
-		return nil, fmt.Errorf("%w: broadcast element count %d of shape %v exceeds allocation limit", errs.ErrShapeOverflow, total, outShape)
+	// alokasi backing store kanonik alih-alih panic makeslice/OOM fatal.
+	if total > storage.MaxAllocationBytes/8 {
+		return nil, fmt.Errorf("%w: broadcast element count %d of shape %v exceeds allocation limit", errs.ErrResourceExhausted, total, outShape)
 	}
 	result := make([]float64, total)
 	outStrides := rowMajorStrides(outShape)

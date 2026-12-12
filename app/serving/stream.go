@@ -64,17 +64,45 @@ func (s *Server) handleInferStream(w http.ResponseWriter, r *http.Request) {
 
 func writeStreamEvent(w http.ResponseWriter, controller *http.ResponseController, reqID string, event streamEvent, written *int64, limit int64) error {
 	event.RequestID = reqID
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(event); err != nil {
+	// Encode ke buffer yang dibatasi sisa anggaran: event raksasa
+	// ditolak saat anggaran habis tanpa pernah mematerialisasi JSON
+	// utuhnya terlebih dahulu.
+	capped := &cappedStreamBuffer{remaining: -1}
+	if limit > 0 {
+		capped.remaining = limit - *written
+		if capped.remaining < 0 {
+			capped.remaining = 0
+		}
+	}
+	if err := json.NewEncoder(capped).Encode(event); err != nil {
+		if capped.exceeded {
+			return errResponseTooLarge
+		}
 		return err
 	}
-	if limit > 0 && *written+int64(buf.Len()) > limit {
+	if capped.exceeded {
 		return errResponseTooLarge
 	}
-	n, err := w.Write(buf.Bytes())
+	n, err := w.Write(capped.buf.Bytes())
 	*written += int64(n)
 	if err != nil {
 		return err
 	}
 	return controller.Flush()
+}
+
+// cappedStreamBuffer adalah bytes.Buffer terbatas yang menolak penulisan
+// melebihi sisa anggaran respons streaming.
+type cappedStreamBuffer struct {
+	buf       bytes.Buffer
+	remaining int64 // negatif berarti tanpa batas
+	exceeded  bool
+}
+
+func (c *cappedStreamBuffer) Write(p []byte) (int, error) {
+	if c.remaining >= 0 && int64(len(p)) > c.remaining-int64(c.buf.Len()) {
+		c.exceeded = true
+		return 0, errors.New("serving: stream event exceeds response limit")
+	}
+	return c.buf.Write(p)
 }

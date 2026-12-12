@@ -36,6 +36,10 @@ func (s *baseScheduler) Step(optimizer Optimizer) error {
 		return errs.ErrInvalidArgument
 	}
 	s.mu.Lock()
+	if s.step == math.MaxInt64 {
+		s.mu.Unlock()
+		return fmt.Errorf("%w: scheduler step count overflow", errs.ErrInvalidState)
+	}
 	previousStep := s.step
 	previousCurrent := s.current
 	s.step++

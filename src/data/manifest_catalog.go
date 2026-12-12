@@ -180,7 +180,27 @@ func (c *LocalDatasetCatalog) manifestPath(name, version string) (string, error)
 		// version is already validated, but keep guard explicit.
 		return "", err
 	}
-	return full, nil
+	// SafeJoin hanya leksikal: symlink yang sudah ada di dalam root
+	// (mis. <root>/<name> -> /outside) dapat mengarahkan Put/Resolve
+	// keluar root. Selesaikan symlink direktori induk dan pastikan
+	// hasil resolusinya tetap di dalam root yang terselesaikan.
+	resolvedRoot, err := filepath.EvalSymlinks(c.root)
+	if err != nil {
+		return "", fmt.Errorf("resolve catalog root: %w", err)
+	}
+	parent := filepath.Dir(full)
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return full, nil
+		}
+		return "", fmt.Errorf("resolve catalog dir: %w", err)
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedParent)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%w: manifest path %q escapes catalog root", errs.ErrInvalidArgument, full)
+	}
+	return filepath.Join(resolvedParent, filepath.Base(full)), nil
 }
 
 func manifestVersionFromFile(name string) (string, bool) {

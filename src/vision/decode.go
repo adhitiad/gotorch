@@ -140,6 +140,14 @@ func decodeImageBytes(data []byte, lim Limits) (*tensor.Tensor, ImageInfo, error
 	}
 	bounds := img.Bounds()
 	w, h := int64(bounds.Dx()), int64(bounds.Dy())
+	// w*h*3 harus muat dalam int sebelum alokasi: dengan MaxPixels kustom
+	// raksasa, hasil kali dapat wrap negatif dan make() panic.
+	if w > 0 && h > (math.MaxInt64/3)/w {
+		return nil, ImageInfo{}, fmt.Errorf("%w: image dimensions %dx%d overflow element count", errs.ErrInvalidArgument, w, h)
+	}
+	if elems := w * h * 3; elems > int64(^uint(0)>>1) {
+		return nil, ImageInfo{}, fmt.Errorf("%w: image dimensions %dx%d exceed addressable element count", errs.ErrInvalidArgument, w, h)
+	}
 	values := make([]float32, int(w*h*3))
 	for y := int64(0); y < h; y++ {
 		for x := int64(0); x < w; x++ {

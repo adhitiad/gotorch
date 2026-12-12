@@ -113,6 +113,13 @@ func scalarGradTensor(v *autograd.Variable, grad float32) (*tensor.Tensor, error
 	}
 	values := make([]float32, count)
 	values[0] = grad
+	if metadata.DType() == dtype.Float64 {
+		fvalues := make([]float64, count)
+		for i, v := range values {
+			fvalues[i] = float64(v)
+		}
+		return tensor.From(fvalues, dims...)
+	}
 	return tensor.From(values, dims...)
 }
 
@@ -122,6 +129,20 @@ func scalarFromVar(v *autograd.Variable) (float64, error) {
 		return 0, err
 	}
 	defer t.Close()
+	meta, err := t.Metadata()
+	if err != nil {
+		return 0, err
+	}
+	if meta.DType() == dtype.Float64 {
+		vals, err := tensor.Read[float64](t)
+		if err != nil {
+			return 0, err
+		}
+		if len(vals) == 0 {
+			return 0, fmt.Errorf("%w: empty scalar", errs.ErrInvalidState)
+		}
+		return vals[0], nil
+	}
 	vals, err := tensor.Read[float32](t)
 	if err != nil {
 		return 0, err

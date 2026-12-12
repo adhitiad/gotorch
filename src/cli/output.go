@@ -18,6 +18,14 @@ func Write(w io.Writer, format Format, env Envelope) error {
 	if err := format.Validate(); err != nil {
 		return err
 	}
+	// Kanonikase format: Validate menerima varian huruf besar (“JSON”)
+	// lewat ParseFormat, tetapi perbandingan format harus memakai bentuk
+	// kanonik agar tidak jatuh senyap ke jalur teks.
+	canonical, err := ParseFormat(string(format))
+	if err != nil {
+		return err
+	}
+	format = canonical
 	if err := env.Validate(); err != nil {
 		return err
 	}

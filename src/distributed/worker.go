@@ -237,7 +237,7 @@ func (w *WorkerManager) Heartbeat(hb Heartbeat) error {
 		err = fmt.Errorf("%w: heartbeat rank %d does not match registered rank %d", errs.ErrInvalidDistributedID, hb.Rank, member.Rank)
 	case hb.Epoch != member.Epoch:
 		err = fmt.Errorf("%w: heartbeat epoch %d does not match registered epoch %d", errs.ErrInvalidDistributedID, hb.Epoch, member.Epoch)
-	case member.heartbeatSeqSeen && hb.Sequence < member.lastHeartbeatSeq:
+	case member.heartbeatSeqSeen && hb.Sequence <= member.lastHeartbeatSeq:
 		err = fmt.Errorf("%w: heartbeat sequence %d is stale (last %d)", errs.ErrInvalidDistributedID, hb.Sequence, member.lastHeartbeatSeq)
 	default:
 		// Waktu kedatangan di penerima yang otoritatif untuk staleness:

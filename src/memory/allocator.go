@@ -130,7 +130,9 @@ func (s *budgetStorage) Retain() (storage.Storage, error) {
 	retained, err := s.inner.Retain()
 	s.mu.Unlock()
 	if err != nil {
-		s.shared.refs.Add(-1)
+		if s.shared.refs.Add(-1) == 0 {
+			_ = s.shared.reservation.Release()
+		}
 		return nil, err
 	}
 	return &budgetStorage{inner: retained, shared: s.shared}, nil

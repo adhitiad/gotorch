@@ -85,7 +85,7 @@ func LoadFrameSequence(ctx context.Context, dir string, opts FrameSequenceOption
 	}
 	var names []string
 	for _, entry := range entries {
-		if entry.IsDir() || !isImageFilename(entry.Name()) {
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !isImageFilename(entry.Name()) {
 			continue
 		}
 		names = append(names, entry.Name())

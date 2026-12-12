@@ -8,6 +8,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 // Ragged merepresentasikan sequence batch dengan panjang variabel.
@@ -112,6 +113,9 @@ func (r Ragged) Mask() ([]float64, int64, int64, error) {
 	if nseq > 0 && maxLen > 0 && nseq > math.MaxInt64/maxLen {
 		return nil, 0, 0, fmt.Errorf("%w: mask overflow", errs.ErrInvalidArgument)
 	}
+	if nseq*maxLen > storage.MaxAllocationBytes/8 {
+		return nil, 0, 0, fmt.Errorf("%w: mask element count %d exceeds allocation limit", errs.ErrResourceExhausted, nseq*maxLen)
+	}
 	mask := make([]float64, nseq*maxLen)
 	for i, l := range lengths {
 		for j := int64(0); j < l; j++ {
@@ -131,9 +135,13 @@ func (r Ragged) Padded(pad float64) ([]float64, []int64, []float64, error) {
 		return nil, nil, nil, err
 	}
 	in, _ := innerNumel(r.InnerDims)
-	total := nseq * maxLen * in
-	if total > int64(math.MaxInt) {
+	denseCount := nseq * maxLen
+	if in > 0 && denseCount > math.MaxInt64/in {
 		return nil, nil, nil, fmt.Errorf("%w: padded overflow", errs.ErrInvalidArgument)
+	}
+	total := denseCount * in
+	if total > storage.MaxAllocationBytes/8 {
+		return nil, nil, nil, fmt.Errorf("%w: padded element count %d exceeds allocation limit", errs.ErrResourceExhausted, total)
 	}
 	out := make([]float64, int(total))
 	for i := range out {

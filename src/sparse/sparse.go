@@ -6,6 +6,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 // COO merepresentasikan tensor sparse dalam format Coordinate (indices per elemen).
@@ -286,12 +287,11 @@ func (c COO) ToCSR() (CSR, error) {
 		return CSR{}, err
 	}
 	rows, cols := co.Shape[0], co.Shape[1]
-	// rowPtr dan fill masing-masing membutuhkan rows+1 int64; batasi
-	// jauh di bawah batas alokasi runtime (2^48 byte) agar baris
-	// raksasa ditolak sebagai overflow, bukan panic makeslice.
-	// Penjaga lama hanya menangani rows == MaxInt64.
-	if rows < 0 || rows >= (1<<44) {
-		return CSR{}, errs.ErrShapeOverflow
+	// rowPtr dan fill masing-masing membutuhkan rows+1 int64 (16 byte per
+	// baris); batasi terhadap batas alokasi backing store kanonik agar
+	// baris raksasa ditolak sebelum alokasi multi-TB.
+	if rows < 0 || rows > storage.MaxAllocationBytes/16 {
+		return CSR{}, fmt.Errorf("%w: CSR row count %d exceeds allocation limit", errs.ErrShapeOverflow, rows)
 	}
 	rowPtr := make([]int64, rows+1)
 	for i := 0; i < len(co.Values); i++ {
@@ -349,6 +349,9 @@ func (c COO) ToDense() ([]float64, []int64, error) {
 	}
 	if n > int64(math.MaxInt) {
 		return nil, nil, fmt.Errorf("%w: dense size overflow", errs.ErrInvalidArgument)
+	}
+	if n > storage.MaxAllocationBytes/8 {
+		return nil, nil, fmt.Errorf("%w: dense size %d elements exceeds allocation limit", errs.ErrResourceExhausted, n)
 	}
 	out := make([]float64, int(n))
 	strides := make([]int64, len(c.Shape))

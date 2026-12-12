@@ -196,6 +196,11 @@ func (b *ReferenceCPUBackend) executeWhere(ctx context.Context, spec KernelSpec,
 		var cRawBuf, xRawBuf, yRawBuf, outRawBuf [8]byte
 		cRaw, xRaw, yRaw, outRaw := cRawBuf[:width], xRawBuf[:width], yRawBuf[:width], outRawBuf[:width]
 		for i := start; i < end; i++ {
+			if i&1023 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
 			if err := linearToCoords(outDims, i, outCoords); err != nil {
 				return err
 			}

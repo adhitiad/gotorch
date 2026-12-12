@@ -249,10 +249,15 @@ type RetryResult struct {
 }
 
 // RetryExecutor mengeksekusi fungsi dengan retry policy yang ditentukan.
+// Panggilan konkuren dengan idempotency key yang sama dijalankan tunggal
+// (singleflight lokal): pengikut menunggu pemimpin selesai lalu membaca
+// hasil dari store, bukan mengeksekusi fn kedua secara paralel.
 type RetryExecutor struct {
-	policy RetryPolicy
-	budget *RetryBudget
-	store  *IdempotencyStore
+	policy   RetryPolicy
+	budget   *RetryBudget
+	store    *IdempotencyStore
+	mu       sync.Mutex
+	inflight map[IdempotencyKey]chan struct{}
 }
 
 // NewRetryExecutor membuat RetryExecutor baru. Policy nol memakai
@@ -272,13 +277,41 @@ func NewRetryExecutor(policy RetryPolicy, budget *RetryBudget, store *Idempotenc
 // Execute mengeksekusi fungsi fn dengan retry. Jika fn mengembalikan error yang
 // retryable dan budget masih tersedia, fungsi akan diulang.
 func (re *RetryExecutor) Execute(ctx context.Context, key IdempotencyKey, fn func() error) error {
-	// Cek apakah hasil sudah ada dalam idempotency store.
+	// Singleflight per idempotency key: hanya satu goroutine mengeksekusi
+	// fn; panggilan konkuren dengan kunci sama menunggu lalu membaca
+	// hasil dari store. Tanpa ini, cek store di awal adalah
+	// check-then-act dan kedua panggilan mengeksekusi fn secara paralel.
 	if re.store != nil {
-		if result, ok := re.store.Get(key); ok {
-			if err, ok := result.(error); ok && err != nil {
-				return err
+		for {
+			if result, ok := re.store.Get(key); ok {
+				if err, ok := result.(error); ok && err != nil {
+					return err
+				}
+				return nil
 			}
-			return nil
+			re.mu.Lock()
+			if re.inflight == nil {
+				re.inflight = make(map[IdempotencyKey]chan struct{})
+			}
+			if done, busy := re.inflight[key]; busy {
+				re.mu.Unlock()
+				select {
+				case <-done:
+					continue
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			done := make(chan struct{})
+			re.inflight[key] = done
+			re.mu.Unlock()
+			defer func() {
+				re.mu.Lock()
+				delete(re.inflight, key)
+				close(done)
+				re.mu.Unlock()
+			}()
+			break
 		}
 	}
 

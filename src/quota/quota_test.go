@@ -239,12 +239,16 @@ func TestIdempotentRetryDoesNotDoubleCharge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("retry sesudah selesai: %v", err)
 	}
-	if !r3.Done() {
-		t.Fatal("retry sesudah selesai harus mengembalikan reservasi selesai")
+	// Reservasi yang sudah lepas tidak boleh dihidupkan kembali sebagai
+	// handle Done gratis: retry sesudah Release adalah reservasi baru
+	// yang membebankan ulang window/gauge.
+	if r3.Done() {
+		t.Fatal("retry sesudah selesai harus menjadi reservasi aktif baru, bukan handle Done")
 	}
-	if got := m.Usage("tenant-a").Window[quota.DimensionRequests]; got != 1 {
-		t.Fatalf("window tetap harus 1, dapat %d", got)
+	if got := m.Usage("tenant-a").Window[quota.DimensionRequests]; got != 2 {
+		t.Fatalf("window harus membebankan ulang menjadi 2, dapat %d", got)
 	}
+	r3.Release()
 	_, err = m.Reserve(ctx, map[quota.Dimension]int64{quota.DimensionRequests: 2}, opts)
 	if !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("kunci sama dengan biaya berbeda err=%v, ingin ErrInvalidArgument", err)

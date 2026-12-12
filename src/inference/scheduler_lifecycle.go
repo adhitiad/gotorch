@@ -53,7 +53,8 @@ func (s *RequestScheduler) Stop() error {
 	var drained []scheduledRequest
 	stopErr := fmt.Errorf("%w: scheduler stopping", errs.ErrInvalidState)
 	for {
-		req, ok := s.fair.Pop(time.Now())
+		req, dropped, ok := s.fair.PopWithDropped(time.Now())
+		s.dropExpiredLocked(dropped)
 		if !ok {
 			break
 		}

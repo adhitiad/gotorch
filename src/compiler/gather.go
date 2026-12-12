@@ -2,9 +2,11 @@ package compiler
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -40,6 +42,24 @@ func gatherRowsTensor(table *tensor.Tensor, indices *tensor.Tensor) (*tensor.Ten
 	for _, index := range indexValues {
 		if index < 0 || index >= vocabSize {
 			return nil, fmt.Errorf("%w: gather index %d out of range [0,%d)", errs.ErrOutOfBounds, index, vocabSize)
+		}
+	}
+	// Ukuran output diperiksa sebelum alokasi apa pun: len(indices)×rowDim
+	// yang raksasa akan panic makeslice/OOM, bukan error yang dapat
+	// dipulihkan pemanggil.
+	if rowDim < 0 {
+		return nil, fmt.Errorf("%w: gather row dim %d is negative", errs.ErrInvalidShape, rowDim)
+	}
+	if rowDim > 0 && int64(len(indexValues)) > math.MaxInt64/rowDim {
+		return nil, fmt.Errorf("%w: gather output element count overflows", errs.ErrShapeOverflow)
+	}
+	if outNumel := int64(len(indexValues)) * rowDim; outNumel > 0 {
+		elemSize, err := tableMeta.DType().Size()
+		if err != nil {
+			return nil, err
+		}
+		if elemSize > 0 && outNumel > storage.MaxAllocationBytes/elemSize {
+			return nil, fmt.Errorf("%w: gather output %d elements exceeds allocation bound", errs.ErrResourceExhausted, outNumel)
 		}
 	}
 	outDims := make([]int64, 0, len(indicesMeta.Shape().Dims())+1)

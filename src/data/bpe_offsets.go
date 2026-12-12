@@ -1,6 +1,10 @@
 package data
 
-import "unicode/utf8"
+import (
+	"context"
+
+	"unicode/utf8"
+)
 
 // bpeUnitSpan adalah satu unit dasar BPE dengan span byte relatifnya di
 // dalam kata asal.
@@ -36,19 +40,36 @@ func (t *BPETokenizer) wordToUnitSpans(word string) []bpeUnitSpan {
 }
 
 // applyMergesSpans menerapkan aturan merge yang sama seperti applyMerges
-// sambil menggabungkan span unit yang digabung.
-func (t *BPETokenizer) applyMergesSpans(units []bpeUnitSpan) []bpeUnitSpan {
+// sambil menggabungkan span unit yang digabung. Ctx diperiksa per aturan
+// merge dan pass tanpa penggabungan tidak mengalokasikan slice baru.
+func (t *BPETokenizer) applyMergesSpans(ctx context.Context, units []bpeUnitSpan) ([]bpeUnitSpan, error) {
 	if len(units) < 2 || len(t.merges) == 0 {
-		return units
+		return units, nil
 	}
-	current := append([]bpeUnitSpan(nil), units...)
+	current := units
 	for _, rule := range t.merges {
-		current = applyMergeSpansOnce(current, rule.left, rule.right, rule.id)
+		if err := checkContext(ctx); err != nil {
+			return nil, err
+		}
+		next, merged := applyMergeSpansOnce(current, rule.left, rule.right, rule.id)
+		if merged {
+			current = next
+		}
 	}
-	return current
+	return current, nil
 }
 
-func applyMergeSpansOnce(units []bpeUnitSpan, left, right, newID int64) []bpeUnitSpan {
+func applyMergeSpansOnce(units []bpeUnitSpan, left, right, newID int64) ([]bpeUnitSpan, bool) {
+	merged := false
+	for i := 0; i+1 < len(units); i++ {
+		if units[i].id == left && units[i+1].id == right {
+			merged = true
+			break
+		}
+	}
+	if !merged {
+		return units, false
+	}
 	result := make([]bpeUnitSpan, 0, len(units))
 	for i := 0; i < len(units); i++ {
 		if i+1 < len(units) && units[i].id == left && units[i+1].id == right {
@@ -58,5 +79,5 @@ func applyMergeSpansOnce(units []bpeUnitSpan, left, right, newID int64) []bpeUni
 			result = append(result, units[i])
 		}
 	}
-	return result
+	return result, true
 }

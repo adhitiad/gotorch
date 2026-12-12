@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 // TruncateEncoding memotong Encoding ke paling banyak maxLen token sesuai
@@ -48,6 +49,9 @@ func PadEncoding(enc *Encoding, padID int64, maxLen int, rightPad bool) (*Encodi
 	}
 	if maxLen < 0 {
 		return nil, nil, fmt.Errorf("%w: max length must be non-negative, got %d", errs.ErrInvalidArgument, maxLen)
+	}
+	if int64(maxLen) > storage.MaxAllocationBytes/64 {
+		return nil, nil, fmt.Errorf("%w: pad target length %d exceeds allocation limit", errs.ErrResourceExhausted, maxLen)
 	}
 	n := enc.Len()
 	if n > maxLen {

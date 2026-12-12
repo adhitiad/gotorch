@@ -18,11 +18,25 @@ const wordPieceContinuation = "##"
 // dengan awalan "##" untuk subkata lanjutan. Implementasi ini independen dari
 // BPE dan tidak berbagi kode pelatihan atau segmentasi dengan BPETokenizer.
 type WordPieceTokenizer struct {
-	vocab     map[string]int64 // token string -> id
-	idToToken map[int64]string // id -> token string
-	special   map[string]int64
-	byteLevel bool
-	trained   bool
+	vocab       map[string]int64 // token string -> id
+	idToToken   map[int64]string // id -> token string
+	special     map[string]int64
+	byteLevel   bool
+	trained     bool
+	maxPieceLen int
+}
+
+// vocabMaxPieceLen menghitung panjang token terpanjang dalam kosakata.
+// Dipakai untuk membatasi pencarian kata: tanpa batas itu, kata tunggal
+// raksasa memaksa hashing semua substring (kuadratik per posisi).
+func vocabMaxPieceLen(vocab map[string]int64) int {
+	maxLen := 0
+	for token := range vocab {
+		if len(token) > maxLen {
+			maxLen = len(token)
+		}
+	}
+	return maxLen
 }
 
 var _ Tokenizer = (*WordPieceTokenizer)(nil)
@@ -154,6 +168,7 @@ func (t *WordPieceTokenizer) Train(texts []string, vocabSize int) error {
 		}
 	}
 
+	t.maxPieceLen = vocabMaxPieceLen(t.vocab)
 	t.trained = true
 	return nil
 }
@@ -242,7 +257,10 @@ func (t *WordPieceTokenizer) Encode(ctx context.Context, text string) (*Encoding
 			}
 		}
 
-		subwords := t.tokenizeWord(word, unkID, hasUNK)
+		subwords, err := t.tokenizeWord(ctx, word, unkID, hasUNK)
+		if err != nil {
+			return nil, err
+		}
 		var rel int64
 		for _, sw := range subwords {
 			lookupKey := sw
@@ -282,16 +300,28 @@ func (t *WordPieceTokenizer) Encode(ctx context.Context, text string) (*Encoding
 }
 
 // tokenizeWord memotong satu kata menjadi subkata WordPiece.
-func (t *WordPieceTokenizer) tokenizeWord(word string, unkID int64, hasUNK bool) []string {
+func (t *WordPieceTokenizer) tokenizeWord(ctx context.Context, word string, unkID int64, hasUNK bool) ([]string, error) {
 	if len(word) == 0 {
-		return nil
+		return nil, nil
+	}
+	maxPieceLen := t.maxPieceLen
+	if maxPieceLen <= 0 {
+		maxPieceLen = len(word)
 	}
 
 	var result []string
 	start := 0
 	for start < len(word) {
-		// Cari cocokan terpanjang dari posisi start.
-		end := len(word)
+		if err := checkContext(ctx); err != nil {
+			return nil, err
+		}
+		// Cari cocokan terpanjang dari posisi start, dibatasi panjang
+		// token kosakata terpanjang agar kata raksasa tidak memaksa
+		// hashing semua substring dari posisi ini.
+		end := start + maxPieceLen
+		if end > len(word) {
+			end = len(word)
+		}
 		found := false
 		for end > start {
 			candidate := word[start:end]
@@ -317,7 +347,7 @@ func (t *WordPieceTokenizer) tokenizeWord(word string, unkID int64, hasUNK bool)
 			break
 		}
 	}
-	return result
+	return result, nil
 }
 
 // EncodeBatch implements Tokenizer.

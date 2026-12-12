@@ -107,7 +107,11 @@ func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) 
 		return int32((uint32(word) >> (uint(cfg.Bits) * uint(lane))) & valueMask)
 	}
 
-	out := make([]float32, int(outFeatures*inFeatures))
+	outCount, err := checkedFloat32Count(outFeatures, inFeatures, "AWQ dequantize")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
 	for inRow := int64(0); inRow < inFeatures; inRow++ {
 		group := inRow / groupSize
 		for outCol := int64(0); outCol < outFeatures; outCol++ {

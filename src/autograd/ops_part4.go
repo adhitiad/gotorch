@@ -13,6 +13,10 @@ func (t *Tape) Split(input *Variable, axis int, sizes []int64) ([]*Variable, err
 	if t == nil || len(sizes) == 0 {
 		return nil, errs.ErrInvalidArgument
 	}
+	// Closure Backward/Forward/Recompute menangkap sizes; salin agar
+	// mutasi slice pemanggil sesudah konstruksi tidak menggeser offset
+	// gradien atau menyebabkan panic index di backward.
+	sizes = append([]int64(nil), sizes...)
 	v, err := input.Value()
 	if err != nil {
 		return nil, err

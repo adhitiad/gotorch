@@ -102,6 +102,9 @@ func NewStore(cfg Config) (*Store, error) {
 // panggilan kedua. EventID yang sama dengan isi berbeda ditolak
 // sebagai konflik agar record tidak hilang diam-diam.
 func (s *Store) Append(ctx context.Context, rec Record) (Event, AppendResult, error) {
+	if s == nil {
+		return Event{}, AppendResult{}, fmt.Errorf("%w: nil audit store", errs.ErrInvalidArgument)
+	}
 	if ctx == nil {
 		return Event{}, AppendResult{}, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
@@ -201,7 +204,7 @@ func (s *Store) evictLocked() {
 		delete(s.byID, oldest.EventID)
 		s.evicted++
 	}
-	if len(s.events) > 0 && cap(s.events) > 4*s.maxEvents {
+	if len(s.events) > 0 && s.maxEvents <= int(^uint(0)>>1)/4 && cap(s.events) > 4*s.maxEvents {
 		kept := make([]Event, len(s.events))
 		copy(kept, s.events)
 		s.events = kept

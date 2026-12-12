@@ -71,6 +71,19 @@ func (ta *TaskAssigner) RescheduleFailedWorker(ctx context.Context, workerID Wor
 		}
 	}
 
+	for i, task := range retryable {
+		target, err := ta.pickRescheduleWorkerLocked(healthy)
+		if err != nil {
+			failedQueue.restore(retryable[i:])
+			return result, err
+		}
+		if !ta.workers[target].pushExisting(task) {
+			failedQueue.restore(retryable[i:])
+			return result, fmt.Errorf("%w: healthy queue %q rejected a rescheduled task", errs.ErrInvalidState, target)
+		}
+		result.Reassigned = append(result.Reassigned, task)
+	}
+
 	delete(ta.workers, workerID)
 	for index, id := range ta.order {
 		if id == workerID {
@@ -78,26 +91,22 @@ func (ta *TaskAssigner) RescheduleFailedWorker(ctx context.Context, workerID Wor
 			break
 		}
 	}
-
-	for _, task := range retryable {
-		target, err := ta.pickRescheduleWorkerLocked(healthy)
-		if err != nil {
-			return result, err
-		}
-		if !ta.workers[target].pushExisting(task) {
-			return result, fmt.Errorf("%w: healthy queue %q rejected a rescheduled task", errs.ErrInvalidState, target)
-		}
-		result.Reassigned = append(result.Reassigned, task)
-	}
 	return result, nil
 }
 
 func (ta *TaskAssigner) pickRescheduleWorkerLocked(healthy []WorkerID) (WorkerID, error) {
 	switch ta.policy {
 	case RoundRobinTaskAssignment:
-		target := healthy[ta.next%len(healthy)]
-		ta.next++
-		return target, nil
+		// Lewati antrian penuh: totalFree menjamin ada slot di suatu
+		// tempat, tetapi target round-robin berikutnya dapat saja penuh.
+		for offset := 0; offset < len(healthy); offset++ {
+			idx := (ta.next + offset) % len(healthy)
+			if ta.workers[healthy[idx]].freeCapacity() > 0 {
+				ta.next = idx + 1
+				return healthy[idx], nil
+			}
+		}
+		return "", fmt.Errorf("%w: no healthy queue with capacity", errs.ErrInvalidState)
 	case LeastLoadedTaskAssignment:
 		target := healthy[0]
 		best := ta.workers[target].Len()

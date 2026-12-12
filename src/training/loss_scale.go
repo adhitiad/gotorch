@@ -87,7 +87,11 @@ func (s *LossScaler) Update(foundInf bool) bool {
 	}
 	s.tracker++
 	if s.tracker >= s.growthInterval {
-		s.scale *= 2
+		if s.scale > math.MaxFloat64/2 {
+			s.scale = math.MaxFloat64
+		} else {
+			s.scale *= 2
+		}
 		s.tracker = 0
 	}
 	return false

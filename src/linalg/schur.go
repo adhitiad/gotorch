@@ -20,24 +20,27 @@ func hessenberg(a []float64, n int) (h, z []float64) {
 	}
 	v := make([]float64, n)
 	for k := 0; k < n-2; k++ {
-		var norm2 float64
+		scale := 0.0
 		for i := k + 1; i < n; i++ {
-			norm2 += h[i*n+k] * h[i*n+k]
+			if ax := math.Abs(h[i*n+k]); ax > scale {
+				scale = ax
+			}
 		}
-		if norm2 == 0 {
+		if scale == 0 {
 			continue
 		}
-		norm := math.Sqrt(norm2)
+		ssq := 0.0
+		for i := k + 1; i < n; i++ {
+			r := h[i*n+k] / scale
+			ssq += r * r
+		}
+		norm := scale * math.Sqrt(ssq)
 		alpha := -math.Copysign(norm, h[(k+1)*n+k])
 		for i := k + 1; i < n; i++ {
 			v[i] = h[i*n+k]
 		}
 		v[k+1] -= alpha
-		var vnorm2 float64
-		for i := k + 1; i < n; i++ {
-			vnorm2 += v[i] * v[i]
-		}
-		if vnorm2 == 0 {
+		if !normalizeSegment(v, k+1) {
 			continue
 		}
 		// Kiri: H <- (I - 2vv^T) H pada baris k+1..n-1.
@@ -46,7 +49,7 @@ func hessenberg(a []float64, n int) (h, z []float64) {
 			for i := k + 1; i < n; i++ {
 				dot += v[i] * h[i*n+j]
 			}
-			factor := 2 * dot / vnorm2
+			factor := 2 * dot
 			for i := k + 1; i < n; i++ {
 				h[i*n+j] -= factor * v[i]
 			}
@@ -57,7 +60,7 @@ func hessenberg(a []float64, n int) (h, z []float64) {
 			for j := k + 1; j < n; j++ {
 				dot += h[i*n+j] * v[j]
 			}
-			factor := 2 * dot / vnorm2
+			factor := 2 * dot
 			for j := k + 1; j < n; j++ {
 				h[i*n+j] -= factor * v[j]
 			}
@@ -68,7 +71,7 @@ func hessenberg(a []float64, n int) (h, z []float64) {
 			for j := k + 1; j < n; j++ {
 				dot += z[i*n+j] * v[j]
 			}
-			factor := 2 * dot / vnorm2
+			factor := 2 * dot
 			for j := k + 1; j < n; j++ {
 				z[i*n+j] -= factor * v[j]
 			}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -151,6 +152,9 @@ func ResampleLinear(wave *tensor.Tensor, fromRate, toRate int64) (*tensor.Tensor
 func HannWindow(n int64, periodic bool) ([]float64, error) {
 	if n <= 0 {
 		return nil, fmt.Errorf("%w: window size must be positive, got %d", errs.ErrInvalidArgument, n)
+	}
+	if n > storage.MaxAllocationBytes/8 {
+		return nil, fmt.Errorf("%w: window size %d exceeds allocation limit", errs.ErrResourceExhausted, n)
 	}
 	out := make([]float64, n)
 	if n == 1 {

@@ -3,7 +3,6 @@ package transformer
 import (
 	"fmt"
 	"math"
-	"sync"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -82,9 +81,6 @@ type QuantizedLinear struct {
 	blockSize  int64
 	compute    dtype.DType
 	affine     quantization.QuantParams
-	specOnce   sync.Once
-	specCache  *fusedWeightSpec
-	specErr    error
 }
 
 var _ Projector = (*QuantizedLinear)(nil)

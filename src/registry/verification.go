@@ -167,6 +167,21 @@ func AuthorizeActivation(ctx context.Context, m *ModelManifest, payload, sig []b
 			res.Reason = "signature required but missing"
 			return res, fmt.Errorf("%w: %s", errs.ErrInvalidArgument, res.Reason)
 		}
+		// Signature harus terikat ke manifest ini: payload yang
+		// diverifikasi wajib sama dengan byte kanonik manifest yang
+		// digest-nya baru saja diperiksa. Payload arbitrer dengan
+		// signature valid atas payload lain tidak boleh lolos.
+		canonical, err := MarshalModelManifest(m)
+		if err != nil {
+			res.Decision = DecisionRejected
+			res.Reason = err.Error()
+			return res, err
+		}
+		if subtle.ConstantTimeCompare(payload, canonical) != 1 {
+			res.Decision = DecisionRejected
+			res.Reason = "signature payload does not match manifest"
+			return res, fmt.Errorf("%w: %s", errs.ErrInvalidArgument, res.Reason)
+		}
 		keyID, err := verifier.Verify(payload, sig, policy.TrustRoots)
 		if err != nil {
 			res.Decision = DecisionRejected

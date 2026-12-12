@@ -7,9 +7,12 @@ package npu
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/platform"
 )
 
@@ -22,10 +25,27 @@ type NPUAdapter struct{}
 // gotorch_npu build tag.
 func NewNPUAdapter() *NPUAdapter { return &NPUAdapter{} }
 
+// isNilContext reports whether ctx is nil or a typed-nil context value.
+func isNilContext(ctx context.Context) bool {
+	if ctx == nil {
+		return true
+	}
+	v := reflect.ValueOf(ctx)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
 // Discover returns a static list of reference NPU devices.
 // In a real implementation this would query the NPU runtime.
 // If no NPU runtime is present, it returns an empty slice instead of an error.
 func (a *NPUAdapter) Discover(ctx context.Context) ([]accelerator.AdapterDescriptor, error) {
+	if isNilContext(ctx) {
+		return nil, fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -74,6 +74,10 @@ const (
 	hfStageByteLevel
 )
 
+// maxAddedTokens membatasi jumlah added token tokenizer.json agar
+// pembuatan bucket dan pemindaian teks tetap terikat.
+const maxAddedTokens = 4096
+
 type hfPreStage struct {
 	kind             hfStageKind
 	individualDigits bool
@@ -237,6 +241,9 @@ func LoadHuggingFaceByteLevelTokenizerJSON(data []byte) (*HuggingFaceByteLevelTo
 
 	special := make(map[string]int64)
 	specialByID := make(map[int64]string)
+	if len(parsed.AddedTokens) > maxAddedTokens {
+		return nil, fmt.Errorf("%w: tokenizer.json added token count %d exceeds limit %d", errs.ErrInvalidArgument, len(parsed.AddedTokens), maxAddedTokens)
+	}
 	addedByContent := make(map[string]struct{}, len(parsed.AddedTokens))
 	addedByID := make(map[int64]struct{}, len(parsed.AddedTokens))
 	for _, added := range parsed.AddedTokens {

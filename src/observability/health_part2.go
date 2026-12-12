@@ -40,17 +40,19 @@ func CollectHealth(in HealthInputs) (HealthSnapshot, error) {
 			return HealthSnapshot{}, fmt.Errorf("%w: duplicate health queue name", errs.ErrInvalidArgument)
 		}
 	}
-	truncated := 0
-	if len(queues) > MaxHealthQueues {
-		truncated = len(queues) - MaxHealthQueues
-		queues = queues[:MaxHealthQueues]
-	}
+	// Saturasi dinilai atas seluruh antrean sebelum pemotongan tampilan:
+	// antrean saturated yang terpotong tidak boleh hilang dari keputusan.
 	saturated := false
 	for _, q := range queues {
 		if q.saturated() {
 			saturated = true
 			break
 		}
+	}
+	truncated := 0
+	if len(queues) > MaxHealthQueues {
+		truncated = len(queues) - MaxHealthQueues
+		queues = queues[:MaxHealthQueues]
 	}
 	workersDegraded := w.Total > 0 && w.Ready < w.Total
 	degraded := in.Degraded || in.MemoryPressure || saturated || workersDegraded

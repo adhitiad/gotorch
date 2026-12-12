@@ -65,6 +65,8 @@ type Server struct {
 	cache      map[string][]byte
 	cacheOrder []string
 	cacheBytes int64
+	executing  map[string]struct{}
+	connSem    chan struct{}
 }
 
 // NewServer memvalidasi opsi server. Advertisement yang tidak valid,
@@ -110,7 +112,9 @@ func NewServer(opts ServerOptions) (*Server, error) {
 		limits:        limits,
 		shutdownGrace: grace,
 		sem:           make(chan struct{}, limits.MaxConcurrentCalls),
+		connSem:       make(chan struct{}, limits.MaxConnections),
 		cache:         make(map[string][]byte),
+		executing:     make(map[string]struct{}),
 	}, nil
 }
 
@@ -140,7 +144,14 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return fmt.Errorf("accept: %w", err)
 		}
+		select {
+		case s.connSem <- struct{}{}:
+		default:
+			_ = conn.Close()
+			continue
+		}
 		go func(c net.Conn) {
+			defer func() { <-s.connSem }()
 			_ = s.ServeConn(ctx, c)
 		}(conn)
 	}

@@ -341,6 +341,12 @@ func (m *ModuleBase) Close() error {
 		m.mu.Unlock()
 		return nil
 	}
+	// Tandai tertutup SEBELUM mengosongkan koleksi: registrasi selama
+	// jendela penutupan ditolak, sehingga tidak ada modul/parameter/
+	// buffer yang terdaftar setelah drain luput dari Close. Error dari
+	// anak tidak lagi mengembalikan modul ke keadaan terbuka dengan
+	// koleksi yang sudah kosong.
+	m.closed = true
 	children := append([]Module(nil), m.children...)
 	m.children = nil
 	parameters := make([]*Parameter, 0, len(m.params))
@@ -368,9 +374,6 @@ func (m *ModuleBase) Close() error {
 	if closeErr != nil {
 		return closeErr
 	}
-	m.mu.Lock()
-	m.closed = true
-	m.mu.Unlock()
 	return nil
 }
 

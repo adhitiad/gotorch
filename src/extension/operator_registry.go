@@ -144,7 +144,7 @@ func (r *OperatorRegistry) InferOperator(name string, inputs []TensorType) ([]Te
 		return nil, fmt.Errorf("%w: nil operator registry", errs.ErrInvalidArgument)
 	}
 	r.mu.RLock()
-	if r.state == stateClosed || r.state == stateClosing {
+	if r.state == stateClosed || r.state == stateClosing || r.state == stateStarting {
 		r.mu.RUnlock()
 		return nil, fmt.Errorf("%w: operator registry is closed", errs.ErrInvalidState)
 	}

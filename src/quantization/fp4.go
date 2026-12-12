@@ -9,6 +9,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -107,13 +108,11 @@ type FP4BlockedTensor struct {
 	Packed []uint8
 }
 
-// Numel mengembalikan jumlah elemen asli dari Dims.
+// Numel mengembalikan jumlah elemen asli dari Dims. Overflow
+// dijenuhkan ke MaxInt64 (tidak pernah wrap negatif); jalur decode
+// memakai checkedBlockedNumel untuk menolak overflow secara eksplisit.
 func (t *FP4BlockedTensor) Numel() int64 {
-	numel := int64(1)
-	for _, d := range t.Dims {
-		numel *= d
-	}
-	return numel
+	return saturatingBlockedNumel(t.Dims)
 }
 
 // NumBlocks mengembalikan jumlah block.
@@ -121,7 +120,7 @@ func (t *FP4BlockedTensor) NumBlocks() int64 {
 	if t.BlockSize <= 0 {
 		return 0
 	}
-	return (t.Numel() + t.BlockSize - 1) / t.BlockSize
+	return blockedCeilBlocks(t.Numel(), t.BlockSize)
 }
 
 // QuantizeFP4Blocked mengonversi tensor float32 ke representasi FP4
@@ -211,8 +210,14 @@ func DequantizeFP4Blocked(nt *FP4BlockedTensor) (*tensor.Tensor, error) {
 	if nt.BlockSize <= 0 {
 		return nil, fmt.Errorf("%w: invalid block size %d", errs.ErrInvalidArgument, nt.BlockSize)
 	}
-	numel := nt.Numel()
-	numBlocks := nt.NumBlocks()
+	numel, err := checkedBlockedNumel(nt.Dims)
+	if err != nil {
+		return nil, err
+	}
+	if numel > storage.MaxAllocationBytes/4 {
+		return nil, fmt.Errorf("%w: FP4 dequantize of %d elements exceeds allocation limit %d bytes", errs.ErrResourceExhausted, numel, storage.MaxAllocationBytes)
+	}
+	numBlocks := blockedCeilBlocks(numel, nt.BlockSize)
 	if int64(len(nt.Absmaxes)) != numBlocks {
 		return nil, fmt.Errorf("%w: absmaxes length %d != num blocks %d", errs.ErrInvalidArgument, len(nt.Absmaxes), numBlocks)
 	}

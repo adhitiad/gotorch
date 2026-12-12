@@ -115,6 +115,12 @@ func simdUnaryFloat32(ctx context.Context, dst, a []float32, operation string) e
 		case OpExp:
 			z = simdExpFloat32x8(x)
 		case OpLog:
+			if hasSubnormalFloat32Block(a[i : i+lanes]) {
+				for j := 0; j < lanes; j++ {
+					dst[i+j] = float32(math.Log(float64(a[i+j])))
+				}
+				continue
+			}
 			z = simdLogFloat32x8(x)
 		}
 		z.Store(dst[i:])
@@ -163,6 +169,12 @@ func simdUnaryFloat64(ctx context.Context, dst, a []float64, operation string) e
 		case OpExp:
 			z = simdExpFloat64x4(x)
 		case OpLog:
+			if hasSubnormalFloat64Block(a[i : i+lanes]) {
+				for j := 0; j < lanes; j++ {
+					dst[i+j] = math.Log(a[i+j])
+				}
+				continue
+			}
 			z = simdLogFloat64x4(x)
 		}
 		z.Store(dst[i:])
@@ -254,13 +266,37 @@ func simdReduceSumFloat64(ctx context.Context, a []float64) (float64, error) {
 	return sum, nil
 }
 
+// hasSubnormalFloat32Block melaporkan apakah blok memuat subnormal
+// (field eksponen nol dengan fraksi nonzero). SimdLog memperlakukan
+// mantisa subnormal seolah normal [1,2), sehingga blok semacam itu
+// ditangani jalur skalar math.Log yang benar.
+func hasSubnormalFloat32Block(values []float32) bool {
+	for _, v := range values {
+		bits := math.Float32bits(v)
+		if bits&0x7f800000 == 0 && bits&0x007fffff != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSubnormalFloat64Block(values []float64) bool {
+	for _, v := range values {
+		bits := math.Float64bits(v)
+		if bits&0x7ff0000000000000 == 0 && bits&0x000fffffffffffff != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func simdExpFloat32x8(x archsimd.Float32x8) archsimd.Float32x8 {
 	const (
 		ln2Hi = float32(0.693359375)
 		ln2Lo = float32(-2.12194440e-4)
 		log2e = float32(1.44269504088896341)
-		expHi = float32(88.3762626647949)
-		expLo = float32(-88.3762626647949)
+		expHi = float32(88.72283935503306)   // ln(max float32)
+		expLo = float32(-103.97207779511332) // ln(2^-150): di bawah ini exp membulat ke 0
 		c1    = float32(1.0)
 		c2    = float32(0.5)
 		c3    = float32(1.0 / 6.0)

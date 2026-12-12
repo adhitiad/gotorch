@@ -9,6 +9,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -69,8 +70,10 @@ func (t TextNormalization) IsValid() bool {
 
 // DatasetNormalizer menormalisasi nilai numerik dan teks dalam Sample.
 // Statistik (min, max, mean, std) dihitung dari kumpulan Sample yang diberikan
-// saat NormalizeDataset dipanggil. Normalizer immutable setelah konstruksi.
+// saat NormalizeDataset dipanggil. normalize/stats/fields diserialkan
+// dengan mutex sehingga instansi aman dipakai bersamaan.
 type DatasetNormalizer struct {
+	mu      sync.Mutex
 	method  NormalizationMethod
 	textOps []TextNormalization
 	stats   map[string]columnStat
@@ -112,7 +115,10 @@ func (n *DatasetNormalizer) NormalizeDataset(ctx context.Context, dataset Datase
 		return nil, fmt.Errorf("%w: nil dataset", errs.ErrInvalidState)
 	}
 
-	samples := make([]Sample, 0, dataset.Len())
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	samples := make([]Sample, 0, datasetCapHint(dataset))
 	for i := int64(0); i < dataset.Len(); i++ {
 		if err := checkContext(ctx); err != nil {
 			return nil, err
@@ -125,7 +131,7 @@ func (n *DatasetNormalizer) NormalizeDataset(ctx context.Context, dataset Datase
 	}
 
 	n.collectStats(samples)
-	return n.apply(samples)
+	return n.apply(ctx, samples)
 }
 
 // collectStats menghitung statistik untuk setiap kolom numerik yang muncul
@@ -170,10 +176,10 @@ func (n *DatasetNormalizer) collectStats(samples []Sample) {
 }
 
 // apply menerapkan normalisasi pada semua sampel.
-func (n *DatasetNormalizer) apply(samples []Sample) ([]Sample, error) {
+func (n *DatasetNormalizer) apply(ctx context.Context, samples []Sample) ([]Sample, error) {
 	out := make([]Sample, 0, len(samples))
 	for i, sample := range samples {
-		if err := checkContext(context.Background()); err != nil {
+		if err := checkContext(ctx); err != nil {
 			return nil, err
 		}
 		normalized, err := n.normalizeSample(sample)
@@ -321,6 +327,8 @@ func (n *DatasetNormalizer) Stats() map[string]columnStat {
 	if n == nil {
 		return nil
 	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	out := make(map[string]columnStat, len(n.stats))
 	for name, stat := range n.stats {
 		out[name] = stat
@@ -333,6 +341,8 @@ func (n *DatasetNormalizer) Fields() []string {
 	if n == nil {
 		return nil
 	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	return append([]string(nil), n.fields...)
 }
 

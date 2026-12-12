@@ -175,8 +175,12 @@ func (e Envelope) Validate() error {
 	return nil
 }
 
-// ExitCode memetakan envelope ke kode keluar proses.
+// ExitCode memetakan envelope ke kode keluar proses. Envelope yang tidak
+// valid (termasuk gagal tanpa Error) tidak pernah dipetakan ke ExitOK.
 func ExitCode(e Envelope) int {
+	if err := e.Validate(); err != nil {
+		return ExitError
+	}
 	if e.Status != StatusError || e.Error == nil {
 		return ExitOK
 	}

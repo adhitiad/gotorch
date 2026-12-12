@@ -13,6 +13,14 @@ import (
 // CheckpointSchemaVersion adalah versi skema RunState yang ditulis engine.
 const CheckpointSchemaVersion = 1
 
+// Batas isi RunState pada jalur validate/unmarshal: checkpoint crafted
+// tidak boleh memaksa alokasi map/slice raksasa saat resume.
+const (
+	maxRunStateRecords     = 100_000
+	maxRunStateEffects     = 100_000
+	maxRunStateOutputBytes = 4 << 20
+)
+
 // NodeRecordStatus adalah status penyelesaian satu node dalam RunState.
 type NodeRecordStatus string
 
@@ -104,7 +112,16 @@ func (s *RunState) Validate() error {
 	if s.StepsExecuted < 0 || s.ModelCalls < 0 || s.TokensUsed < 0 || s.OutputBytes < 0 {
 		return fmt.Errorf("%w: run state counters must be non-negative", errs.ErrInvalidArgument)
 	}
+	if len(s.Records) > maxRunStateRecords {
+		return fmt.Errorf("%w: run state records %d exceeds limit %d", errs.ErrResourceExhausted, len(s.Records), maxRunStateRecords)
+	}
+	if len(s.CommittedEffects) > maxRunStateEffects {
+		return fmt.Errorf("%w: run state effects %d exceeds limit %d", errs.ErrResourceExhausted, len(s.CommittedEffects), maxRunStateEffects)
+	}
 	for id, rec := range s.Records {
+		if int64(len(rec.Output)) > maxRunStateOutputBytes {
+			return fmt.Errorf("%w: node %q output %d bytes exceeds limit %d", errs.ErrResourceExhausted, id, len(rec.Output), maxRunStateOutputBytes)
+		}
 		if rec.Status != NodeRecordCompleted && rec.Status != NodeRecordSkipped {
 			return fmt.Errorf("%w: node %q record status %q invalid", errs.ErrInvalidArgument, id, rec.Status)
 		}
@@ -294,7 +311,22 @@ func (r *EffectRegistry) Do(ctx context.Context, key string, fn func() error) (e
 		r.inflight[key] = done
 		r.mu.Unlock()
 
-		err := fn()
+		err := func() error {
+			defer func() {
+				if p := recover(); p != nil {
+					// Panic fn tidak boleh meninggalkan entri inflight
+					// yang menggantungkan penunggu selamanya.
+					r.mu.Lock()
+					if r.inflight[key] == done {
+						delete(r.inflight, key)
+						close(done)
+					}
+					r.mu.Unlock()
+					panic(p)
+				}
+			}()
+			return fn()
+		}()
 
 		r.mu.Lock()
 		delete(r.inflight, key)

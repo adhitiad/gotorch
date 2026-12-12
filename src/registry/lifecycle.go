@@ -4,11 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 
 	"github.com/adhitiad/gotorch/src/errs"
+)
+
+const (
+	// maxPins membatasi jumlah pin agar file pins.json dan biaya
+	// load/save per operasi tetap terikat.
+	maxPins = 4096
+	// maxPinsFileBytes membatasi ukuran pins.json yang dibaca.
+	maxPinsFileBytes = 1 << 20
 )
 
 // Pin adalah referensi immutable yang tidak boleh di-GC.
@@ -160,6 +169,9 @@ func (p *LocalProvider) PinRevision(ctx context.Context, name, revision string) 
 			return nil
 		}
 	}
+	if len(pins) >= maxPins {
+		return fmt.Errorf("%w: pin count limit %d exceeded", errs.ErrResourceExhausted, maxPins)
+	}
 	pins = append(pins, Pin{Name: name, Revision: revision})
 	sort.Slice(pins, func(i, j int) bool {
 		if pins[i].Name == pins[j].Name {
@@ -170,13 +182,29 @@ func (p *LocalProvider) PinRevision(ctx context.Context, name, revision string) 
 	return p.savePinsLocked(pins)
 }
 
-// UnpinRevision menghapus pin.
+// UnpinRevision menghapus pin. Seperti PinRevision, principal yang
+// terotorisasi atas entry (bila entry ada) wajib sama.
 func (p *LocalProvider) UnpinRevision(ctx context.Context, name, revision string) error {
 	if err := checkContext(ctx); err != nil {
 		return err
 	}
+	if err := validateName(name); err != nil {
+		return err
+	}
+	if err := validateSlug(revision, MaxRevisionBytes, "revision"); err != nil {
+		return err
+	}
+	principal, present, err := principalIfPresent(ctx)
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if entry, ok := p.reg.Lookup(name); ok {
+		if err := authorizeEntryAccess(entry, principal, present); err != nil {
+			return err
+		}
+	}
 	pins, err := p.loadPinsLocked()
 	if err != nil {
 		return err
@@ -201,16 +229,27 @@ func (p *LocalProvider) ListPins(ctx context.Context) ([]Pin, error) {
 }
 
 func (p *LocalProvider) loadPinsLocked() ([]Pin, error) {
-	b, err := os.ReadFile(p.pinsPath())
+	file, err := os.Open(p.pinsPath())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("read pins: %w", err)
 	}
+	defer file.Close()
+	b, err := io.ReadAll(io.LimitReader(file, maxPinsFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read pins: %w", err)
+	}
+	if int64(len(b)) > maxPinsFileBytes {
+		return nil, fmt.Errorf("%w: pins file exceeds %d bytes", errs.ErrResourceExhausted, maxPinsFileBytes)
+	}
 	var pins []Pin
 	if err := json.Unmarshal(b, &pins); err != nil {
 		return nil, fmt.Errorf("decode pins: %w", err)
+	}
+	if len(pins) > maxPins {
+		return nil, fmt.Errorf("%w: pin count %d exceeds limit %d", errs.ErrResourceExhausted, len(pins), maxPins)
 	}
 	return pins, nil
 }
@@ -223,11 +262,25 @@ func (p *LocalProvider) savePinsLocked(pins []Pin) error {
 		return err
 	}
 	b = append(b, '\n')
-	tmp := p.pinsPath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	// Tulis ke file temp unik di direktori yang sama (bukan nama tetap
+	// yang dapat diikuti symlink), lalu rename atomik:
+	tmp, err := os.CreateTemp(p.root, ".pins-*.tmp")
+	if err != nil {
 		return fmt.Errorf("write pins: %w", err)
 	}
-	return os.Rename(tmp, p.pinsPath())
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write pins: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("write pins: %w", err)
+	}
+	if err := os.Rename(tmpName, p.pinsPath()); err != nil {
+		return fmt.Errorf("write pins: %w", err)
+	}
+	return nil
 }
 
 // GCResult merangkum garbage collection.

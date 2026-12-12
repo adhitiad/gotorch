@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -222,6 +223,9 @@ func matmulNumberTensors(left, right *tensor.Tensor) (*tensor.Tensor, error) {
 	}
 	if m > 0 && n > math.MaxInt64/m {
 		return nil, errs.ErrShapeOverflow
+	}
+	if m > 0 && n > (storage.MaxAllocationBytes/8)/m {
+		return nil, fmt.Errorf("%w: matmul output %d x %d exceeds allocation limit", errs.ErrResourceExhausted, m, n)
 	}
 	out := make([]float64, m*n)
 	for i := int64(0); i < m; i++ {

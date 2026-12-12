@@ -189,9 +189,15 @@ func validateStateEntry(name string, entry stateEntry, scalarCount int, vectorSi
 	if len(entry.scalars) != scalarCount || len(entry.vectors) != len(vectorSizes) {
 		return fmt.Errorf("%w: optimizer state %q has incompatible layout", errs.ErrInvalidState, name)
 	}
+	if err := validateFiniteVector(name, entry.scalars); err != nil {
+		return err
+	}
 	for index, size := range vectorSizes {
 		if len(entry.vectors[index]) != size {
 			return fmt.Errorf("%w: optimizer state %q vector %d has %d values, want %d", errs.ErrInvalidState, name, index, len(entry.vectors[index]), size)
+		}
+		if err := validateFiniteVector(name, entry.vectors[index]); err != nil {
+			return err
 		}
 	}
 	return nil

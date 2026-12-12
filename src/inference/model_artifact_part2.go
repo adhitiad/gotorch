@@ -21,8 +21,8 @@ type ModelSession struct {
 	model        LoadedModel
 	maxBatch     int
 	infer        func(ctx context.Context, input any) (any, error)
-	reqCh        chan func()
-	wg           sync.WaitGroup
+	sem          chan struct{}
+	inflight     sync.WaitGroup
 	ctx          context.Context
 	cancel       context.CancelFunc
 	stopping     chan struct{}
@@ -75,7 +75,7 @@ func NewModelSessionWithOptions(model LoadedModel, opts SessionOptions) (*ModelS
 		status:       SessionStatusNew,
 		model:        model,
 		maxBatch:     opts.MaxBatch,
-		reqCh:        make(chan func(), opts.MaxBatch),
+		sem:          make(chan struct{}, opts.MaxBatch),
 		stopping:     make(chan struct{}),
 		done:         make(chan struct{}),
 		budget:       opts.Budget,
@@ -120,24 +120,7 @@ func (s *ModelSession) Start(ctx context.Context) error {
 	}
 	s.status = SessionStatusRunning
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.wg.Add(1)
-	go s.worker()
 	return nil
-}
-
-func (s *ModelSession) worker() {
-	defer s.wg.Done()
-	for {
-		select {
-		case <-s.stopping:
-			return
-		case work, ok := <-s.reqCh:
-			if !ok {
-				return
-			}
-			work()
-		}
-	}
 }
 
 // Stop menghentikan penerimaan permintaan baru tetapi menyelesaikan yang
@@ -152,7 +135,7 @@ func (s *ModelSession) Stop() error {
 	s.status = SessionStatusStopped
 	close(s.stopping)
 	s.mu.Unlock()
-	s.wg.Wait()
+	s.inflight.Wait()
 	return nil
 }
 
@@ -176,7 +159,7 @@ func (s *ModelSession) Close() error {
 	default:
 		close(s.stopping)
 	}
-	s.wg.Wait()
+	s.inflight.Wait()
 	if tracked, ok := s.model.(SessionTrackedModel); ok {
 		// Lepas referensi sesi dan pangkas cache idle yang tidak lagi
 		// dipakai sesi. Tidak menutup entry aktif. ReleaseSession
@@ -190,8 +173,28 @@ func (s *ModelSession) Close() error {
 	return nil
 }
 
-// Infer menjalankan satu permintaan inferensi melalui sesi.
-func (s *ModelSession) Infer(ctx context.Context, input any) (any, error) {
+func (s *ModelSession) recordSessionRejected() {
+	s.mu.Lock()
+	s.stats.RequestsRejected++
+	s.mu.Unlock()
+}
+
+func (s *ModelSession) recordSessionDone(success bool) {
+	s.mu.Lock()
+	s.stats.ActiveRequests--
+	if success {
+		s.stats.RequestsCompleted++
+	} else {
+		s.stats.RequestsFailed++
+	}
+	s.mu.Unlock()
+}
+
+// Infer menjalankan satu permintaan inferensi melalui sesi. Admission
+// dibatasi semaphore berkapasitas MaxBatch; panggilan yang diterima
+// dicatat di inflight sehingga Stop/Close menunggu panggilan yang sedang
+// berjalan selesai sebelum kembali (Close juga membatalkan s.ctx).
+func (s *ModelSession) Infer(ctx context.Context, input any) (out any, err error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
 	}
@@ -202,19 +205,41 @@ func (s *ModelSession) Infer(ctx context.Context, input any) (any, error) {
 	if s.status != SessionStatusRunning || s.infer == nil {
 		status := s.status
 		s.mu.RUnlock()
+		s.recordSessionRejected()
 		return nil, fmt.Errorf("%w: session is not ready for inference, current state %s", errs.ErrInvalidState, status)
 	}
 	infer := s.infer
 	budget := s.budget
 	requestBytes := s.requestBytes
+	// Add di bawah RLock: Stop/Close mengubah status di bawah Lock
+	// sebelum Wait, sehingga tidak ada Add konkuren dengan Wait.
+	s.inflight.Add(1)
 	s.mu.RUnlock()
+	defer s.inflight.Done()
+
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	case <-ctx.Done():
+		s.recordSessionRejected()
+		return nil, ctx.Err()
+	case <-s.stopping:
+		s.recordSessionRejected()
+		return nil, fmt.Errorf("%w: session is stopping", errs.ErrInvalidState)
+	}
+
+	s.mu.Lock()
+	s.stats.RequestsSubmitted++
+	s.stats.ActiveRequests++
+	s.mu.Unlock()
+	defer func() { s.recordSessionDone(err == nil) }()
 
 	if budget != nil && requestBytes > 0 {
 		// Admission control per-request: reservasi sebelum inferensi
 		// jalan, dilepas setelah selesai (termasuk saat infer gagal).
-		res, err := budget.Reserve(ctx, memory.MemoryRequestStage, requestBytes)
-		if err != nil {
-			return nil, err
+		res, resErr := budget.Reserve(ctx, memory.MemoryRequestStage, requestBytes)
+		if resErr != nil {
+			return nil, resErr
 		}
 		if !res.Satisfied() {
 			// Grant sebagian (policy bounded) tidak cukup untuk satu
@@ -223,11 +248,12 @@ func (s *ModelSession) Infer(ctx context.Context, input any) (any, error) {
 			_ = res.Release()
 			return nil, fmt.Errorf("%w: request staging grant %d of %d bytes", memory.ErrMemoryLimit, granted, requested)
 		}
-		out, inferErr := infer(ctx, input)
+		out, err = infer(ctx, input)
 		_ = res.Release()
-		return out, inferErr
+		return out, err
 	}
-	return infer(ctx, input)
+	out, err = infer(ctx, input)
+	return out, err
 }
 
 // SetInferFunc menyetel fungsi inferensi inti untuk sesi. Hanya dapat

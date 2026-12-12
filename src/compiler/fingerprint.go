@@ -151,7 +151,7 @@ func canonicalAttrs(attrs map[string]any) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		parts = append(parts, key+"="+rendered)
+		parts = append(parts, strconv.Quote(key)+"="+rendered)
 	}
 	return "{" + strings.Join(parts, ";") + "}", nil
 }
@@ -233,7 +233,7 @@ func dumpAttrs(attrs map[string]any) string {
 		if err != nil {
 			rendered = fmt.Sprintf("<%T>", attrs[key])
 		}
-		parts = append(parts, key+"="+rendered)
+		parts = append(parts, strconv.Quote(key)+"="+rendered)
 	}
 	return "{" + strings.Join(parts, ";") + "}"
 }

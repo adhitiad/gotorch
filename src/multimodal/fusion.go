@@ -216,20 +216,40 @@ func NewFusionBlock(name string, cfg FusionBlockConfig) (*FusionBlock, error) {
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(selfAttention); err != nil {
+		_ = selfAttention.Close()
+		return fail(err)
+	}
 	crossAttention, err := transformer.NewMultiHeadAttention("cross_attention", attentionCfg)
 	if err != nil {
+		return fail(err)
+	}
+	if err := base.RegisterModule(crossAttention); err != nil {
+		_ = crossAttention.Close()
 		return fail(err)
 	}
 	norm1, err := fusionNorm("norm1", cfg.Norm, cfg.HiddenDim, elementType)
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(norm1); err != nil {
+		_ = norm1.Close()
+		return fail(err)
+	}
 	norm2, err := fusionNorm("norm2", cfg.Norm, cfg.HiddenDim, elementType)
 	if err != nil {
 		return fail(err)
 	}
+	if err := base.RegisterModule(norm2); err != nil {
+		_ = norm2.Close()
+		return fail(err)
+	}
 	norm3, err := fusionNorm("norm3", cfg.Norm, cfg.HiddenDim, elementType)
 	if err != nil {
+		return fail(err)
+	}
+	if err := base.RegisterModule(norm3); err != nil {
+		_ = norm3.Close()
 		return fail(err)
 	}
 	intermediate := cfg.IntermediateDim
@@ -245,24 +265,28 @@ func NewFusionBlock(name string, cfg FusionBlockConfig) (*FusionBlock, error) {
 		if ferr != nil {
 			return fail(ferr)
 		}
+		if err := base.RegisterModule(ff); err != nil {
+			_ = ff.Close()
+			return fail(err)
+		}
 		ffModule, ffForward = ff, ff.Forward
 	case "swiglu":
 		ff, ferr := transformer.NewSwiGLU("feed_forward", ffConfig)
 		if ferr != nil {
 			return fail(ferr)
 		}
+		if err := base.RegisterModule(ff); err != nil {
+			_ = ff.Close()
+			return fail(err)
+		}
 		ffModule, ffForward = ff, ff.Forward
 	default:
 		return fail(fmt.Errorf("%w: unsupported fusion feed-forward %q", errs.ErrInvalidArgument, cfg.FeedForward))
 	}
+	_ = ffModule
 	block := &FusionBlock{
 		ModuleBase: base, SelfAttention: selfAttention, CrossAttention: crossAttention,
 		Norm1: norm1, Norm2: norm2, Norm3: norm3, FeedForward: ffForward,
-	}
-	for _, child := range []nn.Module{selfAttention, crossAttention, norm1, norm2, ffModule, norm3} {
-		if err := base.RegisterModule(child); err != nil {
-			return fail(err)
-		}
 	}
 	return block, nil
 }

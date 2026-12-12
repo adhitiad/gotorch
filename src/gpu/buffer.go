@@ -113,7 +113,7 @@ func (b *DeviceTensor) SnapshotBytes(ctx context.Context) ([]byte, error) {
 
 // Size returns the size of the buffer in bytes.
 func (b *DeviceTensor) Size() int64 {
-	if b == nil {
+	if b == nil || b.alloc == nil {
 		return 0
 	}
 	b.mu.RLock()
@@ -130,7 +130,7 @@ func (b *DeviceTensor) ReadAt(p []byte, off int64) (int, error) {
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	if b.closed {
+	if b.closed || b.alloc == nil {
 		return 0, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 	}
 	b.alloc.mu.RLock()
@@ -149,7 +149,7 @@ func (b *DeviceTensor) WriteAt(p []byte, off int64) (int, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed || b.alloc == nil {
 		return 0, fmt.Errorf("%w: gpu buffer is closed", errs.ErrInvalidState)
 	}
 	b.alloc.mu.Lock()

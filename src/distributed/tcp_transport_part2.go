@@ -152,7 +152,10 @@ func (t *TCPTransport) readLoop(conn net.Conn, authenticatedID WorkerID) {
 		if err := msg.UnmarshalBinary(buf); err != nil {
 			continue
 		}
-		if err := t.auth.AuthenticateMessage(context.Background(), &msg); err != nil {
+		authCtx, cancelAuth := context.WithTimeout(context.Background(), t.limits.RPCTimeout)
+		authErr := t.auth.AuthenticateMessage(authCtx, &msg)
+		cancelAuth()
+		if authErr != nil {
 			continue
 		}
 		// Binding identitas koneksi (bug-hunt D4): pesan yang

@@ -216,6 +216,12 @@ func (r *Registry) Add(name string, labels map[string]string, delta float64) err
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.ensureInitLocked()
+	// Delta negatif pada counter ditolak sebelum series apa pun dibuat:
+	// seriesForLocked membuat series baru yang akan tetap terdaftar
+	// (dan mengonsumsi kardinalitas) walau panggilan ini kemudian gagal.
+	if def, ok := r.definitions[name]; ok && def.public.Kind == MetricKindCounter && delta < 0 {
+		return fmt.Errorf("%w: counter delta must not be negative", errs.ErrInvalidArgument)
+	}
 	def, series, err := r.seriesForLocked(name, labels, func(kind MetricKind) bool {
 		return kind == MetricKindCounter || kind == MetricKindGauge
 	})

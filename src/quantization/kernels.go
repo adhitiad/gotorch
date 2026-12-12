@@ -69,7 +69,11 @@ func QuantizedMatMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor
 	}
 
 	outputDims := []int64{M, N}
-	out := make([]float32, M*N)
+	outCount, err := checkedFloat32Count(M, N, "quantized matmul")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
 
 	for i := int64(0); i < M; i++ {
 		scaleA := scalesA[i]
@@ -352,7 +356,11 @@ func QuantizedMatMulBlockwise(a, b *tensor.Tensor, paramsA, paramsB BlockWeightQ
 	numBlocksNB := paramsB.NumBlocksN(N)
 
 	outputDims := []int64{M, N}
-	out := make([]float32, M*N)
+	outCount, err := checkedFloat32Count(M, N, "quantized matmul")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
 
 	for i := int64(0); i < M; i++ {
 		blockIA := i / paramsA.BlockM

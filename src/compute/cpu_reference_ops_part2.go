@@ -52,46 +52,60 @@ func (b *ReferenceCPUBackend) executeMatMulGeneric(ctx context.Context, spec Ker
 		aCoords := [2]int64{}
 		bCoords := [2]int64{}
 		outCoords := [2]int64{}
-		acc := make([]float64, nCols)
+		// Akumulator dibatasi per blok kolom: jalur generik adalah tujuan
+		// fallback untuk keluaran raksasa (termasuk k=0 dengan n bebas),
+		// jadi akumulator nCols penuh per worker tidak boleh dialokasikan.
+		blockCols := nCols
+		const genericMatMulColBlock = int64(1 << 20)
+		if blockCols > genericMatMulColBlock {
+			blockCols = genericMatMulColBlock
+		}
+		acc := make([]float64, blockCols)
 		for row := rowStart; row < rowEnd; row++ {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			for i := range acc {
-				acc[i] = 0
-			}
 			aCoords[0] = row
-			for k := int64(0); k < nK; k++ {
-				if k&1023 == 0 {
-					if err := ctx.Err(); err != nil {
-						return err
+			for colStart := int64(0); colStart < nCols; colStart += blockCols {
+				colEnd := colStart + blockCols
+				if colEnd > nCols {
+					colEnd = nCols
+				}
+				for i := range acc[:colEnd-colStart] {
+					acc[i] = 0
+				}
+				for k := int64(0); k < nK; k++ {
+					if k&1023 == 0 {
+						if err := ctx.Err(); err != nil {
+							return err
+						}
 					}
-				}
-				aCoords[1] = k
-				bCoords[0] = k
-				x, err := readFloatAt(call.Inputs[0], aStrides, aCoords[:], spec.DType, aRaw)
-				if err != nil {
-					return err
-				}
-				for col := int64(0); col < nCols; col++ {
-					bCoords[1] = col
-					y, err := readFloatAt(call.Inputs[1], bStrides, bCoords[:], spec.DType, bRaw)
+					aCoords[1] = k
+					bCoords[0] = k
+					x, err := readFloatAt(call.Inputs[0], aStrides, aCoords[:], spec.DType, aRaw)
 					if err != nil {
 						return err
 					}
-					acc[col] += x * y
+					for col := colStart; col < colEnd; col++ {
+						bCoords[1] = col
+						y, err := readFloatAt(call.Inputs[1], bStrides, bCoords[:], spec.DType, bRaw)
+						if err != nil {
+							return err
+						}
+						acc[col-colStart] += x * y
+					}
 				}
-			}
-			outCoords[0] = row
-			for col := int64(0); col < nCols; col++ {
-				outCoords[1] = col
-				value := acc[col]
-				if applyRelu {
-					value = reluFloat64(value)
-				}
-				encodeFloat(spec.DType, value, outRaw)
-				if err := writeFloatAt(out, outStrides, outCoords[:], outRaw); err != nil {
-					return err
+				outCoords[0] = row
+				for col := colStart; col < colEnd; col++ {
+					outCoords[1] = col
+					value := acc[col-colStart]
+					if applyRelu {
+						value = reluFloat64(value)
+					}
+					encodeFloat(spec.DType, value, outRaw)
+					if err := writeFloatAt(out, outStrides, outCoords[:], outRaw); err != nil {
+						return err
+					}
 				}
 			}
 		}

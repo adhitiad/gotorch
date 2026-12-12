@@ -1,6 +1,7 @@
 package data
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -39,11 +40,12 @@ func NewUnigramTokenizerWithVocab(vocab map[string]int64, logProb map[int64]floa
 		}
 	}
 	return &UnigramTokenizer{
-		vocab:     appendMap(nil, vocab),
-		idToToken: idToToken,
-		logProb:   probs,
-		special:   spec,
-		trained:   true,
+		vocab:       appendMap(nil, vocab),
+		idToToken:   idToToken,
+		logProb:     probs,
+		special:     spec,
+		trained:     true,
+		maxPieceLen: vocabMaxPieceLen(vocab),
 	}, nil
 }
 
@@ -178,6 +180,7 @@ func (t *UnigramTokenizer) Train(texts []string, vocabSize int) error {
 		t.logProb[id] = math.Log(float64(bestFreq) / float64(totalWords))
 	}
 
+	t.maxPieceLen = vocabMaxPieceLen(t.vocab)
 	t.trained = true
 	return nil
 }
@@ -198,9 +201,16 @@ func (t *UnigramTokenizer) wordUnits(word string) []string {
 }
 
 // segmentWord memotong kata menggunakan DP untuk memaksimalkan log prob.
-func (t *UnigramTokenizer) segmentWord(word string, unkID int64, hasUNK bool) []string {
+// Kandidat potongan dibatasi panjang kosakata terpanjang dan ctx
+// diperiksa per posisi DP, sehingga kata tunggal raksasa dapat dibatalkan
+// dan tidak memaksa pemeriksaan semua pasangan (i,j).
+func (t *UnigramTokenizer) segmentWord(ctx context.Context, word string, unkID int64, hasUNK bool) ([]string, error) {
 	if len(word) == 0 {
-		return nil
+		return nil, nil
+	}
+	maxPieceLen := t.maxPieceLen
+	if maxPieceLen <= 0 {
+		maxPieceLen = len(word)
 	}
 
 	n := len(word)
@@ -215,14 +225,22 @@ func (t *UnigramTokenizer) segmentWord(word string, unkID int64, hasUNK bool) []
 	dp[0] = 0
 
 	for i := 0; i < n; i++ {
+		if err := checkContext(ctx); err != nil {
+			return nil, err
+		}
 		if dp[i] == math.Inf(-1) {
 			continue
 		}
-		// Coba semua potongan yang dimulai di posisi i. Kosakata menyimpan
-		// token tanpa awalan "_"; awalan ditambahkan saat penyimpanan encoding.
-		for j := i + 1; j <= n; j++ {
+		// Coba potongan yang dimulai di posisi i, dibatasi panjang
+		// kosakata terpanjang. Kosakata menyimpan token tanpa awalan
+		// "_"; awalan ditambahkan saat penyimpanan encoding dan hanya
+		// dialokasikan bila lookup berhasil.
+		end := i + maxPieceLen
+		if end > n {
+			end = n
+		}
+		for j := i + 1; j <= end; j++ {
 			raw := word[i:j]
-			piece := unigramWordStart + raw
 			id, ok := t.vocab[raw]
 			if !ok {
 				continue
@@ -231,16 +249,16 @@ func (t *UnigramTokenizer) segmentWord(word string, unkID int64, hasUNK bool) []
 			if score > dp[j] {
 				dp[j] = score
 				parent[j] = i
-				pieceAt[j] = piece
+				pieceAt[j] = unigramWordStart + raw
 			}
 		}
 	}
 
 	if dp[n] == math.Inf(-1) {
 		if hasUNK {
-			return []string{UNKName}
+			return []string{UNKName}, nil
 		}
-		return []string{word}
+		return []string{word}, nil
 	}
 
 	// Rekonstruksi potongan dari belakang.
@@ -254,5 +272,5 @@ func (t *UnigramTokenizer) segmentWord(word string, unkID int64, hasUNK bool) []
 	for i, j := 0, len(result)-1; i < j; i, j = i+1, j-1 {
 		result[i], result[j] = result[j], result[i]
 	}
-	return result
+	return result, nil
 }

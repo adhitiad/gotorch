@@ -209,11 +209,24 @@ func (m *Manager) Reserve(ctx context.Context, costs map[Dimension]int64, opts R
 			if existing.bypass != opts.BypassLimits {
 				return nil, fmt.Errorf("%w: idempotency key reused with different bypass options", errs.ErrInvalidArgument)
 			}
-			return &Reservation{mgr: m, core: existing}, nil
+			if existing.state == reservationActive {
+				return &Reservation{mgr: m, core: existing}, nil
+			}
+			// Record idempotency dari reservasi yang sudah lepas/kedaluwarsa
+			// tidak boleh menghidupkan handle Done sebagai reservasi gratis:
+			// retry dalam retensi harus membebankan ulang sebagai reservasi
+			// baru, bukan menjalankan fn tanpa charge.
+			delete(m.idem, idemKey)
 		}
 	}
 
-	state := m.stateForLocked(tenant)
+	state, known := m.tenants[tenant]
+	if !known {
+		// State sementara untuk pemeriksaan; hanya disimpan bila reservasi
+		// berhasil diterapkan, agar tenant yang pemeriksaannya selalu
+		// ditolak tidak menumbuhkan peta tenants tanpa batas.
+		state = newTenantState()
+	}
 	budget := m.budgetFor(tenant)
 	for _, dim := range ordered {
 		if exceeded := m.checkLocked(state, budget, tenant, dim, costs[dim], now, opts.BypassLimits); exceeded != nil {
@@ -223,6 +236,7 @@ func (m *Manager) Reserve(ctx context.Context, costs map[Dimension]int64, opts R
 			return nil, exceeded
 		}
 	}
+	m.tenants[tenant] = state
 	m.applyLocked(state, budget, ordered, costs, now, opts.BypassLimits)
 
 	core := &reservationCore{

@@ -146,6 +146,19 @@ func (l *GGUFModelLoader) Load(ctx context.Context) (result LoadedModel, err err
 		fastRegistry *compute.Registry
 		fastOwnedReg bool
 	)
+	// Cache materialisasi yang tercipta pada jalur lazy/eager harus
+	// dibersihkan pada setiap jalur error sesudah titik ini; tanpa ini
+	// entry idle dan reservasinya bocor karena ggufLoadedModel tidak
+	// pernah terkonstruksi. budgetRes model sudah dilepas defer di atas.
+	defer func() {
+		if budgetCommitted || matCache == nil {
+			return
+		}
+		for name := range prefetched {
+			_ = matCache.Release(name)
+		}
+		matCache.Trim()
+	}()
 	if mat == MaterializeLazy {
 		// Lazy: bangun sumber per parameter saja. Untuk target F32,
 		// lazy storage dipasang langsung ke tensor parameter sehingga

@@ -221,7 +221,21 @@ func (c *Client) readLoop(conn net.Conn) {
 			if header.ChunkCount <= 1 {
 				c.deliver(header.RequestID, callOutcome{payload: payload})
 			} else {
+				total := header.TotalPayloadLen
+				if total == 0 {
+					total = header.PayloadLen
+				}
 				c.mu.Lock()
+				if total > c.limits.MaxPayloadBytes {
+					c.mu.Unlock()
+					c.deliver(header.RequestID, callOutcome{err: newError(CodePayloadTooLarge, "chunked payload exceeds limit")})
+					continue
+				}
+				if _, exists := c.assembler[header.RequestID]; !exists && len(c.assembler) >= c.limits.MaxPendingCalls {
+					c.mu.Unlock()
+					c.deliver(header.RequestID, callOutcome{err: newError(CodePayloadTooLarge, "too many in-flight chunked assemblies")})
+					continue
+				}
 				c.assembler[header.RequestID] = &messageAssembler{header: header, buf: append([]byte(nil), payload...), nextSeq: 1}
 				c.mu.Unlock()
 			}
@@ -254,12 +268,9 @@ func (c *Client) readLoop(conn net.Conn) {
 			c.deliver(header.RequestID, callOutcome{err: &Error{Code: code, Message: header.ErrorMessage, sentinel: sentinelFor(code)}})
 		default:
 			// Frame tak dikenal dari server setelah handshake adalah
-			// pelanggaran protokol: putuskan connection.
-			c.mu.Lock()
-			if c.conn == conn {
-				c.conn = nil
-			}
-			c.mu.Unlock()
+			// pelanggaran protokol: putuskan connection dan gagalkan
+			// semua panggilan tertunda agar tidak ada yang menggantung.
+			c.failAllPending(fmt.Errorf("%w: unknown frame kind %v", ErrTransport, header.Kind))
 			_ = conn.Close()
 			return
 		}

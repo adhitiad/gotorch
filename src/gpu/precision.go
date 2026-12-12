@@ -3,6 +3,7 @@ package gpu
 import (
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -33,6 +34,7 @@ type PrecisionDecision struct {
 // mixed-precision rules for the opt-in reference path. Declarations are policy
 // only; they do not claim that a GPU backend executed a kernel.
 type PrecisionPolicy struct {
+	mu             sync.RWMutex
 	mixedPrecision bool
 	specs          map[dtype.DType]PrecisionSpec
 }
@@ -51,7 +53,9 @@ func (p *PrecisionPolicy) AllowMixedPrecision(enabled bool) error {
 	if p == nil {
 		return errs.ErrInvalidArgument
 	}
+	p.mu.Lock()
 	p.mixedPrecision = enabled
+	p.mu.Unlock()
 	return nil
 }
 
@@ -68,6 +72,8 @@ func (p *PrecisionPolicy) Declare(spec PrecisionSpec) error {
 	if err := spec.Tolerance.Validate(); err != nil {
 		return fmt.Errorf("%w: tolerance %s", errs.ErrInvalidArgument, spec.Tolerance)
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.mixedPrecision {
 		if !spec.MasterDType.Valid() || spec.MasterDType == spec.ComputeDType ||
 			(!spec.MasterDType.IsFloat() && !spec.MasterDType.IsComplex()) {
@@ -84,7 +90,12 @@ func (p *PrecisionPolicy) Declare(spec PrecisionSpec) error {
 
 // SupportedComputeDTypes returns the declared compute dtypes in ascending order.
 func (p *PrecisionPolicy) SupportedComputeDTypes() []dtype.DType {
-	if p == nil || len(p.specs) == 0 {
+	if p == nil {
+		return nil
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if len(p.specs) == 0 {
 		return nil
 	}
 	out := make([]dtype.DType, 0, len(p.specs))
@@ -104,6 +115,8 @@ func (p *PrecisionPolicy) Resolve(computeDType dtype.DType, mixed bool) (Precisi
 	if p == nil {
 		return decision, fmt.Errorf("%w: nil precision policy", errs.ErrInvalidArgument)
 	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	spec, ok := p.specs[computeDType]
 	if !ok || !spec.ComputeDType.Valid() {
 		return decision, fmt.Errorf("%w: compute dtype %s", errs.ErrUnsupportedDType, computeDType)

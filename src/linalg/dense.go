@@ -6,6 +6,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -184,11 +185,88 @@ func maxAbs(values []float64) float64 {
 	return scale
 }
 
-// frobenius menghitung norma Frobenius dari values.
+// frobenius menghitung norma Frobenius dari values dengan penskalaan
+// gaya BLAS dnrm2 agar kuadrat antara tidak overflow untuk nilai finite
+// besar. NaN mendominasi Inf, sesuai jalur NormL2.
 func frobenius(values []float64) float64 {
-	var sum float64
+	return scaledNorm(values)
+}
+
+// scaledNorm menghitung norma Euclidean dengan skala maksimum terlebih
+// dahulu: setiap kuadrat terpilah berada di [0,1] sehingga jumlah tidak
+// overflow untuk input finite seberapa pun besarnya.
+func scaledNorm(values []float64) float64 {
+	scale := 0.0
+	ssq := 1.0
+	hasNaN, hasInf := false, false
 	for _, v := range values {
-		sum += v * v
+		if math.IsNaN(v) {
+			hasNaN = true
+			continue
+		}
+		ax := math.Abs(v)
+		if math.IsInf(ax, 0) {
+			hasInf = true
+			continue
+		}
+		if ax != 0 {
+			if scale < ax {
+				ssq = 1 + ssq*(scale/ax)*(scale/ax)
+				scale = ax
+			} else {
+				ssq += (ax / scale) * (ax / scale)
+			}
+		}
 	}
-	return math.Sqrt(sum)
+	switch {
+	case hasNaN:
+		return math.NaN()
+	case hasInf:
+		return math.Inf(1)
+	case scale == 0:
+		return 0
+	default:
+		return scale * math.Sqrt(ssq)
+	}
+}
+
+// normalizeSegment menormalisasi v[start:] menjadi vektor satuan di
+// tempat dengan penskalaan bertahap (bagi skala maksimum, lalu bagi
+// akar jumlah kuadrat terpilah) sehingga tidak ada kuadrat antara yang
+// overflow. Mengembalikan false bila segmen seluruhnya nol.
+func normalizeSegment(v []float64, start int) bool {
+	scale := 0.0
+	for i := start; i < len(v); i++ {
+		if ax := math.Abs(v[i]); ax > scale {
+			scale = ax
+		}
+	}
+	if scale == 0 {
+		return false
+	}
+	ssq := 0.0
+	for i := start; i < len(v); i++ {
+		v[i] /= scale
+		ssq += v[i] * v[i]
+	}
+	root := math.Sqrt(ssq)
+	for i := start; i < len(v); i++ {
+		v[i] /= root
+	}
+	return true
+}
+
+// checkedAllocCount menghitung jumlah elemen []float64 untuk dims dan
+// menolak alokasi yang byte-nya melampaui batas backing store kanonik,
+// sebelum slice dibuat. Ini mencegah panic OOM dari produk dimensi
+// yang dinyatakan tensor input kecil (mis. m*n dengan n=2).
+func checkedAllocCount(dims []int64, elemBytes int64) (int, error) {
+	total, err := productOf(dims)
+	if err != nil {
+		return 0, err
+	}
+	if elemBytes > 0 && int64(total) > storage.MaxAllocationBytes/elemBytes {
+		return 0, fmt.Errorf("%w: allocation of %d elements (%d bytes each) exceeds limit %d bytes", errs.ErrResourceExhausted, total, elemBytes, storage.MaxAllocationBytes)
+	}
+	return total, nil
 }

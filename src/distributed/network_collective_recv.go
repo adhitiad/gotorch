@@ -22,9 +22,7 @@ func collectiveElementSize(code uint8) (int, error) {
 
 type collectiveAssembler struct {
 	header collectiveWireHeader
-	data   []byte
-	seen   []bool
-	chunks uint32
+	chunks map[uint16][]byte
 }
 
 func (e *NetworkCollectiveEngine) newAssembler(header collectiveWireHeader) (*collectiveAssembler, error) {
@@ -50,11 +48,12 @@ func (e *NetworkCollectiveEngine) newAssembler(header collectiveWireHeader) (*co
 			Allowed: e.cfg.Limits.MaxTensorElements,
 		}
 	}
-	assembler := &collectiveAssembler{header: header}
-	if header.TotalBytes > 0 {
-		assembler.data = make([]byte, int(header.TotalBytes))
-		assembler.seen = make([]bool, header.ChunkCount)
-	}
+	// Jangan mengalokasikan TotalBytes dari header belum tepercaya:
+	// satu chunk pertama dapat mendeklarasikan tensor sebesar batas
+	// konfigurasi dan menahan alokasi penuh sampai timeout kolektif.
+	// Chunk disimpan apa adanya dan buffer utuh hanya dibuat saat
+	// semua chunk diterima (jumlah byte diterima <= TotalBytes).
+	assembler := &collectiveAssembler{header: header, chunks: make(map[uint16][]byte)}
 	return assembler, nil
 }
 
@@ -63,25 +62,23 @@ func (a *collectiveAssembler) add(header collectiveWireHeader, chunk []byte) err
 		header.DType != a.header.DType || header.ChunkSize != a.header.ChunkSize {
 		return fmt.Errorf("%w: inconsistent collective chunk metadata", errs.ErrInvalidSerialization)
 	}
-	if int(header.ChunkIndex) >= len(a.seen) {
-		return fmt.Errorf("%w: collective chunk index %d outside count %d", errs.ErrInvalidSerialization, header.ChunkIndex, len(a.seen))
+	if header.ChunkIndex >= a.header.ChunkCount {
+		return fmt.Errorf("%w: collective chunk index %d outside count %d", errs.ErrInvalidSerialization, header.ChunkIndex, a.header.ChunkCount)
 	}
-	if a.seen[header.ChunkIndex] {
+	if _, dup := a.chunks[header.ChunkIndex]; dup {
 		return fmt.Errorf("%w: duplicate collective chunk %d", errs.ErrInvalidSerialization, header.ChunkIndex)
 	}
 	offset := uint64(header.ChunkIndex) * uint64(header.ChunkSize)
 	end := offset + uint64(len(chunk))
-	if uint64(len(chunk)) > uint64(header.ChunkSize) || end > uint64(len(a.data)) {
+	if uint64(len(chunk)) > uint64(header.ChunkSize) || end > uint64(a.header.TotalBytes) {
 		return fmt.Errorf("%w: collective chunk slice outside declared tensor", errs.ErrInvalidSerialization)
 	}
-	copy(a.data[offset:end], chunk)
-	a.seen[header.ChunkIndex] = true
-	a.chunks++
+	a.chunks[header.ChunkIndex] = append([]byte(nil), chunk...)
 	return nil
 }
 
 func (a *collectiveAssembler) complete() bool {
-	return a.chunks == uint32(a.header.ChunkCount)
+	return a.header.ChunkCount == 0 || uint16(len(a.chunks)) == a.header.ChunkCount
 }
 
 func (a *collectiveAssembler) tensor() (*Tensor, error) {
@@ -93,7 +90,11 @@ func (a *collectiveAssembler) tensor() (*Tensor, error) {
 	if err != nil {
 		return nil, err
 	}
-	data := a.data
+	data := make([]byte, int(a.header.TotalBytes))
+	for idx, chunk := range a.chunks {
+		offset := int(idx) * int(a.header.ChunkSize)
+		copy(data[offset:offset+len(chunk)], chunk)
+	}
 	if data == nil {
 		data = []byte{}
 	}

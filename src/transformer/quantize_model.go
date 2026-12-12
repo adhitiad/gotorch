@@ -64,7 +64,7 @@ func linearWeightBytes(l *nn.Linear) int64 {
 // dikuantisasi oleh jalur ini (LM head dilaporkan sebagai skipped).
 // Proyektor custom non-Linear ditolak eksplisit karena penggantian mereka
 // tidak dapat dijamin setara.
-func QuantizeDecoderOnlyModel(model *DecoderOnlyModel, cfg QuantizedLinearConfig) (*QuantizationReport, error) {
+func QuantizeDecoderOnlyModel(model *DecoderOnlyModel, cfg QuantizedLinearConfig) (reportOut *QuantizationReport, retErr error) {
 	if model == nil || model.ModuleBase == nil {
 		return nil, fmt.Errorf("%w: nil decoder-only model", errs.ErrInvalidArgument)
 	}
@@ -72,10 +72,26 @@ func QuantizeDecoderOnlyModel(model *DecoderOnlyModel, cfg QuantizedLinearConfig
 		return nil, err
 	}
 	prepared := make(map[Projector]*QuantizedLinear)
+	slotCounts := make(map[Projector]int)
+	swappedIn := make(map[*QuantizedLinear]bool)
+	defer func() {
+		if retErr != nil {
+			for _, q := range prepared {
+				if !swappedIn[q] {
+					_ = q.Close()
+				}
+			}
+		}
+	}()
 	report := &QuantizationReport{}
 	var prepareErr error
 	prepare := func(p Projector) {
 		if prepareErr != nil || p == nil {
+			return
+		}
+		slotCounts[p]++
+		if slotCounts[p] > 1 {
+			prepareErr = fmt.Errorf("%w: projector %T is shared by multiple slots; shared projectors are not quantized", errs.ErrUnsupportedOperation, p)
 			return
 		}
 		if _, done := prepared[p]; done {
@@ -136,6 +152,7 @@ func QuantizeDecoderOnlyModel(model *DecoderOnlyModel, cfg QuantizedLinearConfig
 		if err := parent.ReplaceModule(old.(nn.Module), replacement); err != nil {
 			return err
 		}
+		swappedIn[replacement] = true
 		report.ReplacedProjectors++
 		if linear, ok := old.(*nn.Linear); ok {
 			_ = linear.Close()

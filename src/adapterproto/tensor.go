@@ -217,6 +217,11 @@ func decodeTensors(blob []byte, limits Limits) ([]TensorPayload, error) {
 	}
 	data := blob[4+metaLen:]
 	payloads := make([]TensorPayload, 0, len(wires))
+	// Salinan tidak boleh teramplifikasi oleh rentang tumpang tindih:
+	// total byte hasil salinan dibatasi MaxPayloadBytes yang sama dengan
+	// batas blob, sehingga wire yang semuanya menunjuk rentang yang sama
+	// ditolak sebelum alokasi salinan tumbuh tak terbatas.
+	var copiedBytes int64
 	for _, wire := range wires {
 		if err := wire.Meta.Validate(); err != nil {
 			return nil, newError(CodeInvalidRequest, "invalid tensor metadata")
@@ -227,6 +232,10 @@ func decodeTensors(blob []byte, limits Limits) ([]TensorPayload, error) {
 		}
 		if wire.Length != want || wire.Offset < 0 || wire.Offset > int64(len(data)) || wire.Length > int64(len(data))-wire.Offset {
 			return nil, newError(CodeInvalidRequest, "tensor data range out of bounds")
+		}
+		copiedBytes += wire.Length
+		if copiedBytes > limits.MaxPayloadBytes {
+			return nil, newError(CodePayloadTooLarge, "tensor payload copies exceed limit")
 		}
 		cp := make([]byte, wire.Length)
 		copy(cp, data[wire.Offset:wire.Offset+wire.Length])

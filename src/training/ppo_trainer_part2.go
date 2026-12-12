@@ -56,6 +56,48 @@ func (t *PPOTrainer) Metrics() map[string]float64 {
 // trainStep memproses satu sample PPO: forward policy, hitung log-prob,
 // KL terhadap referensi, advantage, clipped objective, value loss,
 // entropy, backward, gradient accumulation, dan optimizer step.
+func (t *PPOTrainer) finishAccumulationGroup(ctx context.Context) (err error) {
+	if t.accumStep == 0 {
+		return nil
+	}
+	defer func() {
+		t.accumStep = 0
+		if err != nil {
+			_ = t.tape.ZeroGrad()
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Gradien kelompok parsial sudah diskalakan 1/accumSteps per
+	// micro-batch saat seed; skala ulang ke rata-rata aktual kelompok
+	// (accumSteps/accumStep) agar langkah flush setara accum=1 seperti
+	// invarian SFT, bukan melangkah dengan faktor accumStep/accumSteps.
+	if t.accumSteps > 1 && t.accumStep > 0 {
+		if err := ScaleGradients(t.ctx, t.getParameters(), float64(t.accumSteps)/float64(t.accumStep)); err != nil {
+			return err
+		}
+	}
+	if t.config.GradientClipNorm > 0 {
+		clipper := NewGradientClipper(t.config.GradientClipNorm)
+		if _, _, err := clipper.Clip(t.ctx, t.getParameters()); err != nil {
+			return err
+		}
+	}
+	if err := t.optimizer.Step(t.ctx, t.getParameters()); err != nil {
+		return err
+	}
+	if err := t.tape.ZeroGrad(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *PPOTrainer) discardAccumulation() {
+	t.accumStep = 0
+	_ = t.tape.ZeroGrad()
+}
+
 func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -87,7 +129,7 @@ func (t *PPOTrainer) trainStep(ctx context.Context, sample PPOSample) (float64, 
 	inputIDs = append(inputIDs, sample.PromptIDs...)
 	inputIDs = append(inputIDs, sample.ResponseIDs...)
 	if int64(len(inputIDs)) > int64(t.config.MaxSeqLength) {
-		inputIDs = inputIDs[:t.config.MaxSeqLength]
+		return 0, fmt.Errorf("%w: ppo sequence length %d exceeds max %d", errs.ErrInvalidArgument, len(inputIDs), t.config.MaxSeqLength)
 	}
 	promptLen := len(sample.PromptIDs)
 

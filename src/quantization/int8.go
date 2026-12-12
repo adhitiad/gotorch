@@ -44,6 +44,11 @@ func QuantizeInt8(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error) 
 		if err != nil {
 			return nil, err
 		}
+		for _, v := range values {
+			if math.IsNaN(float64(v)) {
+				return nil, fmt.Errorf("%w: cannot quantize NaN to int8", errs.ErrInvalidArgument)
+			}
+		}
 		qvalues := make([]int8, numel)
 		if err := quantizeFloat32ToInt8(values, params, dims, qvalues); err != nil {
 			return nil, err
@@ -61,6 +66,11 @@ func QuantizeInt8(t *tensor.Tensor, params QuantParams) (*tensor.Tensor, error) 
 		values, err := tensor.Read[float64](t)
 		if err != nil {
 			return nil, err
+		}
+		for _, v := range values {
+			if math.IsNaN(v) {
+				return nil, fmt.Errorf("%w: cannot quantize NaN to int8", errs.ErrInvalidArgument)
+			}
 		}
 		qvalues := make([]int8, numel)
 		if err := quantizeFloat64ToInt8(values, params, dims, qvalues); err != nil {

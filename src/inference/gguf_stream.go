@@ -107,8 +107,14 @@ func (g *GGUFGenerator) stepStream(ctx context.Context, stream *ggufStreamState,
 		}
 		return normalized, nil, nil
 	}
+	prevLen := len(stream.history)
 	stream.history = append(stream.history, inputIDs...)
-	return g.forwardWithHistory(ctx, stream.history)
+	logits, _, err := g.forwardWithHistory(ctx, stream.history)
+	if err != nil {
+		stream.history = stream.history[:prevLen]
+		return nil, nil, err
+	}
+	return logits, nil, nil
 }
 
 // checkStepLimits menegakkan kapasitas cache dan batas konteks model

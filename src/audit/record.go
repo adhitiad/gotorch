@@ -125,7 +125,9 @@ func (s *Store) RecordCredentialEvent(ctx context.Context, action authz.Action, 
 	}
 	if p, ok := identity.PrincipalFromContext(ctx); ok && p.Kind.Validate() == nil {
 		rec.ActorKind = p.Kind
-		rec.ActorID = p.ID
+		if identity.ValidateID(p.ID, "actor ID", maxActorIDBytes) == nil {
+			rec.ActorID = p.ID
+		}
 	}
 	_, _, _ = s.Append(ctx, rec)
 }

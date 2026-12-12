@@ -56,9 +56,10 @@ func NewWordPieceTokenizerWithVocab(vocab map[string]int64, special map[string]i
 		idToToken[id] = token
 	}
 	return &WordPieceTokenizer{
-		vocab:     appendMap(nil, vocab),
-		idToToken: idToToken,
-		special:   spec,
-		trained:   true,
+		vocab:       appendMap(nil, vocab),
+		idToToken:   idToToken,
+		special:     spec,
+		trained:     true,
+		maxPieceLen: vocabMaxPieceLen(vocab),
 	}, nil
 }

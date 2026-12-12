@@ -364,7 +364,20 @@ func enrollPathFromBody(raw []byte) (string, error) {
 	if peek.Config.ClusterID == "" || peek.Config.GroupID == "" || peek.Config.InstanceID == "" {
 		return "", fmt.Errorf("invalid enroll file: config identity is required")
 	}
-	return "/fleet/v1/clusters/" + peek.Config.ClusterID +
-		"/groups/" + peek.Config.GroupID +
-		"/instances/" + peek.Config.InstanceID + "/enroll", nil
+	// Nilai dari berkas (bukan argumen CLI) wajib diescape per segmen
+	// seperti clusterPath: "/" di dalam ID tidak boleh menjadi subpath
+	// baru, dan "?" tetaplah data, bukan awal query.
+	escape := func(segment string) string {
+		switch segment {
+		case ".":
+			return "%2E"
+		case "..":
+			return "%2E%2E"
+		default:
+			return url.PathEscape(segment)
+		}
+	}
+	return "/fleet/v1/clusters/" + escape(peek.Config.ClusterID) +
+		"/groups/" + escape(peek.Config.GroupID) +
+		"/instances/" + escape(peek.Config.InstanceID) + "/enroll", nil
 }

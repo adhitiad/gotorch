@@ -15,6 +15,10 @@ import (
 	"github.com/adhitiad/gotorch/src/vision"
 )
 
+// maxScoreElements membatasi jumlah elemen matriks skor cosinus yang
+// dialokasikan sekaligus (numTexts × numImages).
+const maxScoreElements = 1 << 24
+
 func readVariableValues(variable *autograd.Variable) ([]float64, []int64, error) {
 	value, err := variable.Value()
 	if err != nil {
@@ -49,16 +53,40 @@ func cosineWithZeroCheck(a, b []float64) (float64, error) {
 	if len(a) != len(b) || len(a) == 0 {
 		return 0, fmt.Errorf("%w: embedding lengths %d and %d", errs.ErrInvalidArgument, len(a), len(b))
 	}
+	// Komponen wajib finite. Skala per vektor dengan komponen maksimum
+	// mencegah kuadrat Inf/NaN dari nilai sah berukuran ~1e200 yang
+	// sebelumnya lolos sebagai skor NaN.
+	maxA, maxB := 0.0, 0.0
+	for i := range a {
+		if math.IsNaN(a[i]) || math.IsInf(a[i], 0) || math.IsNaN(b[i]) || math.IsInf(b[i], 0) {
+			return 0, fmt.Errorf("%w: embedding component %d is not finite", errs.ErrInvalidArgument, i)
+		}
+		if v := math.Abs(a[i]); v > maxA {
+			maxA = v
+		}
+		if v := math.Abs(b[i]); v > maxB {
+			maxB = v
+		}
+	}
+	if maxA == 0 || maxB == 0 {
+		return 0, fmt.Errorf("%w: zero embedding cannot be scored", errs.ErrInvalidArgument)
+	}
 	var dot, na, nb float64
 	for i := range a {
-		dot += a[i] * b[i]
-		na += a[i] * a[i]
-		nb += b[i] * b[i]
+		ai := a[i] / maxA
+		bi := b[i] / maxB
+		dot += ai * bi
+		na += ai * ai
+		nb += bi * bi
 	}
 	if na == 0 || nb == 0 {
 		return 0, fmt.Errorf("%w: zero embedding cannot be scored", errs.ErrInvalidArgument)
 	}
-	return dot / (math.Sqrt(na) * math.Sqrt(nb)), nil
+	score := dot / (math.Sqrt(na) * math.Sqrt(nb))
+	if math.IsNaN(score) || math.IsInf(score, 0) {
+		return 0, fmt.Errorf("%w: cosine score is not finite", errs.ErrInvalidArgument)
+	}
+	return score, nil
 }
 
 func projectPooled(ctx *nn.Context, pooled *autograd.Variable, projector *ModalityProjector) (*autograd.Variable, error) {
@@ -120,6 +148,17 @@ func (s *TextImageScorer) Score(ctx *nn.Context, images, tokens *autograd.Variab
 }
 
 func cosineMatrix(textValues []float64, numText, dim int64, imageValues []float64, numImages int64) ([][]float64, error) {
+	// Matriks skor mengalokasikan numText*numImages float64; produk yang
+	// tak terbatas akan panic/OOM dari masukan tensor kecil yang sah.
+	if numText < 0 || numImages < 0 || dim < 0 {
+		return nil, fmt.Errorf("%w: negative score matrix dims %d/%d/%d", errs.ErrInvalidArgument, numText, numImages, dim)
+	}
+	if numText > 0 && numImages > int64(1<<62)/numText {
+		return nil, fmt.Errorf("%w: score matrix %d x %d overflows", errs.ErrInvalidArgument, numText, numImages)
+	}
+	if elems := numText * numImages; elems > maxScoreElements {
+		return nil, fmt.Errorf("%w: score matrix %d x %d exceeds %d elements", errs.ErrInvalidArgument, numText, numImages, maxScoreElements)
+	}
 	scores := make([][]float64, numText)
 	for i := int64(0); i < numText; i++ {
 		scores[i] = make([]float64, numImages)
@@ -188,8 +227,11 @@ func SampleVideoFrames(frames *tensor.Tensor, info VideoInfo, targetFPS float64,
 	if frames == nil {
 		return nil, nil, fmt.Errorf("%w: nil video frames tensor", errs.ErrInvalidArgument)
 	}
-	if info.FPS <= 0 {
-		return nil, nil, fmt.Errorf("%w: video FPS must be positive, got %v", errs.ErrInvalidArgument, info.FPS)
+	if math.IsNaN(info.FPS) || math.IsInf(info.FPS, 0) || info.FPS <= 0 {
+		return nil, nil, fmt.Errorf("%w: video FPS must be positive and finite, got %v", errs.ErrInvalidArgument, info.FPS)
+	}
+	if math.IsNaN(targetFPS) || math.IsInf(targetFPS, 0) || targetFPS < 0 {
+		return nil, nil, fmt.Errorf("%w: target FPS must be positive and finite, got %v", errs.ErrInvalidArgument, targetFPS)
 	}
 	meta, err := frames.Metadata()
 	if err != nil {

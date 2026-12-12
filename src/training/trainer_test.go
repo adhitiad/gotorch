@@ -68,8 +68,11 @@ func TestNewTrainerSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTrainer: %v", err)
 	}
-	if trainer.Config() != cfg {
-		t.Fatal("Config() did not return the same config")
+	if trainer.Config() == cfg {
+		t.Fatal("Config() returned the caller's pointer, want a copy (bug hunt 2026-12-12)")
+	}
+	if *trainer.Config() != *cfg {
+		t.Fatalf("Config() = %+v, want equal values %+v", *trainer.Config(), *cfg)
 	}
 }
 

@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/adhitiad/gotorch/src/errs"
@@ -17,6 +19,11 @@ import (
 // DefaultHTTPToolMaxResponseBytes adalah batas badan respons default
 // adapter HTTP bila pemanggil tidak menetapkan batas sendiri.
 const DefaultHTTPToolMaxResponseBytes = 1 << 20
+
+// defaultHTTPToolTimeout membatasi satu panggilan HTTP tool bila client
+// pemanggil tidak menetapkan Timeout sendiri; tanpa ini server yang
+// slow-drip dapat membekukan node tanpa batas.
+const defaultHTTPToolTimeout = 30 * time.Second
 
 func hostAllowed(host string, allowed []string) bool {
 	for _, candidate := range allowed {
@@ -68,6 +75,9 @@ func HTTPToolHandler(client *http.Client, method, rawURL string, headers map[str
 	// Kloning client agar kebijakan redirect hanya berlaku untuk handler
 	// ini, bukan memutasi client milik pemanggil yang dibagikan.
 	httpClient := *client
+	if httpClient.Timeout == 0 {
+		httpClient.Timeout = defaultHTTPToolTimeout
+	}
 	inner := client
 	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
@@ -116,7 +126,11 @@ func HTTPToolHandler(client *http.Client, method, rawURL string, headers map[str
 			return nil, fmt.Errorf("HTTP tool request failed: %w", err)
 		}
 		defer resp.Body.Close()
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+		readLimit := maxResponseBytes
+		if readLimit < math.MaxInt64 {
+			readLimit++
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, readLimit))
 		if err != nil {
 			return nil, fmt.Errorf("read HTTP tool response: %w", err)
 		}

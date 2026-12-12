@@ -7,9 +7,12 @@ package tpu
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/platform"
 )
 
@@ -22,10 +25,27 @@ type TPUAdapter struct{}
 // gotorch_tpu build tag.
 func NewTPUAdapter() *TPUAdapter { return &TPUAdapter{} }
 
+// isNilContext reports whether ctx is nil or a typed-nil context value.
+func isNilContext(ctx context.Context) bool {
+	if ctx == nil {
+		return true
+	}
+	v := reflect.ValueOf(ctx)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
 // Discover returns a static list of reference TPU devices.
 // In a real implementation this would query the TPU runtime.
 // If no TPU runtime is present, it returns an empty slice instead of an error.
 func (a *TPUAdapter) Discover(ctx context.Context) ([]accelerator.AdapterDescriptor, error) {
+	if isNilContext(ctx) {
+		return nil, fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

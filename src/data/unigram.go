@@ -17,12 +17,13 @@ const unigramWordStart = "_"
 // dan pemotongan melalui pemrograman dinamis untuk memaksimalkan jumlah
 // probabilitas log. Implementasi ini independen dari BPE dan WordPiece.
 type UnigramTokenizer struct {
-	vocab     map[string]int64  // potongan string -> id
-	idToToken map[int64]string  // id -> potongan string
-	logProb   map[int64]float64 // id -> log probabilitas
-	special   map[string]int64
-	byteLevel bool
-	trained   bool
+	vocab       map[string]int64  // potongan string -> id
+	idToToken   map[int64]string  // id -> potongan string
+	logProb     map[int64]float64 // id -> log probabilitas
+	special     map[string]int64
+	byteLevel   bool
+	trained     bool
+	maxPieceLen int
 }
 
 var _ Tokenizer = (*UnigramTokenizer)(nil)
@@ -74,7 +75,10 @@ func (t *UnigramTokenizer) Encode(ctx context.Context, text string) (*Encoding, 
 			}
 		}
 
-		pieces := t.segmentWord(word, unkID, hasUNK)
+		pieces, err := t.segmentWord(ctx, word, unkID, hasUNK)
+		if err != nil {
+			return nil, err
+		}
 		var rel int64
 		for _, piece := range pieces {
 			lookupKey := strings.TrimPrefix(piece, unigramWordStart)

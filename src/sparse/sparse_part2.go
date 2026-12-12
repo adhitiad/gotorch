@@ -8,6 +8,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/storage"
 )
 
 func (c CSR) ToDense() ([]float64, []int64, error) {
@@ -248,6 +249,9 @@ func (c CSR) MatMulDense(dense []float64, k, n int64) ([]float64, [2]int64, erro
 	}
 	if int64(len(dense)) != k*n {
 		return nil, [2]int64{}, fmt.Errorf("%w: dense shape mismatch", errs.ErrInvalidShape)
+	}
+	if rows > 0 && n > (storage.MaxAllocationBytes/8)/rows {
+		return nil, [2]int64{}, fmt.Errorf("%w: matmul output %d x %d exceeds allocation limit", errs.ErrResourceExhausted, rows, n)
 	}
 	out := make([]float64, rows*n)
 	for r := int64(0); r < rows; r++ {

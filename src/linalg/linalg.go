@@ -90,11 +90,20 @@ func Norm(x *tensor.Tensor, kind VectorNormKind) (*tensor.Tensor, error) {
 			out = scale * math.Sqrt(ssq)
 		}
 	case NormInf:
+		out = 0
+		hasNaN := false
 		for _, x := range v {
+			if math.IsNaN(x) {
+				hasNaN = true
+				continue
+			}
 			ax := math.Abs(x)
 			if ax > out {
 				out = ax
 			}
+		}
+		if hasNaN {
+			out = math.NaN()
 		}
 	default:
 		return nil, fmt.Errorf("%w: unsupported norm kind %q", errs.ErrInvalidArgument, kind)
@@ -116,7 +125,11 @@ func Outer(a, b *tensor.Tensor) (*tensor.Tensor, error) {
 	if dtA != dtB {
 		return nil, fmt.Errorf("%w: outer requires same dtype", errs.ErrInvalidShape)
 	}
-	out := make([]float64, m*n)
+	total, err := checkedAllocCount([]int64{int64(m), int64(n)}, 8)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float64, total)
 	for i := 0; i < m; i++ {
 		for j := 0; j < n; j++ {
 			out[i*n+j] = av[i] * bv[j]
@@ -342,7 +355,11 @@ func Diag(x *tensor.Tensor) (*tensor.Tensor, error) {
 		if err != nil {
 			return nil, err
 		}
-		out := make([]float64, n*n)
+		total, err := checkedAllocCount([]int64{int64(n), int64(n)}, 8)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]float64, total)
 		for i := 0; i < n; i++ {
 			out[i*n+i] = v[i]
 		}

@@ -324,7 +324,10 @@ type fusionCandidate struct {
 
 // sortedFusionCandidates mengumpulkan semua pasangan legal dan mengurutkannya
 // deterministik: prioritas pola lebih kecil lebih dulu, lalu posisi node
-// pertama dan kedua dalam urutan graph.
+// pertama dan kedua dalam urutan graph. Pasangan kandidat diturunkan dari
+// relasi producer→consumer (n2 mengonsumsi output n1) alih-alih semua
+// pasangan node: legalitas fusion memang mensyaratkan itu, sehingga
+// enumerasi lama O(N²) pasangan × scan fan-out O(N) menjadi O(N+E).
 func sortedFusionCandidates(g *Graph) []fusionCandidate {
 	if g == nil {
 		return nil
@@ -333,12 +336,38 @@ func sortedFusionCandidates(g *Graph) []fusionCandidate {
 	for i, id := range g.nodeOrder {
 		index[id] = i
 	}
+	producer := make(map[ValueID]*Node)
+	nodes := g.Nodes()
+	for _, n := range nodes {
+		if n == nil {
+			continue
+		}
+		for _, out := range n.Outputs {
+			if out != nil {
+				producer[out.ID] = n
+			}
+		}
+	}
+	type pair struct{ first, second NodeID }
+	seen := make(map[pair]struct{})
 	var candidates []fusionCandidate
-	for _, n1 := range g.Nodes() {
-		for _, n2 := range g.Nodes() {
-			if n1 == nil || n2 == nil || n1.ID == n2.ID {
+	for _, n2 := range nodes {
+		if n2 == nil {
+			continue
+		}
+		for _, in := range n2.Inputs {
+			if in == nil {
 				continue
 			}
+			n1, ok := producer[in.ID]
+			if !ok || n1 == nil || n1.ID == n2.ID {
+				continue
+			}
+			key := pair{first: n1.ID, second: n2.ID}
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
 			if !CanFuseNode(g, n1, n2) {
 				continue
 			}

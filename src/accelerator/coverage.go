@@ -224,6 +224,23 @@ func (m *CoverageMatrix) Entries() []CoverageEntry {
 	return out
 }
 
+// Clone returns an independent copy of the matrix. Nil receiver clones to nil.
+func (m *CoverageMatrix) Clone() *CoverageMatrix {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := &CoverageMatrix{
+		entries: make(map[CoverageEntryKey]CoverageEntry, len(m.entries)),
+		order:   append([]CoverageEntryKey(nil), m.order...),
+	}
+	for key, entry := range m.entries {
+		out.entries[key] = entry
+	}
+	return out
+}
+
 func finiteNonNegative(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
 }

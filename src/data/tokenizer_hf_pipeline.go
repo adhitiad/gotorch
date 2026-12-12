@@ -43,7 +43,11 @@ func (t *HuggingFaceByteLevelTokenizer) Encode(ctx context.Context, text string)
 	tokens := make([]string, 0)
 	offsets := make([][2]int64, 0)
 	specialMask := make([]bool, 0)
-	for _, segment := range t.splitAddedTokens(text) {
+	segments, err := t.splitAddedTokens(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	for _, segment := range segments {
 		if err := checkContext(ctx); err != nil {
 			return nil, err
 		}
@@ -223,14 +227,29 @@ func (t *HuggingFaceByteLevelTokenizer) Token(id int64) string {
 	return ""
 }
 
-func (t *HuggingFaceByteLevelTokenizer) splitAddedTokens(text string) []hfTextSegment {
+func (t *HuggingFaceByteLevelTokenizer) splitAddedTokens(ctx context.Context, text string) ([]hfTextSegment, error) {
 	if len(t.addedTokens) == 0 {
-		return []hfTextSegment{{text: text}}
+		return []hfTextSegment{{text: text}}, nil
+	}
+	// Bucket berdasarkan byte pertama: addedTokenAt sebelumnya memindai
+	// seluruh daftar pada setiap posisi rune (O(text × addedTokens)).
+	buckets := make(map[byte][]*hfAddedToken, len(t.addedTokens))
+	for i := range t.addedTokens {
+		added := &t.addedTokens[i]
+		if len(added.Content) == 0 {
+			continue
+		}
+		buckets[added.Content[0]] = append(buckets[added.Content[0]], added)
 	}
 	segments := make([]hfTextSegment, 0)
 	segmentStart := 0
 	for i := 0; i < len(text); {
-		if added := t.addedTokenAt(text, i); added != nil {
+		if i&4095 == 0 {
+			if err := checkContext(ctx); err != nil {
+				return nil, err
+			}
+		}
+		if added := addedTokenAt(buckets, text, i); added != nil {
 			if i > segmentStart {
 				segments = append(segments, hfTextSegment{text: text[segmentStart:i], start: int64(segmentStart)})
 			}
@@ -249,13 +268,13 @@ func (t *HuggingFaceByteLevelTokenizer) splitAddedTokens(text string) []hfTextSe
 	if segmentStart < len(text) {
 		segments = append(segments, hfTextSegment{text: text[segmentStart:], start: int64(segmentStart)})
 	}
-	return segments
+	return segments, nil
 }
 
-func (t *HuggingFaceByteLevelTokenizer) addedTokenAt(text string, index int) *hfAddedToken {
-	for i := range t.addedTokens {
-		if strings.HasPrefix(text[index:], t.addedTokens[i].Content) {
-			return &t.addedTokens[i]
+func addedTokenAt(buckets map[byte][]*hfAddedToken, text string, index int) *hfAddedToken {
+	for _, added := range buckets[text[index]] {
+		if strings.HasPrefix(text[index:], added.Content) {
+			return added
 		}
 	}
 	return nil

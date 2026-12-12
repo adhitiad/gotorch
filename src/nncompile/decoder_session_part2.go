@@ -12,6 +12,9 @@ import (
 	"github.com/adhitiad/gotorch/src/transformer"
 )
 
+// maxDecoderStepGraphs adalah batas cache graph per spesialisasi sesi.
+const maxDecoderStepGraphs = 64
+
 // Step menjalankan satu langkah prefill/decode untuk token baru
 // berbentuk int64 [batch, seq] dan mengembalikan tensor logits
 // [batch, seq, vocab] yang dimiliki pemanggil (owned: pemanggil
@@ -255,6 +258,13 @@ func (s *CompiledDecoderSession) stepGraph(ctx context.Context, contract Decoder
 	entry.paramsByID = make(map[compiler.ValueID]*nn.Parameter, len(inputs.Parameters))
 	for logical, value := range inputs.Parameters {
 		entry.paramsByID[value.ID] = s.params[logical]
+	}
+	// Cache spesialisasi dibatasi: key memuat batch/seq/kv sehingga sesi
+	// yang di-Reset dengan bentuk selalu baru akan menumbuhkan peta tanpa
+	// batas. Saat penuh, seluruh cache dibuang (entri adalah plan murni
+	// tanpa resource yang harus ditutup di sini).
+	if len(s.graphs) >= maxDecoderStepGraphs {
+		s.graphs = make(map[string]*decoderStepGraph)
 	}
 	s.graphs[key] = entry
 	return entry, nil

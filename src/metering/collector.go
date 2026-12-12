@@ -66,6 +66,10 @@ type Aggregate struct {
 	BucketEnd   time.Time         `json:"bucket_end"`
 	Total       int64             `json:"total"`
 	Count       int64             `json:"count"`
+	// Saturated menandai Total yang dijepit ke MaxInt64 karena overflow:
+	// total agregat tidak lagi akurat dan tidak boleh diperlakukan
+	// sebagai nilai billing yang sah.
+	Saturated bool `json:"saturated,omitempty"`
 }
 
 type aggKey struct {
@@ -164,7 +168,7 @@ func (c *Collector) evictTrackedLocked() {
 		c.order = c.order[1:]
 		delete(c.seen, oldest)
 	}
-	if len(c.order) > 2*c.maxTracked {
+	if c.maxTracked <= int(^uint(0)>>1)/2 && len(c.order) > 2*c.maxTracked {
 		kept := c.order[:0]
 		for _, key := range c.order {
 			if _, ok := c.seen[key]; ok {
@@ -204,6 +208,7 @@ func (c *Collector) addToAggregateLocked(ev Event) {
 	}
 	if ev.Value > math.MaxInt64-agg.Total {
 		agg.Total = math.MaxInt64
+		agg.Saturated = true
 	} else {
 		agg.Total += ev.Value
 	}
@@ -219,7 +224,7 @@ func (c *Collector) evictAggregatesLocked() {
 			c.evictedAgg++
 		}
 	}
-	if len(c.aggOrder) > 2*c.maxAggregates {
+	if c.maxAggregates <= int(^uint(0)>>1)/2 && len(c.aggOrder) > 2*c.maxAggregates {
 		kept := c.aggOrder[:0]
 		for _, key := range c.aggOrder {
 			if _, ok := c.aggregates[key]; ok {

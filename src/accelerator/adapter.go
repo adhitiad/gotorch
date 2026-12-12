@@ -298,6 +298,7 @@ func (r *AdapterRegistry) Register(registration AdapterRegistration) error {
 		return fmt.Errorf("%w: adapter limit %d reached", errs.ErrInvalidState, maxBackends)
 	}
 	registration.Targets = append([]platform.Target(nil), registration.Targets...)
+	registration.Coverage = registration.Coverage.Clone()
 	r.names[registration.Name] = struct{}{}
 	r.registrations = append(r.registrations, registration)
 	return nil
@@ -315,6 +316,7 @@ func (r *AdapterRegistry) Adapters() []AdapterRegistration {
 	copy(out, r.registrations)
 	for index := range out {
 		out[index].Targets = append([]platform.Target(nil), r.registrations[index].Targets...)
+		out[index].Coverage = r.registrations[index].Coverage.Clone()
 	}
 	return out
 }

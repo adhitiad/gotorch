@@ -72,6 +72,9 @@ func (b *GPUBackend) Supports(spec compute.KernelSpec, call compute.Invocation) 
 // Input dan output harus DeviceTensor (buffer adapter-owned), bukan memori
 // perangkat GPU fisik. Metode ini menerjemahkan compute.Invocation ke KernelSet.
 func (b *GPUBackend) Execute(ctx context.Context, spec compute.KernelSpec, call compute.Invocation) error {
+	if isNilValue(ctx) {
+		return fmt.Errorf("%w: context is required", errs.ErrInvalidArgument)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}

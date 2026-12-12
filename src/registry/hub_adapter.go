@@ -2,6 +2,8 @@ package registry
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -25,9 +27,17 @@ func (d *HubBlobDownloader) Download(ctx context.Context, sourceURL string, expe
 	if d == nil || d.Fetcher == nil {
 		return 0, fmt.Errorf("nil hub blob downloader")
 	}
-	// hub.Fetcher bekerja berbasis ArtifactRef/Source; untuk URL langsung kita gunakan
-	// jalur unduhan cache file dengan source URL sebagai model key stabil.
-	ref := hub.ArtifactRef{Provider: d.Provider, Model: d.Model, Revision: hub.RevisionID(d.Revision)}
+	// Identitas fetch terikat ke sourceURL per artifact bila diberikan:
+	// model key diturunkan dari URL agar Source URL-aware menerima
+	// artifact yang benar untuk setiap URL manifest. Field Model hanya
+	// dipakai bila sourceURL kosong. Verifikasi digest tetap dilakukan
+	// Fetcher terhadap expectedDigest dari manifest.
+	ref := hub.ArtifactRef{Provider: d.Provider, Revision: hub.RevisionID(d.Revision)}
+	if sourceURL != "" {
+		ref.Model = sanitizeModelKey(sourceURL)
+	} else {
+		ref.Model = d.Model
+	}
 	if ref.Provider == "" {
 		ref.Provider = "remote"
 	}
@@ -73,20 +83,36 @@ func (d *HubBlobDownloader) Download(ctx context.Context, sourceURL string, expe
 		_ = os.Remove(dst)
 		return 0, closeErr
 	}
-	_ = sourceURL
 	return n, nil
 }
 
 func sanitizeModelKey(s string) string {
+	original := s
 	s = strings.ReplaceAll(s, "https://", "")
 	s = strings.ReplaceAll(s, "http://", "")
-	s = strings.ReplaceAll(s, "/", "-")
-	s = strings.ReplaceAll(s, ":", "-")
-	if len(s) > 64 {
-		s = s[:64]
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
 	}
-	if s == "" {
+	cleaned := b.String()
+	if cleaned == "" {
 		return "artifact"
 	}
-	return s
+	// Suffix hash pendek mencegah tabrakan antara URL berbeda yang
+	// menjadi identik setelah sanitasi/pemotoangan (mis. hanya berbeda
+	// pada query string bertanda tangan).
+	if cleaned != original || len(cleaned) > 55 {
+		sum := sha256.Sum256([]byte(original))
+		suffix := "-" + hex.EncodeToString(sum[:4])
+		if len(cleaned) > 55 {
+			cleaned = cleaned[:55]
+		}
+		cleaned += suffix
+	}
+	return cleaned
 }

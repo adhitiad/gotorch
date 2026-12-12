@@ -6,11 +6,32 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 )
+
+// maxCatalogFileBytes membatasi satu file katalog yang dibaca server MCP;
+// file raksasa di pohon docs tidak boleh teralokasi utuh per panggilan.
+const maxCatalogFileBytes = 4 << 20
+
+func readBoundedCatalogFile(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxCatalogFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxCatalogFileBytes {
+		return nil, fmt.Errorf("catalog file exceeds %d bytes", maxCatalogFileBytes)
+	}
+	return data, nil
+}
 
 var docLanguages = []string{"en", "id", "jp", "zh"}
 
@@ -206,7 +227,7 @@ func dirExists(path string) bool {
 
 // docStatus mengekstrak token status dari baris header halaman EN, bila ada.
 func (c *Catalog) docStatus(name string) string {
-	data, err := os.ReadFile(filepath.Join(c.Root, "docs", "public", "usage", "en", name+".md"))
+	data, err := readBoundedCatalogFile(filepath.Join(c.Root, "docs", "public", "usage", "en", name+".md"))
 	if err != nil {
 		return ""
 	}
@@ -241,7 +262,7 @@ func (c *Catalog) PackageDocs(name, lang string) (string, error) {
 		return "", fmt.Errorf("unsupported language %q (want en, id, jp, or zh)", lang)
 	}
 	path := filepath.Join(c.Root, "docs", "public", "usage", lang, name+".md")
-	data, err := os.ReadFile(path)
+	data, err := readBoundedCatalogFile(path)
 	if err != nil {
 		return "", fmt.Errorf("package %q documentation not available in language %q", name, lang)
 	}
@@ -290,7 +311,7 @@ func (c *Catalog) SearchDocs(query, lang string, limit int) ([]SearchHit, error)
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		data, err := readBoundedCatalogFile(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			continue
 		}
@@ -341,7 +362,7 @@ func (c *Catalog) Skills() ([]SkillInfo, error) {
 			continue
 		}
 		rel := filepath.Join(".agents", "skills", entry.Name(), "SKILL.md")
-		data, err := os.ReadFile(filepath.Join(c.Root, rel))
+		data, err := readBoundedCatalogFile(filepath.Join(c.Root, rel))
 		if err != nil {
 			continue
 		}

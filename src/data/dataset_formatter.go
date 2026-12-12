@@ -6,6 +6,7 @@ package data
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -14,6 +15,7 @@ import (
 // siap digunakan oleh pipeline pelatihan. Formatter tidak memiliki state
 // yang bisa diubah setelah konstruksi dan aman dipakai bersamaan.
 type DatasetFormatter struct {
+	mu         sync.RWMutex
 	fields     []string        // urutan field yang dipertahankan
 	required   []string        // field yang wajib ada
 	textFields map[string]bool // field yang dianggap teks untuk normalisasi
@@ -107,7 +109,9 @@ func (f *DatasetFormatter) RegisterTextField(field string) error {
 	if !isRequired(field, f.fields) {
 		return fmt.Errorf("%w: field %q not in formatter fields", errs.ErrInvalidArgument, field)
 	}
+	f.mu.Lock()
 	f.textFields[field] = true
+	f.mu.Unlock()
 	return nil
 }
 
@@ -122,7 +126,9 @@ func (f *DatasetFormatter) RegisterNumericField(field string) error {
 	if !isRequired(field, f.fields) {
 		return fmt.Errorf("%w: field %q not in formatter fields", errs.ErrInvalidArgument, field)
 	}
+	f.mu.Lock()
 	f.numFields[field] = true
+	f.mu.Unlock()
 	return nil
 }
 
@@ -134,6 +140,20 @@ func isRequired(name string, list []string) bool {
 		}
 	}
 	return false
+}
+
+// datasetCapHint membatasi hint kapasitas slice dari Len() dataset:
+// dataset virtual dapat melaporkan Len astronomis tanpa backing memory,
+// dan make dengan cap sebesar itu panic sebelum elemen pertama dibaca.
+func datasetCapHint(dataset Dataset) int {
+	n := dataset.Len()
+	if n < 0 {
+		return 0
+	}
+	if n > 4096 {
+		return 4096
+	}
+	return int(n)
 }
 
 // FormatDataset mengubah semua Sample dalam Dataset menjadi format yang
@@ -150,7 +170,7 @@ func FormatDataset(ctx context.Context, dataset Dataset, formatter *DatasetForma
 		return nil, fmt.Errorf("%w: nil formatter", errs.ErrInvalidState)
 	}
 
-	out := make([]Sample, 0, dataset.Len())
+	out := make([]Sample, 0, datasetCapHint(dataset))
 	for i := int64(0); i < dataset.Len(); i++ {
 		if err := checkContext(ctx); err != nil {
 			return nil, err

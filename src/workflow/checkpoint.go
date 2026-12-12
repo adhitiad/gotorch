@@ -17,6 +17,11 @@ import (
 // ErrCheckpointNotFound dikembalikan store bila checkpoint run/tenant tidak ada.
 var ErrCheckpointNotFound = errors.New("gotorch: workflow checkpoint not found")
 
+// maxCheckpointBytes membatasi ukuran amplop checkpoint yang diterima
+// UnmarshalCheckpoint sebelum JSON diurai. Digest SHA-256 dapat dihitung
+// penyerang atas payload raksasa, jadi batas ukuran adalah kontrolnya.
+const maxCheckpointBytes = 16 << 20
+
 // Checkpoint adalah amplop state dengan digest integritas. Digest dihitung
 // atas bytes JSON state mentah, sehingga perubahan isi apa pun terdeteksi
 // saat decode.
@@ -55,6 +60,9 @@ func (s *RunState) MarshalCheckpoint() ([]byte, error) {
 // UnmarshalCheckpoint mem-parsing dan memverifikasi checkpoint: versi skema
 // harus didukung dan digest harus cocok dengan isi state mentah.
 func UnmarshalCheckpoint(data []byte) (*RunState, error) {
+	if int64(len(data)) > maxCheckpointBytes {
+		return nil, fmt.Errorf("%w: checkpoint %d bytes exceeds limit %d", errs.ErrResourceExhausted, len(data), maxCheckpointBytes)
+	}
 	var wrapper struct {
 		SchemaVersion int             `json:"schema_version"`
 		Digest        string          `json:"digest"`
