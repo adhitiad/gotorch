@@ -37,6 +37,7 @@ type sseWriter struct {
 	// lambat terlepas, bukan mengunci produser/relay selamanya.
 	ctx       context.Context
 	watchOnce sync.Once
+	stopWatch func() bool
 }
 
 func (s *sseWriter) armWriteDeadlineWatcher() {
@@ -44,10 +45,28 @@ func (s *sseWriter) armWriteDeadlineWatcher() {
 		return
 	}
 	s.watchOnce.Do(func() {
-		context.AfterFunc(s.ctx, func() {
+		s.stopWatch = context.AfterFunc(s.ctx, func() {
 			_ = http.NewResponseController(s.w).SetWriteDeadline(time.Unix(0, 1))
 		})
 	})
+}
+
+// disarmWriteDeadlineWatcher menghentikan watcher deadline tulis dan,
+// bila ctx stream masih hidup (penyelesaian normal), membersihkan
+// deadline lampau yang mungkin sudah terpasang. Tanpa pembersihan ini,
+// cancel() defer di handler HTTP dapat memicu watcher tepat sebelum
+// net/http menulis chunk terminator respons, sehingga terminator
+// gagal dan klien menerima unexpected EOF pada stream yang sukses.
+// Bila ctx sudah batal (klien pergi/timeout), deadline lampau
+// dipertahankan agar writer menggantung lain tetap terlepas.
+func (s *sseWriter) disarmWriteDeadlineWatcher() {
+	if s.stopWatch != nil {
+		s.stopWatch()
+	}
+	if s.ctx != nil && s.ctx.Err() != nil {
+		return
+	}
+	_ = http.NewResponseController(s.w).SetWriteDeadline(time.Time{})
 }
 
 func (s *sseWriter) writeEvent(event string, value any) error {
@@ -105,6 +124,7 @@ func (s *Server) serveChatStream(w http.ResponseWriter, r *http.Request, ctx con
 	flusher.Flush()
 
 	sw := &sseWriter{w: w, flusher: flusher, max: s.cfg.MaxResponseBytes, ctx: ctx}
+	defer sw.disarmWriteDeadlineWatcher()
 	// ID dan waktu chunk diisi lewat pembungkus emit agar sseWriter tetap
 	// generik terhadap isi.
 	baseID := "chatcmpl-" + requestID(r)
