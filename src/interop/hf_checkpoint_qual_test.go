@@ -1,4 +1,4 @@
-package interop
+﻿package interop
 
 import (
 	"context"
@@ -145,7 +145,7 @@ func TestSmolLM2PinnedCheckpointQualification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pre-resolve pinned checkpoint: %v", err)
 	}
-	skeleton, err := checkpointSkeletonBytes(plan, dtype.Float32, true)
+	skeleton, err := checkpointSkeletonBytes(plan, dtype.Float32, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -72,7 +72,14 @@ func TestDTypeLookupAndValidation(t *testing.T) {
 	if err := ValidateDType(FormatSafetensors, "F32"); err != nil {
 		t.Fatalf("ValidateDType(F32): %v", err)
 	}
-	if err := ValidateDType(FormatONNX, "FLOAT8E4M3FN"); !errors.Is(err, errs.ErrUnsupportedDType) {
+	// FP8 tokens admitted as uint8 storage since T41.6 (no generic FP8 dtype).
+	if entry, ok := LookupDType(FormatONNX, "FLOAT8E4M3FN"); !ok || entry.DType != dtype.Uint8 || entry.Status == StatusUnsupported {
+		t.Fatalf("ONNX FLOAT8E4M3FN entry = %+v found=%t, want uint8 experimental storage", entry, ok)
+	}
+	if err := ValidateDType(FormatONNX, "FLOAT8E4M3FN"); err != nil {
+		t.Fatalf("ValidateDType(FLOAT8E4M3FN): %v", err)
+	}
+	if err := ValidateDType(FormatONNX, "COMPLEX64"); !errors.Is(err, errs.ErrUnsupportedDType) {
 		t.Fatalf("unsupported ONNX dtype error = %v, want ErrUnsupportedDType", err)
 	}
 	if err := ValidateDType(FormatHuggingFace, "auto"); !errors.Is(err, errs.ErrUnsupportedDType) {

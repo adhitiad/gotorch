@@ -21,6 +21,11 @@ var huggingFaceConfigFields = fieldSet(
 	"attention_bias", "attention_dropout", "initializer_range", "is_llama_config",
 	"mlp_bias", "pretraining_tp", "rope_interleaved", "rope_scaling",
 	"transformers.js_config",
+	// Field config qwen2 terkuantisasi (T41.4): quantization_config
+	// divalidasi bentuknya di sini dan ditafsirkan builder terkuantisasi
+	// terpisah; sliding-window divalidasi dan hanya diterima bila
+	// use_sliding_window=false (semantik window tidak diimplementasikan).
+	"quantization_config", "max_window_layers", "sliding_window", "use_sliding_window",
 )
 
 func fieldSet(names ...string) map[string]struct{} {
@@ -191,10 +196,23 @@ func (v *huggingFaceConfigValues) assign(key string, raw json.RawMessage, limits
 		if !isHuggingFaceNull(raw) {
 			err = fmt.Errorf("%w: Hugging Face rope_scaling must be null; scaled RoPE variants are not implemented", errs.ErrUnsupportedOperation)
 		}
-	case "transformers.js_config":
-		// Metadata runtime alternatif produser: nilai JSON telah
-		// divalidasi bentuk dan batasnya oleh decoder objek; ia tidak
-		// mengubah graph decoder GoTorch dan sengaja tidak disimpan.
+	case "transformers.js_config", "quantization_config":
+		// Metadata produser: nilai JSON telah divalidasi bentuk dan
+		// batasnya oleh decoder objek. quantization_config ditafsirkan
+		// oleh jalur assembly terkuantisasi T41.4 dari byte config yang
+		// sama; di parser dense ini ia tidak disimpan.
+	case "sliding_window", "max_window_layers":
+		var value int64
+		value, err = decodeHuggingFaceInt64(raw, key)
+		if err == nil && value <= 0 {
+			err = fmt.Errorf("%w: Hugging Face %s must be positive", errs.ErrInvalidArgument, key)
+		}
+	case "use_sliding_window":
+		var value bool
+		value, err = decodeHuggingFaceBool(raw, key)
+		if err == nil && value {
+			err = fmt.Errorf("%w: Hugging Face use_sliding_window=true is not implemented", errs.ErrUnsupportedOperation)
+		}
 	case "torchscript", "use_cache":
 		_, err = decodeHuggingFaceBool(raw, key)
 	case "transformers_version", "_name_or_path":

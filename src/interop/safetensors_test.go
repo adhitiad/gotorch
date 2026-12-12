@@ -218,7 +218,7 @@ func TestSafetensorsRejectsMalformedHeaders(t *testing.T) {
 		{"header too long", buildSafetensorsBytes(`{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`, make([]byte, 4)), errs.ErrInvalidSerialization},
 		{"duplicate key", buildSafetensorsBytes(`{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}`, make([]byte, 4)), errs.ErrInvalidSerialization},
 		{"unknown field", buildSafetensorsBytes(`{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4],"extra":1}}`, make([]byte, 4)), errs.ErrInvalidSerialization},
-		{"unsupported dtype", buildSafetensorsBytes(`{"a":{"dtype":"F8_E4M3","shape":[1],"data_offsets":[0,1]}}`, make([]byte, 1)), errs.ErrUnsupportedDType},
+		{"unsupported dtype", buildSafetensorsBytes(`{"a":{"dtype":"F8_E8M0","shape":[1],"data_offsets":[0,1]}}`, make([]byte, 1)), errs.ErrUnsupportedDType},
 		{"byte mismatch", buildSafetensorsBytes(`{"a":{"dtype":"F32","shape":[2],"data_offsets":[0,4]}}`, make([]byte, 4)), errs.ErrInvalidSerialization},
 		{"negative offset", buildSafetensorsBytes(`{"a":{"dtype":"F32","shape":[1],"data_offsets":[-1,3]}}`, make([]byte, 4)), errs.ErrInvalidSerialization},
 		{"trailing header", buildSafetensorsBytes(`{"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}} {}`, make([]byte, 4)), errs.ErrInvalidSerialization},

@@ -221,3 +221,44 @@ func TestDequantizeGPTQWeightRejectsBadInputs(t *testing.T) {
 		t.Fatalf("out-of-range gidx error = %v, want ErrInvalidArgument", err)
 	}
 }
+
+// TestDequantizeGPTQWeightQzerosPackedAlongOutputGolden menguji varian
+// producer kedua dari sensus fixture terpin T41.2: qzeros [groups, out/pf]
+// terpaket sepanjang output. in=8, out=8, bits=4, group=4; qweight semua
+// kode 8; qzeros grup0 lane per kolom 0..7 (zero = lane+1), grup1 semua 7
+// (zero = 8); scales semua 1.
+func TestDequantizeGPTQWeightQzerosPackedAlongOutputGolden(t *testing.T) {
+	word8 := gptqPackedColumn(8, 8, 8, 8, 8, 8, 8, 8)
+	qweight := gptqTestTensor(t, []int32{word8, word8, word8, word8, word8, word8, word8, word8}, 1, 8)
+	defer qweight.Close()
+	qzeros := gptqTestTensor(t, []int32{gptqPackedColumn(0, 1, 2, 3, 4, 5, 6, 7), gptqPackedColumn(7, 7, 7, 7, 7, 7, 7, 7)}, 2, 1)
+	defer qzeros.Close()
+	scales := gptqTestTensor(t, []float32{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, 2, 8)
+	defer scales.Close()
+
+	result, err := DequantizeGPTQWeight(qweight, qzeros, scales, nil, GPTQConfig{Bits: 4, GroupSize: 4, QzerosPackedAlongOutput: true})
+	if err != nil {
+		t.Fatalf("DequantizeGPTQWeight output-packed qzeros: %v", err)
+	}
+	defer result.Close()
+	values, err := tensor.Read[float32](result)
+	if err != nil {
+		t.Fatalf("tensor.Read result: %v", err)
+	}
+	for col := int64(0); col < 8; col++ {
+		for row := int64(0); row < 8; row++ {
+			want := float32(0)
+			if row < 4 {
+				want = float32(7 - col)
+			}
+			if got := values[col*8+row]; got != want {
+				t.Fatalf("dense[col=%d row=%d] = %v, want %v (all %v)", col, row, got, want, values)
+			}
+		}
+	}
+
+	// Layout yang sama tanpa flag varian harus ditolak bentuknya.
+	if _, err := DequantizeGPTQWeight(qweight, qzeros, scales, nil, GPTQConfig{Bits: 4, GroupSize: 4}); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("output-packed qzeros without flag error = %v, want ErrInvalidArgument", err)
+	}
+}

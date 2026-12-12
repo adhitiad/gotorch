@@ -86,7 +86,7 @@
 
 - Tidak ada dtype FP8 generik di `dtype.DType` saat ini.
 - FP8 **tidak boleh** ditambahkan sebagai janji generik tunggal. Jika/ketika diimplementasikan, harus sebagai format berbeda dengan metadata eksplisit (mis. E4M3/E5M2 atau format vendor), skala, aturan saturasi/NaN/Inf, dan kontrak serialization/versioning.
-- Sampai kontrak itu ada, status FP8 adalah **unsupported / not declared**. Rencana implementasi format-format berbeda tersebut dicatat sebagai TASK_41 T41.6 (termasuk MXFP4 sebagai varian microscaling tersendiri, bukan FP4 blocked yang sudah ada dari TASK_4); pencatatan rencana ini tidak mengubah status unsupported.
+- TASK_41 T41.6 (2026-12-12) menghadirkan kontrak format-spesifik tersebut sebagai **decoder referensi** di `src/quantization` (`FP8E4M3FN`/`FP8E5M2` sebagai format berbeda dengan skala eksplisit, MXFP4 microscaling OCP sebagai varian tersendiri bukan FP4 blocked TASK_4, NVFP4 referensi-dekode saja), terverifikasi terhadap tabel golden PyTorch untuk FP8 penuh 256 nilai. Token storage SafeTensors `F8_E4M3`/`F8_E5M2` dan ONNX `FLOAT8E4M3FN`/`FLOAT8E5M2` kini diterima sebagai byte `uint8` di matriks dtype interop. Ini tidak mengubah aturan di atas: tetap tidak ada dtype FP8 generik, tidak ada klaim compute/autograd/SIMD/BLAS, dan tidak ada assembly/eksekusi model FP8/MXFP4/NVFP4 yang diklaim — statusnya adalah reference-decode saja sampai bukti assembly terpisah ada.
 
 ## 6. Complex/string policy
 

@@ -1,4 +1,4 @@
-package interop
+﻿package interop
 
 import (
 	"context"
@@ -79,7 +79,7 @@ func TestCheckpointMemoryBudgetAdmission(t *testing.T) {
 	defer closeEntries(entries)
 	writeCheckpointShardFile(t, dir, ModelBundleWeightsFile, entries)
 	plan := tinyLlamaPlan(t, nil)
-	skeleton, err := checkpointSkeletonBytes(plan, dtype.Float32, false)
+	skeleton, err := checkpointSkeletonBytes(plan, dtype.Float32, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

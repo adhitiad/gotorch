@@ -189,7 +189,7 @@ func checkedCheckpointMul(a int64, b int64) (int64, error) {
 // model (parameter sesuai arsitektur dan tied mode, plus buffer tabel
 // RoPE pada dtype target) dari dimensi plan. Estimasi ini adalah
 // gerbang admission budget, bukan pengukuran alokasi.
-func checkpointSkeletonBytes(plan *HuggingFacePlan, target dtype.DType, tied bool) (int64, error) {
+func checkpointSkeletonBytes(plan *HuggingFacePlan, target dtype.DType, tied bool, attentionBias bool) (int64, error) {
 	vocab := int64(plan.VocabularySize)
 	hidden := int64(plan.ModelDim)
 	intermediate := int64(plan.HiddenDim)
@@ -254,6 +254,17 @@ func checkpointSkeletonBytes(plan *HuggingFacePlan, target dtype.DType, tied boo
 		if elements, err := checkedCheckpointMul(vocab, hidden); err != nil {
 			return 0, err
 		} else if err := addElements(elements); err != nil {
+			return 0, err
+		}
+	}
+	if attentionBias {
+		// Bias q/k/v per layer: vektor query selebar hidden dan dua
+		// vektor KV selebar kvDim.
+		biasPerLayer, err := checkedCheckpointMul(hidden+2*kvDim, layers)
+		if err != nil {
+			return 0, err
+		}
+		if err := addElements(biasPerLayer); err != nil {
 			return 0, err
 		}
 	}

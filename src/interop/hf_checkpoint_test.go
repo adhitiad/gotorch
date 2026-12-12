@@ -3,6 +3,7 @@ package interop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -81,10 +82,14 @@ func TestHuggingFaceConfigSchemaPolicyRejections(t *testing.T) {
 	replaceOnce := func(old, new string) string {
 		return strings.Replace(smolLM2PinnedConfigJSON, old, new, 1)
 	}
-	t.Run("attention bias true parses but plan rejects", func(t *testing.T) {
+	t.Run("attention bias true parses and plans (builder supports biased qkv)", func(t *testing.T) {
 		config := parseHuggingFaceTestConfig(t, replaceOnce(`"attention_bias": false`, `"attention_bias": true`))
-		if _, err := ResolveHuggingFacePlan(config, nil); !errors.Is(err, errs.ErrUnsupportedOperation) {
-			t.Fatalf("plan error = %v, want ErrUnsupportedOperation", err)
+		plan, err := ResolveHuggingFacePlan(config, nil)
+		if err != nil {
+			t.Fatalf("plan error = %v, want nil (attention bias supported since T41.4)", err)
+		}
+		if !plan.AttentionBias {
+			t.Fatalf("plan.AttentionBias = false, want true")
 		}
 	})
 	t.Run("mlp bias true parses but plan rejects", func(t *testing.T) {
@@ -244,15 +249,19 @@ func TestBuildAndLoadDecoderOnlyPermissiveMode(t *testing.T) {
 		}
 	})
 
-	t.Run("manual bias plan rejected by builder", func(t *testing.T) {
+	t.Run("manual bias plan requires bias tensors (strict missing keys)", func(t *testing.T) {
 		dir := t.TempDir()
 		entries := hfEntries(t, true, false)
 		defer closeEntries(entries)
 		index := writeTwoShards(t, dir, entries)
 		biased := tinyLlamaPlan(t, nil)
 		biased.AttentionBias = true
-		if _, _, err := BuildAndLoadDecoderOnlyModel(context.Background(), biased, dir, index, ModelBuildOptions{}); !errors.Is(err, errs.ErrUnsupportedOperation) {
-			t.Fatalf("biased plan error = %v, want ErrUnsupportedOperation", err)
+		_, _, err := BuildAndLoadDecoderOnlyModel(context.Background(), biased, dir, index, ModelBuildOptions{})
+		if err == nil || !strings.Contains(err.Error(), "missing") {
+			t.Fatalf("biased plan without bias tensors error = %v, want strict missing-key error", err)
+		}
+		if errors.Is(err, errs.ErrUnsupportedOperation) {
+			t.Fatalf("biased plan error must not be unsupported anymore: %v", err)
 		}
 	})
 
@@ -263,6 +272,54 @@ func TestBuildAndLoadDecoderOnlyPermissiveMode(t *testing.T) {
 		index := writeTwoShards(t, dir, entries)
 		if _, _, err := BuildAndLoadDecoderOnlyModel(context.Background(), tinyLlamaPlan(t, nil), dir, index, ModelBuildOptions{LoadMode: "yolo"}); !errors.Is(err, errs.ErrInvalidArgument) {
 			t.Fatalf("invalid mode error = %v, want ErrInvalidArgument", err)
+		}
+	})
+}
+
+// TestBuilderAttentionBiasFromCheckpointWeights memverifikasi keputusan
+// bias dari tensor checkpoint: bias hadir tanpa deklarasi config memuat
+// sukses, sedangkan attention_bias=false eksplisit yang bertentangan
+// dengan tensor bias ditolak sebagai konflik.
+func TestBuilderAttentionBiasFromCheckpointWeights(t *testing.T) {
+	addBiases := func(entries []SafetensorsWriteEntry) []SafetensorsWriteEntry {
+		for layer := 0; layer < 2; layer++ {
+			prefix := fmt.Sprintf("model.layers.%d.", layer)
+			entries = append(entries,
+				SafetensorsWriteEntry{Name: prefix + "self_attn.q_proj.bias", Tensor: seqF32Tensor(t, []int64{8}, 30)},
+				SafetensorsWriteEntry{Name: prefix + "self_attn.k_proj.bias", Tensor: seqF32Tensor(t, []int64{4}, 31)},
+				SafetensorsWriteEntry{Name: prefix + "self_attn.v_proj.bias", Tensor: seqF32Tensor(t, []int64{4}, 32)},
+			)
+		}
+		return entries
+	}
+
+	t.Run("absent declaration with bias tensors loads", func(t *testing.T) {
+		dir := t.TempDir()
+		entries := addBiases(hfEntries(t, true, false))
+		defer closeEntries(entries)
+		index := writeTwoShards(t, dir, entries)
+		plan := tinyLlamaPlan(t, nil)
+		plan.AttentionBias = false
+		plan.HasAttentionBias = false
+		model, _, err := BuildAndLoadDecoderOnlyModel(context.Background(), plan, dir, index, ModelBuildOptions{})
+		if err != nil {
+			t.Fatalf("absent declaration + bias tensors: %v", err)
+		}
+		defer model.Close()
+		if _, ok := model.ParameterNameMap()["layers.0.attention.query.bias"]; !ok {
+			t.Fatalf("query bias parameter missing after biased load: %v", model.ParameterNameMap())
+		}
+	})
+	t.Run("explicit false with bias tensors conflicts", func(t *testing.T) {
+		dir := t.TempDir()
+		entries := addBiases(hfEntries(t, true, false))
+		defer closeEntries(entries)
+		index := writeTwoShards(t, dir, entries)
+		plan := tinyLlamaPlan(t, nil)
+		plan.AttentionBias = false
+		plan.HasAttentionBias = true
+		if _, _, err := BuildAndLoadDecoderOnlyModel(context.Background(), plan, dir, index, ModelBuildOptions{}); !errors.Is(err, errs.ErrInvalidArgument) {
+			t.Fatalf("explicit false + bias tensors error = %v, want ErrInvalidArgument conflict", err)
 		}
 	})
 }

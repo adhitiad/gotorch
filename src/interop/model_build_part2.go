@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -41,9 +42,6 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 	}
 	metrics := newCheckpointMetricsCollector(opts.CollectLoadMetrics)
 	defer metrics.finish()
-	if plan.AttentionBias {
-		return nil, nil, fmt.Errorf("%w: Hugging Face attention_bias=true is not implemented by the decoder builder", errs.ErrUnsupportedOperation)
-	}
 	if plan.MLPBias {
 		return nil, nil, fmt.Errorf("%w: Hugging Face mlp_bias=true is not implemented by the decoder builder", errs.ErrUnsupportedOperation)
 	}
@@ -75,18 +73,32 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		return nil, nil, fmt.Errorf("%w: model dtype %v not supported (float32/float64 only)", errs.ErrUnsupportedDType, targetDType)
 	}
 	hasLMHead := false
+	hasAttentionBiasWeights := false
 	for _, name := range index.WeightNames() {
 		if name == "lm_head.weight" {
 			hasLMHead = true
-			break
+		}
+		if strings.HasSuffix(name, ".q_proj.bias") || strings.HasSuffix(name, ".k_proj.bias") || strings.HasSuffix(name, ".v_proj.bias") {
+			hasAttentionBiasWeights = true
 		}
 	}
+	// Bias atensi efektif: deklarasi plan, atau keberadaan tensor bias
+	// q/k/v di checkpoint (qwen2 terpin tidak menyatakan attention_bias
+	// di config, tetapi bobotnya berbias). attention_bias=false yang
+	// dinyatakan eksplisit bertentangan dengan tensor bias adalah
+	// konflik konfigurasi bobot dan ditolak. Konstruksi berbias tanpa
+	// tensor bias gagal ketat pada kunci hilang — kegagalan yang benar,
+	// bukan fallback diam-diam.
+	if plan.HasAttentionBias && !plan.AttentionBias && hasAttentionBiasWeights {
+		return nil, nil, fmt.Errorf("%w: checkpoint contains attention bias tensors but attention_bias=false is explicitly declared", errs.ErrInvalidArgument)
+	}
+	effectiveAttentionBias := plan.AttentionBias || hasAttentionBiasWeights
 	tied, err := ResolveCheckpointTiedWeights(plan.HasTieWordEmbeddings, plan.TieWordEmbeddings, hasLMHead, opts.TieWeights)
 	if err != nil {
 		return nil, nil, err
 	}
 	if opts.MemoryBudget != nil {
-		skeletonBytes, err := checkpointSkeletonBytes(plan, targetDType, tied)
+		skeletonBytes, err := checkpointSkeletonBytes(plan, targetDType, tied, effectiveAttentionBias)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -97,6 +109,7 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		defer releaseCheckpointReservation(skeletonReservation)
 	}
 	tiePtr := tied
+	attnBiasPtr := effectiveAttentionBias
 	cfg := transformer.ModelConfig{
 		VocabularySize:  int64(plan.VocabularySize),
 		HiddenDim:       int64(plan.ModelDim),
@@ -107,6 +120,7 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		MaxSeqLen:       int64(plan.MaxPositionEmbeddings),
 		RoPETheta:       plan.RoPETheta,
 		TieWeights:      &tiePtr,
+		AttentionBias:   &attnBiasPtr,
 		DType:           targetDType,
 		RNG:             nn.NewRNG(1),
 	}
@@ -146,6 +160,24 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 		return fail(&WeightKeyError{Diagnostics: *diagnostics})
 	}
 
+	report, err := bindLoadedStateToDecoderModel(ctx, plan, model, desc, tied, targetDType, loadMode, nameMap, state, diagnostics, metrics)
+	if err != nil {
+		return nil, nil, err
+	}
+	return model, report, nil
+}
+
+// bindLoadedStateToDecoderModel mengonversi state ter-load (kunci nama
+// aktual parameter model) ke dtype target, memverifikasi bentuk/dtype
+// terhadap parameter target, memeriksa kecocokan himpunan eksak, lalu
+// memuatnya ke model. Pada kegagalan model ditutup dan tidak diterbitkan;
+// pada keberhasilan report dikembalikan dan kepemilikan model berpindah
+// ke pemanggil. State tetap milik pemanggil (builder menyalin darinya).
+func bindLoadedStateToDecoderModel(ctx context.Context, plan *HuggingFacePlan, model *transformer.DecoderOnlyModel, desc transformer.ArchitectureDescriptor, tied bool, targetDType dtype.DType, loadMode CheckpointLoadMode, nameMap map[string]string, state *nn.StateDict, diagnostics *WeightKeyDiagnostics, metrics *checkpointMetricsCollector) (*ModelLoadReport, error) {
+	fail := func(err error) (*ModelLoadReport, error) {
+		_ = model.Close()
+		return nil, err
+	}
 	converted := nn.NewStateDict()
 	// LoadStateDict menyalin setiap entri ke parameter model sebelum
 	// mutasi apa pun, dan Put/Get StateDict juga menyalin. Karena itu
@@ -314,5 +346,5 @@ func BuildAndLoadDecoderOnlyModel(ctx context.Context, plan *HuggingFacePlan, di
 	}
 	report.LoadedKeys = len(converted.Names())
 	report.Metrics = metrics.snapshot()
-	return model, report, nil
+	return report, nil
 }

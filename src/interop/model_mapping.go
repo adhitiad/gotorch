@@ -51,6 +51,12 @@ func MapDecoderOnlyKey(source string) (string, bool) {
 		return prefix + ".attention.value.weight", true
 	case "self_attn.o_proj.weight":
 		return prefix + ".attention.output.weight", true
+	case "self_attn.q_proj.bias":
+		return prefix + ".attention.query.bias", true
+	case "self_attn.k_proj.bias":
+		return prefix + ".attention.key.bias", true
+	case "self_attn.v_proj.bias":
+		return prefix + ".attention.value.bias", true
 	case "input_layernorm.weight":
 		return prefix + ".norm1.weight", true
 	case "post_attention_layernorm.weight":
@@ -100,6 +106,12 @@ func HFKeyForLogical(logical string) (string, bool) {
 		return prefix + ".self_attn.v_proj.weight", true
 	case "attention.output.weight":
 		return prefix + ".self_attn.o_proj.weight", true
+	case "attention.query.bias":
+		return prefix + ".self_attn.q_proj.bias", true
+	case "attention.key.bias":
+		return prefix + ".self_attn.k_proj.bias", true
+	case "attention.value.bias":
+		return prefix + ".self_attn.v_proj.bias", true
 	case "norm1.weight", "norm1.gamma":
 		return prefix + ".input_layernorm.weight", true
 	case "norm2.weight", "norm2.gamma":

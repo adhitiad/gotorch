@@ -34,7 +34,8 @@ func (m DTypeMapping) Validate() error {
 }
 
 var dtypeMatrix = []DTypeMapping{
-	// ONNX TensorProto names. Complex and 8-bit float types are deliberately rejected.
+	// ONNX TensorProto names. Complex types are deliberately rejected;
+	// FP8 types are admitted as uint8 storage (T41.6, no generic FP8 dtype).
 	{Format: FormatONNX, Name: "FLOAT", DType: dtype.Float32, Status: StatusExperimental, Conversion: "direct"},
 	{Format: FormatONNX, Name: "DOUBLE", DType: dtype.Float64, Status: StatusExperimental, Conversion: "direct"},
 	{Format: FormatONNX, Name: "FLOAT16", DType: dtype.Float16, Status: StatusExperimental, Conversion: "raw bits preserved; compute conversion later"},
@@ -51,8 +52,8 @@ var dtypeMatrix = []DTypeMapping{
 	{Format: FormatONNX, Name: "COMPLEX64", DType: dtype.Complex64, Status: StatusUnsupported, Conversion: "no compute path"},
 	{Format: FormatONNX, Name: "COMPLEX128", DType: dtype.Complex128, Status: StatusUnsupported, Conversion: "no compute path"},
 	{Format: FormatONNX, Name: "STRING", Status: StatusUnsupported, Conversion: "no tensor dtype"},
-	{Format: FormatONNX, Name: "FLOAT8E4M3FN", Status: StatusUnsupported, Conversion: "no GoTorch dtype"},
-	{Format: FormatONNX, Name: "FLOAT8E5M2", Status: StatusUnsupported, Conversion: "no GoTorch dtype"},
+	{Format: FormatONNX, Name: "FLOAT8E4M3FN", DType: dtype.Uint8, Status: StatusExperimental, Conversion: "stored as uint8 bytes; decode via quantization FP8E4M3FN format (no generic FP8 dtype)"},
+	{Format: FormatONNX, Name: "FLOAT8E5M2", DType: dtype.Uint8, Status: StatusExperimental, Conversion: "stored as uint8 bytes; decode via quantization FP8E5M2 format (no generic FP8 dtype)"},
 
 	// Safetensors dtype tokens.
 	{Format: FormatSafetensors, Name: "BOOL", DType: dtype.Bool, Status: StatusExperimental, Conversion: "direct"},
@@ -68,8 +69,8 @@ var dtypeMatrix = []DTypeMapping{
 	{Format: FormatSafetensors, Name: "BF16", DType: dtype.BFloat16, Status: StatusExperimental, Conversion: "expand to float32 for compute"},
 	{Format: FormatSafetensors, Name: "F32", DType: dtype.Float32, Status: StatusExperimental, Conversion: "direct"},
 	{Format: FormatSafetensors, Name: "F64", DType: dtype.Float64, Status: StatusExperimental, Conversion: "direct"},
-	{Format: FormatSafetensors, Name: "F8_E4M3", Status: StatusUnsupported, Conversion: "no GoTorch dtype"},
-	{Format: FormatSafetensors, Name: "F8_E5M2", Status: StatusUnsupported, Conversion: "no GoTorch dtype"},
+	{Format: FormatSafetensors, Name: "F8_E4M3", DType: dtype.Uint8, Status: StatusExperimental, Conversion: "stored as uint8 bytes; decode via quantization FP8E4M3FN format (no generic FP8 dtype)"},
+	{Format: FormatSafetensors, Name: "F8_E5M2", DType: dtype.Uint8, Status: StatusExperimental, Conversion: "stored as uint8 bytes; decode via quantization FP8E5M2 format (no generic FP8 dtype)"},
 
 	// Native format dtype names follow dtype.DType.String() and are wrapped by the versioned P11-003 container.
 	{Format: FormatNative, Name: "bool", DType: dtype.Bool, Status: StatusExperimental, Conversion: "direct"},

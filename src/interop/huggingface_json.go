@@ -193,9 +193,23 @@ func decodeHuggingFaceString(raw json.RawMessage, field string, limits HuggingFa
 	return value, nil
 }
 
+// requireHuggingFaceNumberToken menolak token JSON non-angka (mis. string
+// "4") yang sebaliknya akan diterima decoder json.Number karena tipe
+// json.Number adalah string. Field bertipe angka wajib berupa token angka.
+func requireHuggingFaceNumberToken(raw json.RawMessage, field string) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+		return fmt.Errorf("%w: Hugging Face %s must be a number", errs.ErrInvalidSerialization, field)
+	}
+	return nil
+}
+
 func decodeHuggingFaceInt64(raw json.RawMessage, field string) (int64, error) {
 	if isHuggingFaceNull(raw) {
 		return 0, fmt.Errorf("%w: Hugging Face %s must be an integer", errs.ErrInvalidSerialization, field)
+	}
+	if err := requireHuggingFaceNumberToken(raw, field); err != nil {
+		return 0, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -216,6 +230,9 @@ func decodeHuggingFaceInt64(raw json.RawMessage, field string) (int64, error) {
 func decodeHuggingFaceFloat64(raw json.RawMessage, field string) (float64, error) {
 	if isHuggingFaceNull(raw) {
 		return 0, fmt.Errorf("%w: Hugging Face %s must be a number", errs.ErrInvalidSerialization, field)
+	}
+	if err := requireHuggingFaceNumberToken(raw, field); err != nil {
+		return 0, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()

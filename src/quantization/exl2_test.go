@@ -166,6 +166,58 @@ func TestDequantizeEXL2WeightThreeBitGolden(t *testing.T) {
 	}
 }
 
+// TestDequantizeEXL2WeightPartialGroupGolden menguji grup parsial terakhir:
+// 20 baris @5bit = 100 bit dalam 4 kata (28 bit padding di kata terakhir).
+func TestDequantizeEXL2WeightPartialGroupGolden(t *testing.T) {
+	const inFeatures = 20
+	const outFeatures = 32
+	values := make([][]uint16, inFeatures)
+	for i := range values {
+		values[i] = make([]uint16, outFeatures)
+		for j := range values[i] {
+			values[i][j] = 16 // zero point 5-bit = 16
+		}
+	}
+	values[inFeatures-1][0] = 31
+	qweight := exl2TestTensor(t, packEXL2Segment(values, 5), 4, 32)
+	defer qweight.Close()
+	scalesLogical := make([][]int32, 1)
+	scalesLogical[0] = make([]int32, outFeatures)
+	for j := range scalesLogical[0] {
+		scalesLogical[0][j] = 16
+	}
+	qscale := exl2TestTensor(t, exl2QScalePacked(scalesLogical), 1, 4)
+	defer qscale.Close()
+	qscaleMax := exl2TestTensor(t, []tensor.Float16Bits{0x4000}, 1) // 2.0
+	defer qscaleMax.Close()
+	qgroups := exl2TestTensor(t, []int16{5, 0}, 2)
+	defer qgroups.Close()
+	invperm := make([]int32, inFeatures)
+	for i := range invperm {
+		invperm[i] = int32(i)
+	}
+	qinvperm := exl2TestTensor(t, invperm, inFeatures)
+	defer qinvperm.Close()
+
+	result, err := DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm,
+		EXL2Config{GroupSizes: []int64{inFeatures}, OutFeatures: outFeatures})
+	if err != nil {
+		t.Fatalf("DequantizeEXL2Weight partial group: %v", err)
+	}
+	defer result.Close()
+	got, err := tensor.Read[float32](result)
+	if err != nil {
+		t.Fatalf("tensor.Read result: %v", err)
+	}
+	// scale = 16^2 * 2.0/256 = 2; baris terakhir kolom 0: (31-16)*2 = 30.
+	if got[inFeatures-1] != 30 {
+		t.Fatalf("exl2 partial value[last row col0] = %v, want 30", got[inFeatures-1])
+	}
+	if got[0] != 0 {
+		t.Fatalf("exl2 partial value[0] = %v, want 0", got[0])
+	}
+}
+
 func TestDequantizeEXL2WeightRejectsBadInputs(t *testing.T) {
 	qweight := exl2TestTensor(t, make([]int32, 32), 1, 32)
 	defer qweight.Close()

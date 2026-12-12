@@ -35,15 +35,19 @@ type HuggingFacePlan struct {
 	MaxLength            int
 	MaxNewTokens         int
 	NumReturnSequences   int
-	// AttentionBias/MLPBias/RopeInterleaved adalah varian semantik yang
-	// belum terwujud di decoder builder saat ini. Plan tetap dapat
-	// direpresentasikan, tetapi resolusi plan menolak nilai true
+	// AttentionBias kini terwujud di builder (proyeksi q/k/v berbias,
+	// mis. Qwen2). MLPBias/RopeInterleaved masih ditolak resolusi plan
 	// secara eksplisit (lihat validateHuggingFacePlanConfig).
 	// Field-field berikut ditambahkan di akhir struct demi kompatibilitas
 	// literal posisional pemakai lama.
 	AttentionBias   bool
 	MLPBias         bool
 	RopeInterleaved bool
+	// HasAttentionBias menyatakan attention_bias dinyatakan eksplisit
+	// di config (false berarti absen). Ditambahkan di akhir struct demi
+	// kompatibilitas literal posisional; membedakan "absen" (qwen2
+	// terpin: bobot berbias diterima) dari "eksplisit false".
+	HasAttentionBias bool
 }
 
 // ResolveHuggingFacePlan memetakan config.json dan generation_config.json yang
@@ -104,6 +108,7 @@ func ResolveHuggingFacePlan(config *HuggingFaceConfig, metadata *HuggingFaceGene
 		TieWordEmbeddings:     config.TieWordEmbeddings,
 		HasTieWordEmbeddings:  config.HasTieWordEmbeddings,
 		AttentionBias:         config.AttentionBias,
+		HasAttentionBias:      config.HasAttentionBias,
 		MLPBias:               config.MLPBias,
 		RopeInterleaved:       config.RopeInterleaved,
 		DoSample:              false,
@@ -246,9 +251,6 @@ func validateHuggingFacePlanConfig(config *HuggingFaceConfig) (HuggingFaceArchit
 	}
 	if config.RoPETheta < 0 {
 		return HuggingFaceArchitecture{}, fmt.Errorf("%w: Hugging Face rope_theta must be non-negative", errs.ErrInvalidArgument)
-	}
-	if config.AttentionBias {
-		return HuggingFaceArchitecture{}, fmt.Errorf("%w: Hugging Face attention_bias=true is not implemented by the decoder builder", errs.ErrUnsupportedOperation)
 	}
 	if config.MLPBias {
 		return HuggingFaceArchitecture{}, fmt.Errorf("%w: Hugging Face mlp_bias=true is not implemented by the decoder builder", errs.ErrUnsupportedOperation)

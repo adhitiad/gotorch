@@ -21,6 +21,15 @@ type GPTQConfig struct {
 	// itu memakai packing bitmask yang berbeda dan tidak didukung;
 	// menyetelnya adalah error eksplisit, bukan tebakan tafsir.
 	Sparse bool `json:"sparse,omitempty"`
+	// QzerosPackedAlongOutput menyatakan varian producer kedua untuk
+	// qzeros: terpaket sepanjang sumbu output sebagai
+	// [groups, out/packFactor] (sensus fixture terpin T41.2:
+	// Qwen2.5-0.5B-Instruct-GPTQ-Int4). Default false adalah layout
+	// kelompok-grup [ceil(groups/packFactor), out]. Konvensi nilai
+	// tersimpan (zero_point-1) sama untuk kedua varian; yang berbeda
+	// hanya sumbu packing kata-nya. Varian dipilih eksplisit oleh
+	// pemanggil — bentuk tensor yang ambigu tidak pernah ditebak.
+	QzerosPackedAlongOutput bool `json:"qzeros_packed_along_output,omitempty"`
 }
 
 // DequantizeGPTQWeight mendekode satu bobot Linear GPTQ menjadi tensor
@@ -31,14 +40,20 @@ type GPTQConfig struct {
 //     nilai-nilai per int32 tersusun sepanjang sumbu input, nilai terendah
 //     lebih dulu (baris packFactor*blok+k ada di slot k).
 //   - scales float16/float32 [groups, out] dengan groups = in/groupSize.
-//   - qzeros int32 [ceil(groups/packFactor), out] dengan packing yang sama
-//     sepanjang sumbu grup; nilai tersimpan adalah zero_point-1
-//     (dekompresi menambah kembali 1). qzeros nil berarti simetris dengan
-//     zero point 2^(bits-1).
+//   - qzeros int32 dengan nilai tersimpan zero_point-1 (dekompresi
+//     menambah kembali 1) dalam salah satu dari dua layout producer:
+//     [ceil(groups/packFactor), out] terpaket sepanjang sumbu grup
+//     (default), atau [groups, out/packFactor] terpaket sepanjang sumbu
+//     output bila QzerosPackedAlongOutput. qzeros nil berarti simetris
+//     dengan zero point 2^(bits-1).
 //   - gidx int32 [in] opsional: indeks grup per baris input. Wajib ada bila
 //     DescAct aktif; tanpa gidx grup dihitung sebagai baris/groupSize.
 //
 // Hasil adalah (q - zero) * scale per elemen, ditranspos ke [out, in].
+// Ownership: hasil adalah owned (pemanggil menutupnya tepat sekali);
+// tensor input adalah borrowed (tidak pernah ditutup fungsi ini dan
+// tidak boleh disimpan melewati masa pakai pemiliknya). Bila error,
+// tidak ada tensor yang dikembalikan dan tidak ada state yang ter-commit.
 func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQConfig) (*tensor.Tensor, error) {
 	if cfg.Sparse {
 		return nil, fmt.Errorf("%w: GPTQ sparse variant is unsupported; only the dense packed subset is implemented", errs.ErrUnsupportedOperation)
@@ -93,9 +108,18 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 		if err != nil {
 			return nil, err
 		}
-		wantRows := (groups + packFactor - 1) / packFactor
-		if len(zDims) != 2 || zDims[0] != wantRows || zDims[1] != outFeatures {
-			return nil, fmt.Errorf("%w: GPTQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, wantRows, outFeatures)
+		if cfg.QzerosPackedAlongOutput {
+			if outFeatures%packFactor != 0 {
+				return nil, fmt.Errorf("%w: GPTQ qzeros packed along output requires out features %d divisible by pack factor %d", errs.ErrInvalidArgument, outFeatures, packFactor)
+			}
+			if len(zDims) != 2 || zDims[0] != groups || zDims[1] != outFeatures/packFactor {
+				return nil, fmt.Errorf("%w: GPTQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, groups, outFeatures/packFactor)
+			}
+		} else {
+			wantRows := (groups + packFactor - 1) / packFactor
+			if len(zDims) != 2 || zDims[0] != wantRows || zDims[1] != outFeatures {
+				return nil, fmt.Errorf("%w: GPTQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, wantRows, outFeatures)
+			}
 		}
 		zeroValues, err = tensor.Read[int32](qzeros)
 		if err != nil {
@@ -137,7 +161,12 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 			}
 			zeroPoint := int32(1 << uint(cfg.Bits-1))
 			if zeroValues != nil {
-				stored := (uint32(zeroValues[(group/packFactor)*outFeatures+col]) >> (uint(cfg.Bits) * uint(group%packFactor))) & valueMask
+				var stored uint32
+				if cfg.QzerosPackedAlongOutput {
+					stored = (uint32(zeroValues[group*(outFeatures/packFactor)+col/packFactor]) >> (uint(cfg.Bits) * uint(col%packFactor))) & valueMask
+				} else {
+					stored = (uint32(zeroValues[(group/packFactor)*outFeatures+col]) >> (uint(cfg.Bits) * uint(group%packFactor))) & valueMask
+				}
 				zeroPoint = int32(stored) + 1
 			}
 			scale := scaleValues[group*outFeatures+col]

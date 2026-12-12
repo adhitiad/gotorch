@@ -208,6 +208,12 @@ func onnxElemType(value uint64) (dtype.DType, error) {
 		return dtype.Float16, nil
 	case 16:
 		return dtype.BFloat16, nil
+	case 17, 19:
+		// FLOAT8E4M3FN (17) / FLOAT8E5M2 (19): disimpan sebagai byte
+		// uint8 mentah; semantik format hidup di quantization.FP8Format,
+		// tidak ada dtype FP8 generik. Varian lain (mis. 18 FNUZ,
+		// 20 E8M0) tetap ditolak.
+		return dtype.Uint8, nil
 	case 11:
 		return dtype.Float64, nil
 	case 12:

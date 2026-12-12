@@ -39,6 +39,10 @@ type EXL2Config struct {
 //     pada posisi r dalam permutasi ini.
 //
 // Nilai terdekode adalah (q - 2^(bits-1)) * scale untuk grup barisnya.
+// Ownership: hasil adalah owned (pemanggil menutupnya tepat sekali);
+// tensor input adalah borrowed (tidak pernah ditutup fungsi ini dan
+// tidak boleh disimpan melewati masa pakai pemiliknya). Bila error,
+// tidak ada tensor yang dikembalikan dan tidak ada state yang ter-commit.
 func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.Tensor, cfg EXL2Config) (*tensor.Tensor, error) {
 	if cfg.Sparse {
 		return nil, fmt.Errorf("%w: EXL2 sparse variant is unsupported; only the dense subset is implemented", errs.ErrUnsupportedOperation)

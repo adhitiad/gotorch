@@ -42,6 +42,10 @@ var awqInversePackOrder4 = [8]int{0, 4, 1, 5, 2, 6, 3, 7}
 //   - scales float16/float32 [groups, out], groups = in/groupSize.
 //
 // Hasil adalah (code - zero) * scale per elemen, ditranspos ke [out, in].
+// Ownership: hasil adalah owned (pemanggil menutupnya tepat sekali);
+// tensor input adalah borrowed (tidak pernah ditutup fungsi ini dan
+// tidak boleh disimpan melewati masa pakai pemiliknya). Bila error,
+// tidak ada tensor yang dikembalikan dan tidak ada state yang ter-commit.
 func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) (*tensor.Tensor, error) {
 	switch packing := strings.ToLower(strings.TrimSpace(cfg.Packing)); packing {
 	case "", "gemm":

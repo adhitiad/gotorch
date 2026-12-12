@@ -337,9 +337,8 @@ func TestT117PublishedUnsupportedListsMatchRegistries(t *testing.T) {
 		format Format
 		name   string
 	}{
-		{FormatONNX, "FLOAT8E4M3FN"},
 		{FormatONNX, "COMPLEX64"},
-		{FormatSafetensors, "F8_E4M3"},
+		{FormatSafetensors, "F8_E8M0"},
 		{FormatHuggingFace, "auto"},
 	} {
 		if err := ValidateDType(tc.format, tc.name); !errors.Is(err, errs.ErrUnsupportedDType) {

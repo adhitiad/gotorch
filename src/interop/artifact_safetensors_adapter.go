@@ -120,6 +120,7 @@ func (a *SafetensorsArtifactAdapter) AdapterStatus() ArtifactAdapterStatus {
 		"src/interop/artifact_adapter_test.go:TestSafetensorsArtifactAdapterOpenReadAndLifecycle",
 		"src/interop/artifact_conformance_test.go:TestArtifactAdapterConformance",
 		"src/interop/artifact_safetensors_sharded_test.go:TestSafetensorsArtifactAdapterShardedDirectoryLifecycle",
+		"src/interop/artifact_safetensors_quantization_test.go:TestSafetensorsAdapterAttachesQuantizationFromSiblingConfig",
 		"docs/public/guides/MODEL_INTEROP.md#universal-artifact-contract-task_38",
 	})
 }
@@ -263,7 +264,14 @@ func (a *SafetensorsArtifactAdapter) Inspect(ctx context.Context, locator Artifa
 	if err := ctx.Err(); err != nil {
 		return ArtifactInspection{}, err
 	}
-	return buildSafetensorsInspection(headerFile.entries, filepath.Base(locator.Path), headerFile.fileSize, headerFile.headerLen, a.contract, a.Capabilities())
+	inspection, err := buildSafetensorsInspection(headerFile.entries, filepath.Base(locator.Path), headerFile.fileSize, headerFile.headerLen, a.contract, a.Capabilities())
+	if err != nil {
+		return ArtifactInspection{}, err
+	}
+	if err := a.attachSafetensorsQuantization(ctx, &inspection, filepath.Dir(locator.Path)); err != nil {
+		return ArtifactInspection{}, err
+	}
+	return inspection, nil
 }
 
 // Open memvalidasi header/indeks lalu membuka berkas sumber yang
@@ -309,6 +317,10 @@ func (a *SafetensorsArtifactAdapter) Open(ctx context.Context, locator ArtifactL
 	}
 	inspection, err := buildSafetensorsInspection(headerFile.entries, base, headerFile.fileSize, headerFile.headerLen, a.contract, a.Capabilities())
 	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if err := a.attachSafetensorsQuantization(ctx, &inspection, filepath.Dir(locator.Path)); err != nil {
 		_ = file.Close()
 		return nil, err
 	}
