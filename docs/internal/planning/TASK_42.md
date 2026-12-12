@@ -1,6 +1,6 @@
 # TASK 42 — ONNX & External-Framework Graph/Model Exchange
 
-> **Status:** In progress — T42.0 audit and T42.1 complete including tranche 2 (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md) and [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md)); T42.2–T42.5 remain planned. Broad framework compatibility is not claimed.
+> **Status:** In progress — T42.0 audit, T42.1 (both tranches), and T42.4 compiler lowering complete (see [T42.0 audit](../audit/TASK_42_AUDIT_T42.0.md), [T42.1 audit](../audit/TASK_42_AUDIT_T42.1.md), and [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md)); T42.2, T42.3, and T42.5 remain planned. Broad framework compatibility is not claimed.
 > **Target branch:** main
 > **Proposed release checkpoint:** v1.2.0 (provisional).
 > **Priority:** P1.
@@ -58,12 +58,12 @@ Expand graph and model exchange beyond the currently declared ONNX subset while 
 
 ### T42.4 — Compiler lowering and execution integration
 
-- [ ] Lower imported graphs into canonical GoTorch IR with deterministic node/parameter mapping.
-- [ ] Reuse compiler passes and compute registry; do not create a second graph executor.
-- [ ] Provide eager/reference fallback only when explicit, semantically valid and reported to callers.
-- [ ] Fail unsupported operators before partial execution/state mutation.
+- [x] Lower imported graphs into canonical GoTorch IR with deterministic node/parameter mapping. (Evidence: [T42.4 audit](../audit/TASK_42_AUDIT_T42.4.md) §1–§2 — `LowerONNXModel` in `src/interop/onnx_lowering.go`: declared-order placeholders, initializer float constants snapshot, explicit OpOutput markers, per-node deterministic ValueMapping/NodeMapping verified across repeated lowerings in `TestRunCompiledONNXParityWithExecutor`.)
+- [x] Reuse compiler passes and compute registry; do not create a second graph executor. (Evidence: `RunCompiledONNX` compiles through `compiler.Session` (LowerGraph passes, memory planning, kernel selection) shared with nncompile; no new executor was created — the pre-existing ONNXExecutor remains only as the explicit fallback path.)
+- [x] Provide eager/reference fallback only when explicit, semantically valid and reported to callers. (Evidence: `ONNXLoweringOptions.AllowExecutorFallback` gates the ONNXExecutor fallback; `ONNXLoweringReport.FallbackUsed/FallbackReason` records it — covered by `TestLowerONNXUnsupportedFailsBeforeExecution`.)
+- [x] Fail unsupported operators before partial execution/state mutation. (Evidence: prescan collects all non-lowerable operators into sorted `UnsupportedOps` and fails before graph construction/execution; dynamic declared shapes and non-constant Reshape shapes also fail at lowering — audit §2.)
 
-**Acceptance:** supported imported graphs execute end-to-end with deterministic diagnostics and reference parity.
+**Acceptance:** supported imported graphs execute end-to-end with deterministic diagnostics and reference parity. (Evidence: audit §3 — compiled Gemm→Softmax and Conv→Reshape→Transpose chains match direct ONNXExecutor outputs; QLinearAdd graph fails lowering first and succeeds only via reported fallback.)
 
 ### T42.5 — Compatibility documentation
 
