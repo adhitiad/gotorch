@@ -5,9 +5,10 @@
 > bukti yang benar-benar ada: baris korpus dan migrasi baru berada di L2,
 > baris TASK_41 tetap (GPTQ/AWQ/EXL2 L4, FP8/MXFP4/NVFP4 L2), dan tidak
 > ada record L5/L6/L7.
-> **Konteks pohon:** pengukuran pada working tree yang memuat T43.0–T43.4
-> yang belum ter-commit; `VerifiedAt` baris korpus mencatat
-> `working-tree-2026-12-13` secara eksplisit.
+> **Konteks pohon:** pengukuran sesi 2026-12-13, kemudian ter-commit ke
+> `main` sebagai 353b197 dan lulus clean-tree CI (lihat TASK_43.md);
+> `VerifiedAt` baris korpus mencatat `working-tree-2026-12-13`, token
+> historis dari saat bukti awal dikumpulkan sebelum commit tersebut.
 
 ## 1. Lifecycle/security conformance untuk setiap adapter terdaftar
 

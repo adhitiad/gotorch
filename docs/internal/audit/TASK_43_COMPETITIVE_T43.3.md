@@ -107,17 +107,20 @@ Perintah (2026-12-13, host yang sama dengan suite T43.2):
 go test ./src/interop -run=NONE -bench='BenchmarkT43' -benchtime=100x -count=3 -benchmem
 ```
 
-Lingkungan: go1.27.4, windows/amd64, `GOAMD64=v1`, GOMAXPROCS=12 (sufiks
-`-12` pada nama benchmark), CPU `AMD64 Family 25 Model 80 Stepping 0,
-AuthenticAMD`. Framework benchmark Go melakukan kalibrasi/warm-up
-bawaannya sebelum pengukuran; setiap baris di bawah adalah median dari 3
-run × 100 iterasi.
+Lingkungan: go1.27.4, windows/amd64, `GOAMD64=v1`, `CGO_ENABLED=0`,
+GOMAXPROCS=12 (sufiks `-12` pada nama benchmark), CPU `AMD64 Family 25
+Model 80 Stepping 0, AuthenticAMD`. Framework benchmark Go melakukan
+kalibrasi/warm-up bawaannya sebelum pengukuran; setiap baris di bawah
+adalah median dari 3 run × 100 iterasi. Log mentah run yang dikutip
+tertahan di `tools/gotorch-benchmark/inputs-t43/phase-benchmarks.txt`
+(dijalankan ulang 2026-12-13 untuk audit pasca-commit; median tabel
+mengikuti log tertahan ini).
 
 | Fase | Benchmark | Median sesi ini | Alokasi median |
 |---|---|---:|---:|
-| Conversion (serialisasi) | `BenchmarkT43SafetensorsMarshal` (satu tensor f32 [64,64]) | 24,180 ns/op | 87,890 B/op, 23 allocs/op |
-| Load (inspect/open/read) | `BenchmarkT43CorpusSafetensorsLoad` (fixture `single-f32`, baca `a.weight`) | 398,833 ns/op | 17,002 B/op, 207 allocs/op |
-| Load (manifest + digest) | `BenchmarkT43CorpusRawLoad` (fixture raw `tiny`, baca `a.weight`) | 3,209,074 ns/op | 42,437 B/op, 554 allocs/op |
+| Conversion (serialisasi) | `BenchmarkT43SafetensorsMarshal` (satu tensor f32 [64,64]) | 20,037 ns/op | 87,879 B/op, 23 allocs/op |
+| Load (inspect/open/read) | `BenchmarkT43CorpusSafetensorsLoad` (fixture `single-f32`, baca `a.weight`) | 397,145 ns/op | 17,054 B/op, 207 allocs/op |
+| Load (manifest + digest) | `BenchmarkT43CorpusRawLoad` (fixture raw `tiny`, baca `a.weight`) | 3,204,636 ns/op | 42,435 B/op, 554 allocs/op |
 
 Ketiga angka ini adalah observasi fase artefak skala fixture pada host
 sesi ini. Fase compile tidak berlaku untuk jalur parser eager ini
@@ -278,6 +281,7 @@ streaming/KV tambahan).
 
 - Go: `tools/gotorch-benchmark/inputs-t43/` (`results.json`,
   `benchmark.txt`, `summary.md`, `environment.txt`, `machine.json`,
+  `phase-benchmarks.txt` (§5),
   `go-extra-{relu,reduction,matmul256}.txt`,
   `go-training-benchmarks.txt` — log teks berkode UTF-16 dari redireksi
   PowerShell; profil biner kolektor tidak dipertahankan).

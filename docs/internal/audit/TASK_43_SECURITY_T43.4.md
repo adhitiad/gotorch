@@ -1,13 +1,15 @@
 # TASK_43 T43.4 — Security, Release and Documentation Gate Record
 
-> **Status:** T43.4 dilaksanakan 2026-12-13 pada working tree yang belum
-> ter-commit. Kanonik: TASK_43.md T43.4 / Off-task: tidak ada. Record ini
+> **Status:** T43.4 dilaksanakan 2026-12-13, ter-commit ke `main`
+> sebagai 353b197 dan ditutup oleh clean-tree CI hijau (Go CI
+> 49117615723, Documentation validation 49116761379; lihat §6). Kanonik:
+> TASK_43.md T43.4 / Off-task: tidak ada. Record ini
 > tidak mempromosikan level dukungan apa pun dan tidak menandatangani
 > promosi atas nama pemilik: pagar promosinya justru dikunci oleh test
 > (§5), dan sign-off pemilik tetap menjadi tindakan eksplisit terpisah
 > untuk setiap promosi mendatang.
-> **Konteks pohon:** dirty tree (T43.0–T43.4 belum ter-commit); angka di
-> bawah adalah bukti sesi lokal, bukan bukti CI pada commit bersih.
+> **Konteks pohon:** pengukuran awal pada dirty tree sesi lokal; verifikasi
+> final adalah CI pada commit bersih di `main` (§6).
 
 ## 1. Pickle tidak masuk core
 
@@ -48,9 +50,9 @@ matriks native Windows AMD64, Linux AMD64, dan Linux ARM64
 bertanda build, job benchmark OpenBLAS di Linux, dan smoke benchmark
 Linux. Sesi lokal ini menjalankan eksekusi native Windows AMD64 untuk
 suite penuh bila tersedia dan mencatat skill sisanya secara jujur di
-§6; cross-build lokal tidak pernah dilabeli kualifikasi runtime Linux,
-dan run CI pada commit bersih tetap syarat terpisah (tidak ada push yang
-diinstruksikan sesi ini).
+§6; cross-build lokal tidak pernah dilabeli kualifikasi runtime Linux.
+Run CI pada commit bersih kemudian dijalankan setelah push yang
+diinstruksikan pemilik dan hijau (§6, penutup).
 
 ## 4. Dokumentasi yang diperbarui pada perubahan yang sama
 
