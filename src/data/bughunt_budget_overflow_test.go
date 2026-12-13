@@ -12,10 +12,12 @@ import (
 // Regresi D5-3: akumulasi anggaran batch tidak boleh overflow
 // int64 melewati batas (total wrap negatif lolos perbandingan).
 func TestDataLoaderBatchBudgetOverflowRejected(t *testing.T) {
-	calls := 0
-	estimator := func(Sample) (int64, error) {
-		calls++
-		if calls == 1 {
+	// Estimator dipanggil bersamaan dari goroutine worker loader, jadi
+	// ia harus aman konkurensi dan tidak bergantung urutan panggilan:
+	// nilai diturunkan murni dari identitas sampel (field "id").
+	estimator := func(sample Sample) (int64, error) {
+		id, _ := sample.Value("id")
+		if id == int64(0) {
 			return 60, nil
 		}
 		return math.MaxInt64, nil
