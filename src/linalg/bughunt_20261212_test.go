@@ -66,12 +66,23 @@ func TestQRLargeFiniteValuesNoNormOverflow(t *testing.T) {
 			t.Fatalf("QR produced non-finite output value %v (Q=%v R=%v)", v, qv, rv)
 		}
 	}
-	// Rekonstruksi Q*R harus mendekati A secara relatif.
+	// Rekonstruksi Q*R harus mendekati A secara relatif terhadap skala
+	// matriks. Residu eliminasi berorde eps*skala adalah wajar untuk
+	// entri nol, dan pembulatan FMA (mis. ARM64) tidak menjamin
+	// kanselasi eksak yang kebetulan terjadi pada AMD64, jadi memakai
+	// skala per-entri akan gagal palsu pada entri nol berskala 1e200.
+	wantValues := []float64{1e200, 1, 1e200, 0, 0, 1}
+	scale := 0.0
+	for _, want := range wantValues {
+		if ax := math.Abs(want); ax > scale {
+			scale = ax
+		}
+	}
 	for row := 0; row < 3; row++ {
 		for col := 0; col < 2; col++ {
 			got := qv[row*2]*rv[col] + qv[row*2+1]*rv[2+col]
-			want := []float64{1e200, 1, 1e200, 0, 0, 1}[row*2+col]
-			rel := math.Abs(got-want) / math.Max(1, math.Abs(want))
+			want := wantValues[row*2+col]
+			rel := math.Abs(got-want) / math.Max(1, scale)
 			if rel > 1e-9 {
 				t.Fatalf("reconstruction[%d,%d] = %v, want %v (rel %g)", row, col, got, want, rel)
 			}
