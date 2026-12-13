@@ -129,15 +129,6 @@ func (m *Manager) authorizeOverride(ctx context.Context, tenant identity.TenantI
 	return m.engine.AuthorizeContext(ctx, authz.ActionQuotaOverride, res)
 }
 
-func (m *Manager) stateForLocked(tenant identity.TenantID) *tenantState {
-	state := m.tenants[tenant]
-	if state == nil {
-		state = newTenantState()
-		m.tenants[tenant] = state
-	}
-	return state
-}
-
 func (m *Manager) releaseCore(core *reservationCore) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

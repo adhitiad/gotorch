@@ -20,17 +20,16 @@ type expectedPyTorchGoldenTensor struct {
 }
 
 type pyTorchGoldenFixture struct {
-	name      string
-	source    string
-	output    string
-	record    string
-	recordID  string
-	dialect   PyTorchSourceDialect
-	artifact  string
-	tensors   []expectedPyTorchGoldenTensor
-	aliases   []PyTorchConversionAlias
-	skipped   []PyTorchSkippedKey
-	byteOrder string
+	name     string
+	source   string
+	output   string
+	record   string
+	recordID string
+	dialect  PyTorchSourceDialect
+	artifact string
+	tensors  []expectedPyTorchGoldenTensor
+	aliases  []PyTorchConversionAlias
+	skipped  []PyTorchSkippedKey
 }
 
 func goldenPyTorchFixtures() []pyTorchGoldenFixture {

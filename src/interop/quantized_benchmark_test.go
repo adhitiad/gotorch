@@ -12,9 +12,8 @@ import (
 
 // Benchmark load/validasi/matmul T41.5 pada jalur interop terkuantisasi.
 
-func benchWord8888() int32    { var w uint32 = 0x88888888; return int32(w) }
-func benchWord7777() int32    { var w uint32 = 0x77777777; return int32(w) }
-func benchWordPattern() int32 { var w uint32 = 0x74185296; return int32(w) }
+func benchWord8888() int32 { var w uint32 = 0x88888888; return int32(w) }
+func benchWord7777() int32 { var w uint32 = 0x77777777; return int32(w) }
 
 func BenchmarkParsePinnedQuantizationConfigs(b *testing.B) {
 	limits := DefaultHuggingFaceLimits()

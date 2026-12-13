@@ -105,12 +105,6 @@ func (s *sseWriter) writeEventLocked(event string, value any) error {
 	return nil
 }
 
-func (s *sseWriter) writeDone() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.writeDoneLocked()
-}
-
 func (s *sseWriter) writeDoneLocked() error {
 	s.armWriteDeadlineWatcher()
 	if s.ctx != nil {

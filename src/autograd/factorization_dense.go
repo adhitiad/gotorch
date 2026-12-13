@@ -71,77 +71,6 @@ func solveLowerUnitDense(l []float64, n int, b []float64, cols int) ([]float64, 
 	return x, nil
 }
 
-// solveDense menyelesaikan A X = B dengan eliminasi Gaussian partial pivoting.
-// Pivot yang mendekati nol ditolak sebagai singular/ill-conditioned.
-func solveDense(a []float64, n int, b []float64, cols int) ([]float64, error) {
-	if len(a) != n*n || len(b) != n*cols {
-		return nil, fmt.Errorf("%w: solve buffer size mismatch", errs.ErrInvalidArgument)
-	}
-	m := append([]float64(nil), a...)
-	x := append([]float64(nil), b...)
-	scale := 0.0
-	for _, v := range m {
-		if v < 0 {
-			v = -v
-		}
-		if v > scale {
-			scale = v
-		}
-	}
-	tolerance := 1e-12 * scale
-	for col := 0; col < n; col++ {
-		pivot := col
-		best := m[col*n+col]
-		if best < 0 {
-			best = -best
-		}
-		for r := col + 1; r < n; r++ {
-			v := m[r*n+col]
-			if v < 0 {
-				v = -v
-			}
-			if v > best {
-				best, pivot = v, r
-			}
-		}
-		if best <= tolerance {
-			return nil, fmt.Errorf("%w: singular or rank-deficient matrix", errs.ErrInvalidState)
-		}
-		if pivot != col {
-			for j := 0; j < n; j++ {
-				m[col*n+j], m[pivot*n+j] = m[pivot*n+j], m[col*n+j]
-			}
-			for j := 0; j < cols; j++ {
-				x[col*cols+j], x[pivot*cols+j] = x[pivot*cols+j], x[col*cols+j]
-			}
-		}
-		pv := m[col*n+col]
-		for r := col + 1; r < n; r++ {
-			factor := m[r*n+col] / pv
-			if factor == 0 {
-				continue
-			}
-			for j := col; j < n; j++ {
-				m[r*n+j] -= factor * m[col*n+j]
-			}
-			for j := 0; j < cols; j++ {
-				x[r*cols+j] -= factor * x[col*cols+j]
-			}
-		}
-	}
-	for i := n - 1; i >= 0; i-- {
-		pv := m[i*n+i]
-		for j := 0; j < cols; j++ {
-			sum := x[i*cols+j]
-			for k := i + 1; k < n; k++ {
-				sum -= m[i*n+k] * x[k*cols+j]
-			}
-			x[i*cols+j] = sum / pv
-		}
-	}
-	return x, nil
-}
-
 // solveLowerDense menyelesaikan L X = B untuk L lower n x n (diagonal non-nol).
 func solveLowerDense(l []float64, n int, b []float64, cols int) ([]float64, error) {
 	x := append([]float64(nil), b...)
@@ -181,17 +110,6 @@ func strictLower(a []float64, n int) []float64 {
 	out := make([]float64, n*n)
 	for i := 1; i < n; i++ {
 		for j := 0; j < i; j++ {
-			out[i*n+j] = a[i*n+j]
-		}
-	}
-	return out
-}
-
-// strictUpper mengambil segitiga atas tanpa diagonal.
-func strictUpper(a []float64, n int) []float64 {
-	out := make([]float64, n*n)
-	for i := 0; i < n; i++ {
-		for j := i + 1; j < n; j++ {
 			out[i*n+j] = a[i*n+j]
 		}
 	}
