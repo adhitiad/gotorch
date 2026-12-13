@@ -36,7 +36,7 @@ It is isolated tooling, not part of the Go module:
 - Torch zip state dict: a pure tensor map → `torch_zip_state_dict`.
 - Torch zip training checkpoint: a map whose `state_dict` is a pure tensor
   map and whose remaining top-level keys are only recognized
-  optimizer/scheduler/RNG/training-metadata keys → 
+  optimizer/scheduler/RNG/training-metadata keys →
   `torch_zip_training_checkpoint`. Every skipped key is reported in the
   record with a closed-vocabulary reason; an unrecognized key fails the
   conversion instead of being silently discarded.
