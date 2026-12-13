@@ -51,12 +51,7 @@ func (s Scheme) Valid() bool {
 // Granularity adalah alias kontrak untuk granularitas affine quantization.
 type Granularity = Scheme
 
-const (
-	GranularityNone       = SchemeNone
-	GranularityPerTensor  = SchemePerTensor
-	GranularityPerChannel = SchemePerChannel
-	GranularityPerBlock   = SchemePerBlock
-)
+const ()
 
 // Signedness menyatakan domain integer hasil kuantisasi affine.
 type Signedness uint8

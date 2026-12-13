@@ -34,14 +34,6 @@ func (t *PagedKVBlockTable) Map(logical, physical int) {
 	}
 }
 
-func (t *PagedKVBlockTable) Physical(logical int) (int, bool) {
-	if t == nil {
-		return 0, false
-	}
-	p, ok := t.logicalToPhysical[logical]
-	return p, ok
-}
-
 // ForkForWrite menerapkan COW: bila physical block di-share, alokasikan block fisik baru.
 func (t *PagedKVBlockTable) ForkForWrite(logical int) (physical int, copied bool, err error) {
 	if t == nil {

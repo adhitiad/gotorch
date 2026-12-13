@@ -38,6 +38,8 @@ func (s CoverageStatusCPU) Valid() bool {
 
 func (s CoverageStatusCPU) String() string {
 	switch s {
+	case CoverageCPUInvalid:
+		return "invalid"
 	case CoverageCPUUnsupported:
 		return "unsupported"
 	case CoverageCPUReference:

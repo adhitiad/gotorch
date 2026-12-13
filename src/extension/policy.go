@@ -35,11 +35,9 @@ func (p Permission) Validate() error {
 }
 
 const (
-	MaxPermissions   = 4
-	MaxDependencies  = 16
-	MaxLicenseBytes  = 64
-	MaxDepNameBytes  = 64
-	MaxDepVersionMax = 32
+	MaxPermissions  = 4
+	MaxDependencies = 16
+	MaxLicenseBytes = 64
 )
 
 // Dependency adalah dependensi yang dideklarasikan extension.

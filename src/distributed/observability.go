@@ -1,7 +1,6 @@
 package distributed
 
 import (
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -156,52 +155,4 @@ type ClusterHealth struct {
 	Workers     []WorkerHealth
 	GeneratedAt time.Time
 	Metrics     MetricsSnapshot
-}
-
-// HealthMonitor menyimpan state kesehatan dan event terbaru.
-type HealthMonitor struct {
-	mu        sync.RWMutex
-	metrics   *Metrics
-	logger    Logger
-	lastEvent Event
-}
-
-func NewHealthMonitor(metrics *Metrics, logger Logger) *HealthMonitor {
-	if metrics == nil {
-		metrics = &Metrics{}
-	}
-	if logger == nil {
-		logger = NopLogger{}
-	}
-	return &HealthMonitor{metrics: metrics, logger: logger}
-}
-
-func (h *HealthMonitor) Metrics() *Metrics {
-	if h == nil {
-		return nil
-	}
-	return h.metrics
-}
-
-func (h *HealthMonitor) Log(event Event) {
-	if h == nil {
-		return
-	}
-	if event.Time.IsZero() {
-		event.Time = time.Now()
-	}
-	h.mu.Lock()
-	h.lastEvent = event
-	logger := h.logger
-	h.mu.Unlock()
-	logger.LogEvent(event)
-}
-
-func (h *HealthMonitor) LastEvent() Event {
-	if h == nil {
-		return Event{}
-	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.lastEvent
 }

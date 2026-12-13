@@ -70,11 +70,6 @@ func (r RankIdentity) IsSameNode(other RankIdentity) bool {
 	return r.NodeID == other.NodeID
 }
 
-// IsLocalRank melaporkan apakah rank adalah local rank 0 (pawang node).
-func (r RankIdentity) IsLocalRankZero() bool {
-	return r.LocalRank == 0
-}
-
 // IsWorldRankZero melaporkan apakah rank adalah world rank 0 (pawang dunia).
 func (r RankIdentity) IsWorldRankZero() bool {
 	return r.Rank == 0
