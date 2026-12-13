@@ -3,6 +3,7 @@ package interop
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -44,6 +45,17 @@ func TestT43MatrixEvidenceAnchorsResolve(t *testing.T) {
 				t43RequireEvidenceAnchorResolves(t, anchor)
 			}
 		}
+	}
+	// Gabungan kedua matriks juga harus valid sebagai satu matriks:
+	// kunci kombinasi antar-matriks tidak boleh bertabrakan dan urutan
+	// gabungan terurut deterministik.
+	combined := CompatibilityMatrix{
+		SchemaVersion: CompatibilityMatrixSchemaVersion,
+		Records:       append(append([]CompatibilityRecord{}, Task41CompatibilityMatrix().Records...), CorpusCompatibilityMatrix().Records...),
+	}
+	sort.Slice(combined.Records, func(i, j int) bool { return combined.Records[i].key() < combined.Records[j].key() })
+	if err := combined.Validate(); err != nil {
+		t.Fatalf("combined matrix invalid: %v", err)
 	}
 }
 
