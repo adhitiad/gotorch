@@ -110,6 +110,14 @@ membutuhkannya), bukan sebagai tanda tangan yang dibuat-buat.
 - `go test -race ./src/interop -run TestT43CorpusAdapterConformance`
   gagal pada tahap link lokal: toolchain zig host tidak menemukan
   dynamic library `synchronization`. Ini limitasi lingkungan host, bukan
-  kegagalan kode; gate race resmi adalah job Linux CI (AGENTS.md §6), dan
-  run CI pada commit bersih tetap di luar sesi ini karena tidak ada push
-  yang diinstruksikan.
+  kegagalan kode; gate race resmi adalah job Linux CI (AGENTS.md §6).
+- **Penutup (setelah instruksi push pemilik):** clean-tree CI di `main`
+  akhirnya hijau — Go CI run 49117615723 SUCCESS (termasuk tahap race
+  Linux di dalam `verify-release` dan seluruh job ARM64) dan
+  Documentation validation run 49116761379 SUCCESS. Run bersih pertama
+  menyingkap empat blocker lama yang sebelumnya tertutup kegagalan
+  gofmt BOM: BOM pada dua berkas Go, toleransi rekonstruksi QR yang
+  sensitif FMA ARM64, data race pada estimator uji data-loader, dan
+  satu baris trailing whitespace README — masing-masing diperbaiki
+  dalam commit tindak-lanjut terpisah (e1788a2, 7b0d2ed, 094f92b,
+  selain BOM di 353b197).
