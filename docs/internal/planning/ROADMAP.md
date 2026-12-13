@@ -57,7 +57,8 @@ GoTorch-owned framework implementation, model loading, tokenization, training an
 | Quantized inference | TASK_14, TASK_30, TASK_36, TASK_41 |
 | Artifact interoperability | TASK_11, TASK_19, TASK_24, TASK_38–TASK_43 |
 | Distributed runtime | TASK_3, TASK_17, TASK_18, TASK_23, TASK_31 |
-| Competitive validation | TASK_12, TASK_27–TASK_30, TASK_37, TASK_43 |
+| CPU backend performance and memory efficiency | TASK_12, TASK_28, TASK_44 |
+| Competitive validation | TASK_12, TASK_27–TASK_30, TASK_37, TASK_43, TASK_44 |
 
 ## Versioned delivery checkpoints
 
@@ -65,6 +66,7 @@ GoTorch-owned framework implementation, model loading, tokenization, training an
 - **v1.2.0 (proposed):** universal artifact and format-interoperability expansion: additional tensor/checkpoint formats, GPTQ/AWQ/EXL2, graph exchange and cross-format conformance.
 - **v1.3.0 (proposed):** separate-physical-host distributed runtime and fleet qualification.
 - **Optional hardware track:** physical GPU/TPU/NPU execution is intentionally unassigned to a version until hardware, backend kernels and native evidence exist.
+- **Cross-release performance qualification:** TASK_44 reuses TASK_12/TASK_28/TASK_37/TASK_43 to qualify Pure Go, SIMD, OpenBLAS, tensor-memory movement and exact model-runtime paths. It has no fixed version assignment and does not close physical hardware or multi-host gates.
 
 See [RELEASE_CHECKPOINTS.md](RELEASE_CHECKPOINTS.md) for the per-task crosswalk, dependency graph and acceptance gates.
 
