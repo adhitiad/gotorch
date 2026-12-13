@@ -8,11 +8,79 @@ import (
 	"testing"
 )
 
+// t43StripGoComments mengganti isi komentar // dan /* */ dengan spasi
+// sambil mempertahankan literal string/rune mentah apa adanya, sehingga
+// urutan "//" di dalam literal tidak menyembunyikan token berikutnya dan
+// token yang hanya disebut di komentar tidak memicu positif palsu.
+func t43StripGoComments(content string) string {
+	var out strings.Builder
+	out.Grow(len(content))
+	i := 0
+	for i < len(content) {
+		c := content[i]
+		switch {
+		case c == '/' && i+1 < len(content) && content[i+1] == '/':
+			for i < len(content) && content[i] != '\n' {
+				out.WriteByte(' ')
+				i++
+			}
+		case c == '/' && i+1 < len(content) && content[i+1] == '*':
+			out.WriteString("  ")
+			i += 2
+			for i < len(content) && !(content[i] == '*' && i+1 < len(content) && content[i+1] == '/') {
+				if content[i] == '\n' {
+					out.WriteByte('\n')
+				} else {
+					out.WriteByte(' ')
+				}
+				i++
+			}
+			if i < len(content) {
+				out.WriteString("  ")
+				i += 2
+			}
+		case c == '"' || c == '\'':
+			quote := c
+			out.WriteByte(c)
+			i++
+			for i < len(content) {
+				ch := content[i]
+				out.WriteByte(ch)
+				i++
+				if ch == '\\' && i < len(content) {
+					out.WriteByte(content[i])
+					i++
+					continue
+				}
+				if ch == quote {
+					break
+				}
+			}
+		case c == '`':
+			out.WriteByte(c)
+			i++
+			for i < len(content) {
+				ch := content[i]
+				out.WriteByte(ch)
+				i++
+				if ch == '`' {
+					break
+				}
+			}
+		default:
+			out.WriteByte(c)
+			i++
+		}
+	}
+	return out.String()
+}
+
 // TestT43SecurityNoPickleInCore memperluas gerbang pickle TASK_11/T43.4 ke
 // seluruh core (src/**, bukan hanya paket interop): tidak ada pemanggilan
-// gob/pickle/torch.load pada baris kode non-test. Baris daftar penolakan
-// ekstensi eksplisit (.pt/.pth/.bin/.pkl/.pickle/.ckpt) dikecualikan sama
-// seperti audit yang sudah ada, karena baris itu justru menolak formatnya.
+// gob/pickle/torch.load pada baris kode non-test. Komentar dihapus sadar
+// literal lebih dulu; baris daftar penolakan ekstensi eksplisit
+// (.pt/.pth/.bin/.pkl/.pickle/.ckpt) dikecualikan sama seperti audit yang
+// sudah ada, karena baris itu justru menolak formatnya.
 func TestT43SecurityNoPickleInCore(t *testing.T) {
 	root := fixtureCorpusRepoRoot(t)
 	srcRoot := filepath.Join(root, "src")
@@ -33,13 +101,10 @@ func TestT43SecurityNoPickleInCore(t *testing.T) {
 			return err
 		}
 		rel, _ := filepath.Rel(root, path)
-		for lineNo, line := range strings.Split(string(data), "\n") {
+		for lineNo, line := range strings.Split(t43StripGoComments(string(data)), "\n") {
 			trimmed := strings.TrimSpace(line)
-			if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+			if trimmed == "" {
 				continue
-			}
-			if idx := strings.Index(trimmed, "//"); idx >= 0 {
-				trimmed = strings.TrimSpace(trimmed[:idx])
 			}
 			lower := strings.ToLower(trimmed)
 			skip := false
@@ -167,5 +232,37 @@ func TestT43SecurityDocsGate(t *testing.T) {
 	}
 	if !strings.Contains(known, "no production writer") {
 		t.Fatal("KNOWN_LIMITATIONS tidak menyatakan batasan writer NPY/NPZ/GGUF")
+	}
+}
+
+// TestT43StripGoCommentsPinsBehavior mengunci semantik penghapus komentar:
+// token di dalam komentar hilang, token sesudah "//" di dalam literal
+// string tetap terlihat.
+func TestT43StripGoCommentsPinsBehavior(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      string
+		visible string
+		hidden  string
+	}{
+		{"line comment hides token", "call() // torch.load(x)\nnext()", "call()", "torch.load"},
+		{"block comment hides token", "a /* pickle.loads(x) */ b", "a", "pickle.loads"},
+		{"slashes in string do not hide token", `s := "https://example.invalid"; torchLoad()`, "torchLoad()", ""},
+		{"raw string preserved", "s := `// not a comment`; y()", "y()", ""},
+	}
+	for _, tc := range cases {
+		got := t43StripGoComments(tc.in)
+		if tc.visible != "" && !strings.Contains(got, tc.visible) {
+			t.Fatalf("%s: stripped %q kehilangan %q", tc.name, got, tc.visible)
+		}
+		if tc.hidden != "" && strings.Contains(got, tc.hidden) {
+			t.Fatalf("%s: stripped %q masih mengandung token komentar %q", tc.name, got, tc.hidden)
+		}
+	}
+	// Kasus kunci regresi: token setelah "//" di dalam literal tidak boleh
+	// hilang oleh pemotongan komentar naif.
+	got := t43StripGoComments(`s := "https://example.invalid"; _ = torch.load`)
+	if !strings.Contains(got, "torch.load") {
+		t.Fatalf("token sesudah literal string hilang: %q", got)
 	}
 }
