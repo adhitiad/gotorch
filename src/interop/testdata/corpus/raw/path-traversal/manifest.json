@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "format": "gotorch-raw-tensor",
+  "files": [
+    {
+      "name": "../escape.bin",
+      "size_bytes": 8,
+      "sha256": "sha256:b9c80b5adeca450753a16950c3cc655d271f7bef7a485bc83f112b72fef21d37"
+    }
+  ],
+  "tensors": [
+    {
+      "name": "a.weight",
+      "file": "../escape.bin",
+      "dtype": "float32",
+      "shape": [
+        2
+      ],
+      "layout": "contiguous",
+      "byte_order": "little",
+      "byte_offset": 0,
+      "byte_size": 8,
+      "sha256": "sha256:b9c80b5adeca450753a16950c3cc655d271f7bef7a485bc83f112b72fef21d37"
+    }
+  ]
+}

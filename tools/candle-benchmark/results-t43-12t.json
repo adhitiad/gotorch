@@ -1,0 +1,12 @@
+{
+  "schema": "candle-benchmark/1",
+  "environment": {"candle": "0.11.1", "device": "Cpu", "rayon_num_threads": "12", "samples": 5, "target_seconds": 0.2},
+  "results": [
+    {"workload": "elementwise-add-n65536", "mode": "eager", "status": "ok", "reps_per_sample": 32768, "samples_ns_per_op": [5280.978, 9169.772, 4887.985, 8603.323, 5130.399], "median_ns_per_op": 5280.9783935546875, "cv_percent": 35.371630501338906, "equivalence": "f32 tolerance vs f64 reference", "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"},
+    {"workload": "elementwise-relu-n65536", "mode": "eager", "status": "ok", "reps_per_sample": 65536, "samples_ns_per_op": [4250.591, 7359.435, 5700.049, 5966.615, 4650.122], "median_ns_per_op": 5700.048828125, "cv_percent": 19.157423856683913, "equivalence": "f32 tolerance vs f64 reference", "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"},
+    {"workload": "reduction-sum-n1048576", "mode": "eager", "status": "ok", "reps_per_sample": 8192, "samples_ns_per_op": [38437.366, 38438.086, 38606.433, 38374.731, 38406.226], "median_ns_per_op": 38437.36572265625, "cv_percent": 0.20917359367729252, "equivalence": "f32 tolerance vs f64 reference", "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"},
+    {"workload": "matmul-n64", "mode": "eager", "status": "ok", "reps_per_sample": 65536, "samples_ns_per_op": [5843.373, 5846.338, 5839.574, 5841.911, 5846.294], "median_ns_per_op": 5843.373107910156, "cv_percent": 0.044504139455862124, "equivalence": "f32 tolerance vs f64 reference", "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"},
+    {"workload": "matmul-n256", "mode": "eager", "status": "ok", "reps_per_sample": 2048, "samples_ns_per_op": [120380.713, 112395.703, 120628.857, 110822.852, 119282.275], "median_ns_per_op": 119282.275390625, "cv_percent": 3.5314146835207003, "equivalence": "f32 tolerance vs f64 reference", "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"},
+    {"workload": "mlp-forward-batch1", "mode": "eager", "status": "ok", "reps_per_sample": 131072, "samples_ns_per_op": [2779.957, 2770.625, 2761.982, 2781.397, 2784.319], "median_ns_per_op": 2779.956817626953, "cv_percent": 0.29610652884943983, "equivalence": "f32 tolerance vs f64 reference", "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"}
+  ]
+}

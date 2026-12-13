@@ -1,0 +1,288 @@
+{
+  "schema": "tensorflow-benchmark/1",
+  "collected_utc": "2026-12-13T07:29:25.595004+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "tensorflow": "2.22.0",
+    "threads": 12,
+    "intra_op_threads_env": "12",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64"
+  },
+  "config": {
+    "samples": 5,
+    "target_seconds": 0.2,
+    "modes": [
+      "eager",
+      "graph"
+    ]
+  },
+  "results": [
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 8192,
+      "samples_ns_per_op": [
+        37411.68212911816,
+        37628.247067544864,
+        37363.59863282246,
+        37414.96582065906,
+        37466.62597947648
+      ],
+      "median_ns_per_op": 37414.96582065906,
+      "cv_percent": 0.2448504467212786,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.031393200013553724,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        148390.86914264498,
+        149984.32617119307,
+        149473.68164541785,
+        151349.02344016155,
+        149932.22656300987
+      ],
+      "median_ns_per_op": 149932.22656300987,
+      "cv_percent": 0.6355250148871796,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 16384,
+      "samples_ns_per_op": [
+        19763.000487671434,
+        19683.91723572438,
+        19837.390135890586,
+        19747.912597622984,
+        19692.57812461933
+      ],
+      "median_ns_per_op": 19747.912597622984,
+      "cv_percent": 0.28055231276250014,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.02311169999302365,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        144202.05077669834,
+        145157.56835464798,
+        144052.19727109396,
+        145363.18359148482,
+        144636.23045912755
+      ],
+      "median_ns_per_op": 144636.23045912755,
+      "cv_percent": 0.35514470477186877,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        109291.50390381893,
+        108492.13867913932,
+        108826.02539652452,
+        108382.71484203688,
+        109688.91601237374
+      ],
+      "median_ns_per_op": 108826.02539652452,
+      "cv_percent": 0.451757125463441,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.025528599973767996,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        178865.18554632858,
+        178441.94336191777,
+        179211.27928843815,
+        177677.6367137245,
+        178048.68164716935
+      ],
+      "median_ns_per_op": 178441.94336191777,
+      "cv_percent": 0.3079264422159642,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 8192,
+      "samples_ns_per_op": [
+        44642.61474623754,
+        44843.87206815655,
+        45246.56982241027,
+        45538.58642708519,
+        44856.35986029024
+      ],
+      "median_ns_per_op": 44856.35986029024,
+      "cv_percent": 0.7191664965906331,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.022879600001033396,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        145470.16601795802,
+        144379.93164051475,
+        143728.80859525595,
+        144895.8984440196,
+        143675.58593164632
+      ],
+      "median_ns_per_op": 144379.93164051475,
+      "cv_percent": 0.47607771191142834,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1024,
+      "samples_ns_per_op": [
+        244268.3593528727,
+        245004.39451458078,
+        249206.0546899211,
+        245160.8398530425,
+        245335.25390779687
+      ],
+      "median_ns_per_op": 245160.8398530425,
+      "cv_percent": 0.711295544281805,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.006033600016962737,
+      "reps_per_sample": 1024,
+      "samples_ns_per_op": [
+        326098.63282573316,
+        326525.0976483003,
+        323200.09765385295,
+        327123.53515762516,
+        327884.7656247308
+      ],
+      "median_ns_per_op": 326525.0976483003,
+      "cv_percent": 0.4900292176899421,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1024,
+      "samples_ns_per_op": [
+        332935.1562513239,
+        332036.32813183503,
+        334100.48825999186,
+        333440.0390713199,
+        332987.30468800385
+      ],
+      "median_ns_per_op": 332987.30468800385,
+      "cv_percent": 0.2031437412627249,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.03707910000230186,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        169799.7070380097,
+        168752.78321037968,
+        169259.03321407532,
+        169144.7753984221,
+        168267.62696098286
+      ],
+      "median_ns_per_op": 169144.7753984221,
+      "cv_percent": 0.3031985366811666,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    },
+    {
+      "workload": "mlp-train-step-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 128,
+      "samples_ns_per_op": [
+        2342685.9374922058,
+        2344103.124869434,
+        2250000.781259587,
+        2215304.6872972483,
+        2225287.500095874
+      ],
+      "median_ns_per_op": 2250000.781259587,
+      "cv_percent": 2.5153597102969036,
+      "equivalence": "finite loss/gradients and parameter change; spec-matched SGD step (see audit)",
+      "go_equivalent": "Go training benchmarks are generic (T12.3); no identical Go MLP-step benchmark claimed"
+    },
+    {
+      "workload": "mlp-train-step-batch1",
+      "mode": "graph",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.082744699990144,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        198807.76366676402,
+        202161.81640364538,
+        193041.2109345525,
+        192823.0468735137,
+        192110.5468767337
+      ],
+      "median_ns_per_op": 193041.2109345525,
+      "cv_percent": 2.0669611278876765,
+      "equivalence": "finite loss/gradients and parameter change; spec-matched SGD step (see audit)",
+      "go_equivalent": "Go training benchmarks are generic (T12.3); no identical Go MLP-step benchmark claimed"
+    }
+  ]
+}

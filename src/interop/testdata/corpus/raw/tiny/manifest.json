@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "format": "gotorch-raw-tensor",
+  "files": [
+    {
+      "name": "a.bin",
+      "size_bytes": 8,
+      "sha256": "sha256:b9c80b5adeca450753a16950c3cc655d271f7bef7a485bc83f112b72fef21d37"
+    },
+    {
+      "name": "b.bin",
+      "size_bytes": 12,
+      "sha256": "sha256:7f19efdc4ec8e73f326736908eb3b6a8ca45ecc037bb40cbea61c0c278c8d8a8"
+    }
+  ],
+  "tensors": [
+    {
+      "name": "a.weight",
+      "file": "a.bin",
+      "dtype": "float32",
+      "shape": [
+        2
+      ],
+      "layout": "contiguous",
+      "byte_order": "little",
+      "byte_offset": 0,
+      "byte_size": 8,
+      "sha256": "sha256:b9c80b5adeca450753a16950c3cc655d271f7bef7a485bc83f112b72fef21d37"
+    },
+    {
+      "name": "b.weight",
+      "file": "b.bin",
+      "dtype": "float32",
+      "shape": [
+        3
+      ],
+      "layout": "contiguous",
+      "byte_order": "little",
+      "byte_offset": 0,
+      "byte_size": 12,
+      "sha256": "sha256:7f19efdc4ec8e73f326736908eb3b6a8ca45ecc037bb40cbea61c0c278c8d8a8"
+    }
+  ]
+}

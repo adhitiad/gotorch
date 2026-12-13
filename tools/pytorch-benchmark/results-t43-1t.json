@@ -1,0 +1,270 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-13T07:24:15.074878+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 12,
+    "threads": 1,
+    "interop_threads": 6,
+    "cuda_available": false
+  },
+  "config": {
+    "modes": [
+      "eager",
+      "compile"
+    ],
+    "workloads": [
+      "elementwise-add-n65536",
+      "elementwise-relu-n65536",
+      "reduction-sum-n1048576",
+      "matmul-n64",
+      "matmul-n256",
+      "mlp-forward-batch1",
+      "decoder-forward-seq64"
+    ],
+    "threads": 1,
+    "samples": 5,
+    "target_seconds_per_sample": 0.2
+  },
+  "results": [
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 17164,
+      "samples_ns_per_op": [
+        11633.040083778891,
+        11661.017244661965,
+        11632.026333133537,
+        11721.073176850812,
+        11101.066185074329
+      ],
+      "median_ns_per_op": 11633.040083778891,
+      "cv_percent": 1.9620338082439508,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: InvalidCxxCompiler: Compiler: cl is not found.\n\nSet TORCHDYNAMO_VERBOSE=1 for the full Dynamo stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 24775,
+      "samples_ns_per_op": [
+        8315.939455519605,
+        8349.23511625697,
+        8626.579212806704,
+        8609.767911126828,
+        8055.911200660479
+      ],
+      "median_ns_per_op": 8349.23511625697,
+      "cv_percent": 2.516788431715401,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: InvalidCxxCompiler: Compiler: cl is not found.\n\nSet TORCHDYNAMO_VERBOSE=1 for the full Dynamo stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 2148,
+      "samples_ns_per_op": [
+        93499.95343993614,
+        93815.2234609589,
+        93644.08753171487,
+        93741.5735487821,
+        93786.45252249962
+      ],
+      "median_ns_per_op": 93741.5735487821,
+      "cv_percent": 0.12223921016138967,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: InvalidCxxCompiler: Compiler: cl is not found.\n\nSet TORCHDYNAMO_VERBOSE=1 for the full Dynamo stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 23630,
+      "samples_ns_per_op": [
+        8466.745662915595,
+        8466.085485075106,
+        8424.16419836224,
+        8422.454506589609,
+        8433.0173508058
+      ],
+      "median_ns_per_op": 8433.0173508058,
+      "cv_percent": 0.23523695713610226,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "compile",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.1436954000091646,
+      "reps_per_sample": 7794,
+      "samples_ns_per_op": [
+        25892.391582239492,
+        25923.92866319886,
+        26005.568384107566,
+        25845.66333240234,
+        25629.009493161353
+      ],
+      "median_ns_per_op": 25892.391582239492,
+      "cv_percent": 0.48880253941538854,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 590,
+      "samples_ns_per_op": [
+        339194.91525936744,
+        338054.40678221756,
+        339447.1186457865,
+        338565.0847399197,
+        339443.0508675306
+      ],
+      "median_ns_per_op": 339194.91525936744,
+      "cv_percent": 0.16160060565517756,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "compile",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.17056790000060573,
+      "reps_per_sample": 531,
+      "samples_ns_per_op": [
+        371914.68925678334,
+        370327.30698501325,
+        371780.0376721063,
+        372686.25235574396,
+        371830.6967530842
+      ],
+      "median_ns_per_op": 371830.6967530842,
+      "cv_percent": 0.20581139399963602,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 7431,
+      "samples_ns_per_op": [
+        26991.939175250605,
+        27221.800566302136,
+        27172.036067208057,
+        26747.78629949234,
+        26831.90687759696
+      ],
+      "median_ns_per_op": 26991.939175250605,
+      "cv_percent": 0.684078577210067,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: InvalidCxxCompiler: Compiler: cl is not found.\n\nSet TORCHDYNAMO_VERBOSE=1 for the full Dynamo stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    },
+    {
+      "workload": "decoder-forward-seq64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 29,
+      "samples_ns_per_op": [
+        7239255.172015843,
+        7041237.930213262,
+        6981565.516666862,
+        7018472.413243405,
+        6920310.344490833
+      ],
+      "median_ns_per_op": 7018472.413243405,
+      "cv_percent": 1.5286214278920593,
+      "equivalence": "shape-equivalent-approximate",
+      "go_equivalent": "BenchmarkDecoderOnlyPrefill/Seq64 (benchModel dims)"
+    },
+    {
+      "workload": "decoder-forward-seq64",
+      "mode": "compile",
+      "status": "failed",
+      "error": "InductorError: InvalidCxxCompiler: Compiler: cl is not found.\n\nSet TORCHDYNAMO_VERBOSE=1 for the full Dynamo stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS=\"+dynamo\"\n",
+      "compile_time_s": null,
+      "reps_per_sample": null,
+      "samples_ns_per_op": [],
+      "median_ns_per_op": null,
+      "cv_percent": null,
+      "equivalence": "shape-equivalent-approximate",
+      "go_equivalent": "BenchmarkDecoderOnlyPrefill/Seq64 (benchModel dims)"
+    }
+  ]
+}

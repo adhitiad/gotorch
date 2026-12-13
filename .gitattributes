@@ -36,3 +36,8 @@ tools/jax-checkpoint-converter/*.py text eol=lf
 tools/jax-checkpoint-converter/requirements.lock text eol=lf
 tools/mlx-checkpoint-converter/*.py text eol=lf
 tools/mlx-checkpoint-converter/requirements.lock text eol=lf
+
+# Keep TASK_43 corpus fixtures (SHA-256-pinned) and T43.3 retained raw
+# benchmark artifacts byte-identical on every platform.
+src/interop/testdata/corpus/** binary
+tools/gotorch-benchmark/inputs-t43/** binary
