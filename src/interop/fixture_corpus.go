@@ -376,9 +376,10 @@ func (c FixtureCorpus) Clone() FixtureCorpus {
 }
 
 // InteropFixtureCorpus merakit korpus T43.1 dari record yang dihasilkan
-// generator terverifikasi dan mengurutkannya menurut ID. Record
-// unduhan tetap disertakan sebagai pin, tetapi byte-nya tidak pernah
-// masuk repo.
+// generator terverifikasi dan mengurutkannya menurut ID. Setiap record
+// diklon dalam (termasuk daftar berkasnya) sehingga pemanggil tidak dapat
+// memutasi state paket melalui hasil yang dikembalikan. Record unduhan
+// tetap disertakan sebagai pin, tetapi byte-nya tidak pernah masuk repo.
 func InteropFixtureCorpus() FixtureCorpus {
 	fixtures := make([]FixtureRecord, 0, 64)
 	for _, group := range [][]FixtureRecord{
@@ -388,7 +389,9 @@ func InteropFixtureCorpus() FixtureCorpus {
 		fixtureCorpusMigrationRecords,
 		fixtureCorpusDownloadRecords,
 	} {
-		fixtures = append(fixtures, group...)
+		for _, record := range group {
+			fixtures = append(fixtures, record.Clone())
+		}
 	}
 	sort.Slice(fixtures, func(i, j int) bool { return fixtures[i].ID < fixtures[j].ID })
 	return FixtureCorpus{SchemaVersion: FixtureCorpusSchemaVersion, Fixtures: fixtures}

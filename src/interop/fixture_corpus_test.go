@@ -270,6 +270,26 @@ func TestInteropFixtureCorpusRejections(t *testing.T) {
 	}
 }
 
+// TestInteropFixtureCorpusReturnsIndependentCopies memastikan mutasi pada
+// hasil InteropFixtureCorpus (termasuk slice Files di dalamnya) tidak
+// merusak state paket untuk pemanggilan berikutnya.
+func TestInteropFixtureCorpusReturnsIndependentCopies(t *testing.T) {
+	first := InteropFixtureCorpus()
+	if len(first.Fixtures) == 0 || len(first.Fixtures[0].Files) == 0 {
+		t.Fatal("corpus kosong; tidak ada yang dapat dimutasi untuk pengujian")
+	}
+	original := first.Fixtures[0].Files[0].SHA256
+	first.Fixtures[0].Files[0].SHA256 = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	first.Fixtures[0].ID = "mutated"
+	second := InteropFixtureCorpus()
+	if second.Fixtures[0].Files[0].SHA256 != original {
+		t.Fatalf("mutasi pemanggil bocor ke state paket: sha256 = %q, want %q", second.Fixtures[0].Files[0].SHA256, original)
+	}
+	if second.Fixtures[0].ID == "mutated" {
+		t.Fatal("mutasi ID pemanggil bocor ke state paket")
+	}
+}
+
 func fixtureCorpusRecordByID(t *testing.T, corpus FixtureCorpus, id string) FixtureRecord {
 	t.Helper()
 	for _, record := range corpus.Fixtures {

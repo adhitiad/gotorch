@@ -8,8 +8,8 @@ package interop
 // mendapat record L2 tersendiri dengan producer/revisi persis dari korpus
 // T43.1. Tidak ada record di sini yang mengklaim assembly model (L3),
 // paritas referensi token (L5), eksekusi teroptimasi (L6), atau kompatibilitas
-// training (L7). VerifiedAt menandai pohon kerja saat bukti T43.2 lulus
-// (belum ter-commit pada saat penulisan).
+// training (L7). VerifiedAt adalah token historis dari pohon kerja saat
+// bukti T43.2 pertama dikumpulkan (2026-12-13, sebelum commit 353b197).
 func CorpusCompatibilityMatrix() CompatibilityMatrix {
 	const (
 		platform      = "windows/amd64"
