@@ -412,12 +412,12 @@ func (backend *simdCPUBackend) executeMatMulTransposed(ctx context.Context, spec
 			!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
 			!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
 			return backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
-				return simdMatMulTransposedFloat32(ctx, outView, a, bb, bias, rowStart, rowEnd, k, n)
+				return simdMatMulTransposedPackedFloat32(ctx, outView, a, bb, bias, rowStart, rowEnd, k, n)
 			})
 		}
 		dst := make([]float32, int(m*n))
 		if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
-			return simdMatMulTransposedFloat32(ctx, dst, a, bb, bias, rowStart, rowEnd, k, n)
+			return simdMatMulTransposedPackedFloat32(ctx, dst, a, bb, bias, rowStart, rowEnd, k, n)
 		}); err != nil {
 			return err
 		}
@@ -442,12 +442,12 @@ func (backend *simdCPUBackend) executeMatMulTransposed(ctx context.Context, spec
 		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
 		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
 		return backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
-			return simdMatMulTransposedFloat64(ctx, outView, a, bb, bias, rowStart, rowEnd, k, n)
+			return simdMatMulTransposedPackedFloat64(ctx, outView, a, bb, bias, rowStart, rowEnd, k, n)
 		})
 	}
 	dst := make([]float64, int(m*n))
 	if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
-		return simdMatMulTransposedFloat64(ctx, dst, a, bb, bias, rowStart, rowEnd, k, n)
+		return simdMatMulTransposedPackedFloat64(ctx, dst, a, bb, bias, rowStart, rowEnd, k, n)
 	}); err != nil {
 		return err
 	}
