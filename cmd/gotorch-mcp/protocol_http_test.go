@@ -458,3 +458,38 @@ func TestHTTPCanceledRequestWritesNothing(t *testing.T) {
 		t.Fatalf("canceled request wrote body %q", recorder.Body.String())
 	}
 }
+
+// parsedReply adalah hasil parsing rpcReply dengan Result sebagai json.RawMessage.
+type parsedReply struct {
+	Result json.RawMessage
+	Error  *rpcError
+}
+
+// callRPCReply mengirim body JSON-RPC ke Server.Handle dan mengembalikan
+// *rpcReply (atau nil untuk notifikasi tanpa respons).
+func callRPCReply(t *testing.T, server *Server, body string) *rpcReply {
+	t.Helper()
+	resp, err := server.Handle(context.Background(), []byte(body))
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if resp == nil {
+		return nil
+	}
+	return &rpcReply{body: resp, status: http.StatusOK}
+}
+
+// parseRPCReply mengurai body *rpcReply menjadi parsedReply agar Error dan
+// Result dapat diakses langsung dalam tes. Mengembalikan parsedReply kosong
+// bila reply nil.
+func parseRPCReply(t *testing.T, reply *rpcReply) *parsedReply {
+	t.Helper()
+	if reply == nil {
+		return &parsedReply{}
+	}
+	var parsed parsedReply
+	if err := json.Unmarshal(reply.body, &parsed); err != nil {
+		t.Fatalf("parse reply: %v", err)
+	}
+	return &parsed
+}

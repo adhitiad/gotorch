@@ -82,3 +82,7 @@ Thumbs.db
 
 # Bug Hunter pipeline artifacts
 /.bug-hunter/
+
+# Local built binaries (not source)
+/gotorch-mcp
+/gotorch-mcp.exe

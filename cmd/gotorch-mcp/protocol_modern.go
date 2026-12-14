@@ -13,25 +13,25 @@ const modernInstructions = "Read-only GoTorch documentation: list_packages, get_
 // Hanya method yang benar-benar diimplementasikan yang dilayani; capabilities
 // di server/discover tidak boleh menyebut fitur yang belum ada.
 func (s *Server) handleModern(ctx context.Context, req *rpcRequest) *rpcReply {
-	switch req.method {
+	switch req.Method {
 	case "server/discover":
-		return newResultReply(req.id, s.discoverResult())
+		return newResultReply(req.ID, s.discoverResult())
 	case "tools/list":
-		return newResultReply(req.id, cacheableResult(map[string]any{"tools": s.toolDefinitions()}))
+		return newResultReply(req.ID, cacheableResult(map[string]any{"tools": s.toolDefinitions()}))
 	case "tools/call":
-		return newResultReply(req.id, completeResult(s.callTool(ctx, req.params)))
+		return newResultReply(req.ID, completeResult(s.callTool(ctx, req.Params)))
 	case "resources/list":
-		return newResultReply(req.id, cacheableResult(s.resourcesList()))
+		return newResultReply(req.ID, cacheableResult(s.resourcesList()))
 	case "resources/read":
-		return newResultReply(req.id, completeResult(s.resourcesRead(req.params)))
+		return newResultReply(req.ID, completeResult(s.resourcesRead(req.Params)))
 	case "prompts/list":
-		return newResultReply(req.id, cacheableResult(map[string]any{"prompts": promptsList()}))
+		return newResultReply(req.ID, cacheableResult(map[string]any{"prompts": promptsList()}))
 	case "prompts/get":
-		return newResultReply(req.id, completeResult(s.promptsGet(req.params)))
+		return newResultReply(req.ID, completeResult(s.promptsGet(req.Params)))
 	default:
 		// Termasuk ping, initialize, logging/setLevel dan notifications/roots
 		// yang dihapus pada revisi ini.
-		return newErrorReply(req.id, codeMethodNotFound, "method not found: "+req.method, nil, http.StatusNotFound)
+		return newErrorReply(req.ID, codeMethodNotFound, "method not found: "+req.Method, nil, http.StatusNotFound)
 	}
 }
 

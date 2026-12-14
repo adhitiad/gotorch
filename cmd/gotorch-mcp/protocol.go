@@ -46,9 +46,9 @@ const (
 // name) diisi dari _meta dan params agar handler HTTP dapat mencocokkannya
 // dengan header tanpa mem-parse ulang body.
 type rpcRequest struct {
-	id      json.RawMessage
-	method  string
-	params  json.RawMessage
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
 	modern  bool
 	version string
 	name    string
@@ -151,9 +151,9 @@ func parseEnvelope(raw []byte) (*rpcRequest, *rpcReply) {
 		return nil, reply
 	}
 	req := &rpcRequest{
-		id:      idRaw,
-		method:  method,
-		params:  paramsRaw,
+		ID:      idRaw,
+		Method:  method,
+		Params:  paramsRaw,
 		modern:  modern,
 		version: version,
 	}

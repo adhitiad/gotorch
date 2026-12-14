@@ -10,12 +10,10 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 	"sync"
 	"time"
 
@@ -36,20 +34,21 @@ const (
 
 // Server menangani pesan JSON-RPC MCP di atas katalog dokumentasi.
 type Server struct {
-	catalog         *Catalog
-	metricsRegistry *observability.Registry
-	runtimePolicy   *RuntimePolicy
-	runtimeModels   *BoundedInferenceModels
-	healthCacheMu   sync.Mutex
-	healthFDSet     bool
-	healthFDAt      time.Time
-	healthFD        observability.FDInfo
-	auditLogger     *observability.Logger
+	catalog           *Catalog
+	metricsRegistry   *observability.Registry
+	runtimePolicy     *RuntimePolicy
+	runtimeModels     *BoundedInferenceModels
+	healthCacheMu     sync.Mutex
+	handleMu          sync.Mutex
+	healthFDSet       bool
+	healthFDAt        time.Time
+	healthFD          observability.FDInfo
+	auditLogger       *observability.Logger
 	runtimePrincipals []resolvedRuntimePrincipal
 	inferenceLimiter  *inferenceCallerLimiter
 	runtimeSource     RuntimeInspectionSource
-	auditRing       *boundedAuditRing
-	runStore        *runtimeRunStore
+	auditRing         *boundedAuditRing
+	runStore          *runtimeRunStore
 }
 
 // docToolDefinitions mengembalikan definisi alat dokumentasi MCP.
@@ -59,6 +58,27 @@ func docToolDefinitions() []map[string]any {
 
 // NewServer membuat server MCP dari katalog yang diberikan.
 func NewServer(catalog *Catalog) *Server { return &Server{catalog: catalog} }
+
+// NewServerWithRuntimePolicy membuat server MCP dengan kebijakan runtime dan
+// sumber inspeksi runtime (digunakan oleh alat observabilitas TASK_47).
+func NewServerWithRuntimePolicy(catalog *Catalog, policy *RuntimePolicy, source RuntimeInspectionSource) *Server {
+	return &Server{
+		catalog:       catalog,
+		runtimePolicy: policy,
+		runtimeSource: source,
+	}
+}
+
+// NewServerWithRuntimeModels membuat server MCP dengan kebijakan runtime,
+// sumber inspeksi, dan model inferensi terbatasi.
+func NewServerWithRuntimeModels(catalog *Catalog, policy *RuntimePolicy, source RuntimeInspectionSource, models *BoundedInferenceModels) *Server {
+	return &Server{
+		catalog:       catalog,
+		runtimePolicy: policy,
+		runtimeSource: source,
+		runtimeModels: models,
+	}
+}
 
 func (s *Server) respond(id json.RawMessage, result any) []byte {
 	if len(id) == 0 {
@@ -81,46 +101,23 @@ func (s *Server) fail(id json.RawMessage, code int, message string) []byte {
 
 // Handle memproses satu pesan JSON-RPC. Mengembalikan (nil, nil) untuk
 // notifikasi (tanpa id) yang tidak memerlukan respons.
+//
+// Handle mendelegasikan semua pemanggilan ke handleMessage/dispatch (era
+// modern dan legacy yang terdefinisi di protocol.go), sehingga resources/read,
+// prompts/get, resources/list, prompts/list, dan method-method lainnya
+// dilayani secara konsisten oleh satu jalur dispatch, bukan oleh switch tua
+// di sini yang hanya mencakup tools.
 func (s *Server) Handle(ctx context.Context, raw []byte) ([]byte, error) {
-	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) // toleransi BOM UTF-8
-	var req rpcRequest
-	if err := json.Unmarshal(raw, &req); err != nil {
-		return s.fail(json.RawMessage("null"), -32700, "parse error: "+err.Error()), nil
+	s.handleMu.Lock()
+	defer s.handleMu.Unlock()
+	reply, err := s.handleMessage(ctx, raw)
+	if err != nil {
+		return nil, err
 	}
-	isNotification := len(req.id) == 0
-	switch {
-	case strings.HasPrefix(req.method, "notifications/"):
+	if reply == nil {
 		return nil, nil
-	case req.method == "initialize":
-		var params struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		}
-		_ = json.Unmarshal(req.params, &params)
-		protocol := params.ProtocolVersion
-		if protocol == "" {
-			protocol = defaultProtocol
-		}
-		return s.respond(req.id, map[string]any{
-			"protocolVersion": protocol,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
-			"instructions":    "Read-only GoTorch documentation: list_packages, get_package_docs, search_docs, list_skills, get_skill.",
-		}), nil
-	case req.method == "ping":
-		return s.respond(req.id, map[string]any{}), nil
-	case req.method == "tools/list":
-		return s.respond(req.id, map[string]any{"tools": toolDefinitions()}), nil
-	case req.method == "tools/call":
-		if isNotification {
-			return nil, nil
-		}
-		return s.respond(req.id, s.callTool(ctx, req.params)), nil
-	default:
-		if isNotification {
-			return nil, nil
-		}
-		return s.fail(req.id, -32601, "method not found: "+req.method), nil
 	}
+	return reply.body, nil
 }
 
 func toolDefinitions() []map[string]any {
