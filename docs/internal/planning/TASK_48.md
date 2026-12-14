@@ -84,16 +84,29 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
 
 ### T48.4 — Inference step overhead
 
-- [ ] Profile one KV decode step end-to-end (tape creation, operation
+- [x] Profile one KV decode step end-to-end (tape creation, operation
   registration, embed/head, per-layer overheads) and remove fixed
   per-step costs that profiling indicts — e.g. amortizing tape/context
   setup across a generation where ownership semantics allow (borrowed
   inputs, no retained buffers across steps without explicit lifetime).
+  Evidence: `docs/internal/audit/TASK_48_INFERENCE_T48.4.md` (profile
+  indicts nn.Linear float64 data path + per-step parameter copies, not
+  tape setup — Apply 1,1%; removed via borrowed-leaves context +
+  registry transposed-B matmul kernel + Linear/TokenEmbedding inference
+  fast paths; local same-session process-CPU decode 2812ms→1062ms
+  median, 2,6×; clean wall verdict remains T48.5).
 - [ ] Evaluate the existing compiled decoder path (TASK_33) and packed
   kernels (TASK_36) as measured lanes for the pinned model; reuse them,
-  do not build a parallel runtime.
-- [ ] Keep full-forward vs incremental labelling exact; parity gates
-  (token + logit vs reference) before any timing claim.
+  do not build a parallel runtime. Partial: evaluated (audit record) —
+  compiled session decode step slower than eager on the existing tiny
+  benchmark (6,85ms vs 2,61ms, per-KVLength plans), packed weights are
+  quantized and not a drop-in lane for the pinned float32 parity gate;
+  neither adopted. Pinned-model compiled integration not done.
+- [x] Keep full-forward vs incremental labelling exact; parity gates
+  (token + logit vs reference) before any timing claim. Evidence: pinned
+  harness gates pass unchanged (greedy [7042 30 7042 314], KV vs
+  full-forward max logit diff 0,000000); new differential tests pin
+  bit-identical matmul/embedding fast paths vs the old paths.
 
 ### T48.5 — Re-qualification
 

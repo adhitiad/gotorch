@@ -293,7 +293,7 @@ func BenchmarkSmallWorkloadNotDegraded(b *testing.B) {
 func BenchmarkCPUComparativeMatMul(b *testing.B) {
 	benchmarkEnvironment(b)
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
-		for _, n := range []int64{32, 128, 256} {
+		for _, n := range []int64{32, 64, 128, 256} {
 			spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
 			backends := []Backend{NewReferenceCPUBackend()}
 			if simd := NewSIMDCPUBackend(); simd != nil && simd.Supports(spec, Invocation{

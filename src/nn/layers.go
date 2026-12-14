@@ -179,9 +179,15 @@ func (l *Linear) WeightParameter() *Parameter {
 }
 
 // Forward menjalankan transformasi affine dan mencatatnya pada autograd tape.
+// Pada context borrowed-leaves (inferensi) modul memakai jalur cepat
+// T48.4 yang menghasilkan leaf variable tanpa node backward; lihat
+// linear_fastpath.go.
 func (l *Linear) Forward(ctx *Context, input *autograd.Variable) (*autograd.Variable, error) {
 	if l == nil || l.ModuleBase == nil {
 		return nil, errs.ErrInvalidArgument
+	}
+	if variable, handled, err := l.linearFastPath(ctx, input); handled {
+		return variable, err
 	}
 	inputData, err := variableData(input)
 	if err != nil {

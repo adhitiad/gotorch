@@ -26,7 +26,12 @@ func mapBatchCoords(outBatchCoords, outBatchDims, inBatchDims, dst []int64) {
 
 // executeMatMulImpl memilih jalur contiguous terstage dengan blocking
 // baris bila semua layout contiguous; selain itu jalur generik strided.
+// Matmul dengan B tertranspos-contiguous (pola bobot Linear [out, in])
+// dicoba lebih dulu pada kernel typed T48.4 agar tidak distage penuh.
 func (b *ReferenceCPUBackend) executeMatMulImpl(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
+	if handled, err := b.executeMatMulTransposedBTyped(ctx, spec, call, out, applyRelu); handled {
+		return err
+	}
 	if matMulAllContiguous(call, out) {
 		return b.executeMatMulContiguous(ctx, spec, call, out, applyRelu)
 	}

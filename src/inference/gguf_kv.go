@@ -55,6 +55,7 @@ func (m *ggufLoadedModel) forwardWithKVState(ctx context.Context, inputIDs []int
 	if err != nil {
 		return nil, err
 	}
+	defer nnCtx.ReleaseComputeRegistry()
 	if err := nn.RegisterOperations(tape); err != nil {
 		return nil, err
 	}

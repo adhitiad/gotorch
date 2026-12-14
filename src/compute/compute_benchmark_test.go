@@ -290,7 +290,7 @@ func BenchmarkCPUOpenBLASMatMul(b *testing.B) {
 		b.Skip("set GOTORCH_OPENBLAS_LIBRARY to benchmark a real OpenBLAS library")
 	}
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
-		for _, n := range []int64{32, 128, 256} {
+		for _, n := range []int64{32, 64, 128, 256} {
 			for _, workers := range []int{1, 2, 4} {
 				for _, threads := range []int{1, 2, 4} {
 					name := fmt.Sprintf("%s/n=%d/go-workers=%d/blas-threads=%d", dt, n, workers, threads)

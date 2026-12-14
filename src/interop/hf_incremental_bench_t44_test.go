@@ -190,7 +190,10 @@ func TestSmolLM2PinnedIncrementalTimingT44(t *testing.T) {
 
 // forwardKVStep menjalankan satu langkah ForwardWithKV (prefill bila feed
 // berisi prompt penuh, decode bila satu token) dengan tape baru per
-// langkah, meniru pola produksi forwardBundleModelKV di src/inference.
+// langkah, meniru pola produksi forwardBundleModelKV di src/inference:
+// context borrowed-leaves sejak TASK_48 T48.4 memakai jalur cepat
+// inferensi Linear/TokenEmbedding dan melepaskan registry komputasi
+// context setelah langkah.
 func forwardKVStep(t *testing.T, model *transformer.DecoderOnlyModel, feed []int64, state *transformer.KVState) []float32 {
 	t.Helper()
 	tape, err := nn.NewTape()
@@ -198,10 +201,11 @@ func forwardKVStep(t *testing.T, model *transformer.DecoderOnlyModel, feed []int
 		t.Fatal(err)
 	}
 	defer tape.Close()
-	ctx, err := nn.NewContext(tape)
+	ctx, err := nn.NewContextWithBorrowedLeaves(tape)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer ctx.ReleaseComputeRegistry()
 	if err := nn.RegisterOperations(tape); err != nil {
 		t.Fatal(err)
 	}
