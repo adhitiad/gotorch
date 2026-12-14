@@ -151,7 +151,15 @@ go run ./cmd/gotorch-mcp -http 127.0.0.1:8080 \
     { "name": "inspect_approved_model", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "list_available_backends", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "run_bounded_inference", "enabled": true, "authorized_roles": ["operator"],
-      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 }
+      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 },
+    { "name": "get_runtime_health", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_runtime_metrics", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_inference_run_summary", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_runtime_events", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_slo_summary", "enabled": true, "authorized_roles": ["operator"] }
+  ],
+  "slo_definitions": [
+    { "name": "tool_error_rate", "kind": "error_rate", "description": "Tool calls ending in error divided by completed outcomes.", "metric_name": "gotorch_tool_calls_total", "objective": 0.01, "window_seconds": 3600 }
   ],
   "caller_identity": {
     "require_authenticated": true,
@@ -200,6 +208,38 @@ curl -s http://127.0.0.1:8080/mcp \
 - 推論を実行できるのは、オペレータがプロビジョニングし起動時に strictly ロードされる GGUF モデルのみです。それ以外は静かにフォールバックせず、unavailable/degraded として明示的に失敗します。
 - 実行ごとのワークスペース予約は、ランタイムアドミッションパスが強制するディスクリプタ由来の見積もりであり、正確なメモリ測定ではありません。
 - この面の実チェックポイントパリティは env ゲートの資格確認（`GOTORCH_MCP_TEST_GGUF`）です。固定フィクスチャのない通常 CI ではスキップされます。ネイティブ Linux 実行の証拠は push 時の CI マトリクスから得られます。
+
+### 可観測性ツール（TASK_47）
+
+同じ `-runtime-config` の有効化により、読み取り専用の可観測性ツールが 5 つ追加で公開されます。これらは既存の TASK_21 契約（`src/observability`）をこのプロセスへ投影したものであり、新しいテレメトリパイプライン、エクスホータ、ダッシュボード、監視データベースはありません。また、メトリクスをリセットしたり、SLO やポリシーを変更したり、プロファイルを有効化したり、その他の方法でランタイムを変更するツールもありません。検査ツールと同様に、これらは最新の `tools/list` パスでのみ告知され、レガシーパスでは決して告知されません。各呼び出しには、そのツールのポリシーで許可されたロールを持つ同じ検証済みプリンシパルが必要です（デフォルト拒否。上記の例のように必要な 5 つの `tool_policies` エントリを追加してください）。
+
+| ツール | 目的 | スコープ |
+| --- | --- | --- |
+| `get_runtime_health` | 呼び出し時に収集される TASK_21 ヘルススナップショット：生存性、即応性、導出された状態/理由、goroutine、プラットフォームが提供する場合はファイル記述子、ストレージマッピング、測定済み推論キュー深度 | プロセス全体の集計、ロールゲート |
+| `get_runtime_metrics` | このプロセスが記録する 3 つのメトリクスの限定サマリー（下記）：種類、単位、集計、可用性、系列 | プロセス全体の集計、ロールゲート |
+| `get_inference_run_summary` | 呼び出し側自身の過去の制限付き実行のメタデータのみのサマリー（同期応答の `run_id`） | 呼び出し側スコープ |
+| `list_runtime_events` | 呼び出し側自身の最近の redact 済みランタイム監査イベント、新しい順、`limit`（デフォルト 20、最大 50）と `offset`（最大 256） | 呼び出し側スコープ |
+| `get_slo_summary` | `slo_definitions` で宣言された SLO のみ（最大 16、起動時検証）を現在のスナップショットに対して評価 | プロセス全体の集計、ロールゲート |
+
+ヘルス投影では、ワーカー、セッション、キャッシュの次元を意図的に省略します：このプロセスはそのいずれも所有していないため、測定済みゼロとして報告されることはありません。ファイル記述子数には明示的な `available` フラグが付きます（Linux のみ）。
+
+メトリクスはプロセス起動以来の累積（スライディングウィンドウはありません）であり、レートではありません。固定された許可リストは正確に次のとおりです。
+
+| メトリクス | 種類 / 単位 | 集計 | ラベル |
+| --- | --- | --- | --- |
+| `gotorch_generation_tokens_total` | カウンタ / トークン | 累積合計 | `kind=decode` のみ（prefill は決して推定されません） |
+| `gotorch_tool_calls_total` | カウンタ / 呼び出し | 累積合計 | `outcome=success\|error\|cancelled\|denied` |
+| `gotorch_tool_duration_seconds` | ヒストグラム / 秒 | 累積分布（count、sum、生のバケットカウント） | 上記のとおり `outcome=...` |
+
+記録済み系列のないメトリクスは `available=false` と報告され、これは記録済みのゼロとは区別されます。メトリクス名、ラベルセレクタ、PromQL、その他のクエリ構文は受け付けられません。呼び出し自体はスナップショットの後に記録されるため、メトリクス応答に自身の呼び出しが含まれることは決してありません。その他の TASK_21 カタログメトリクス（ゲートウェイ、ワーカー RPC、検索など）はこのプロセスでは記録されず、ここでは告知されません。
+
+実行サマリーには、呼び出し時に既に生成されたメタデータのみが含まれます：エイリアス、モデル名/リビジョン、実際にバインドされたバックエンド、開始/終了時刻、期間、利用可能な場合のトークン数、出力トークン上限、完了理由、失敗時の安定した TASK_21 エラーカテゴリです。失敗した実行もメタデータのみで記録されますが、エラー応答は上記の汎用テキストのままで、`run_id` は含まれません。保持は `retention` 設定に従います（`ttl` の掃除と `max_retained_results`、1〜1024 にクランプし、最古から退避）。保持はインメモリのみであり、再起動で実行サマリーとイベントはすべて消えます。未知、期限切れ、形式不正、他者の実行 ID は区別できません。
+
+`list_runtime_events` は呼び出し側自身の監査レコードのみを返します。これらは保存前に TASK_21 ロガーで redact 済みです（同じレコードは引き続き JSON 行として stderr に書き込まれます）。投影されるフィールドは、時刻、レベル、メッセージ、ステージ、状態、エラーカテゴリ、期間、および許可リスト内の監査フィールド `tool`、`decision`、`reason`、`alias`、`tokens_generated` です。これは汎用ログブラウザではありません：フィルター、全文検索、トレース照会、他者のイベントはありません。
+
+`get_slo_summary` はオペレータが宣言した SLO のみを評価します。TASK_21 の `ReferenceSLOs()` の例は自動では公開されません。必要なものは `slo_definitions` に明示的にコピーしてください。各結果には、状態（`met`、`breached`、`insufficient_data`）、データが十分な場合の測定値、目標値、単位、設定された `window_seconds` の意図、測定ソース（`metrics`、`health`、`memory`）が含まれます。評価器はスナップショットをそのまま評価します：プロセス起動以来の累積メトリクスに、時点のヘルス/メモリを組み合わせます。設定されたウィンドウはデプロイの意図であり、測定されたローリングウィンドウではありません。データが欠落または不足している場合は常に `insufficient_data` であり、`met` になることは決してありません。このプロセスが測定できないメモリコンポーネント（KV キャッシュ、ワークスペース）はゼロではなく unavailable のままです。宣言された SLO がない場合、このツールは `available=false` と明示的な理由とともに成功します。
+
+5 つのツールすべてのプライバシー境界：プロンプト、completion、ドキュメント内容、ツールペイロードは含まれません。トークン、資格情報、ヘッダー、生の環境変数も含まれません。ファイルシステムパス、ホストの詳細（上記のヘルスカウントを除く）、呼び出し側をまたいだ実行/イベントへのアクセスもありません。クエリは短い同期読み取りです。ただし、`memory_budget` SLO が宣言されている場合の SLO サマリーは、その呼び出しのために時点メモリプロファイルを収集します（文書化された `ReadMemStats` コスト付き）。そのような SLO がなければメモリ収集は行われません。
 
 ## 関連項目
 

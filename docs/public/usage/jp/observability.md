@@ -84,6 +84,8 @@ pending/firing/resolved な alert 信号へ変換します。閾値は deploymen
 所有です。`WebhookExporter` は Prometheus テキスト exporter の横に
 任意の JSON push 経路を追加します。どちらも必須ではありません。
 
+`cmd/gotorch-mcp` の読み取り専用 MCP 面（TASK_47）は、これらの契約を認可された呼び出し元へ投影します：`CollectHealth` によるヘルススナップショット、そのプロセスが実際に記録するメトリクスの限定サマリー、呼び出し側スコープの実行および監査イベントメタデータ、そしてオペレータが宣言した SLO のみの評価です。エクスホータや第 2 のテレメトリストアは追加されません。正確なツール、ロール、ウィンドウ、保持、プライバシー境界については [`cmd/gotorch-mcp` の利用ガイド](cmd-gotorch-mcp.md) を参照してください。
+
 ## 検証
 
 ```bash

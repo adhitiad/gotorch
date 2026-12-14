@@ -125,6 +125,17 @@ func (s *runtimeRunStore) insert(record *runtimeRunRecord) string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.byID == nil {
+		// Nilai nol store diinisialisasi malas (konstruktor adalah jalur
+		// produksi; ini hanya menutup panic map nil pada pemakaian baru).
+		s.byID = make(map[string]*runtimeRunRecord)
+	}
+	if s.capacity < minRetainedRuns {
+		s.capacity = defaultRetainedRuns
+	}
+	if s.capacity > maxRetainedRuns {
+		s.capacity = maxRetainedRuns
+	}
 	s.sweepLocked(time.Now())
 	if _, exists := s.byID[record.RunID]; !exists {
 		s.order = append(s.order, record.RunID)
@@ -218,6 +229,11 @@ func (s *Server) recordInferenceRun(principal string, entry ModelAlias, backend 
 	}
 	finish, category := inferenceRunFinish(err)
 	started = started.UTC()
+	var tokensCopy *int
+	if tokensGenerated != nil {
+		value := *tokensGenerated
+		tokensCopy = &value
+	}
 	record := &runtimeRunRecord{
 		RunID:           runID,
 		Principal:       principal,
@@ -228,7 +244,7 @@ func (s *Server) recordInferenceRun(principal string, entry ModelAlias, backend 
 		StartedAt:       started,
 		EndedAt:         started.Add(duration),
 		DurationMS:      duration.Milliseconds(),
-		TokensGenerated: tokensGenerated,
+		TokensGenerated: tokensCopy,
 		MaxOutputTokens: maxOutputTokens,
 		FinishReason:    finish,
 	}
@@ -265,6 +281,9 @@ func (s *Server) callGetInferenceRunSummary(ctx context.Context, rawArgs json.Ra
 	}
 	if !s.runtimeAllowed(ctx, "get_inference_run_summary") {
 		return runtimeDeniedResult()
+	}
+	if observabilityCtxCancelled(ctx) {
+		return toolTextResult(runtimeRequestCancelled, true)
 	}
 	caller, _ := runtimeCallerFromContext(ctx)
 	// Format salah, ID tak dikenal, kedaluwarsa, dan milik principal lain

@@ -359,10 +359,14 @@ func TestObservabilityToolPolicyValidation(t *testing.T) {
 	if !policy.ToolAllowed("get_runtime_health", []string{"operator"}) || policy.ToolAllowed("get_runtime_metrics", []string{"viewer"}) {
 		t.Fatal("per-tool authorization for observability tools is wrong")
 	}
-	// Alat T47 berikutnya belum dikenal pada tranche ini.
+	// get_slo_summary dikenal sejak T47.3 dengan aturan default-deny sama.
 	future := base
-	future.ToolPolicies = []ToolPolicy{{Name: "get_slo_summary", Enabled: true, AuthorizedRoles: []string{"operator"}}}
+	future.ToolPolicies = []ToolPolicy{{Name: "get_slo_summary", Enabled: true}}
 	if _, err := NewRuntimePolicy(future); err == nil {
-		t.Fatal("get_slo_summary must stay unknown until its tranche")
+		t.Fatal("enabled get_slo_summary without authorized roles must be rejected (default deny)")
+	}
+	future.ToolPolicies[0].AuthorizedRoles = []string{"operator"}
+	if _, err := NewRuntimePolicy(future); err != nil {
+		t.Fatalf("get_slo_summary with authorized roles must validate: %v", err)
 	}
 }

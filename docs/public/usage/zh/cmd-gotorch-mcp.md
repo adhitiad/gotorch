@@ -145,7 +145,15 @@ go run ./cmd/gotorch-mcp -http 127.0.0.1:8080 \
     { "name": "inspect_approved_model", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "list_available_backends", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "run_bounded_inference", "enabled": true, "authorized_roles": ["operator"],
-      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 }
+      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 },
+    { "name": "get_runtime_health", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_runtime_metrics", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_inference_run_summary", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_runtime_events", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_slo_summary", "enabled": true, "authorized_roles": ["operator"] }
+  ],
+  "slo_definitions": [
+    { "name": "tool_error_rate", "kind": "error_rate", "description": "Tool calls ending in error divided by completed outcomes.", "metric_name": "gotorch_tool_calls_total", "objective": 0.01, "window_seconds": 3600 }
   ],
   "caller_identity": {
     "require_authenticated": true,
@@ -194,6 +202,38 @@ curl -s http://127.0.0.1:8080/mcp \
 - 仅操作员预置且启动严格加载成功的 GGUF 模型可运行推理；其余明确失败为 unavailable/degraded，不会静默回退。
 - 单次运行工作区预留是运行时准入路径强制的描述符导出估值，不是精确内存测量。
 - 该接口的真实检查点一致性为环境门控资格验证（`GOTORCH_MCP_TEST_GGUF`）；普通 CI 无固定夹具时会跳过，原生 Linux 执行证据来自推送时的 CI 矩阵。
+
+### 可观测性工具（TASK_47）
+
+相同的 `-runtime-config` 启用还暴露五个只读可观测性工具。它们是将现有 TASK_21 契约（`src/observability`）投影到本进程上的结果——没有新的遥测管道、导出器、仪表盘或监控数据库，也没有任何工具可以重置指标、更改 SLO 或策略、启用剖析，或以其他方式变更运行时。与检查工具一样，它们仅在现代 `tools/list` 路径上公布，绝不会在遗留路径上；每次调用都要求相同已验证主体，且其角色被该工具策略允许（默认拒绝；按需添加上例中的五个 `tool_policies` 条目）。
+
+| 工具 | 用途 | 范围 |
+| --- | --- | --- |
+| `get_runtime_health` | 调用时采集的 TASK_21 健康快照：存活、就绪、派生状态/原因、goroutine、平台提供时的文件描述符、存储映射、实测推理队列深度 | 进程级聚合，角色门控 |
+| `get_runtime_metrics` | 本进程记录的三个指标的限定汇总（见下）：类型、单位、聚合、可用性、系列 | 进程级聚合，角色门控 |
+| `get_inference_run_summary` | 调用方自身此前一次受限运行的仅元数据摘要（`run_id` 来自其同步响应） | 调用方作用域 |
+| `list_runtime_events` | 调用方自身最近的已脱敏运行时审计事件，最新优先，`limit`（默认 20，最大 50）与 `offset`（最大 256） | 调用方作用域 |
+| `get_slo_summary` | 仅对 `slo_definitions` 中声明的 SLO（最多 16，启动时验证）按当前快照求值 | 进程级聚合，角色门控 |
+
+健康投影刻意省略 worker、session 与 cache 维度：本进程不拥有其中任何一个，因此不会将它们报告为实测零。文件描述符计数带有明确的 `available` 标志（仅 Linux）。
+
+指标是自进程启动以来的累计值（没有滑动窗口），不是速率。固定允许列表恰好如下：
+
+| 指标 | 类型 / 单位 | 聚合 | 标签 |
+| --- | --- | --- | --- |
+| `gotorch_generation_tokens_total` | 计数器 / token | 累计总数 | 仅 `kind=decode`（prefill 从不估算） |
+| `gotorch_tool_calls_total` | 计数器 / 次调用 | 累计总数 | `outcome=success\|error\|cancelled\|denied` |
+| `gotorch_tool_duration_seconds` | 直方图 / 秒 | 累计分布（count、sum、原始桶计数） | 同上 `outcome=...` |
+
+没有记录系列的指标报告 `available=false`，这与已记录的零不同。不会接受指标名、标签选择器、PromQL 或其他查询语法。调用自身在快照之后记录，因此指标响应从不包含其自身调用。其他 TASK_21 目录指标（网关、worker RPC、检索等）本进程并不记录，也不在此处公布。
+
+运行摘要只包含调用时已产生的元数据：别名、模型名/修订版、实际绑定的后端、开始/结束时间、时长、可用时的 token 数、输出 token 上限、完成原因，以及失败时的稳定 TASK_21 错误类别。失败运行同样只记录元数据，但错误响应保持上文的通用文本，不带 `run_id`。保留遵循 `retention` 配置（`ttl` 清理与 `max_retained_results`，夹紧到 1–1024，最旧优先淘汰），且仅保存在内存中：重启会清空全部运行摘要与事件。未知、过期、格式错误和他人运行 ID 无法区分。
+
+`list_runtime_events` 只返回调用方自身的审计记录，它们在存储前已由 TASK_21 日志记录器脱敏（同一记录仍以 JSON 行写入 stderr）。投影字段为时间、级别、消息、环节、流转状态、错误类别、时长，以及允许列表审计字段 `tool`、`decision`、`reason`、`alias`、`tokens_generated`。它不是通用日志浏览器：没有过滤器、全文搜索、trace 查询，也没有他人的事件。
+
+`get_slo_summary` 只求值操作员声明的 SLO。TASK_21 的 `ReferenceSLOs()` 示例不会自动暴露；需要时请显式复制到 `slo_definitions`。每个结果报告状态（`met`、`breached` 或 `insufficient_data`）、数据充足时的实测值、目标、单位、配置的 `window_seconds` 意图，以及测量来源（`metrics`、`health` 或 `memory`）。求值器原样评判快照：自进程启动以来的累计指标加上时点健康/内存——配置窗口是部署意图，不是实测滚动窗口。数据缺失或不足时始终为 `insufficient_data`，绝不为 `met`。本进程无法测量的内存组件（KV 缓存、工作区）保持 unavailable，而非零。未声明任何 SLO 时，该工具以 `available=false` 和明确原因成功返回。
+
+全部五个工具的隐私边界：不包含 prompt、completion、文档内容或工具载荷；不包含 token、凭据、标头或原始环境变量；不包含文件系统路径；不包含健康计数之外的宿主机细节；不跨调用方访问运行或事件。查询是短同步读取——但声明了 `memory_budget` SLO 时，SLO 摘要会为该次调用采集时点内存剖析（带其已文档化的 `ReadMemStats` 成本）；没有此类 SLO 时不采集内存。
 
 ## 参见
 

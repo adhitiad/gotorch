@@ -275,6 +275,8 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) map[st
 		return s.auditedRuntimeCall(ctx, "get_inference_run_summary", args, func() map[string]any { return s.callGetInferenceRunSummary(ctx, args) })
 	case "list_runtime_events":
 		return s.auditedRuntimeCall(ctx, "list_runtime_events", args, func() map[string]any { return s.callListRuntimeEvents(ctx, args) })
+	case "get_slo_summary":
+		return s.auditedRuntimeCall(ctx, "get_slo_summary", args, func() map[string]any { return s.callGetSLOSummary(ctx, args) })
 	default:
 		return toolTextResult(fmt.Sprintf("unknown tool %q", params.Name), true)
 	}

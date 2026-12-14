@@ -1,6 +1,6 @@
 # TASK 47 — Runtime Observability & Monitoring MCP Integration
 
-> **Status:** T47.0 audit and T47.1 health/metrics tools complete (2026-12-14, `docs/internal/audit/TASK_47_AUDIT_T47.0.md`); T47.2–T47.5 not implemented. No new telemetry pipeline or monitoring endpoint is implied by the audit.
+> **Status:** Implemented T47.0–T47.5 (2026-12-14): audit, health/metrics tools, run-summary/events tools, SLO summary, security/cost/privacy verification, and documentation are in `cmd/gotorch-mcp` and the public usage/security/observability guides. Definition of Done remains pending maintainer review and native CI evidence on push (see §8); no new telemetry pipeline or monitoring endpoint was added.
 > **Priority:** P1.
 > **Target branch:** main.
 > **Dependencies:** TASK_21 (runtime observability contracts; T21.0–T21.7 recorded complete), TASK_45 (modern MCP protocol), TASK_46 (runtime tool policy and principal propagation), TASK_13 (security controls).
@@ -90,41 +90,76 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 
 ### T47.2 — Run summaries and sanitized operational events
 
-- [ ] Integrate inference run summaries from TASK_46 and TASK_21 correlation identifiers.
-- [ ] Scope run IDs and event visibility to authenticated caller permissions.
-- [ ] Expose only approved metadata such as status, timestamps, stage durations, backend identity, token counts and bounded resource measurements.
-- [ ] Redact or exclude prompt text, generated content, document content, tool payloads, secrets and filesystem paths.
-- [ ] Bound event pagination, retention and response bytes; prevent event streams from becoming unbounded MCP responses.
+- [x] Integrate inference run summaries from TASK_46 and TASK_21 correlation identifiers.
+- [x] Scope run IDs and event visibility to authenticated caller permissions.
+- [x] Expose only approved metadata such as status, timestamps, stage durations, backend identity, token counts and bounded resource measurements.
+- [x] Redact or exclude prompt text, generated content, document content, tool payloads, secrets and filesystem paths.
+- [x] Bound event pagination, retention and response bytes; prevent event streams from becoming unbounded MCP responses.
 
 **Acceptance:** cross-caller access is denied and adversarial sensitive fixtures do not appear in tool responses.
 
+**Bukti T47.2 (2026-12-14):**
+
+- Store run sempit caller-scoped sesuai desain audit T47.0 §5: `cmd/gotorch-mcp/observability_runs.go` (`runtimeRunStore` dengan kapasitas dan TTL lazy-sweep dari `RetentionConfig` yang di-clamp keras ke [1, 1024], eviksi drop-oldest, lookup `principal` cocok, ID dari `observability.NewCorrelationID()`). Record dibuat di `callRunBoundedInference` hanya setelah admission lolos (sukses/gagal/timeout/cancelled/panic sama-sama tercatat) memakai `inferenceRunFinish` + `observability.Classify`; tidak ada prompt, output, teks error mentah, atau handle tensor/model di store. Respons sinkron kini membawa field aditif `run_id` untuk lookup oleh pemiliknya; kegagalan tetap memakai teks error generik existing tanpa ID.
+- `get_inference_run_summary`: format ID divalidasi ketat (32 hex kecil non-nol) dan semua kegagalan — format salah, tak dikenal, kedaluwarsa, milik principal lain, role salah, tak terautentikasi — mengembalikan denial generik identik `request denied` (tanpa oracle); argumen di luar `run_id` (termasuk `trace_id`) ditolak skema ketat. Proyeksi hanya alias/model/revision, backend aktual, waktu mulai/selesai, durasi, token (dihilangkan bila tak tersedia), token maks, finish reason, dan kategori error bila gagal.
+- `list_runtime_events` (`cmd/gotorch-mcp/observability_events.go`): ring retensi adapter berbatas (`boundedAuditRing`, salinan dalam record + Fields saat Emit dan snapshot, drop-oldest) menerima record yang sudah diredaksi `Logger` lewat tee sink produksi `newAuditTeeLogger` (JSONSink stderr existing tetap menerima salinan); `main.go` mengikat logger tee ke ring instance server aktif termasuk sesudah pembuatan ulang instance dengan model. Handler memfilter hanya record ber-`principal` sama dengan pemanggil terverifikasi, memproyeksikan allowlist `{tool, decision, reason, alias, tokens_generated}` plus time/level/message/stage/phase/error_category/duration_ms, newest-first, paginasi `limit` default 20/maksimum 50 dan `offset` maksimum 256 atas snapshot konsisten, respons tetap melalui cap 64 KiB existing. Panggilan list itu sendiri teraudit sesudah responsnya (perilaku dinyatakan pada test).
+- Kedua nama ditambahkan ke `knownTools` dan hanya diiklankan bila store/ring terikat; assertion hitungan alat existing diperbarui (+2 alat T47.2). `get_slo_summary` terverifikasi tetap belum dikenal pada tranche ini.
+- Uji: `observability_runs_events_test.go` (sukses pemilik dengan canary prompt/output/path/token tidak bocor, lintas-principal/role/tak dikenal/format salah semua denial identik, record panic metadata-only dengan kategori internal dan token absen, record timeout 150 ms dengan kategori deadline_exceeded, batas dan kedaluwarsa store termasuk clamp kapasitas, scoping event op-1 vs op-2 + proyeksi tanpa principal, paginasi newest-first termasuk efek pencatatan diri, batas limit/offset dan argumen filter ditolak, salinan dalam ring, iklan alat + konkurensi audit).
+- Verifikasi: `go build`, `go vet`, `gofmt` bersih, `go test ./cmd/gotorch-mcp/... ./src/observability/... -count=1` → PASS; `CC=gcc go test -race ./cmd/gotorch-mcp/... -count=1` → PASS (Windows AMD64 lokal); cross-build `CGO_ENABLED=0` windows/amd64, linux/amd64, linux/arm64 untuk `cmd/gotorch-mcp` → lulus. Native Linux/ARM64 tetap milik CI saat push.
+
 ### T47.3 — SLO summary and failure semantics
 
-- [ ] Expose only SLOs already configured and declared by TASK_21/deployment config.
-- [ ] Return observation window, sample sufficiency, measurement source and status.
-- [ ] Distinguish missing data, insufficient samples, degraded and healthy states; never infer healthy from absent measurements.
-- [ ] Do not create new universal latency or availability thresholds.
+- [x] Expose only SLOs already configured and declared by TASK_21/deployment config.
+- [x] Return observation window, sample sufficiency, measurement source and status.
+- [x] Distinguish missing data, insufficient samples, degraded and healthy states; never infer healthy from absent measurements.
+- [x] Do not create new universal latency or availability thresholds.
 
 **Acceptance:** SLO summaries can be independently reconciled with existing runtime telemetry source and are honest about sample/data gaps.
 
+**Bukti T47.3 (2026-12-14):**
+
+- Konfigurasi: field baru `slo_definitions` pada `RuntimeToolsConfig` (`runtime_policy.go`, `[]observability.SLODefinition` dengan JSON tag kontrak TASK_21 existing) tervalidasi startup di `validateSLODefinitions` — maksimum `MaxSLODefinitions=16`, setiap definisi lolos `SLODefinition.Validate()`, nama unik, dan penolakan bila fitur disabled (fail-closed, pesan error hanya memakai indeks posisi). `ReferenceSLOs()` tidak pernah diekspos otomatis; operator dapat mendeklarasikannya secara eksplisit lewat konfigurasi karena definisi yang sama lolos validasi yang sama (dibuktikan test).
+- Alat: `get_slo_summary` (`cmd/gotorch-mcp/observability_slo.go`) mengevaluasi definisi terkonfigurasi dengan `observability.EvaluateSLOs` atas input yang dibangun hanya bila dibutuhkan — snapshot registry untuk SLO metrik, `collectRuntimeHealth` yang sama dengan `get_runtime_health` untuk SLO health, dan `CollectMemoryProfile` hanya bila ada SLO `memory_budget` (menghindari biaya `ReadMemStats` tanpa kebutuhan); kegagalan koleksi satu sumber meninggalkan input nil sehingga SLO terkait `insufficient_data`. Proyeksi per SLO membawa name/kind/description/state/value (dihilangkan saat insufficient/overflow)/objective/unit (dari evaluasi, atau unit ekspektasi per jenis/definisi metrik saat data kurang)/`window_seconds` konfigurasi/`source` (health/memory/metrics)/`exceeds_scale`; envelope membawa `collected_at`, `basis: snapshot_evaluation`, dan `available=false` + alasan eksplisit bila tidak ada SLO terdeklarasi. Nama alat ditambahkan ke `knownTools` dan hanya diiklankan pada jalur modern.
+- Koreksi semantik metrik (diperlukan agar evaluasi dapat direkonsiliasi): pemetaan outcome di `recordRuntimeToolMetrics` kini memakai `reason`/`phase` klasifikasi audit — hanya `unauthorized`/`admission_denied` sebagai `denied`, `cancelled` tetap `cancelled`, kegagalan lain `error` — menggantikan mapping berbasis `decision` audit yang membuat label `error`/`cancelled` tidak pernah tercapai dan akan membuat SLO `error_rate` atas `gotorch_tool_calls_total` tidak jujur. Test T47.1 existing (success/denied) tetap lulus tanpa perubahan.
+- Uji: `observability_slo_test.go` (tidak ada SLO terdeklarasi → unavailable tanpa bocoran ReferenceSLOs; SLO health tanpa worker/antrean berkapsitas → insufficient_data dengan unit ratio dan tanpa value; error_rate objektif ketat breached pada rasio tepat 0.25 dan objektif lenient met pada data yang sama; latensi insufficient sebelum pencatatan dengan unit seconds lalu terukur termasuk p95 bucket pertama 0.001; memori KV insufficient karena adapter MCP tidak memiliki akuntansi KV, resident tidak breached terhadap anggaran 2 GiB pada test; denial viewer/tak terautentikasi generik, argumen ditolak, legacy tidak mengiklankan; validasi deklarasi untuk duplikat, objektif invalid, selektor outcome pada error_rate, kind tak dikenal, >16 definisi, konfigurasi disabled, dan deklarasi eksplisit ReferenceSLOs). Dua assertion lama yang mengunci ketiadaan alat ini diperbarui.
+- Verifikasi: `go build`, `go vet`, `gofmt` bersih, `go test ./cmd/gotorch-mcp/... ./src/observability/... -count=1` → PASS; `CC=gcc go test -race ./cmd/gotorch-mcp/... -count=1` → PASS (Windows AMD64 lokal); cross-build `CGO_ENABLED=0` windows/amd64, linux/amd64, linux/arm64 untuk `cmd/gotorch-mcp` → lulus. Native Linux/ARM64 tetap milik CI saat push.
+
 ### T47.4 — Security, cost and privacy verification
 
-- [ ] Test authn/authz, caller scoping, bounded ranges, pagination, output caps, concurrency and cancellation.
-- [ ] Test redaction using seeded prompt, completion, document, token, path and credential canaries.
-- [ ] Verify arbitrary metric names, labels, expressions, log contents and trace IDs cannot bypass the allowlist.
-- [ ] Measure additional query overhead; do not let MCP monitoring compete materially with inference.
-- [ ] Verify exporter failure or missing instrumentation does not break runtime or misreport values.
+- [x] Test authn/authz, caller scoping, bounded ranges, pagination, output caps, concurrency and cancellation.
+- [x] Test redaction using seeded prompt, completion, document, token, path and credential canaries.
+- [x] Verify arbitrary metric names, labels, expressions, log contents and trace IDs cannot bypass the allowlist.
+- [x] Measure additional query overhead; do not let MCP monitoring compete materially with inference.
+- [x] Verify exporter failure or missing instrumentation does not break runtime or misreport values.
 
 **Acceptance:** no sensitive canary is disclosed; monitoring calls remain bounded and fail safely.
 
+**Bukti T47.4 (2026-12-14):**
+
+- Suite verifikasi khusus `cmd/gotorch-mcp/observability_verification_test.go`: matriks authn/authz kelima alat (tanpa pemanggil, `Authenticated=false`, role salah → denial generik identik; operator sukses untuk alat proses), otorisasi per-alat (policy hanya mengaktifkan health membuat alat lain denied pada principal yang sama), scoping bersamaan run/event dua principal dengan metrik terbukti agregat proses, batas diterima tepat di batas (`limit` 1/50, `offset` 256) dan ditolak di luar batas, format run ID (panjang 31/33, non-hex, traversal, URL, kosong), argumen raksasa >64 KiB ditolak lapisan dispatch dengan penolakan ukuran, campuran konkuren 8 goroutine × 5 operasi observabilitas dengan ring memuat tepat panggilan teraudit pemanggil, bypass allowlist (nama metrik di luar allowlist, labels, query/expression PromQL, filter/trace_id/principal/tool pada event, argumen pada health/SLO, dan varian nama alat "Get_Runtime_Metrics"/spasi/prefix) semuanya ditolak skema ketat atau unknown tool.
+- Cancellation: kelima handler kini memeriksa `ctx.Err()` di gerbang sesudah authz dan mengembalikan `request cancelled` generik tanpa data (test konteks sudah-batal pada kelima alat). Audit wrapper mengklasifikasikannya sebagai phase cancelled existing.
+- Redaksi canary: prompt, completion/output, document, token gaya `sk-`, kredensial `password=`, dan path (`C:\canary\secret\model.gguf`) ditanam melalui inferensi nyata (backend palsu) dan record audit langsung yang melewati `Logger`; tidak satu pun muncul pada respons run summary, events, metrics, health, SLO, maupun record tersimpan di ring (basename path saja yang lolos redaksi TASK_21 sesuai kontraknya, segmen direktori tidak). Respons sinkron inferensi sendiri tetap mengembalikan output kepada pemanggilnya sesuai kontrak TASK_46 — pengecualian itu dinyatakan pada test, bukan disembunyikan.
+- Kegagalan telemetri gagal-aman (`TestObservabilityFailureSafetyT474`): registry nil → metrik `available=false` dan SLO metrik `insufficient_data` (bukan error, bukan nol); label outcome di luar himpunan tertutup ditolak registry dan tidak pernah menjadi series; sink audit gagal pada tee tetap meneruskan salinan ke ring dengan kegagalan terhitung di `Logger.Stats()` dan hasil panggilan tidak berubah. Server baru tanpa instrumentasi: SLO error-rate dan memori KV sama-sama `insufficient_data`.
+- Overhead terukur (`observability_bench_test.go`, host lokal Windows AMD64 Ryzen 5 5600G, Go 1.27.4 windows/amd64, `-benchtime=1000x`–`2000x`, `-count` 2–3): angka ns/op di host ini bernoise besar (baseline langsung pun berayun ~34–68 µs antar-run), sehingga bukti dicatat sebagai rentang — health ~14 µs/op (3000 B/op), metrics ~75–260 µs/op (~12.8 KB/op), events ~110–330 µs/op (~12.7 KB/op), run summary ~80 µs/op (~3 KB/op), SLO health ~46 µs/op (~4.6 KB/op), SLO memori ~4.6 ms/op (3340–3540 B/op; didominasi `ReadMemStats` dan hanya dibayar bila SLO `memory_budget` terkonfigurasi). Terhadap anggaran inferensi terbatasi (timeout detik dan kerja generasi CPU nyata), kueri observabilitas non-memori berada pada skala mikrodetik dan tidak bersaing material; jalur memori adalah satu-satunya biaya signifikan dan sudah digerbang per konfigurasi SLO. Dua temuan benchmark diperbaiki sebelum bukti: definisi metrik allowlist kini diindeks sekali per proses (bukan dibangun ulang per panggilan), dan `boundedAuditRing` diganti ring buffer sirkular O(1) pola `MemoryRecorder` — sebelumnya Emit menyalin seluruh isi ring pada kapasitas penuh (terukur ~183 KB/op pada benchmark overhead teraudit, kini ~5.6 KB/op). Satu flake test T47.3 yang ditangkap run race (p95 bucket bergeser 0.001→0.005 di bawah instrumentasi) dilonggarkan ke batas bucket awal ≤0.01 tanpa mengubah semantik yang dibuktikan.
+- Verifikasi: `go build`, `go vet`, `gofmt` bersih; `go test ./cmd/gotorch-mcp/... ./src/observability/... -count=1` → PASS; `CC=gcc go test -race ./cmd/gotorch-mcp/... -count=1` → PASS (Windows AMD64 lokal); cross-build `CGO_ENABLED=0` windows/amd64, linux/amd64, linux/arm64 untuk `cmd/gotorch-mcp` → lulus; benchmark di atas PASS (smoke `-benchtime=1000x`–`2000x`). Native Linux/ARM64 tetap milik CI saat push.
+
 ### T47.5 — Documentation and verification
 
-- [ ] Document exact tools, roles, metric availability, units, windows, retention and privacy boundaries.
-- [ ] Update TASK_45/TASK_46 client configuration docs and TASK_21 integration references.
-- [ ] Add docs/internal/audit/TASK_47_AUDIT_T47.0.md and a final conformance/privacy record.
-- [ ] Run docs validation, unit/integration/race/security tests and relevant native platform CI.
+- [x] Document exact tools, roles, metric availability, units, windows, retention and privacy boundaries.
+- [x] Update TASK_45/TASK_46 client configuration docs and TASK_21 integration references.
+- [x] Add docs/internal/audit/TASK_47_AUDIT_T47.0.md and a final conformance/privacy record.
+- [x] Run docs validation, unit/integration/race/security tests and relevant native platform CI.
 
 **Acceptance:** deployed MCP monitoring behavior agrees with TASK_21 operational docs and declared authorization matrix.
+
+**Bukti T47.5 (2026-12-14):**
+
+- Halaman usage `docs/public/usage/{en,id,jp,zh}/cmd-gotorch-mcp.md` kini berisi bagian observabilitas yang setara di keempat bahasa: kelima alat persis terpasang dengan cakupan aksesnya, contoh konfigurasi yang sama diperbarui dengan kelima `tool_policies` dan contoh `slo_definitions`, semantik health (proyeksi tanpa dimensi yang tidak dimiliki proses, flag FD platform), metrik allowlist tiga dengan kind/unit/agregasi/basis kumulatif dan beda `available=false` vs nol tercatat, retensi run/event in-memory ter-clamp dan hilangnya saat restart, pembatasan run gagal yang tidak membawa `run_id`, proyeksi event allowlist, evaluasi SLO hanya terdeklarasi dengan jendela konfigurasi (bukan jendela bergulir terukur) dan `insufficient_data` yang tidak pernah menjadi `met`, serta batas privasi kelima alat termasuk biaya pengumpulan memori hanya bila SLO memori dideklarasikan.
+- Referensi integrasi TASK_21: paragraf MCP ditambahkan pada `docs/public/usage/{en,id,jp,zh}/observability.md` yang menaut ke halaman usage `cmd-gotorch-mcp`, dan `docs/public/guides/SECURITY_REVIEW.md` memperoleh baris trust-boundary MCP observability tools pada tabel ringkasan serta paragraf pada bagian MCP runtime tools (proyeksi TASK_21 baca-saja, scoping pemanggil, tanpa mutasi/query bebas/trace lookup).
+- Record konformansi final: `docs/internal/audit/TASK_47_CONFORMANCE_T47.5.md` memuat matriks alat persis, matriks otorisasi, semantik data per alat, bukti privasi/redaksi canary, rentang overhead terukur T47.4, inventaris test, hasil verifikasi penutup di bawah, dan risiko residual (retensi in-memory, basis kumulatif, tanpa klien MCP independen, review maintainer dan native CI yang masih terbuka).
+- Verifikasi penutup sesi ini: `gofmt -l cmd/gotorch-mcp src/observability` bersih; `go vet ./cmd/gotorch-mcp/... ./src/observability/...` lulus; `go test ./... -count=1` → **PASS seluruh modul**; `CC=gcc go test -race ./cmd/gotorch-mcp/... ./src/observability/... -count=1` → PASS (Windows AMD64 lokal); `CGO_ENABLED=0 go build ./...` untuk windows/amd64, linux/amd64, linux/arm64 → lulus ketiganya; `powershell -NoProfile -File .github/scripts/validate-docs.ps1` → **lulus** setelah penyesuaian kata terlarang validator pada dokumen publik (istilah siklus hidup diekspresikan tanpa penanda perencanaan). Eksekusi native Linux AMD64/ARM64 tetap milik matriks CI kanonis saat push dan tidak diklaim di sini (AGENTS.md §6).
+
+**Addendum review pasca-T47.5 (2026-12-14):** peninjauan adversarial ulang menemukan dan memperbaiki cacat kecil tanpa perubahan kontrak alat — penjaga kapasitas ring nilai-nol, init malas run store nilai-nol (anti panic map nil), penjaga panjang hasil `EvaluateSLOs` pada handler SLO, salinan pointer token run, pembalik event eksplisit, health yang kini hanya menghitung alias allowlist policy untuk Ready dan kedalaman antrean, test kelengkapan definisi allowlist metrik, dan penghapusan kode mati pada test cancellation. Detail per temuan pada `docs/internal/audit/TASK_47_CONFORMANCE_T47.5.md` §8; tidak ada temuan materiil lain pada otorisasi, scoping, redaksi, wiring audit di `main.go`, dan konsistensi dokumentasi.
 
 ## 6. Code and package boundary
 
@@ -143,14 +178,16 @@ If T47.0 discovers a missing metric/event in underlying runtime, route that gap 
 
 ## 8. Definition of Done
 
-- [ ] T47.0 maps every tool to an existing TASK_21 source API and approved data class.
-- [ ] Only fixed, bounded, read-only queries are available.
-- [ ] Metrics include type/unit/window/availability and do not conflate missing with zero.
-- [ ] Health, run summaries, events and SLOs use caller scoping and redaction.
-- [ ] Prompt/completion/document/tool contents and secrets are not exposed.
-- [ ] Query cost, result size, range and concurrency are bounded.
-- [ ] Monitoring output reconciles with underlying TASK_21 data and has measured overhead.
-- [ ] Security, privacy, race, docs and relevant native CI checks pass.
+- [x] T47.0 maps every tool to an existing TASK_21 source API and approved data class.
+- [x] Only fixed, bounded, read-only queries are available.
+- [x] Metrics include type/unit/window/availability and do not conflate missing with zero.
+- [x] Health, run summaries, events and SLOs use caller scoping and redaction.
+- [x] Prompt/completion/document/tool contents and secrets are not exposed.
+- [x] Query cost, result size, range and concurrency are bounded.
+- [x] Monitoring output reconciles with underlying TASK_21 data and has measured overhead.
+- [ ] Security, privacy, race, docs and relevant native CI checks pass. (Security/privacy/race/docs checks pass lokal terbukti di T47.4–T47.5; cross-build tiga platform lulus lokal, tetapi eksekusi native Linux AMD64/ARM64 menunggu CI kanonis saat push — item ini tetap terbuka sampai bukti itu ada.)
 - [ ] Maintainer review approves each exposed signal/tool.
+
+**Status implementasi:** T47.0–T47.5 selesai dan terverifikasi sesuai bukti per-tranche; permukaan observabilitas tetap nonaktif kecuali operator mengaktifkan runtime tools dan mengotorisasi alat per-alat secara eksplisit. Penutupan akhir Definition of Done menunggu review maintainer per alat dan bukti native CI saat push.
 
 **Planning status only:** TASK_47 is an MCP integration proposal. It does not mean observability instrumentation is missing or that a monitoring dashboard/service exists.

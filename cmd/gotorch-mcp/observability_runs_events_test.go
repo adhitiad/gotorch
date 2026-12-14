@@ -433,13 +433,21 @@ func TestT472ToolsAdvertisedAndPolicy(t *testing.T) {
 	}
 }
 
-func TestT472NoSLOToolYet(t *testing.T) {
-	server := t472Server(t, nil)
-	if containsName(modernToolsListNames(t, server, operatorCtx()), "get_slo_summary") {
-		t.Fatal("get_slo_summary must not be advertised before T47.3")
+func TestGetSLOSummaryKnownAfterT473(t *testing.T) {
+	server := sloServer(t, nil, nil)
+	if !containsName(modernToolsListNames(t, server, operatorCtx()), "get_slo_summary") {
+		t.Fatal("get_slo_summary must be advertised since T47.3")
 	}
+	// Policy test ini tidak mendeklarasikan SLO: unavailable eksplisit.
 	text, isError := modernToolCall(t, server, operatorCtx(), "get_slo_summary", `{}`)
-	if !isError || !strings.HasPrefix(text, "unknown tool") {
-		t.Fatalf("get_slo_summary call = (%q, %v), want unknown tool", text, isError)
+	if isError {
+		t.Fatalf("get_slo_summary failed: %s", text)
+	}
+	var result sloSummaryResult
+	if err := json.Unmarshal([]byte(text), &result); err != nil {
+		t.Fatalf("unmarshal slo result: %v (%s)", err, text)
+	}
+	if result.Available || len(result.SLOs) != 0 {
+		t.Fatalf("undeclared SLO summary = %+v, want available=false empty", result)
 	}
 }

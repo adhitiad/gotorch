@@ -178,7 +178,15 @@ this file):
     { "name": "inspect_approved_model", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "list_available_backends", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "run_bounded_inference", "enabled": true, "authorized_roles": ["operator"],
-      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 }
+      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 },
+    { "name": "get_runtime_health", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_runtime_metrics", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_inference_run_summary", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_runtime_events", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_slo_summary", "enabled": true, "authorized_roles": ["operator"] }
+  ],
+  "slo_definitions": [
+    { "name": "tool_error_rate", "kind": "error_rate", "description": "Tool calls ending in error divided by completed outcomes.", "metric_name": "gotorch_tool_calls_total", "objective": 0.01, "window_seconds": 3600 }
   ],
   "caller_identity": {
     "require_authenticated": true,
@@ -269,6 +277,86 @@ snapshots, so edits never apply live.
 - Real-checkpoint parity for this surface is an env-gated qualification
   (`GOTORCH_MCP_TEST_GGUF`); ordinary CI without the pinned fixture skips
   it, and native Linux execution evidence comes from the CI matrix on push.
+
+### Observability tools (TASK_47)
+
+The same `-runtime-config` enablement also exposes five read-only
+observability tools. They are projections of the existing TASK_21 contracts
+(`src/observability`) onto this process — there is no new telemetry
+pipeline, exporter, dashboard, or monitoring database, and no tool can
+reset metrics, change SLOs or policy, enable profiles, or otherwise mutate
+the runtime. Like the inspection tools, they are advertised only on the
+modern `tools/list` path, never on the legacy path, and every call requires
+the same verified principal with a role allowed by that tool's policy
+(default deny; add the five `tool_policies` entries shown above as needed).
+
+| Tool | Purpose | Scope |
+| --- | --- | --- |
+| `get_runtime_health` | TASK_21 health snapshot collected at call time: liveness, readiness, derived state/reason, goroutines, file descriptors when the platform provides them, storage mappings, measured inference queue depth | Process aggregate, role-gated |
+| `get_runtime_metrics` | Bounded summary of the three metrics this process records (below): kind, unit, aggregation, availability, series | Process aggregate, role-gated |
+| `get_inference_run_summary` | Metadata-only summary of one earlier bounded run owned by the caller (`run_id` from its synchronous response) | Caller-scoped |
+| `list_runtime_events` | The caller's recent redacted runtime audit events, newest first, `limit` (default 20, maximum 50) and `offset` (maximum 256) | Caller-scoped |
+| `get_slo_summary` | Evaluation of only the SLOs declared in `slo_definitions` (maximum 16, validated at startup) against the current snapshot | Process aggregate, role-gated |
+
+Health projections deliberately omit worker, session, and cache dimensions:
+this process owns none of them, so they are not reported as measured zeros.
+File-descriptor counts carry an explicit `available` flag (Linux only).
+
+Metrics are cumulative since process start (there is no sliding window),
+not rates. The fixed allowlist is exactly:
+
+| Metric | Kind / unit | Aggregation | Labels |
+| --- | --- | --- | --- |
+| `gotorch_generation_tokens_total` | counter / tokens | cumulative total | `kind=decode` only (prefill is never estimated) |
+| `gotorch_tool_calls_total` | counter / calls | cumulative total | `outcome=success\|error\|cancelled\|denied` |
+| `gotorch_tool_duration_seconds` | histogram / seconds | cumulative distribution (count, sum, raw bucket counts) | `outcome=...` as above |
+
+A metric with no recorded series reports `available=false`, which is
+distinct from a recorded zero. No metric names, label selectors, PromQL, or
+other query syntax are accepted. The call records itself after its snapshot,
+so a metrics response never includes its own call. All other TASK_21 catalog
+metrics (gateway, worker RPC, retrieval, ...) are not recorded by this
+process and are not advertised here.
+
+Run summaries contain only metadata already produced at call time: alias,
+model name/revision, backend actually bound, start/end times, duration,
+token count when available, output-token cap, finish reason, and a stable
+TASK_21 error category on failure. Failed runs are recorded metadata-only
+too, but error responses remain the generic texts above and carry no
+`run_id`. Retention follows the `retention` config (`ttl` sweep and
+`max_retained_results`, clamped to 1–1024 with oldest evicted first) and is
+in-memory only: a restart clears all run summaries and events. Unknown,
+expired, malformed, and other callers' run IDs are indistinguishable.
+
+`list_runtime_events` returns only the caller's own audit records, already
+redacted by the TASK_21 logger before storage (the same records still go to
+stderr as JSON lines). Projected fields are time, level, message, stage,
+lifecycle state, error category, duration, and the allowlisted audit fields `tool`,
+`decision`, `reason`, `alias`, and `tokens_generated`. It is not a general
+log browser: there is no filter, text search, trace lookup, or other
+caller's events.
+
+`get_slo_summary` evaluates only operator-declared SLOs. TASK_21's
+`ReferenceSLOs()` examples are **not** exposed automatically; copy any you
+want into `slo_definitions` explicitly. Each result reports state (`met`,
+`breached`, or `insufficient_data`), the measured value when data suffices,
+objective, unit, the configured `window_seconds` ambition, and the
+measurement source (`metrics`, `health`, or `memory`). The evaluator judges
+the snapshot as-is: cumulative metrics since process start plus
+point-in-time health/memory — the configured window is deployment intent,
+not a measured rolling window. Missing or insufficient data is always
+`insufficient_data`, never `met`. Memory components this process cannot
+measure (KV cache, workspace) stay unavailable rather than zero. With no
+SLOs declared, the tool succeeds with `available=false` and an explicit
+reason.
+
+Privacy boundary for all five tools: no prompt, completion, document, or
+tool payloads; no tokens, credentials, headers, or raw environment; no
+filesystem paths; no host details beyond the health counts above; no
+cross-caller run or event access. Queries are short synchronous reads —
+except that an SLO summary with a declared `memory_budget` SLO collects a
+point memory profile (with its documented `ReadMemStats` cost) for that
+call; without such an SLO, no memory collection happens.
 
 ## See also
 

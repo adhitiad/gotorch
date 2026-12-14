@@ -215,39 +215,31 @@ func (m *BoundedInferenceModels) Ready(alias string) bool {
 	return runtime != nil && runtime.State() == inference.RuntimeStateReady
 }
 
-// ReadyCount melaporkan jumlah alias terikat yang runtime-nya Ready.
-func (m *BoundedInferenceModels) ReadyCount() int {
-	if m == nil {
-		return 0
-	}
-	m.mu.RLock()
-	runtimes := make([]*inference.ModelRuntime, 0, len(m.byAlias))
-	for _, runtime := range m.byAlias {
-		runtimes = append(runtimes, runtime)
-	}
-	m.mu.RUnlock()
-	count := 0
-	for _, runtime := range runtimes {
-		if runtime.State() == inference.RuntimeStateReady {
-			count++
-		}
-	}
-	return count
-}
-
 // QueueDepth melaporkan kedalaman antrean inferensi terukur saat ini:
-// jumlahan InFlight+Queued seluruh runtime terikat dari Stats
-// ModelRuntime. Ini pengukuran titik-waktu, bukan kapasitas.
-func (m *BoundedInferenceModels) QueueDepth() int64 {
+// jumlahan InFlight+Queued dari Stats ModelRuntime. Tanpa argumen alias,
+// seluruh runtime terikat dijumlahkan; dengan daftar alias, hanya alias
+// tersebut yang dihitung (pemanggil health meneruskan alias allowlist
+// policy agar runtime di luar allowlist tidak pernah teramati). Ini
+// pengukuran titik-waktu, bukan kapasitas.
+func (m *BoundedInferenceModels) QueueDepth(aliases ...string) int64 {
 	if m == nil {
 		return 0
 	}
-	m.mu.RLock()
-	runtimes := make([]*inference.ModelRuntime, 0, len(m.byAlias))
-	for _, runtime := range m.byAlias {
-		runtimes = append(runtimes, runtime)
+	var runtimes []*inference.ModelRuntime
+	if len(aliases) > 0 {
+		for _, alias := range aliases {
+			if runtime := m.get(alias); runtime != nil {
+				runtimes = append(runtimes, runtime)
+			}
+		}
+	} else {
+		m.mu.RLock()
+		runtimes = make([]*inference.ModelRuntime, 0, len(m.byAlias))
+		for _, runtime := range m.byAlias {
+			runtimes = append(runtimes, runtime)
+		}
+		m.mu.RUnlock()
 	}
-	m.mu.RUnlock()
 	var depth int64
 	for _, runtime := range runtimes {
 		stats := runtime.Snapshot().Stats

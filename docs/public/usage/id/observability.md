@@ -80,6 +80,14 @@ dan sinyal alert pending/firing/resolved dari ambang milik deployment.
 `WebhookExporter` menambah jalur push JSON opsional di samping exporter
 teks Prometheus; keduanya tidak wajib.
 
+Permukaan MCP baca-saja di `cmd/gotorch-mcp` (TASK_47) memproyeksikan
+kontrak-kontrak ini untuk pemanggil terautorisasi: snapshot kesehatan dari
+`CollectHealth`, ringkasan terbatas metrik yang benar-benar dicatat proses
+itu, metadata run dan event audit caller-scoped, dan evaluasi hanya SLO
+terdeklarasi operator. Permukaan ini tidak menambah exporter atau penyimpan
+telemetri kedua; lihat [halaman usage `cmd/gotorch-mcp`](cmd-gotorch-mcp.md)
+untuk alat, role, jendela, retensi, dan batas privasi yang persis.
+
 ## Verifikasi
 
 ```bash

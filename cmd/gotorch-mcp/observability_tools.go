@@ -32,12 +32,42 @@ const (
 	// runtimeObservabilityUnavailable adalah kegagalan generik koleksi
 	// observabilitas: tanpa jalur, nilai, atau detail internal.
 	runtimeObservabilityUnavailable = "runtime observability unavailable"
+
+	// runtimeRequestCancelled adalah respons batas pembatalan handler
+	// observabilitas: diperiksa di gerbang handler sebelum kerja kueri.
+	runtimeRequestCancelled = "request cancelled"
 )
+
+// observabilityCtxCancelled melaporkan konteks panggilan yang sudah
+// dibatalkan pada batas handler (T47.4). Panggilan sinkron observabilitas
+// pendek; pemeriksaan titik masuk ini adalah batas aman yang tersedia.
+func observabilityCtxCancelled(ctx context.Context) bool {
+	return ctx != nil && ctx.Err() != nil
+}
 
 var runtimeMetricAllowlist = []string{
 	metricGenerationTokensTotal,
 	metricToolCallsTotal,
 	metricToolDurationSeconds,
+}
+
+// runtimeMetricDefinitions adalah indeks definisi TASK_21 allowlist yang
+// dibangun sekali: kontrak definisi bersifat statis dan handler hanya
+// membaca field-nya, jadi salinan baru per panggilan tidak diperlukan.
+var runtimeMetricDefinitions = buildRuntimeMetricDefinitions()
+
+func buildRuntimeMetricDefinitions() map[string]observability.MetricDefinition {
+	definitions := make(map[string]observability.MetricDefinition, len(runtimeMetricAllowlist))
+	allowed := make(map[string]struct{}, len(runtimeMetricAllowlist))
+	for _, name := range runtimeMetricAllowlist {
+		allowed[name] = struct{}{}
+	}
+	for _, def := range observability.DefaultDefinitions() {
+		if _, ok := allowed[def.Name]; ok {
+			definitions[def.Name] = def
+		}
+	}
+	return definitions
 }
 
 // newRuntimeMetricsRegistry membuat registry metrik proses MCP dengan
@@ -64,17 +94,21 @@ func (s *Server) recordRuntimeToolMetrics(tool string, result map[string]any, du
 		return
 	}
 	text, isError := toolResultParts(result)
-	phase, _, _, _, decision := classifyRuntimeAudit(text, isError)
+	phase, _, _, reason, _ := classifyRuntimeAudit(text, isError)
+	// Outcome metrik memakai semantik label definisi TASK_21, bukan
+	// decision audit: hanya unauthorized/admission adalah denied,
+	// cancelled tetap cancelled, dan kegagalan lain adalah error agar
+	// SLO error_rate atas metrik ini dapat direkonsiliasi.
 	var outcome string
 	switch {
-	case decision == "denied":
-		outcome = "denied"
+	case !isError:
+		outcome = "success"
 	case phase == observability.PhaseCancelled:
 		outcome = "cancelled"
-	case isError:
-		outcome = "error"
+	case reason == "unauthorized" || reason == "admission_denied":
+		outcome = "denied"
 	default:
-		outcome = "success"
+		outcome = "error"
 	}
 	labels := map[string]string{"outcome": outcome}
 	_ = s.metricsRegistry.Inc(metricToolCallsTotal, labels)
@@ -134,6 +168,11 @@ func (s *Server) observabilityToolDefinitions() []map[string]any {
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		})
 	}
+	definitions = append(definitions, map[string]any{
+		"name":        "get_slo_summary",
+		"description": "Evaluate only the SLOs declared in operator configuration against the current telemetry snapshot (cumulative metrics since process start, point-in-time health/memory). Each result reports state (met, breached, or insufficient_data), measured value when available, objective, unit, configured window, and measurement source. Absent or insufficient data is always insufficient_data, never met; no SLO thresholds are invented by this tool. Read-only.",
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+	})
 	return definitions
 }
 
@@ -157,13 +196,28 @@ func (s *Server) cachedRuntimeFileDescriptors() observability.FDInfo {
 // adapter MCP. Dimensi yang tidak dimiliki proses (worker/session/cache)
 // tidak dipasok dan tidak diproyeksikan oleh handler.
 func (s *Server) collectRuntimeHealth() (observability.HealthSnapshot, error) {
-	ready := s.runtimeModels != nil && s.runtimeModels.ReadyCount() > 0
+	// Ready hanya dari alias allowlist policy: runtime yang terikat di
+	// bawah nama lain (tidak mungkin lewat wiring produksi, mungkin lewat
+	// konstruksi langsung) tidak boleh membuat permukaan ini mengaku ready.
+	ready := false
+	if s.runtimeModels != nil && s.runtimePolicy != nil {
+		for _, alias := range s.runtimePolicy.Aliases() {
+			if s.runtimeModels.Ready(alias) {
+				ready = true
+				break
+			}
+		}
+	}
 	fd := s.cachedRuntimeFileDescriptors()
 	inputs := observability.HealthInputs{Ready: ready, FileDescriptors: &fd}
 	if s.runtimeModels != nil {
+		var aliases []string
+		if s.runtimePolicy != nil {
+			aliases = s.runtimePolicy.Aliases()
+		}
 		inputs.Queues = []observability.QueueSnapshot{{
 			Name:     "inference",
-			Depth:    s.runtimeModels.QueueDepth(),
+			Depth:    s.runtimeModels.QueueDepth(aliases...),
 			Capacity: 0,
 		}}
 	}
@@ -194,6 +248,9 @@ func (s *Server) callGetRuntimeHealth(ctx context.Context, rawArgs json.RawMessa
 	}
 	if !s.runtimeAllowed(ctx, "get_runtime_health") {
 		return runtimeDeniedResult()
+	}
+	if observabilityCtxCancelled(ctx) {
+		return toolTextResult(runtimeRequestCancelled, true)
 	}
 	snap, err := s.collectRuntimeHealth()
 	if err != nil {
@@ -286,10 +343,10 @@ func (s *Server) callGetRuntimeMetrics(ctx context.Context, rawArgs json.RawMess
 	if !s.runtimeAllowed(ctx, "get_runtime_metrics") {
 		return runtimeDeniedResult()
 	}
-	definitions := make(map[string]observability.MetricDefinition)
-	for _, def := range observability.DefaultDefinitions() {
-		definitions[def.Name] = def
+	if observabilityCtxCancelled(ctx) {
+		return toolTextResult(runtimeRequestCancelled, true)
 	}
+	definitions := runtimeMetricDefinitions
 	var seriesByName map[string][]observability.MetricSnapshot
 	if s.metricsRegistry != nil {
 		seriesByName = make(map[string][]observability.MetricSnapshot)

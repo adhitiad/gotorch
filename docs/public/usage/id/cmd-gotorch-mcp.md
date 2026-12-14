@@ -173,7 +173,15 @@ seperti `"30s"`; tidak ada rahasia di berkas ini):
     { "name": "inspect_approved_model", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "list_available_backends", "enabled": true, "authorized_roles": ["operator"] },
     { "name": "run_bounded_inference", "enabled": true, "authorized_roles": ["operator"],
-      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 }
+      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 },
+    { "name": "get_runtime_health", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_runtime_metrics", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_inference_run_summary", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_runtime_events", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "get_slo_summary", "enabled": true, "authorized_roles": ["operator"] }
+  ],
+  "slo_definitions": [
+    { "name": "tool_error_rate", "kind": "error_rate", "description": "Tool calls ending in error divided by completed outcomes.", "metric_name": "gotorch_tool_calls_total", "objective": 0.01, "window_seconds": 3600 }
   ],
   "caller_identity": {
     "require_authenticated": true,
@@ -266,6 +274,89 @@ adalah snapshot startup, jadi edit tidak pernah berlaku live.
   env-gated (`GOTORCH_MCP_TEST_GGUF`); CI biasa tanpa fixture terpin
   melewatkannya, dan bukti eksekusi native Linux berasal dari matriks CI
   saat push.
+
+### Alat observabilitas (TASK_47)
+
+Pengaktifan `-runtime-config` yang sama juga membuka lima alat observabilitas
+baca-saja. Alat-alat ini adalah proyeksi kontrak TASK_21 yang sudah ada
+(`src/observability`) ke proses ini — tidak ada pipeline telemetri, exporter,
+dashboard, atau database monitoring baru, dan tidak ada alat yang dapat
+mereset metrik, mengubah SLO/policy, mengaktifkan profil, atau memutasi
+runtime dengan cara lain. Seperti alat inspeksi, alat ini hanya diiklankan
+pada jalur `tools/list` modern, tidak pernah pada jalur legacy, dan setiap
+panggilan membutuhkan principal terverifikasi yang sama dengan role yang
+diizinkan policy alatnya (default deny; tambahkan lima entri
+`tool_policies` pada contoh di atas bila diperlukan).
+
+| Alat | Tujuan | Cakupan |
+| --- | --- | --- |
+| `get_runtime_health` | Snapshot kesehatan TASK_21 yang dikumpulkan saat panggilan: liveness, readiness, state/reason turunan, goroutine, file descriptor bila platform menyediakannya, mapping storage, kedalaman antrean inferensi terukur | Agregat proses, digerbang role |
+| `get_runtime_metrics` | Ringkasan terbatas tiga metrik yang dicatat proses ini (di bawah): kind, unit, agregasi, ketersediaan, series | Agregat proses, digerbang role |
+| `get_inference_run_summary` | Ringkasan metadata-only satu run terbatasi sebelumnya milik pemanggil (`run_id` dari respons sinkronnya) | Caller-scoped |
+| `list_runtime_events` | Event audit runtime terredaksi milik pemanggil terbaru lebih dulu, `limit` (default 20, maksimum 50) dan `offset` (maksimum 256) | Caller-scoped |
+| `get_slo_summary` | Evaluasi hanya SLO yang dideklarasikan di `slo_definitions` (maksimum 16, divalidasi saat startup) terhadap snapshot saat ini | Agregat proses, digerbang role |
+
+Proyeksi health sengaja menghilangkan dimensi worker, sesi, dan cache:
+proses ini tidak memiliki satu pun di antaranya, jadi dimensi tersebut tidak
+dilaporkan sebagai nol terukur. Hitungan file descriptor membawa flag
+`available` eksplisit (hanya Linux).
+
+Metrik bersifat kumulatif sejak start proses (tidak ada jendela bergulir),
+bukan laju. Allowlist tetapnya persis:
+
+| Metrik | Kind / unit | Agregasi | Label |
+| --- | --- | --- | --- |
+| `gotorch_generation_tokens_total` | counter / token | total kumulatif | hanya `kind=decode` (prefill tidak pernah diestimasi) |
+| `gotorch_tool_calls_total` | counter / panggilan | total kumulatif | `outcome=success\|error\|cancelled\|denied` |
+| `gotorch_tool_duration_seconds` | histogram / detik | distribusi kumulatif (count, sum, bucket count mentah) | `outcome=...` seperti di atas |
+
+Metrik tanpa series tercatat melaporkan `available=false`, yang berbeda
+dari nol tercatat. Tidak ada nama metrik, selektor label, PromQL, atau
+sintaks kueri lain yang diterima. Panggilan itu sendiri tercatat sesudah
+snapshot-nya, jadi respons metrik tidak pernah memuat panggilan itu sendiri.
+Metrik katalog TASK_21 lain (gateway, worker RPC, retrieval, dst.) tidak
+dicatat proses ini dan tidak diiklankan di sini.
+
+Ringkasan run hanya berisi metadata yang sudah dihasilkan saat panggilan:
+alias, nama/revisi model, backend aktual terikat, waktu mulai/selesai,
+durasi, jumlah token bila tersedia, cap token output, alasan selesai, dan
+kategori error TASK_21 yang stabil bila gagal. Run gagal juga tercatat
+metadata-only, tetapi respons error tetap teks generik di atas tanpa
+`run_id`. Retensi mengikuti konfigurasi `retention` (sweep `ttl` dan
+`max_retained_results`, di-clamp 1–1024 dengan eviksi tertua lebih dulu)
+dan hanya in-memory: restart menghapus seluruh ringkasan run dan event.
+Run ID tak dikenal, kedaluwarsa, format salah, dan milik pemanggil lain
+tidak dapat dibedakan.
+
+`list_runtime_events` hanya mengembalikan record audit milik pemanggil
+sendiri, yang sudah diredaksi logger TASK_21 sebelum disimpan (record yang
+sama tetap ditulis ke stderr sebagai baris JSON). Field yang diproyeksikan
+adalah waktu, level, pesan, stage, status siklus, kategori error, durasi, dan field
+audit allowlist `tool`, `decision`, `reason`, `alias`, dan
+`tokens_generated`. Ini bukan penjelajah log umum: tidak ada filter,
+pencarian teks, lookup trace, atau event milik pemanggil lain.
+
+`get_slo_summary` hanya mengevaluasi SLO terdeklarasi operator. Contoh
+`ReferenceSLOs()` TASK_21 **tidak** diekspos otomatis; salin yang Anda
+inginkan ke `slo_definitions` secara eksplisit. Setiap hasil melaporkan
+state (`met`, `breached`, atau `insufficient_data`), nilai terukur bila data
+cukup, objektif, unit, ambisi `window_seconds` konfigurasi, dan sumber
+pengukuran (`metrics`, `health`, atau `memory`). Evaluator menilai snapshot
+apa adanya: metrik kumulatif sejak start proses ditambah health/memory
+titik-waktu — window konfigurasi adalah intensi deployment, bukan jendela
+bergulir terukur. Data absen atau kurang selalu `insufficient_data`, tidak
+pernah `met`. Komponen memori yang tidak dapat diukur proses ini (cache KV,
+workspace) tetap unavailable, bukan nol. Tanpa SLO terdeklarasi, alat
+berhasil dengan `available=false` dan alasan eksplisit.
+
+Batas privasi kelima alat: tanpa prompt, completion, isi dokumen, atau
+payload alat; tanpa token, kredensial, header, atau environment mentah;
+tanpa path filesystem; tanpa detail host di luar hitungan health di atas;
+tanpa akses run/event lintas pemanggil. Kueri adalah pembacaan sinkron
+pendek — kecuali ringkasan SLO dengan SLO `memory_budget` terdeklarasi
+mengumpulkan profil memori titik-waktu (dengan biaya `ReadMemStats`
+terdokumentasinya) untuk panggilan itu; tanpa SLO seperti itu, tidak ada
+pengumpulan memori.
 
 ## Lihat juga
 

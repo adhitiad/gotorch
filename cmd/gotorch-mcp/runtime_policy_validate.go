@@ -53,9 +53,9 @@ func (c RuntimeToolsConfig) Validate() error {
 		// Fitur disabled: konfigurasi tidak perlu divalidasi sepenuhnya,
 		// tetapi jika ada alias/policy yang diatur sambil disabled, tetap
 		// periksa bentuk dasar agar tidak ada konfigurasi jahat yang tersimpan.
-		if len(c.ModelAliases) > 0 || len(c.ToolPolicies) > 0 ||
+		if len(c.ModelAliases) > 0 || len(c.ToolPolicies) > 0 || len(c.SLODefinitions) > 0 ||
 			len(c.CallerIdentity.Principals) > 0 || c.CallerIdentity.TrustedHeader != "" {
-			return fmt.Errorf("%w: runtime tools disabled but model aliases, tool policies, or caller identity configured; enable explicitly before configuring", errs.ErrInvalidArgument)
+			return fmt.Errorf("%w: runtime tools disabled but model aliases, tool policies, SLO definitions, or caller identity configured; enable explicitly before configuring", errs.ErrInvalidArgument)
 		}
 		return nil
 	}
@@ -84,6 +84,30 @@ func (c RuntimeToolsConfig) Validate() error {
 	}
 	if err := c.validateRetention(); err != nil {
 		return err
+	}
+	if err := c.validateSLODefinitions(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateSLODefinitions memeriksa definisi SLO deployment: jumlah
+// terbatas, setiap definisi lolos validasi kontrak TASK_21, nama unik.
+// Pesan error memakai indeks posisi, bukan isi definisi dari berkas
+// konfigurasi operator.
+func (c RuntimeToolsConfig) validateSLODefinitions() error {
+	if len(c.SLODefinitions) > MaxSLODefinitions {
+		return fmt.Errorf("%w: slo_definitions exceeds %d definitions", errs.ErrInvalidArgument, MaxSLODefinitions)
+	}
+	seen := make(map[string]struct{}, len(c.SLODefinitions))
+	for i, def := range c.SLODefinitions {
+		if err := def.Validate(); err != nil {
+			return fmt.Errorf("slo_definitions %d: %w", i, err)
+		}
+		if _, dup := seen[def.Name]; dup {
+			return fmt.Errorf("%w: duplicate SLO definition name at position %d", errs.ErrInvalidArgument, i)
+		}
+		seen[def.Name] = struct{}{}
 	}
 	return nil
 }
@@ -147,6 +171,7 @@ func (c RuntimeToolsConfig) validateToolPolicies() error {
 		"get_runtime_metrics":       true,
 		"get_inference_run_summary": true,
 		"list_runtime_events":       true,
+		"get_slo_summary":           true,
 	}
 	seen := make(map[string]struct{}, len(c.ToolPolicies))
 	for i, p := range c.ToolPolicies {

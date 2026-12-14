@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"sort"
 	"sync"
 	"time"
 
@@ -28,13 +27,17 @@ const (
 	maxRuntimeEventsOffset    = 256
 )
 
-// boundedAuditRing adalah ring in-process berbatas record audit yang sudah
-// diredaksi. Record disalin dalam (termasuk map Fields) saat Emit sehingga
-// pemanggil tidak dapat mengubah isi tersimpan lewat referensi bersama.
+// boundedAuditRing adalah ring buffer sirkular in-process berbatas
+// record audit yang sudah diredaksi (pola MemoryRecorder TASK_21):
+// Emit O(1), record terlama tertimpa saat penuh. Record disalin dalam
+// (termasuk map Fields) saat Emit sehingga pemanggil tidak dapat
+// mengubah isi tersimpan lewat referensi bersama.
 type boundedAuditRing struct {
 	mu       sync.Mutex
 	capacity int
 	records  []observability.LogRecord
+	next     int
+	stored   int
 }
 
 func newBoundedAuditRing(capacity int) *boundedAuditRing {
@@ -44,7 +47,7 @@ func newBoundedAuditRing(capacity int) *boundedAuditRing {
 	if capacity > maxRetainedRuns {
 		capacity = maxRetainedRuns
 	}
-	return &boundedAuditRing{capacity: capacity}
+	return &boundedAuditRing{capacity: capacity, records: make([]observability.LogRecord, capacity)}
 }
 
 func newBoundedAuditRingForPolicy(policy *RuntimePolicy) *boundedAuditRing {
@@ -66,11 +69,25 @@ func (r *boundedAuditRing) Emit(record observability.LogRecord) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.records) >= r.capacity {
-		// Drop-oldest: salin slice agar backing array lama tidak tumbuh.
-		r.records = append([]observability.LogRecord(nil), r.records[1:]...)
+	if len(r.records) == 0 {
+		// Nilai nol ring diinisialisasi malas: kapasitas preset yang sah
+		// dipertahankan (di-clamp), bukan ditimpa ke minimum.
+		if r.capacity < minRetainedRuns {
+			r.capacity = minRetainedRuns
+		}
+		if r.capacity > maxRetainedRuns {
+			r.capacity = maxRetainedRuns
+		}
+		r.records = make([]observability.LogRecord, r.capacity)
 	}
-	r.records = append(r.records, copied)
+	// Ring yang sudah teralokasi adalah kebenaran kapasitasnya sendiri;
+	// field capacity tidak boleh menunjuk di luar slice teralokasi.
+	r.capacity = len(r.records)
+	r.records[r.next] = copied
+	r.next = (r.next + 1) % r.capacity
+	if r.stored < r.capacity {
+		r.stored++
+	}
 	return nil
 }
 
@@ -81,8 +98,14 @@ func (r *boundedAuditRing) snapshot() []observability.LogRecord {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]observability.LogRecord, len(r.records))
-	for i, record := range r.records {
+	if r.stored == 0 || len(r.records) == 0 {
+		return []observability.LogRecord{}
+	}
+	r.capacity = len(r.records)
+	out := make([]observability.LogRecord, 0, r.stored)
+	start := (r.next - r.stored + r.capacity) % r.capacity
+	for i := 0; i < r.stored; i++ {
+		record := r.records[(start+i)%r.capacity]
 		copied := record
 		if record.Fields != nil {
 			copied.Fields = make(map[string]any, len(record.Fields))
@@ -90,7 +113,7 @@ func (r *boundedAuditRing) snapshot() []observability.LogRecord {
 				copied.Fields[key] = value
 			}
 		}
-		out[i] = copied
+		out = append(out, copied)
 	}
 	return out
 }
@@ -101,7 +124,7 @@ func (r *boundedAuditRing) len() int {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return len(r.records)
+	return r.stored
 }
 
 // multiLogSink meneruskan satu record yang sudah diredaksi ke beberapa
@@ -206,6 +229,9 @@ func (s *Server) callListRuntimeEvents(ctx context.Context, rawArgs json.RawMess
 	if !s.runtimeAllowed(ctx, "list_runtime_events") {
 		return runtimeDeniedResult()
 	}
+	if observabilityCtxCancelled(ctx) {
+		return toolTextResult(runtimeRequestCancelled, true)
+	}
 	limit := args.Limit
 	if limit == 0 {
 		limit = defaultRuntimeEventsLimit
@@ -228,9 +254,11 @@ func (s *Server) callListRuntimeEvents(ctx context.Context, rawArgs json.RawMess
 			own = append(own, record)
 		}
 	}
-	// Terbaru lebih dulu; snapshot ring sudah terurut waktu simpan, dibalik
-	// stabil tanpa membaca klaim waktu dari record itu sendiri.
-	sort.SliceStable(own, func(i, j int) bool { return i > j })
+	// Terbaru lebih dulu; snapshot ring sudah terurut waktu simpan,
+	// dibalik eksplisit tanpa membaca klaim waktu dari record itu sendiri.
+	for i, j := 0, len(own)-1; i < j; i, j = i+1, j-1 {
+		own[i], own[j] = own[j], own[i]
+	}
 	total := len(own)
 	var page []observability.LogRecord
 	if args.Offset < total {

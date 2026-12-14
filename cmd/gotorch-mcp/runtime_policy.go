@@ -13,6 +13,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // Bounds yang konsisten dengan src/registry (MaxNameBytes=64,
@@ -85,7 +87,17 @@ type RuntimeToolsConfig struct {
 
 	// Retention adalah kebijakan retensi hasil/run.
 	Retention RetentionConfig `json:"retention,omitempty"`
+
+	// SLODefinitions adalah SLO terdeklarasi deployment yang dievaluasi
+	// get_slo_summary (TASK_47 T47.3). Kosong berarti tidak ada SLO
+	// yang dinyatakan operator; ReferenceSLOs TASK_21 tidak pernah
+	// diekspos otomatis sebagai SLO deployment.
+	SLODefinitions []observability.SLODefinition `json:"slo_definitions,omitempty"`
 }
+
+// MaxSLODefinitions membatasi jumlah definisi SLO terkonfigurasi satu
+// server (TASK_47 T47.3).
+const MaxSLODefinitions = 16
 
 // ModelAlias adalah satu entri allowlist: alias operator yang opaque memetakan
 // ke nama model dan revisi immutable. Revisi tidak boleh berubah selama alias
