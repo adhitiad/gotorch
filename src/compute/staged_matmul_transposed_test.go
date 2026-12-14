@@ -366,6 +366,88 @@ func TestMatMulBiasRegistryPathT48(t *testing.T) {
 	}
 }
 
+// polaNilaiT48 adalah pola nilai deterministik bersama Go/Python
+// untuk pengukuran akurasi: v(i) = ((((i*2654435761) mod 2^32) >> 8)
+// mod 2000 - 1000) / 500, dalam float32.
+func polaNilaiT48(i int) float32 {
+	u := (uint64(i) * 2654435761) & 0xFFFFFFFF
+	return float32(int64((u>>8)%2000)-1000) / 500.0
+}
+
+// TestTransposedAccuracyVsSequentialT48 melaporkan (log) galat maksimum
+// jalur registry terhadap akumulasi float64 sekuensial untuk pola
+// bersama Go/Python. Nilai ini dibandingkan dengan galat SGEMM
+// PyTorch pada data identik sebagai syarat kualitas.
+func TestTransposedAccuracyVsSequentialT48(t *testing.T) {
+	const m, k, n = 2, 576, 1024
+	aVals := make([]float32, m*k)
+	wVals := make([]float32, n*k)
+	for i := range aVals {
+		aVals[i] = polaNilaiT48(i)
+	}
+	for i := range wVals {
+		wVals[i] = polaNilaiT48(1000003 + i)
+	}
+	aTensor, err := tensor.From(aVals, m, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer aTensor.Close()
+	wTensor, err := tensor.From(wVals, n, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wTensor.Close()
+	wtTensor, err := wTensor.Transpose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wtTensor.Close()
+	outTensor, err := tensor.NewTensor(dtype.Float32, m, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outTensor.Close()
+
+	registry, err := NewDefaultCPURegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+	call := Invocation{
+		Inputs:  []Argument{argOfBughunt(t, aTensor), argOfBughunt(t, wtTensor)},
+		Outputs: []Argument{argOfBughunt(t, outTensor)},
+	}
+	if err := registry.Execute(context.Background(), spec, call); err != nil {
+		t.Fatal(err)
+	}
+	got, err := tensor.Read[float32](outTensor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxAbs, maxRel := float64(0), float64(0)
+	for r := 0; r < m; r++ {
+		for j := 0; j < n; j++ {
+			acc := float64(0)
+			for kk := 0; kk < k; kk++ {
+				acc += float64(aVals[r*k+kk]) * float64(wVals[j*k+kk])
+			}
+			want := float32(acc)
+			diff := math.Abs(float64(got[r*n+j]) - float64(want))
+			scale := math.Max(1, math.Abs(float64(want)))
+			if diff > maxAbs {
+				maxAbs = diff
+			}
+			if diff/scale > maxRel {
+				maxRel = diff / scale
+			}
+		}
+	}
+	decision, _ := registry.Explain(spec, call)
+	t.Logf("T48ACCURACY selected=%s max_abs_err=%g max_rel_err=%g first_a=%v first_w=%v", decision.Selected, maxAbs, maxRel, aVals[0], wVals[0])
+}
+
 func TestTransposedBMatMulRelu(t *testing.T) {
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 		runTransposedMatMulT48(t, dt, OpFusedMatMulRelu, 3, 11, 9)

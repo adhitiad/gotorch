@@ -133,11 +133,12 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 				if a.DType() != spec.DType || b.DType() != spec.DType {
 					return false
 				}
-				// Ambang kerja: di bawah ±512K MAC overhead dispatch
-				// SIMD melebihi penghematan dot-product (terukur
-				// kalah pada 64×64, menang ~1,9× pada 576×1536);
-				// bentuk kecil tetap ke kernel referensi.
-				if float64(ad[0])*float64(ad[1])*float64(bd[1]) < 524288 {
+				// Ambang kerja: overhead dispatch SIMD kalah pada
+				// dot-product pendek (terukur pada 64×64), menang
+				// jelas pada k=576 (proyeksi atensi dan FFN).
+				// Syarat gabungan MAC ≥262K dan k ≥128 mengembalikan
+				// bentuk kecil ke kernel referensi.
+				if float64(ad[0])*float64(ad[1])*float64(bd[1]) < 262144 || ad[1] < 128 {
 					return false
 				}
 				if len(call.Inputs) == 3 {
