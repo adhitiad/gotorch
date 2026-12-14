@@ -2,11 +2,11 @@
 
 > **Type:** Supplementary review aid; not a canonical task ledger.
 > **Repository baseline inspected:** adhitiad/gotorch main at a4a6bb3ad728f2a5999b8a271cc62ca1082e7660 (2026-12-13).
-> **Purpose:** map the six stated performance priorities to existing task owners and prevent duplicate TASK_46–TASK_48 proposals.
+> **Purpose:** map the six stated performance priorities to existing task owners. TASK_46 and TASK_47 have since been assigned to separate MCP integration scopes and must not be repurposed for performance work.
 
 ## Decision
 
-Do not create TASK_46, TASK_47 or TASK_48 as separate canonical workstreams now. Their proposed scopes (tensor memory, incremental LLM/KV, and fair/reproducible benchmarking) are already covered by TASK_44 T44.2–T44.4 and earlier owning tasks. Execute TASK_44 T44.0 first. A new task is justified only if that source/evidence audit proves a distinct gap with no current owner and a separate acceptance boundary.
+The earlier proposals for separate performance TASK_46/TASK_47 workstreams are superseded: these task numbers are now assigned to Safe Runtime MCP Tools and Runtime Observability & Monitoring MCP Integration, respectively. Their proposed performance scopes (tensor memory, incremental LLM/KV and fair/reproducible benchmarking) remain owned by TASK_44 T44.2–T44.4 and the earlier source tasks. TASK_48 remains unassigned. Execute TASK_44 T44.0 first; allocate TASK_48 only if that source/evidence audit proves a distinct, unowned problem with its own acceptance boundary.
 
 ## Priority mapping
 
@@ -36,7 +36,7 @@ Do not create TASK_46, TASK_47 or TASK_48 as separate canonical workstreams now.
 3. Execute T44.3 only for exact pinned model paths that pass correctness; do not label full-forward timing as incremental decode.
 4. Execute T44.4–T44.6 for reproducibility, evidence, documentation and a per-workload readiness decision.
 5. Continue TASK_15–TASK_17 and TASK_31 in their own workstreams. CPU benchmark results do not close hardware or multi-host gates.
-6. Reconsider a new TASK_46+ only after T44.0 records a genuinely unowned gap.
+6. TASK_46 and TASK_47 are allocated to MCP integration and must not be reused for performance scope. Consider TASK_48 or a later number only after T44.0 records a genuinely unowned, separately testable gap.
 
 ## Authority and maintenance
 
