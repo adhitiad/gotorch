@@ -102,6 +102,26 @@ func (b *ReferenceCPUBackend) executeReduction(ctx context.Context, spec KernelS
 	// dengan loop generik per elemen di bawah, sehingga hasil bit-sama.
 	// Kegagalan staging jatuh kembali ke loop generik.
 	if call.Inputs[0].Metadata.Layout() == tensor.LayoutContiguous {
+		// Jalur view bertipe (T44.2): akumulasi langsung di atas span storage
+		// pinjaman untuk float32/float64 contiguous, mengeliminasi alokasi
+		// []float64 seukuran input dan loop decode terpisahnya. Nilai per
+		// elemen dan urutan akumulasi sekuensial row-major identik dengan
+		// jalur terstage di bawah (konversi float32->float64 eksak), sehingga
+		// hasil bit-sama. View hanya dibaca selama panggilan ini;
+		// penulisan output terjadi setelah akumulasi selesai. Kegagalan view
+		// (tak sejajar/bukan DirectAccess/big-endian) jatuh ke jalur lama.
+		if typedTotal, handled, err := accumulateReductionTyped(ctx, spec, call.Inputs[0], n); handled {
+			if err != nil {
+				return err
+			}
+			if spec.Operation == OpMean {
+				if n == 0 {
+					return fmt.Errorf("%w: mean of empty tensor", errs.ErrInvalidArgument)
+				}
+				typedTotal /= float64(n)
+			}
+			return writeFloat(out, 0, spec.DType, typedTotal)
+		}
 		if vals, ok := readStageFloats(call.Inputs[0], spec.DType); ok {
 			stagedTotal := float64(0)
 			for i, x := range vals {

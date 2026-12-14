@@ -1,0 +1,29 @@
+series=TASK_44 T44.2 targeted staging/dispatch efficiency (before/after on one host)
+host=AMD Ryzen 5 5600G, 6C/12T, 16424173568 bytes usable RAM, Windows 11 Pro for Workstations 10.0.28000, power Performa tinggi (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c); same host as T44.0/T44.1
+go_version=go1.27.4 windows/amd64
+GOAMD64=v1
+CGO_ENABLED_focused=0
+GOMAXPROCS=unset-runtime-default (effective 12)
+code_baseline=f49796ed4489beb3d671968bd07475d87ce1b9dd for src/ (HEAD later advanced to 221d31bfbcd2a2b1a818e5c4b8a6abea60b98a81 by documentation-only commits; git diff f49796e..HEAD -- src cmd is empty)
+git_dirty=true (T44.0/T44.1/T44.2 changes uncommitted in this worktree; owner had declined a pre-commit for T44.1)
+openblas_library=C:\Users\humas\AppData\Local\Temp\opencode\openblas-t441\extracted\bin\libopenblas.dll (OpenBLAS 0.3.34, zip sha256 e9cb6134541f36c27346d5fc5995652f060fba227cebbbabcbda5a5a44d7c76b, dll sha256 0486735c359a67419d8832e3c40e2837f8762baebcdf4b62d3b18c91f9ece12e; outside repo, see TASK_44_PERFORMANCE_T44.1.md section 1.4)
+
+profiles_before (2s benchtime, count=3 profiles; benchmarks run fresh-process):
+  A BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536
+  B BenchmarkCPUElementwise/archsimd-cpu/add/float32/contiguous/n=65536 (GOEXPERIMENT=simd)
+  C BenchmarkCPUWorkerScaling/elementwise-add/float32/archsimd-cpu/workers=1 (GOEXPERIMENT=simd)
+  D BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536
+  E BenchmarkCPUReduction/sum/float32/n=1048576
+  F BenchmarkCPUMatMulReference/float32/contiguous/n=64
+  G BenchmarkCPUOpenBLASMatMul/float32/n=256/go-workers=1/blas-threads=1 (-tags gotorch_blas + dll)
+
+focused before/after (200ms x 5, -benchmem, fresh process each):
+  purego-add, purego-relu, purego-reduction (sum|mean x f32|f64 x n=65536|1048576)
+  simd-add-elementwise, simd-add-workerscaling, simd-relu-direct (GOEXPERIMENT=simd)
+  blas-mm256 rows go-workers=1/blas-threads=1 and go-workers=4/blas-threads=4 (-tags gotorch_blas + dll)
+
+collector after (FILTER/NAMEFILTER identical to T44.1; see TASK_44_PERFORMANCE_T44.1.md section 1):
+  after-collector/purego (CGO_ENABLED=0, no tags)
+  after-collector/simd (CGO_ENABLED=0, GOEXPERIMENT=simd)
+
+incident_note=external git reset + GitHub Desktop stash during the session; work restored selectively from stash@{0}; one simd after-collector run measured pre-change code after the reset and was discarded and rerun (see README.md)

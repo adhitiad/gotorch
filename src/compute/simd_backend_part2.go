@@ -11,6 +11,12 @@ import (
 )
 
 func writeSIMDFloat32(arg Argument, values []float32) error {
+	// Jalur salin bertipe (T44.2): hasil lengkap sudah berada di values
+	// sebelum penulisan dimulai, sehingga copy langsung ke span output
+	// menggantikan alokasi buffer mentah + loop encode per elemen.
+	if copyFloat32Direct(arg, values) {
+		return nil
+	}
 	raw := make([]byte, len(values)*4)
 	for i, value := range values {
 		binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(value))
@@ -19,6 +25,10 @@ func writeSIMDFloat32(arg Argument, values []float32) error {
 }
 
 func writeSIMDFloat64(arg Argument, values []float64) error {
+	// Pasangan float64 dari jalur salin bertipe di writeSIMDFloat32 (T44.2).
+	if copyFloat64Direct(arg, values) {
+		return nil
+	}
 	raw := make([]byte, len(values)*8)
 	for i, value := range values {
 		binary.LittleEndian.PutUint64(raw[i*8:], math.Float64bits(value))

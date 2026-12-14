@@ -1,0 +1,22 @@
+﻿collected_utc=2026-12-14T02:07:11.2323360Z
+go_version=go version go1.27.4 windows/amd64
+os=Microsoft Windows 10.0.28000 
+cpu_model=AMD Ryzen 5 5600G with Radeon Graphics
+logical_processors=12
+GOOS=windows
+GOARCH=amd64
+GOAMD64=v1
+GOARM64=
+GOEXPERIMENT=
+CGO_ENABLED=0
+filter=Benchmark(CPUElementwise|CPUElementwiseUnary|CPUReduction|CPUMatMulReference|CPUComparativeMatMul|CPUModelLevel|CPUWorkerScaling|CPUSIMDThreshold)
+name_filter=^Benchmark(CPUElementwise/(purego-reference|archsimd-cpu)/(add|mul)/float32/contiguous/n=(256|4096|65536)|CPUElementwiseUnary/(purego-reference|archsimd-cpu)/relu/float32/contiguous/n=65536|CPUReduction/sum/float32/n=1048576|CPUMatMulReference/float32/contiguous/n=(8|64)|CPUComparativeMatMul/(purego-reference|archsimd-cpu|openblas-cpu)/float32/n=256|CPUModelLevel/mlp-small/batch=1/mixed|CPUWorkerScaling/(elementwise-add|matmul)/float32/(purego-reference|archsimd-cpu)/workers=(1|4)|CPUSIMDThreshold/(add|sub|mul)/float32/n=(16|31|32|33|64))$
+benchtime=200ms
+count=5
+build_tags=
+go_flags=
+openblas_library=
+packages=./src/compute,./src/memory,./src/scheduler,./src/tensor,./src/compiler,./src/data,./src/quantization
+gomaxprocs_env=unset-runtime-default
+git_head=f49796ed4489beb3d671968bd07475d87ce1b9dd
+git_dirty=true

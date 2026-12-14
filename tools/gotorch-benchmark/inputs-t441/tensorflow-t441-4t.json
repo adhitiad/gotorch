@@ -1,0 +1,135 @@
+{
+  "schema": "tensorflow-benchmark/1",
+  "collected_utc": "2026-12-14T01:26:57.697869+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "tensorflow": "2.22.0",
+    "threads": 4,
+    "intra_op_threads_env": "4",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64"
+  },
+  "config": {
+    "samples": 5,
+    "target_seconds": 0.2,
+    "modes": [
+      "eager"
+    ]
+  },
+  "results": [
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 8192,
+      "samples_ns_per_op": [
+        38015.148925762966,
+        39661.62109375615,
+        37812.51220708049,
+        38463.92822265399,
+        38003.60107419909
+      ],
+      "median_ns_per_op": 38015.148925762966,
+      "cv_percent": 1.7629600815534558,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 16384,
+      "samples_ns_per_op": [
+        20059.350585938108,
+        20073.211669940916,
+        20349.981689454788,
+        19709.088134756137,
+        20035.485839869914
+      ],
+      "median_ns_per_op": 20059.350585938108,
+      "cv_percent": 1.0141974761909587,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 2048,
+      "samples_ns_per_op": [
+        104299.21875010351,
+        102610.54687510374,
+        99169.72656243139,
+        102180.56640609597,
+        107230.81054697659
+      ],
+      "median_ns_per_op": 102610.54687510374,
+      "cv_percent": 2.5796800988884945,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 8192,
+      "samples_ns_per_op": [
+        47907.617187537,
+        43886.49902342667,
+        44085.86425780348,
+        44299.792480440025,
+        43933.45947267813
+      ],
+      "median_ns_per_op": 44085.86425780348,
+      "cv_percent": 3.514079525334162,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1024,
+      "samples_ns_per_op": [
+        245386.5234377517,
+        243760.546875027,
+        244205.76171912954,
+        244526.953125046,
+        244769.53124974444
+      ],
+      "median_ns_per_op": 244526.953125046,
+      "cv_percent": 0.22311033945239664,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1024,
+      "samples_ns_per_op": [
+        326816.01562511985,
+        326965.9179685469,
+        328443.0664063365,
+        329308.9843752206,
+        328987.20703133935
+      ],
+      "median_ns_per_op": 328443.0664063365,
+      "cv_percent": 0.31350150287345435,
+      "equivalence": "float32 tolerance vs float64 reference",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    }
+  ]
+}

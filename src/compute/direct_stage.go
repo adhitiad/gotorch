@@ -2,6 +2,7 @@ package compute
 
 import (
 	"reflect"
+	"unsafe"
 
 	"github.com/adhitiad/gotorch/src/storage"
 )
@@ -136,6 +137,85 @@ func storagesOverlap(a, b storage.Storage) bool {
 		return false
 	}
 	return spansOverlap(ba, bb)
+}
+
+// hostLittleEndianCached adalah nilai hostLittleEndian() yang dihitung
+// sekali saat inisialisasi paket; urutan byte host tidak berubah selama
+// proses berjalan. Memanggil hostLittleEndian() pada setiap view akan
+// menambah overhead tetap yang terukur pada op kecil (T44.2).
+var hostLittleEndianCached = hostLittleEndian()
+
+// float32DirectView mengembalikan view []float32 pinjaman atas byte storage
+// arg bila storage mendukung DirectAccess, span sejajar 4 byte, dan host
+// little-endian. View hanya boleh dipakai selama satu panggilan Execute
+// sinkron yang meminjamnya (kontrak pinjaman yang sama dengan directSpan):
+// tidak boleh disimpan melebihi panggilan itu, dan view atas input tidak
+// boleh ditulis oleh kernel. Bila satu syarat pun tidak terpenuhi, ok=false
+// dan pemanggil wajib jatuh ke jalur decode lama yang selalu benar.
+func float32DirectView(arg Argument, count int64) ([]float32, bool) {
+	if count < 0 || count > int64(^uint(0)>>1)/4 {
+		return nil, false
+	}
+	span, ok := directSpan(arg, count*4)
+	if !ok {
+		return nil, false
+	}
+	if count == 0 {
+		return []float32{}, true
+	}
+	if !hostLittleEndianCached || uintptr(unsafe.Pointer(&span[0]))%4 != 0 {
+		return nil, false
+	}
+	if int64(len(span))/4 != count {
+		return nil, false
+	}
+	return unsafe.Slice((*float32)(unsafe.Pointer(&span[0])), int(count)), true
+}
+
+// float64DirectView adalah pasangan float64 dari float32DirectView dengan
+// syarat kesejajaran 8 byte.
+func float64DirectView(arg Argument, count int64) ([]float64, bool) {
+	if count < 0 || count > int64(^uint(0)>>1)/8 {
+		return nil, false
+	}
+	span, ok := directSpan(arg, count*8)
+	if !ok {
+		return nil, false
+	}
+	if count == 0 {
+		return []float64{}, true
+	}
+	if !hostLittleEndianCached || uintptr(unsafe.Pointer(&span[0]))%8 != 0 {
+		return nil, false
+	}
+	if int64(len(span))/8 != count {
+		return nil, false
+	}
+	return unsafe.Slice((*float64)(unsafe.Pointer(&span[0])), int(count)), true
+}
+
+// copyFloat32Direct menyalin values ke storage arg melalui view bertipe
+// bila tersedia. Pemanggil wajib sudah selesai membaca semua input
+// pinjaman sebelum memanggil helper ini (semantik yang sama dengan
+// writeSIMDBytes/writeStageFloats: hasil lengkap sudah berada di buffer
+// hasil sebelum penulisan ke storage output dimulai).
+func copyFloat32Direct(arg Argument, values []float32) bool {
+	view, ok := float32DirectView(arg, int64(len(values)))
+	if !ok {
+		return false
+	}
+	copy(view, values)
+	return true
+}
+
+// copyFloat64Direct adalah pasangan float64 dari copyFloat32Direct.
+func copyFloat64Direct(arg Argument, values []float64) bool {
+	view, ok := float64DirectView(arg, int64(len(values)))
+	if !ok {
+		return false
+	}
+	copy(view, values)
+	return true
 }
 
 // outputAliasesAnyInput melaporkan apakah storage output tumpang tindih

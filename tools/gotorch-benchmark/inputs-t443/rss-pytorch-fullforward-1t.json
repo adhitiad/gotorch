@@ -1,0 +1,20 @@
+{
+  "command": [
+    "tools\\pytorch-benchmark\\.venv\\Scripts\\python.exe",
+    "tools\\pytorch-benchmark\\smollm2_inference_benchmark.py",
+    "--threads",
+    "1",
+    "--runs",
+    "5",
+    "--load-runs",
+    "3",
+    "--output",
+    "E:\\code\\gotorch\\tools\\gotorch-benchmark\\inputs-t443\\pytorch-fullforward-1t.json"
+  ],
+  "returncode": 0,
+  "wall_s": 64.51593017578125,
+  "peak_rss_bytes": 1893736448,
+  "samples": 1300,
+  "interval_ms": 20,
+  "method": "psutil process-tree RSS polling by parent sampler (same script for Go and PyTorch processes)"
+}

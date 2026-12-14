@@ -1,0 +1,6 @@
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3880.72it/s]
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3618.10it/s]
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3374.98it/s]
+generated=[7042, 30, 7042, 314] top_logit=15.965490
+load_ms_median=170.2 prefill_ms_median=91.1 decode_step_ms_median=41.3
+wrote E:\code\gotorch\tools\gotorch-benchmark\inputs-t443\pytorch-incremental-1t.json

@@ -322,6 +322,16 @@ func storageRange(arg Argument, length int64) error {
 }
 
 func readSIMDFloat32(arg Argument, count int64) ([]float32, error) {
+	// Jalur view bertipe (T44.2): bila storage dapat dipinjam langsung,
+	// kernel membaca view tersebut selama Execute sinkron ini tanpa alokasi
+	// dan tanpa loop decode per elemen. View input tidak pernah ditulis
+	// oleh kernel SIMD (hasil selalu ke buffer dst terpisah), sehingga
+	// semantik alias in-place tetap aman: penulisan output terjadi hanya
+	// setelah kernel selesai membaca. Kegagalan view (tak sejajar, bukan
+	// DirectAccess, host big-endian) jatuh ke jalur decode lama.
+	if view, ok := float32DirectView(arg, count); ok {
+		return view, nil
+	}
 	raw, err := readSIMDBytes(arg, count, 4)
 	if err != nil {
 		return nil, err
@@ -334,6 +344,10 @@ func readSIMDFloat32(arg Argument, count int64) ([]float32, error) {
 }
 
 func readSIMDFloat64(arg Argument, count int64) ([]float64, error) {
+	// Pasangan float64 dari jalur view bertipe di readSIMDFloat32 (T44.2).
+	if view, ok := float64DirectView(arg, count); ok {
+		return view, nil
+	}
 	raw, err := readSIMDBytes(arg, count, 8)
 	if err != nil {
 		return nil, err

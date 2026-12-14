@@ -1,0 +1,146 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-14T01:24:38.250529+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 12,
+    "threads": 4,
+    "interop_threads": 6,
+    "cuda_available": false
+  },
+  "config": {
+    "modes": [
+      "eager"
+    ],
+    "workloads": [
+      "elementwise-add-n65536",
+      "elementwise-relu-n65536",
+      "reduction-sum-n1048576",
+      "matmul-n64",
+      "matmul-n256",
+      "mlp-forward-batch1"
+    ],
+    "threads": 4,
+    "samples": 5,
+    "target_seconds_per_sample": 0.2
+  },
+  "results": [
+    {
+      "workload": "elementwise-add-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 24990,
+      "samples_ns_per_op": [
+        8150.488195276105,
+        7838.179271711792,
+        8048.363345326926,
+        8051.768707489116,
+        8412.348939573702
+      ],
+      "median_ns_per_op": 8051.768707489116,
+      "cv_percent": 2.3006960465308395,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "elementwise-relu-n65536",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 31786,
+      "samples_ns_per_op": [
+        6454.665576038439,
+        6319.832630711517,
+        6436.261247095711,
+        6244.991505696973,
+        6495.406782859913
+      ],
+      "median_ns_per_op": 6436.261247095711,
+      "cv_percent": 1.4576663100227683,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536"
+    },
+    {
+      "workload": "reduction-sum-n1048576",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 5594,
+      "samples_ns_per_op": [
+        41881.80193065133,
+        38365.69538790892,
+        37212.54915985529,
+        36597.85484448013,
+        41021.91633893424
+      ],
+      "median_ns_per_op": 38365.69538790892,
+      "cv_percent": 5.346811855155539,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUReduction/sum/float32/n=1048576"
+    },
+    {
+      "workload": "matmul-n64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 26241,
+      "samples_ns_per_op": [
+        7651.343317706339,
+        7692.363095928555,
+        7670.591821966171,
+        7570.793795970062,
+        7497.892610799578
+      ],
+      "median_ns_per_op": 7651.343317706339,
+      "cv_percent": 0.9477064669326599,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 1443,
+      "samples_ns_per_op": [
+        138119.33471942987,
+        137485.79348595976,
+        139702.56410245944,
+        138655.09355523053,
+        138956.5488566338
+      ],
+      "median_ns_per_op": 138655.09355523053,
+      "cv_percent": 0.541621686073043,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 7802,
+      "samples_ns_per_op": [
+        25500.628044075045,
+        25849.307869795528,
+        26276.8905408751,
+        26494.668033854283,
+        25371.994360420045
+      ],
+      "median_ns_per_op": 25849.307869795528,
+      "cv_percent": 1.6710787438277177,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    }
+  ]
+}

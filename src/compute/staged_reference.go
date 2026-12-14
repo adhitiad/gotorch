@@ -49,6 +49,55 @@ func readStageFloats(arg Argument, dt dtype.DType) ([]float64, bool) {
 	return vals, true
 }
 
+// accumulateReductionTyped mengakumulasi nilai float32/float64 contiguous
+// langsung dari view bertipe atas storage pinjaman (T44.2). Urutan dan
+// aritmetika per elemen identik dengan loop terstage readStageFloats:
+// total float64 sekuensial row-major dengan konversi float32->float64 yang
+// eksak, sehingga hasil bit-sama. handled=false berarti pemanggil wajib
+// memakai jalur staging lama (dtype lain, atau view tidak tersedia).
+func accumulateReductionTyped(ctx context.Context, spec KernelSpec, in Argument, n int64) (float64, bool, error) {
+	// Ambang ukuran yang sama dengan jalur typed elementwise (T44.2):
+	// di bawah 1024 elemen jalur staging lama sudah murah dan overhead
+	// tetap view tidak menguntungkan.
+	if n < 1024 {
+		return 0, false, nil
+	}
+	switch spec.DType {
+	case dtype.Float32:
+		view, ok := float32DirectView(in, n)
+		if !ok {
+			return 0, false, nil
+		}
+		total := float64(0)
+		for i, v := range view {
+			if i&1023 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, true, err
+				}
+			}
+			total += float64(v)
+		}
+		return total, true, nil
+	case dtype.Float64:
+		view, ok := float64DirectView(in, n)
+		if !ok {
+			return 0, false, nil
+		}
+		total := float64(0)
+		for i, v := range view {
+			if i&1023 == 0 {
+				if err := ctx.Err(); err != nil {
+					return 0, true, err
+				}
+			}
+			total += v
+		}
+		return total, true, nil
+	default:
+		return 0, false, nil
+	}
+}
+
 // readStageRaw membaca storage contiguous apa adanya tanpa materialisasi
 // []float64 tambahan (T28.3): kernel mendecode per elemen langsung dari
 // byte mentah, sehingga hanya satu alokasi per operand. Nilai yang
@@ -226,6 +275,15 @@ func (b *ReferenceCPUBackend) executeElementwiseContiguous(ctx context.Context, 
 				outRaw = nil
 				break
 			}
+		}
+	}
+	// Jalur typed same-shape (T44.2): hanya bila output langsung dan
+	// terbukti tidak beralias dengan input pinjaman (penjaga di atas), dan
+	// di atas ambang ukuran 1024 elemen (di bawahnya overhead tetap view
+	// melebihi penghematan; terukur add n=256 melambat tanpa gerbang ini).
+	if directOut && count >= 1024 && sameShapeContiguousInputs(call.Inputs, outDims, inputDims) {
+		if handled, err := b.executeElementwiseSameShapeTyped(ctx, spec, call.Inputs, out, count); handled {
+			return err
 		}
 	}
 	if !directOut {

@@ -1,0 +1,10 @@
+=== RUN   TestSmolLM2PinnedInferenceTimingT37
+    hf_checkpoint_bench_t37_test.go:76: T37SMOL load_wall_ms=6846.4 gomaxprocs=1 heap_alloc_after_load=3446139968 summary_params=134515008 summary_tensors=272
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=index_parse duration_ms=3.506
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=tensor_mapping duration_ms=0.000
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=shard_reads duration_ms=1743.897
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=conversion duration_ms=2210.425
+    hf_checkpoint_bench_t37_test.go:80: T37SMOL phase=binding duration_ms=842.526
+    hf_checkpoint_bench_t37_test.go:141: T37SMOL ttft_ms_runs=[2821.13 2693.5401 2704.0952] ttft_ms_median=2704.1 gen_step_ms_runs=[2782.1478 2963.228 2960.1145 2808.0716 2934.5703 3025.8848 2817.5549 2915.2224 3026.1033] gen_step_ms_median=2934.6 generated=[7042 30 7042 314]
+--- PASS: TestSmolLM2PinnedInferenceTimingT37 (44.58s)
+PASS

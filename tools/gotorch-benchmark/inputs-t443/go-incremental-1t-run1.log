@@ -1,0 +1,14 @@
+=== RUN   TestSmolLM2PinnedIncrementalTimingT44
+    hf_incremental_bench_t44_test.go:79: T44KV load_wall_ms=5804.0 gomaxprocs=1 heap_alloc_after_load=3218189736 summary_params=134515008 summary_tensors=272
+    hf_incremental_bench_t44_test.go:83: T44KV phase=index_parse duration_ms=2.505
+    hf_incremental_bench_t44_test.go:83: T44KV phase=tensor_mapping duration_ms=1.503
+    hf_incremental_bench_t44_test.go:83: T44KV phase=shard_reads duration_ms=1334.509
+    hf_incremental_bench_t44_test.go:83: T44KV phase=conversion duration_ms=2050.718
+    hf_incremental_bench_t44_test.go:83: T44KV phase=binding duration_ms=682.879
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=0 max_abs_logit_diff_vs_full=0.000000
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=1 max_abs_logit_diff_vs_full=0.000000
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=2 max_abs_logit_diff_vs_full=0.000000
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=3 max_abs_logit_diff_vs_full=0.000000
+    hf_incremental_bench_t44_test.go:187: T44KV prefill_ms_runs=[2533.6796 2555.5327 2620.8037] prefill_ms_median=2555.5 decode_ms_runs=[2220.8371 2162.9478 2168.9942 2196.3268 2163.365 2147.0919 2176.2699 2171.707 2143.6428] decode_ms_median=2169.0 generated=[7042 30 7042 314]
+--- PASS: TestSmolLM2PinnedIncrementalTimingT44 (53.56s)
+PASS

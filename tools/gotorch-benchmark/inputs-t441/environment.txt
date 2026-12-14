@@ -1,0 +1,48 @@
+series=TASK_44 T44.1 same-host optimized CPU backend comparison (interim, one session)
+collected_start=2026-12-14T08:02:29+07:00
+git_head=f49796ed4489beb3d671968bd07475d87ce1b9dd
+git_dirty=true (T44.0 docs/artifacts uncommitted by owner decision 2026-12-14; no src/cmd changes in this series)
+go_version=go1.27.4 windows/amd64
+GOOS=windows
+GOARCH=amd64
+GOAMD64=v1
+GOARM64=
+GOEXPERIMENT_default=
+CGO_ENABLED_series=0
+GOMAXPROCS=unset-runtime-default (effective 12)
+cpu_model=AMD Ryzen 5 5600G with Radeon Graphics
+cpu_cores=6
+cpu_logical_processors=12
+cpu_max_clock_mhz=4200
+cpu_features=initialized=true avx2=true asimd=false aes=true
+memory_total_bytes=16424173568
+memory_modules=8192 MiB at 2400 MT/s x2
+os=Microsoft Windows 11 Pro for Workstations 10.0.28000
+power_scheme=Performa tinggi (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)
+python=3.14.5
+torch=2.15.0+cpu (pytorch-benchmark venv; inter-op threads recorded per artifact)
+tensorflow=2.22.0 (tensorflow-benchmark venv)
+rustc=1.100.1 (20ddd0171 2026-11-25)
+cargo=1.100.1 (3acc79c0c 2026-11-05)
+candle=0.11.1 (Cargo.lock pin; release binary built 2026-12-12, harness source unchanged since 56a8692)
+burn=0.19.0 (Cargo.lock pin; release binary built 2026-12-12, harness source unchanged since 56a8692)
+openblas_source_zip=OpenBLAS-0.3.34-x64.zip from https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.34/
+openblas_zip_sha256=e9cb6134541f36c27346d5fc5995652f060fba227cebbbabcbda5a5a44d7c76b (matches GitHub API asset digest; foster-oss guard exit 0)
+openblas_dll=libopenblas.dll (extracted/bin), sha256=0486735c359a67419d8832e3c40e2837f8762baebcdf4b62d3b18c91f9ece12e, size=51379251, stored outside repo (temp); GOTORCH_OPENBLAS_LIBRARY pointed at it for the OpenBLAS series only
+openblas_config=OpenBLAS 0.3.34 DYNAMIC_ARCH NO_AFFINITY Zen MAX_THREADS=64 (openblas_get_config)
+msvc_cl=absent (Get-Command cl empty); gcc present on PATH via WinLibs MinGW (C:\Users\humas\AppData\Local\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin\gcc.exe); torch.compile matmul rows succeeded in this session using the available compiler (contrast TASK_43 retained Inductor failures)
+
+strata: 1T primary; fixed multi-thread 4T matched (Go workers=4 vs external threads=4); 12T bridge (external only, Go has no 12-worker kernel rows)
+workloads: TASK_37/TASK_43 W1 definitions (elementwise-add-n65536, elementwise-relu-n65536, reduction-sum-n1048576, matmul-n64, matmul-n256, mlp-forward-batch1) plus Go-side small/cache sizes and backend-subset rows labelled Go-only where no external pair exists
+
+commands:
+  (dispatch/env snapshots; see dispatch-*.json, env-*.json in this directory)
+  $env:CGO_ENABLED='0'; remove GOEXPERIMENT and GOTORCH_OPENBLAS_LIBRARY
+  powershell -NoProfile -ExecutionPolicy Bypass -File .github\scripts\collect-benchmarks.ps1 -OutputDir tools\gotorch-benchmark\inputs-t441\purego -Filter '<FILTER>' -NameFilter '<NAMEFILTER>' -Benchtime 200ms -Count 5
+  $env:GOEXPERIMENT='simd' (same collector call, OutputDir ...\simd)
+  $env:GOTORCH_OPENBLAS_LIBRARY='<temp>\extracted\bin\libopenblas.dll' -BuildTags gotorch_blas (same collector call, OutputDir ...\openblas, BenchmarkCPUOpenBLASMatMul filter)
+  (in tools/pytorch-benchmark) .venv\Scripts\python.exe pytorch_benchmark.py --workloads elementwise-add-n65536,elementwise-relu-n65536,reduction-sum-n1048576,matmul-n64,matmul-n256,mlp-forward-batch1 --modes eager --threads <1|4|12> --samples 5 --target-seconds 0.2 --output <...>
+  (in tools/tensorflow-benchmark) .venv\Scripts\python.exe tf_benchmark.py --workloads <same six> --modes eager[,graph@1T] --threads <1|4|12> --samples 5 --target-seconds 0.2 --output <...>
+  $env:RAYON_NUM_THREADS='<1|4|12>'; tools\candle-benchmark\target\release\gotorch-candle-benchmark.exe <output>
+  $env:RAYON_NUM_THREADS='<1|4|12>'; tools\burn-benchmark\target\release\gotorch-burn-benchmark.exe <output>
+collected_end=2026-12-14 (same session; per-file collected_utc fields inside artifacts are authoritative)

@@ -1,0 +1,29 @@
+series=TASK_44 T44.3 real-model inference path qualification (SmolLM2-135M lanes)
+collected=2026-12-14 (same host/session family as T44.0-T44.2)
+host=AMD Ryzen 5 5600G, 6C/12T, 16424173568 bytes usable RAM, Windows 11 Pro for Workstations 10.0.28000, power Performa tinggi (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)
+goprocs_stratum=GOMAXPROCS=1 for Go runs; PyTorch --threads 1
+go_version=go1.27.4 windows/amd64, GOAMD64=v1, test binaries built CGO_ENABLED=0
+
+safetensors_pin=pre-existing local snapshot at C:\Users\humas\AppData\Local\Temp\opencode\smollm2-83212e1e (outside repo, not downloaded in this session)
+safetensors_revision=83212e1e2b3cfd6958f3707877bb878945dea8ee (HuggingFaceTB/SmolLM2-135M per smolLM2PinnedRevision in src/interop/hf_checkpoint_qual_test.go)
+safetensors_sha256=model.safetensors 5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c; tokenizer.json 9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c; config.json 8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a; generation_config.json 87b916edaaab66b3899b9d0dd0752727dff6666686da0504d89ae0a6e055a013 (all match smolLM2PinnedDigests; verified again by the Go tests before load)
+prompt="The capital of France is" ids=[504 3575 282 4649 314]; greedy; generated gate [7042 30 7042 314]; first top logit gate 15.965490341186523 +/- 0.05
+params=134515008 tensors=272 (loaded.Summary)
+
+gguf_pin=bartowski/SmolLM2-135M-Instruct-GGUF revision 09816acd5d99df7be770d85ea30822623dab342c (community quantization of the same base checkpoint revision; not an official HuggingFaceTB GGUF release), file SmolLM2-135M-Instruct-Q6_K.gguf size 138383200 sha256 012e83bc3f8ae14bdead7abdd577bdb0b8ad5a3a913ac1a843a6a3a8d7d5d8a5, downloaded to temp outside repo after Foster guard exit 0, hash verified before use
+gguf_result=Go loader rejects before assembly (tied embeddings: no output.weight; see gguf-inventory.txt and gguf-tied-rejection.log); llama.cpp binaries absent on host; Lane C not run
+
+python=3.14.5 (pytorch-benchmark venv)
+torch=2.15.0+cpu
+transformers=5.10.1
+psutil=7.2.2
+
+rss_method=external parent sampler (psutil process-tree RSS every 20ms, peak retained) wrapping both the Go test binary and the PyTorch harness process; Go heap_alloc_after_load from runtime.MemStats is reported separately and never compared with RSS
+
+commands:
+  go test -c -o <temp>/interop.test.exe ./src/interop   (CGO_ENABLED=0 GOAMD64=v1)
+  GOTORCH_SMOLLM2_CHECKPOINT_DIR=<smollm2-83212e1e> GOMAXPROCS=1 <interop.test.exe> -test.run TestSmolLM2PinnedInferenceTimingT37 -test.v -test.count=1   (via rss_sampler.py, x2)
+  GOTORCH_SMOLLM2_CHECKPOINT_DIR=<smollm2-83212e1e> GOMAXPROCS=1 <interop.test.exe> -test.run TestSmolLM2PinnedIncrementalTimingT44 -test.v -test.count=1   (via rss_sampler.py, x2)
+  (in tools/pytorch-benchmark) .venv\Scripts\python.exe smollm2_inference_benchmark.py --threads 1 --runs 5 --load-runs 3 --output <inputs-t443/pytorch-fullforward-1t.json>   (via rss_sampler.py)
+  (in tools/pytorch-benchmark) .venv\Scripts\python.exe smollm2_incremental_benchmark.py --threads 1 --runs 5 --load-runs 3 --output <inputs-t443/pytorch-incremental-1t.json>   (via rss_sampler.py)
+  GOTORCH_SMOLLM2_GGUF_PATH=<temp>/SmolLM2-135M-Instruct-Q6_K.gguf go test ./src/inference -run TestGGUFRealCheckpointTiedRejectionT44 -count=1 -v

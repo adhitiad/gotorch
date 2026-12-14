@@ -1,9 +1,9 @@
 # TASK 44 — Optimized CPU Backend Competitive Qualification & Runtime Efficiency
 
-> **Status:** Proposed — planning document only; implementation has not started and no capability is promoted by this document.
+> **Status:** In progress — T44.0 baseline/evidence audit completed 2026-12-14 ([audit](../audit/TASK_44_AUDIT_T44.0.md)); T44.1 interim same-host series completed 2026-12-14 ([performance record](../audit/TASK_44_PERFORMANCE_T44.1.md), single session, `git_dirty=true` by owner decision; clean-tree repeat owned by T44.4); T44.2 optimization completed 2026-12-14 ([optimization record](../audit/TASK_44_OPTIMIZATION_T44.2.md)); T44.3 real-model qualification completed 2026-12-14 ([performance record](../audit/TASK_44_PERFORMANCE_T44.3.md); SafeTensors full-forward and incremental lanes measured both sides, GGUF lane unsupported on tied-embedding artifact). T44.4–T44.6 remain open and no capability is promoted by this document.
 > **Priority:** P0 — competitive-performance evidence gap.
 > **Target branch:** main.
-> **Baseline inspected:** main at a4a6bb3ad728f2a5999b8a271cc62ca1082e7660 (2026-12-13).
+> **Baseline inspected:** main at 221d31bfbcd2a2b1a818e5c4b8a6abea60b98a81 (2026-12-14); `src/`/`cmd/` identical to f49796e (`git diff f49796e..HEAD -- src cmd` empty).
 > **Current supported module baseline:** v0.2.7; VERSION=1.0.1-dev is development metadata, not a supported published release.
 > **Canonical scope:** TASK.md §3.2 and this document. No P0–P28 phase checkbox or release gate is changed by this planning document.
 > **Dependencies:** TASK_12, TASK_28, TASK_37, TASK_43; reuse TASK_4, TASK_15, TASK_30, TASK_32, TASK_33 and TASK_36 where relevant.
@@ -16,7 +16,7 @@
 The six performance priorities previously discussed are not six new tasks. Their ownership is already split across existing workstreams. This table is a navigation aid; it does not change any task status or close any acceptance gate.
 
 | Priority | Canonical owner | Exact scope / boundary |
-|---|---|---|
+| --- | --- | --- |
 | P0 CPU Performance Engineering | TASK_28 (completed profiling/optimization baseline) + TASK_44 T44.1–T44.2 | Qualify Pure Go, SIMD and OpenBLAS on comparable workloads; profile end-to-end bottlenecks and optimize only measured hotspots. |
 | P0 Fair Competitive Benchmarking | TASK_12 (benchmark system) + TASK_37/TASK_43 (existing comparative evidence) + TASK_44 T44.1/T44.4 | Reuse the existing collector, schemas, external harnesses and comparison rules. Close optimized-backend and clean-run evidence gaps; do not create a parallel benchmark system. |
 | P0 Tensor Memory Optimization | TASK_4/TASK_15 and .agent/rules/02-tensor-memory.md (tensor/storage contracts) + TASK_30 (KV block/cache lifecycle) + TASK_44 T44.2 | Measure copy, staging, allocation, dispatch and memory costs. Reuse existing off-heap, mapped-storage and KV-block implementations; do not reimplement ownership or memory managers. |
@@ -50,6 +50,7 @@ TASK_44 closes these evidence gaps and introduces code-level optimization only w
 Produce a reproducible, same-workload qualification of GoTorch's best supported CPU execution path for each operation, and a fair model-inference comparison only for model paths that can be run equivalently.
 
 The result must answer:
+
 - Which workloads should use Pure Go, SIMD or OpenBLAS?
 - What is the end-to-end benefit after dispatch, staging, copies, allocations and thread coordination?
 - Which exact workloads are competitive, partially competitive, behind or unsupported on the measured host?
@@ -75,53 +76,53 @@ A win on one kernel is not a framework-wide win. No aggregate leaderboard is req
 
 ### T44.0 — Baseline and evidence audit
 
-- [ ] Re-read TASK_12, TASK_28, TASK_37 and TASK_43. Map each benchmark, artifact, profile and open caveat to this task.
-- [ ] Record the exact main commit, clean/dirty state, toolchain, machine, OS, architecture, CPU features, RAM, power policy, thread settings and optional library versions.
-- [ ] Verify compute backend selection and identify how a benchmark proves the backend actually used.
-- [ ] Inspect existing Pure Go, SIMD and OpenBLAS coverage, including full dispatch and storage-staging costs.
-- [ ] Reproduce at least one retained TASK_43 W1 result using historical pinned harness versions before changing versions or workloads.
-- [ ] Inspect real checkpoint generation paths and identify which pinned models expose a correctness-qualified incremental KV path. The existence of KVState/cache types does not prove a given checkpoint uses them.
-- [ ] Record non-comparable and not-run workload pairs before implementation.
+- [x] Re-read TASK_12, TASK_28, TASK_37 and TASK_43. Map each benchmark, artifact, profile and open caveat to this task. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §3)
+- [x] Record the exact main commit, clean/dirty state, toolchain, machine, OS, architecture, CPU features, RAM, power policy, thread settings and optional library versions. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §2; `tools/gotorch-benchmark/inputs-t44/environment.txt`)
+- [x] Verify compute backend selection and identify how a benchmark proves the backend actually used. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §4; `inputs-t44/dispatch-*.json`)
+- [x] Inspect existing Pure Go, SIMD and OpenBLAS coverage, including full dispatch and storage-staging costs. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §5)
+- [x] Reproduce at least one retained TASK_43 W1 result using historical pinned harness versions before changing versions or workloads. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §6; `inputs-t44/go-w1-*`, `pytorch-w1-*`)
+- [x] Inspect real checkpoint generation paths and identify which pinned models expose a correctness-qualified incremental KV path. The existence of KVState/cache types does not prove a given checkpoint uses them. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §7)
+- [x] Record non-comparable and not-run workload pairs before implementation. ([audit](../audit/TASK_44_AUDIT_T44.0.md) §8)
 
 **Acceptance:** an audit record maps each proposed comparison to existing source, test, harness, fixture, backend and exact evidence gap. No duplicate harness or package is proposed without a documented reason.
 
 ### T44.1 — Same-host optimized CPU backend comparison
 
-- [ ] Reuse the TASK_12 collector and existing isolated harnesses to compare Pure Go, Go SIMD on supported CPU-feature/operation subsets, and OpenBLAS on supported CBLAS operations.
-- [ ] Compare against pinned PyTorch, TensorFlow, Candle and Burn harnesses. Refresh framework versions only in a separately labeled series.
-- [ ] Use identical input values, seed, dtype, shape, layout, operation semantics and output verification.
-- [ ] Keep 1-thread and fixed multi-thread strata separate. Record requested and effective thread counts, including Go-worker/BLAS coordination.
-- [ ] Include small-operation overhead, cache-sensitive sizes and larger throughput workloads. Reuse TASK_12/TASK_37 workload definitions where possible.
-- [ ] Record selected backend, fallback state, build flags, CPU feature snapshot, library identity/version and thread configuration.
-- [ ] Keep kernel-only timing separate from end-to-end operation timing.
-- [ ] Classify each framework/workload as comparable, partially comparable, unsupported or not run. Preserve failures and never substitute a different workload to fill a gap.
+- [x] Reuse the TASK_12 collector and existing isolated harnesses to compare Pure Go, Go SIMD on supported CPU-feature/operation subsets, and OpenBLAS on supported CBLAS operations. ([record](../audit/TASK_44_PERFORMANCE_T44.1.md) §1, §3–§4; `tools/gotorch-benchmark/inputs-t441/{purego,simd,openblas}/`)
+- [x] Compare against pinned PyTorch, TensorFlow, Candle and Burn harnesses. Refresh framework versions only in a separately labeled series. (Same pins as TASK_43; no refresh. [record](../audit/TASK_44_PERFORMANCE_T44.1.md) §1.1, §3, §5, §7)
+- [x] Use identical input values, seed, dtype, shape, layout, operation semantics and output verification. ([record](../audit/TASK_44_PERFORMANCE_T44.1.md) §1.2)
+- [x] Keep 1-thread and fixed multi-thread strata separate. Record requested and effective thread counts, including Go-worker/BLAS coordination. (1T primary; 4T matched; 12T bridge. [record](../audit/TASK_44_PERFORMANCE_T44.1.md) §5)
+- [x] Include small-operation overhead, cache-sensitive sizes and larger throughput workloads. Reuse TASK_12/TASK_37 workload definitions where possible. ([record](../audit/TASK_44_PERFORMANCE_T44.1.md) §3–§6)
+- [x] Record selected backend, fallback state, build flags, CPU feature snapshot, library identity/version and thread configuration. ([record](../audit/TASK_44_PERFORMANCE_T44.1.md) §2; `inputs-t441/dispatch-*.json`, per-series collector environments, OpenBLAS provenance §1.4)
+- [x] Keep kernel-only timing separate from end-to-end operation timing. ([record](../audit/TASK_44_PERFORMANCE_T44.1.md) §6; `inputs-t441/kernelonly-simd.txt`)
+- [x] Classify each framework/workload as comparable, partially comparable, unsupported or not run. Preserve failures and never substitute a different workload to fill a gap. ([record](../audit/TASK_44_PERFORMANCE_T44.1.md) §9)
 
 **Acceptance:** comparable same-host workloads are reproducible; GoTorch backends remain separate; unsupported combinations and raw evidence are retained.
 
 ### T44.2 — Targeted storage, staging and dispatch efficiency
 
-- [ ] Use CPU/allocation profiles from T44.1 to rank end-to-end bottlenecks by contribution to real workload time.
-- [ ] Identify whether each bottleneck is compute, memory bandwidth, repeated conversion/copy, allocation/GC, dispatch, scheduling, synchronization or external-library overhead.
-- [ ] Re-check TASK_28 fixes before proposing code changes. Do not reimplement completed elementwise/reduction/convolution staging or MatMul-order work without evidence of regression or a newly exposed limitation.
-- [ ] Select only high-impact justified changes. Typed staging buffers, dispatch amortization, thresholds, layout handling, fusion and BLAS thread coordination are investigation candidates, not pre-approved implementations.
-- [ ] Preserve tensor ownership/borrow/retain/drop semantics. Buffer reuse cannot outlive a consumer, async operation, graph run or backend call.
-- [ ] Preserve safe CPU-feature detection, operation/dtype/layout gates and Pure Go fallback.
-- [ ] Differential-test every optimized change against Pure Go, including boundary sizes, tails, layout rejection/fallback and repeated/concurrent use where relevant.
-- [ ] Retain before/after artifacts from the same clean host and configuration.
+- [x] Use CPU/allocation profiles from T44.1 to rank end-to-end bottlenecks by contribution to real workload time. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §2; `tools/gotorch-benchmark/inputs-t442/profiles-before/`)
+- [x] Identify whether each bottleneck is compute, memory bandwidth, repeated conversion/copy, allocation/GC, dispatch, scheduling, synchronization or external-library overhead. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §3)
+- [x] Re-check TASK_28 fixes before proposing code changes. Do not reimplement completed elementwise/reduction/convolution staging or MatMul-order work without evidence of regression or a newly exposed limitation. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §4)
+- [x] Select only high-impact justified changes. Typed staging buffers, dispatch amortization, thresholds, layout handling, fusion and BLAS thread coordination are investigation candidates, not pre-approved implementations. (Three changes selected and implemented; see [record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §1, §5)
+- [x] Preserve tensor ownership/borrow/retain/drop semantics. Buffer reuse cannot outlive a consumer, async operation, graph run or backend call. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §5)
+- [x] Preserve safe CPU-feature detection, operation/dtype/layout gates and Pure Go fallback. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §5–§6)
+- [x] Differential-test every optimized change against Pure Go, including boundary sizes, tails, layout rejection/fallback and repeated/concurrent use where relevant. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §6)
+- [x] Retain before/after artifacts from the same clean host and configuration. ([record](../audit/TASK_44_OPTIMIZATION_T44.2.md) §7; `tools/gotorch-benchmark/inputs-t442/{before,after,after-collector}/`)
 
 **Acceptance:** each code change links a measured bottleneck, correctness tests, material before/after evidence and documented trade-off. If profiles do not justify code changes, close with evidence and do not add speculative optimization code.
 
 ### T44.3 — Real model inference path qualification
 
-- [ ] Reuse checksum-pinned model/tokenizer artifacts already qualified by TASK_30/TASK_32/TASK_37. Prefer pinned SmolLM2 SafeTensors and an already-qualified GGUF path as separate lanes.
-- [ ] Audit the actual model object and generator path to determine whether incremental KV execution is implemented for that exact checkpoint and backend.
-- [ ] Where incremental KV is supported, measure prefill and incremental decode separately and verify token/output parity before timing. Report full-forward fallback separately.
-- [ ] If the exact checkpoint has no verified incremental implementation on either side, mark the comparison unsupported/not run; never relabel full-forward timing as incremental generation.
-- [ ] Measure download separately from local file loading. Separate inspection, shard reads, conversion/dequantization, tensor binding, warm-up, first prefill, first token and steady-state decode.
-- [ ] Record prompt/generated token counts, batch, concurrency, context length, dtype, quantization, tokenizer revision, model digest and cache settings.
-- [ ] Report TTFT, prefill latency, decode inter-token latency, tokens/second, latency percentiles, output correctness and resource use. Keep cold and warm runs separate.
-- [ ] Measure process RSS consistently for all compared processes where possible. Record Go heap as an additional Go-specific metric; never compare Go heap directly with another framework's RSS.
-- [ ] Compare PyTorch, Candle, Burn and TensorFlow only when architecture, weights, tokenizer, precision, generation semantics and execution path can be reproduced.
+- [x] Reuse checksum-pinned model/tokenizer artifacts already qualified by TASK_30/TASK_32/TASK_37. Prefer pinned SmolLM2 SafeTensors and an already-qualified GGUF path as separate lanes. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §1, §5; GGUF lane attempted and evidenced unsupported)
+- [x] Audit the actual model object and generator path to determine whether incremental KV execution is implemented for that exact checkpoint and backend. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §1)
+- [x] Where incremental KV is supported, measure prefill and incremental decode separately and verify token/output parity before timing. Report full-forward fallback separately. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §2–§3; Go incremental logits bit-identical to full-forward)
+- [x] If the exact checkpoint has no verified incremental implementation on either side, mark the comparison unsupported/not run; never relabel full-forward timing as incremental generation. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §5–§6)
+- [x] Measure download separately from local file loading. Separate inspection, shard reads, conversion/dequantization, tensor binding, warm-up, first prefill, first token and steady-state decode. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §2; snapshots were pre-existing and digest-verified, no download inside timing)
+- [x] Record prompt/generated token counts, batch, concurrency, context length, dtype, quantization, tokenizer revision, model digest and cache settings. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §1–§3; `tools/gotorch-benchmark/inputs-t443/environment.txt`)
+- [x] Report TTFT, prefill latency, decode inter-token latency, tokens/second, latency percentiles, output correctness and resource use. Keep cold and warm runs separate. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §2–§4, §7 limitations on sample sizes)
+- [x] Measure process RSS consistently for all compared processes where possible. Record Go heap as an additional Go-specific metric; never compare Go heap directly with another framework's RSS. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §4)
+- [x] Compare PyTorch, Candle, Burn and TensorFlow only when architecture, weights, tokenizer, precision, generation semantics and execution path can be reproduced. ([record](../audit/TASK_44_PERFORMANCE_T44.3.md) §6 matrix)
 
 **Acceptance:** at least one real-model path has clean, pinned and repeatable GoTorch measurements with correct output and separated load/prefill/decode phases. External comparisons are published only for matching paths and equivalent output semantics.
 
@@ -141,7 +142,7 @@ A win on one kernel is not a framework-wide win. No aggregate leaderboard is req
 ### T44.5 — Evidence report and documentation convergence
 
 - [ ] Produce docs/internal/audit/TASK_44_AUDIT_T44.0.md with source-level audit, scope decisions and unresolved limitations.
-- [ ] Produce docs/internal/audit/TASK_44_PERFORMANCE_T44.1.md with raw artifact index, methodology, backend selection, matched workload matrix, statistics, profiles, before/after changes and caveats.
+- [x] Produce docs/internal/audit/TASK_44_PERFORMANCE_T44.1.md with raw artifact index, methodology, backend selection, matched workload matrix, statistics, profiles, before/after changes and caveats. (Before/after optimization evidence is in the T44.2 record, §7.)
 - [ ] Update PERFORMANCE_BASELINES.md only with clean, reproducible results. Keep historical TASK_37/TASK_43 data immutable and label new measurement series separately.
 - [ ] Update CPU_COMPUTE.md, KNOWN_LIMITATIONS.md and inference documentation only when measured behavior/support boundaries change.
 - [ ] Update README.md and README.id.md only if current performance statements become inaccurate. Do not add a broad speed/superiority badge.
@@ -168,7 +169,7 @@ A win on one kernel is not a framework-wide win. No aggregate leaderboard is req
 No new reusable Go package is authorized by this task.
 
 | Existing path | Permitted scope |
-|---|---|
+| --- | --- |
 | src/compute/ | Backend-selection diagnostics, SIMD/OpenBLAS coverage, dispatch and kernel fixes justified by T44.1/T44.2. |
 | src/tensor/, src/storage/ | Staging, ownership/lifetime and allocation fixes only when profiles identify a bottleneck. |
 | src/compiler/, src/nncompile/ | Existing execution/fusion measurement or narrowly scoped fixes for a proven supported workload. |
@@ -215,7 +216,7 @@ If implementation requires a new reusable package, cross-package public contract
 
 TASK_44 is complete only when every applicable item below has evidence:
 
-- [ ] T44.0 distinguishes completed TASK_12/TASK_28 work from the specific TASK_44 gaps.
+- [x] T44.0 distinguishes completed TASK_12/TASK_28 work from the specific TASK_44 gaps.
 - [ ] Same-host CPU comparisons include Pure Go, SIMD and OpenBLAS wherever each is supported, with equivalent operation semantics.
 - [ ] Actual backend selection and fallback are verified for every GoTorch result.
 - [ ] Optimizations, if any, are profile-driven, differentially correct and measured before/after on a clean host.
@@ -238,4 +239,8 @@ TASK_44 is complete only when every applicable item below has evidence:
 5. Updated public performance/support docs and task indexes.
 6. Maintainer decision separating CPU microbenchmark, tensor/NN, real-model inference, memory and platform verdicts.
 
-**Planning note:** this document defines work to be performed. It does not assert that a proposed benchmark has run, a performance target has been met, or new code/package has been added.
+**Planning note:** this document defines work to be performed. T44.0's audit,
+the T44.1 interim same-host series, the T44.2 optimization, and the T44.3
+real-model qualification are complete (see the linked records). T44.4–T44.6
+do not assert that a clean-tree repeat has run, a performance target has been
+met, or a new package has been added.

@@ -239,6 +239,14 @@ func readBLASBytes(arg Argument, count, width int64) ([]byte, error) {
 }
 
 func readBLASFloat32(arg Argument, count int64) ([]float32, error) {
+	// Jalur view bertipe (T44.2): pointer SGEMM menunjuk langsung ke span
+	// storage pinjaman selama panggilan CBLAS sinkron yang terserialisasi
+	// (runBLAS); view input tidak pernah ditulis oleh BLAS maupun pemanggil
+	// selama panggilan itu. Kegagalan view jatuh ke jalur salin+decode lama
+	// yang tetap memvalidasi rentang storage dengan error yang sama.
+	if view, ok := float32DirectView(arg, count); ok {
+		return view, nil
+	}
 	raw, err := readBLASBytes(arg, count, 4)
 	if err != nil {
 		return nil, err
@@ -251,6 +259,10 @@ func readBLASFloat32(arg Argument, count int64) ([]float32, error) {
 }
 
 func readBLASFloat64(arg Argument, count int64) ([]float64, error) {
+	// Pasangan float64 dari jalur view bertipe di readBLASFloat32 (T44.2).
+	if view, ok := float64DirectView(arg, count); ok {
+		return view, nil
+	}
 	raw, err := readBLASBytes(arg, count, 8)
 	if err != nil {
 		return nil, err
@@ -295,6 +307,12 @@ func writeBLASBytes(arg Argument, raw []byte) error {
 }
 
 func writeBLASFloat32(arg Argument, values []float32) error {
+	// Jalur salin bertipe (T44.2): GEMM sudah selesai penuh ke values sebelum
+	// penulisan dimulai, sehingga copy langsung ke span output menggantikan
+	// alokasi buffer mentah + loop encode per elemen.
+	if copyFloat32Direct(arg, values) {
+		return nil
+	}
 	raw := make([]byte, len(values)*4)
 	for i, value := range values {
 		binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(value))
@@ -303,6 +321,10 @@ func writeBLASFloat32(arg Argument, values []float32) error {
 }
 
 func writeBLASFloat64(arg Argument, values []float64) error {
+	// Pasangan float64 dari jalur salin bertipe di writeBLASFloat32 (T44.2).
+	if copyFloat64Direct(arg, values) {
+		return nil
+	}
 	raw := make([]byte, len(values)*8)
 	for i, value := range values {
 		binary.LittleEndian.PutUint64(raw[i*8:], math.Float64bits(value))

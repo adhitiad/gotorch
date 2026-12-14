@@ -1,0 +1,15 @@
+{
+  "command": [
+    "C:\\Users\\humas\\AppData\\Local\\Temp\\opencode\\t443\\interop.test.exe",
+    "-test.run",
+    "^TestSmolLM2PinnedInferenceTimingT37$",
+    "-test.v",
+    "-test.count=1"
+  ],
+  "returncode": 0,
+  "wall_s": 43.5275022983551,
+  "peak_rss_bytes": 4267298816,
+  "samples": 739,
+  "interval_ms": 20,
+  "method": "psutil process-tree RSS polling by parent sampler (same script for Go and PyTorch processes)"
+}

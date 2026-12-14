@@ -1,0 +1,66 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-14T01:25:16.675101+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 12,
+    "threads": 1,
+    "interop_threads": 6,
+    "cuda_available": false
+  },
+  "config": {
+    "modes": [
+      "compile"
+    ],
+    "workloads": [
+      "matmul-n64",
+      "matmul-n256"
+    ],
+    "threads": 1,
+    "samples": 5,
+    "target_seconds_per_sample": 0.2
+  },
+  "results": [
+    {
+      "workload": "matmul-n64",
+      "mode": "compile",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 6.846034099999997,
+      "reps_per_sample": 7909,
+      "samples_ns_per_op": [
+        26069.806549467783,
+        26166.165128356286,
+        25433.99924133026,
+        27332.3681881855,
+        25310.456441987728
+      ],
+      "median_ns_per_op": 26069.806549467783,
+      "cv_percent": 2.7582892388534392,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=64 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    },
+    {
+      "workload": "matmul-n256",
+      "mode": "compile",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": 0.43662620000031893,
+      "reps_per_sample": 536,
+      "samples_ns_per_op": [
+        372058.02238782885,
+        373507.4626861341,
+        381851.1194029935,
+        378763.99253728957,
+        375527.9850743951
+      ],
+      "median_ns_per_op": 375527.9850743951,
+      "cv_percent": 0.9451881589793973,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUMatMulReference/float32/contiguous/n=256 (n=256: BenchmarkCPUComparativeMatMul sizes)"
+    }
+  ]
+}

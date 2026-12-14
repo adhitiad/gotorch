@@ -1,0 +1,41 @@
+collected_at=2026-12-14T07:44:36+07:00
+git_head=f49796ed4489beb3d671968bd07475d87ce1b9dd
+git_dirty=false
+go_version=go1.27.4 windows/amd64
+GOOS=windows
+GOARCH=amd64
+GOAMD64=v1
+GOARM64=
+GOEXPERIMENT=
+CGO_ENABLED_reproduction=0
+CGO_ENABLED_shell_default=1
+GOMAXPROCS=unset-runtime-default (effective 12)
+cpu_model=AMD Ryzen 5 5600G with Radeon Graphics
+cpu_cores=6
+cpu_logical_processors=12
+cpu_max_clock_mhz=4200
+cpu_features=initialized=true avx2=true asimd=false aes=true
+memory_total_bytes=16424173568
+memory_modules=8192 MiB at 2400 MT/s x2
+os=Microsoft Windows 11 Pro for Workstations 10.0.28000
+power_scheme=Performa tinggi (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)
+openblas_library=unset
+python=3.14.5
+torch=2.15.0+cpu
+torch_interop_threads=6
+transformers=5.10.1
+psutil=7.2.2
+tensorflow=2.22.0 (retained harness; not rerun in this audit)
+rustc=1.100.1 (20ddd0171 2026-11-25)
+cargo=1.100.1 (3acc79c0c 2026-11-05)
+
+commands:
+  $env:CGO_ENABLED="0"; $env:GOAMD64="v1"
+  go test ./src/compute -run '^$' -bench '^BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536$' -benchtime=200ms -count=5 -benchmem
+  (in tools/pytorch-benchmark)
+  .venv\Scripts\python.exe pytorch_benchmark.py --workloads elementwise-add-n65536 --modes eager --threads 1 --samples 5 --target-seconds 0.2 --output <external path>
+  go run ./cmd/gotorch --format=json env
+  $env:GOEXPERIMENT="simd"; go run ./cmd/gotorch --format=json env
+  go run ./cmd/gotorch --format=json dispatch --op=add,matmul,relu,sum --dtype=float32
+  $env:GOEXPERIMENT="simd"; go run ./cmd/gotorch --format=json dispatch --op=add,matmul,relu,sum --dtype=float32
+  go run -tags gotorch_blas ./cmd/gotorch --format=json dispatch --op=add,matmul,relu,sum --dtype=float32
