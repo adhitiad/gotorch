@@ -230,3 +230,15 @@ Selected Go-side before/after (same host, median, count=5 unless noted):
 | SmolLM2 incremental decode (pinned, Go side) | 2,261.9 ms median | 2,581.2 ms median (1 set, dirty tree) | 41.9 ms | parity PASS (0.000000 diff, tokens `[7042 30 7042 314]`); no performance improvement claimed |
 
 Correctness gates: `go test ./src/compute -count=1` PASS; SIMD/dispatch/coverage/compiler matrix tests PASS; SmolLM2 incremental-vs-full-forward parity PASS. No global "beats PyTorch/Burn/Candle" claim is made; T48.5 clean-tree rerun and full external harness rerun remain required before any final verdict.
+
+## TASK_48 T48.5 KV decode clean re-qualification (2026-12-14, commit `19ef0ea`)
+
+Additive clean-tree series for the SmolLM2 incremental-KV lane only (other T48.5 workloads remain open; see `TASK_48_KV_T48.5.md` audit and `tools/gotorch-benchmark/inputs-t48kv/` artifacts). Two independent sessions, order swapped, 1 thread (`GOMAXPROCS=1` Go / `--threads 1` PyTorch), all CVs ≤20%:
+
+| Lane (decode step, median) | Session A | Session B | Verdict vs PyTorch |
+|---|---:|---:|---|
+| Go default build | 116,5 ms (CV 1,65%) | 117,2 ms (CV 0,64%) | 3,13× behind |
+| Go SIMD build (best supported) | 66,2 ms (CV 0,97%) | 66,4 ms (CV 3,39%) | **1,78× behind — Partial** |
+| PyTorch eager pinned | 37,16 ms (CV 2,35%) | 37,42 ms (CV 2,57%) | reference |
+
+Prefill (5 tokens): Go SIMD 235,2 / 226,5 ms vs PyTorch 85,1 / 80,1 ms. All parity gates passed in every session (tokens `[7042 30 7042 314]`, KV-vs-full-forward diff ≤0,000029). Accuracy on identical inputs (max abs err vs sequential float64): Go SIMD kernel 6,10e-05 vs PyTorch SGEMM 2,70e-04 — Go output is more accurate than PyTorch's on this workload while remaining slower. Host note: sessions ran after stopping an unrelated process that had saturated all cores at owner authorization; total CPU during sessions sampled 5–14%. Native CI on this commit is pending (no push authorized).

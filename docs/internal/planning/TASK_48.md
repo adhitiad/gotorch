@@ -116,10 +116,14 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
 
 - [ ] Clean-tree reruns vs pinned PyTorch (primary) and Burn/Candle
   (secondary), TASK_12 statistics unchanged, second session for every
-  claimed pass; native CI green. Partial (matmul lane only): clean
-  sessions executed at `ff46c46` (`git_dirty=false`) but Blocked by
-  host saturation — see TASK_48_MATMUL_T48.3.md; other workloads and
-  native CI (pending push authorization) remain open.
+  claimed pass; native CI green. Partial per lane: matmul lane
+  Blocked by host saturation (TASK_48_MATMUL_T48.3.md); KV decode lane
+  complete at `19ef0ea` with verdict **Partial** — best supported Go
+  (SIMD build) decode 66,2/66,4 ms vs PyTorch 37,16/37,42 ms in two
+  clean sessions (1,78× behind, all CV gates pass), quality measured
+  exceeding PyTorch on identical inputs (TASK_48_KV_T48.5.md).
+  Remaining: elementwise/reduction/MLP/full-forward lanes, Burn/Candle
+  secondary, and native CI (pending push authorization).
 - [ ] Publish updated baselines (PERFORMANCE_BASELINES.md additive
   series) and a per-workload parity decision record.
 

@@ -1,0 +1,15 @@
+=== RUN   TestSmolLM2PinnedIncrementalTimingT44
+    hf_incremental_bench_t44_test.go:79: T44KV load_wall_ms=5883.4 gomaxprocs=1 heap_alloc_after_load=3409848160 summary_params=134515008 summary_tensors=272
+    hf_incremental_bench_t44_test.go:83: T44KV phase=index_parse duration_ms=2.506
+    hf_incremental_bench_t44_test.go:83: T44KV phase=tensor_mapping duration_ms=0.000
+    hf_incremental_bench_t44_test.go:83: T44KV phase=shard_reads duration_ms=1317.461
+    hf_incremental_bench_t44_test.go:83: T44KV phase=conversion duration_ms=2105.896
+    hf_incremental_bench_t44_test.go:83: T44KV phase=binding duration_ms=738.538
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=0 max_abs_logit_diff_vs_full=0.000013
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=1 max_abs_logit_diff_vs_full=0.000018
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=2 max_abs_logit_diff_vs_full=0.000029
+    hf_incremental_bench_t44_test.go:155: T44KV parity step=3 max_abs_logit_diff_vs_full=0.000019
+    hf_incremental_bench_t44_test.go:187: T44KV prefill_ms_runs=[256.6233 233.258 235.2471] prefill_ms_median=235.2 decode_ms_runs=[66.9363 67.0101 66.1828 65.6209 65.9908 65.4409 67.1832 66.174 65.7438] decode_ms_median=66.2 generated=[7042 30 7042 314]
+--- PASS: TestSmolLM2PinnedIncrementalTimingT44 (19.23s)
+PASS
+ok  	github.com/adhitiad/gotorch/src/interop	19.490s

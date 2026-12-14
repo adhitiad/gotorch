@@ -1,0 +1,18 @@
+.venv\Scripts\python.exe : 
+At line:1 char:100
++ ... -83212e1e'; .venv\Scripts\python.exe smollm2_incremental_benchmark.py ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3445.48it/s]
+
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3765.56it/s]
+
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3620.59it/s]
+generated=[7042, 30, 7042, 314] top_logit=15.965490
+load_ms_median=161.7 prefill_ms_median=80.1 decode_step_ms_median=37.4
+wrote E:\code\gotorch\tools\gotorch-benchmark\inputs-t48kv\sessionB-pytorch-1t.json

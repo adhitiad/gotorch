@@ -1,0 +1,15 @@
+series=TASK_48 T48.5 KV decode clean-tree re-qualification (SmolLM2-135M pinned, 1 thread)
+git_head=19ef0eabd8faf4ba589ed02f208ba56d86f0c19a
+git_dirty=false (clean worktree outside repo; Go sessions ran there, artifacts copied to main repo inputs-t48kv)
+host=AMD Ryzen 5 5600G, 6C/12T, Windows 11 Pro 10.0.28000, power scheme unchanged from T44.3
+host_condition=Before sessions: process 'Internet Speed Monitor Lite' (PID 13600) measured at ~1007% CPU (all 12 logical cores), total CPU 100%. Owner authorized stopping it for these sessions (2026-12-14); after stop total CPU sampled 5-14%. No other load was intentionally introduced during sessions. The process was left stopped; owner can relaunch it manually.
+go=strata GOMAXPROCS=1, CGO_ENABLED=0, GOAMD64=v1 (default build) and GOEXPERIMENT=simd (separate labelled configuration); go1.27.4 windows/amd64
+checkpoint=GOTORCH_SMOLLM2_CHECKPOINT_DIR=<temp>/smollm2-83212e1e (revision 83212e1e, digests verified by the Go test before load, same pin as T44.3)
+pytorch=tools/pytorch-benchmark venv, torch 2.15.0+cpu, transformers 5.10.1, --threads 1 --runs 5 --load-runs 3, same checkpoint dir via env
+sessions=A: Go default, Go SIMD, PyTorch. B: PyTorch, Go SIMD, Go default (order swapped). Two independent sessions per configuration.
+statistics=TASK_12 policy: Go harness 3 measured generations x 3 decode steps (n=9 values), median + sample CV%; PyTorch harness 5 runs x 3 decode steps (n=15). Gate CV<=20% both sides.
+commands:
+  (clean worktree at 19ef0ea) GOTORCH_SMOLLM2_CHECKPOINT_DIR=<pin> GOMAXPROCS=1 CGO_ENABLED=0 go test ./src/interop -run TestSmolLM2PinnedIncrementalTimingT44 -count=1 -v
+  (same, with GOEXPERIMENT=simd for the SIMD configuration)
+  (tools/pytorch-benchmark) GOTORCH_SMOLLM2_CHECKPOINT_DIR=<pin> .venv\Scripts\python.exe smollm2_incremental_benchmark.py --threads 1 --runs 5 --load-runs 3 --output <inputs-t48kv/sessionX-pytorch-1t.json>
+notes=Go logs were captured by Tee-Object (UTF-16) and transcoded to UTF-8 without content change. PyTorch harness stderr progress bars make PowerShell report exit code 1 despite successful JSON output; JSON status fields are authoritative.

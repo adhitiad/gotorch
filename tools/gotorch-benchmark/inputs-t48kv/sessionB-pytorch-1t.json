@@ -1,0 +1,77 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-14T14:17:23.171127+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "transformers": "5.10.1",
+    "threads": 1,
+    "checkpoint_dir_env": "GOTORCH_SMOLLM2_CHECKPOINT_DIR"
+  },
+  "config": {
+    "runs": 5,
+    "load_runs": 3,
+    "prompt": "The capital of France is",
+    "prompt_ids": [
+      504,
+      3575,
+      282,
+      4649,
+      314
+    ]
+  },
+  "results": [
+    {
+      "workload": "smollm2-inference-135m",
+      "mode": "eager-incremental-transformers",
+      "status": "ok",
+      "error": null,
+      "equivalence": "same pinned BF16 checkpoint converted to float32, same prompt ids, greedy incremental generation with past_key_values; argmax/logit gated (Go side additionally bit-compares logits vs full-forward)",
+      "go_equivalent": "LoadExecutableHuggingFaceCheckpoint + ForwardWithKV greedy (TASK_44 T44.3)",
+      "load_ms_runs": [
+        497.8339000008418,
+        160.227100001066,
+        161.72160000132862
+      ],
+      "load_ms_median": 161.72160000132862,
+      "prefill_ms_runs": [
+        90.09459999651881,
+        76.46599999861792,
+        87.83299999777228,
+        80.11000000260537,
+        77.843799997936
+      ],
+      "prefill_ms_median": 80.11000000260537,
+      "decode_step_ms_runs": [
+        37.745199995697476,
+        39.86370000347961,
+        37.415999999211635,
+        38.06250000343425,
+        36.57519999978831,
+        37.95729999546893,
+        37.614100001519546,
+        36.98240000085207,
+        37.8160000036587,
+        38.93740000057733,
+        37.00389999721665,
+        36.46400000434369,
+        36.685699997178745,
+        36.37409999646479,
+        36.99639999831561
+      ],
+      "decode_step_ms_median": 37.415999999211635,
+      "generated_ids": [
+        7042,
+        30,
+        7042,
+        314
+      ],
+      "top_token": 7042,
+      "top_logit": 15.965490341186523,
+      "tokenizer_note": "tokenizers library encode matches pinned ids",
+      "rss_baseline_bytes": 357740544,
+      "rss_peak_during_load_bytes": 1887408128,
+      "rss_peak_delta_load_bytes": 1529667584
+    }
+  ]
+}
