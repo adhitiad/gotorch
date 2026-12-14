@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // BenchmarkCPUSIMDKernelOnly mengukur kernel SIMD mentah pada slice yang
@@ -134,5 +135,135 @@ func BenchmarkCPUSIMDKernelOnly(b *testing.B) {
 			b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
 			reportPeak()
 		})
+	}
+}
+
+// BenchmarkCPUSIMDContiguousMatMulDecodeShapes mengukur matmul
+// contiguous B pada bentuk decode m=1 (referensi langsung vs
+// registry default) sebagai pembanding jalur bobot tertranspos
+// saat load (DirectLinear) terhadap kernel dot-product tertranspos.
+func BenchmarkCPUSIMDContiguousMatMulDecodeShapes(b *testing.B) {
+	benchmarkEnvironment(b)
+	ctx := context.Background()
+	registry, err := NewDefaultCPURegistry()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer registry.Close()
+	shapes := []struct{ m, k, n int64 }{
+		{1, 576, 1536},
+		{1, 576, 49152},
+		{1, 1536, 576},
+	}
+	for _, s := range shapes {
+		aArg := benchmarkArgument(b, benchmarkMeta(b, dtype.Float32, []int64{s.m, s.k}, nil), 1)
+		bArg := benchmarkArgument(b, benchmarkMeta(b, dtype.Float32, []int64{s.k, s.n}, nil), 2)
+		spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+		for _, lane := range []string{"purego-reference", "registry-default"} {
+			lane := lane
+			b.Run(fmt.Sprintf("%s/float32/m=%d/k=%d/n=%d", lane, s.m, s.k, s.n), func(b *testing.B) {
+				out := benchmarkOutput(b, dtype.Float32, s.m, s.n)
+				call := Invocation{Inputs: []Argument{aArg, bArg}, Outputs: []Argument{out}}
+				if lane == "purego-reference" {
+					benchmarkCheckDifferential(b, NewReferenceCPUBackend(), spec, call.Inputs, out)
+				}
+				b.SetBytes((s.m*s.k + s.k*s.n + s.m*s.n) * 4)
+				b.ReportAllocs()
+				samplePeak, reportPeak := benchPeakHeapBytes(b)
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					var err error
+					if lane == "purego-reference" {
+						err = Run(ctx, NewReferenceCPUBackend(), spec, call)
+					} else {
+						err = registry.Execute(ctx, spec, call)
+					}
+					if err != nil {
+						b.Fatal(err)
+					}
+					samplePeak()
+				}
+				b.ReportMetric(float64(s.m*s.k*s.n)*float64(b.N)/b.Elapsed().Seconds(), "MAC/s")
+				reportPeak()
+			})
+		}
+	}
+}
+
+// BenchmarkCPUSIMDTransposedMatMul mengukur matmul B tertranspos
+// (pola bobot Linear [out,in] sebagai view) lewat registry default
+// dibandingkan backend referensi langsung pada bentuk yang sama.
+// Pada build GOEXPERIMENT=simd amd64 baris registry memilih kernel
+// SIMD dot-product; pada arm64 baris registry tetap referensi
+// (kernel transposed SIMD belum tersedia di arm64). Kebenaran nilai
+// dipin oleh tes diferensial, bukan benchmark ini.
+func BenchmarkCPUSIMDTransposedMatMul(b *testing.B) {
+	benchmarkEnvironment(b)
+	ctx := context.Background()
+	registry, err := NewDefaultCPURegistry()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer registry.Close()
+	shapes := []struct{ m, k, n int64 }{
+		{1, 64, 64},
+		{1, 576, 1536},
+		{1, 576, 49152},
+		{256, 256, 256},
+	}
+	for _, s := range shapes {
+		aArg := benchmarkArgument(b, benchmarkMeta(b, dtype.Float32, []int64{s.m, s.k}, nil), 1)
+		wVals := make([]float32, s.n*s.k)
+		for i := range wVals {
+			wVals[i] = float32((i%13)-6) / 16
+		}
+		wTensor, err := tensor.From(wVals, s.n, s.k)
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer wTensor.Close()
+		wtTensor, err := wTensor.Transpose()
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer wtTensor.Close()
+		spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+		for _, lane := range []string{"purego-reference", "registry-default"} {
+			lane := lane
+			b.Run(fmt.Sprintf("%s/float32/m=%d/k=%d/n=%d", lane, s.m, s.k, s.n), func(b *testing.B) {
+				out := benchmarkOutput(b, dtype.Float32, s.m, s.n)
+				wtMeta, err := wtTensor.Metadata()
+				if err != nil {
+					b.Fatal(err)
+				}
+				wtStorage, wtOffset, err := wtTensor.Storage()
+				if err != nil {
+					b.Fatal(err)
+				}
+				wtArg := Argument{Metadata: wtMeta, Storage: wtStorage, Offset: wtOffset}
+				call := Invocation{Inputs: []Argument{aArg, wtArg}, Outputs: []Argument{out}}
+				if lane == "purego-reference" {
+					benchmarkCheckDifferential(b, NewReferenceCPUBackend(), spec, call.Inputs, out)
+				}
+				b.SetBytes((s.m*s.k + s.k*s.n + s.m*s.n) * 4)
+				b.ReportAllocs()
+				samplePeak, reportPeak := benchPeakHeapBytes(b)
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					var err error
+					if lane == "purego-reference" {
+						err = Run(ctx, NewReferenceCPUBackend(), spec, call)
+					} else {
+						err = registry.Execute(ctx, spec, call)
+					}
+					if err != nil {
+						b.Fatal(err)
+					}
+					samplePeak()
+				}
+				b.ReportMetric(float64(s.m*s.k*s.n)*float64(b.N)/b.Elapsed().Seconds(), "MAC/s")
+				reportPeak()
+			})
+		}
 	}
 }

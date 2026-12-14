@@ -281,10 +281,16 @@ func forwardBundleModelKV(ctx context.Context, model *transformer.DecoderOnlyMod
 	}
 	tape := autograd.NewTape()
 	defer tape.Close()
-	nnContext, err := nn.NewContext(tape)
+	// Context borrowed-leaves (inferensi, TASK_48 T48.4): parameter
+	// model stabil selama generasi dan forward diserialkan bundleForward,
+	// sehingga leaf parameter menahan storage tanpa menyalin seluruh
+	// bobot per langkah; Linear/TokenEmbedding memakai jalur cepatnya
+	// pada mode ini. Registry komputasi context dilepas setelah langkah.
+	nnContext, err := nn.NewContextWithBorrowedLeaves(tape)
 	if err != nil {
 		return nil, err
 	}
+	defer nnContext.ReleaseComputeRegistry()
 	if err := nn.RegisterOperations(tape); err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/adhitiad/gotorch/src/autograd"
+	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/memory"
@@ -26,6 +27,15 @@ type Context struct {
 	// hanya untuk forward inferensi yang parameternya stabil selama
 	// forward (lihat NewContextWithBorrowedLeaves).
 	borrowLeaves bool
+
+	// registry adalah registry komputasi default yang dibuat malas
+	// oleh ComputeRegistry untuk jalur cepat inferensi (Linear,
+	// embedding) pada context ini; registryMu melindunginya karena
+	// pembuatan pertama dan pelepasan dapat terjadi dari goroutine
+	// berbeda dalam satu langkah generasi yang sama.
+	registryMu  sync.Mutex
+	registry    *compute.Registry
+	registryErr error
 }
 
 // NewContext membuat Context untuk tape yang diberikan.
@@ -43,6 +53,12 @@ func NewContext(tape *autograd.Tape) (*Context, error) {
 // mode ini hanya benar bila parameter tidak dimutasi selama forward
 // (inferensi/generasi). Tanpa mode ini, forward inferensi per langkah
 // menyalin seluruh parameter (termasuk embedding) setiap kali.
+//
+// Konsekuensi mode ini yang disengaja: modul dengan jalur cepat
+// inferensi (Linear, TokenEmbedding; TASK_48 T48.4) menghasilkan leaf
+// variable tanpa node backward pada context borrowed, seperti
+// PackedLinear/DirectLinear. Backward melalui modul tersebut hanya
+// tersedia pada context biasa (NewContext).
 func NewContextWithBorrowedLeaves(tape *autograd.Tape) (*Context, error) {
 	ctx, err := NewContext(tape)
 	if err != nil {
@@ -50,6 +66,62 @@ func NewContextWithBorrowedLeaves(tape *autograd.Tape) (*Context, error) {
 	}
 	ctx.borrowLeaves = true
 	return ctx, nil
+}
+
+// BorrowedLeaves melaporkan apakah context ini dibuat dengan mode
+// pinjaman (NewContextWithBorrowedLeaves); modul memakainya sebagai
+// gerbang jalur cepat inferensi agar jalur pelatihan tidak berubah
+// perilakunya.
+func (c *Context) BorrowedLeaves() bool {
+	return c != nil && c.borrowLeaves
+}
+
+// ComputeRegistry mengembalikan registry komputasi default context,
+// dibuat malas sekali pada panggilan pertama yang membutuhkannya
+// (jalur cepat inferensi). Registry yang sama dipakai ulang selama
+// context hidup; pemanggil yang membuat context per langkah inferensi
+// wajib memanggil ReleaseComputeRegistry setelah langkah selesai agar
+// backend yang dapat ditutup (mis. OpenBLAS) tidak bocor per langkah.
+// Kegagalan pembuatan dicatat dan dilaporkan ulang pada panggilan
+// berikutnya sampai registry dilepas.
+func (c *Context) ComputeRegistry() (*compute.Registry, error) {
+	if c == nil {
+		return nil, errs.ErrInvalidArgument
+	}
+	c.registryMu.Lock()
+	defer c.registryMu.Unlock()
+	if c.registry != nil {
+		return c.registry, nil
+	}
+	if c.registryErr != nil {
+		return nil, c.registryErr
+	}
+	registry, err := compute.NewDefaultCPURegistry()
+	if err != nil {
+		c.registryErr = err
+		return nil, err
+	}
+	c.registry = registry
+	return registry, nil
+}
+
+// ReleaseComputeRegistry menutup registry komputasi context bila
+// pernah dibuat dan mengosongkannya; context tetap dapat dipakai dan
+// panggilan ComputeRegistry berikutnya membuat registry baru. Aman
+// dipanggil berulang dan pada context yang registry-nya belum dibuat.
+func (c *Context) ReleaseComputeRegistry() error {
+	if c == nil {
+		return nil
+	}
+	c.registryMu.Lock()
+	registry := c.registry
+	c.registry = nil
+	c.registryErr = nil
+	c.registryMu.Unlock()
+	if registry == nil {
+		return nil
+	}
+	return registry.Close()
 }
 
 // NewContextWithBudget membuat Context dengan budget memori: output op

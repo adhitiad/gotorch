@@ -16,7 +16,14 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/adhitiad/gotorch/src/observability"
 )
+
+// emptyArgs adalah argumen kosong untuk panggilan alat MCP tanpa parameter.
+type emptyArgs struct{}
 
 const (
 	serverName      = "gotorch-docs"
@@ -24,34 +31,34 @@ const (
 	defaultProtocol = "2025-03-26"
 	maxLineBytes    = 10 << 20
 	maxSearchHits   = 50
+	maxMethodBytes  = 128
 )
 
 // Server menangani pesan JSON-RPC MCP di atas katalog dokumentasi.
 type Server struct {
-	catalog *Catalog
+	catalog         *Catalog
+	metricsRegistry *observability.Registry
+	runtimePolicy   *RuntimePolicy
+	runtimeModels   *BoundedInferenceModels
+	healthCacheMu   sync.Mutex
+	healthFDSet     bool
+	healthFDAt      time.Time
+	healthFD        observability.FDInfo
+	auditLogger     *observability.Logger
+	runtimePrincipals []resolvedRuntimePrincipal
+	inferenceLimiter  *inferenceCallerLimiter
+	runtimeSource     RuntimeInspectionSource
+	auditRing       *boundedAuditRing
+	runStore        *runtimeRunStore
+}
+
+// docToolDefinitions mengembalikan definisi alat dokumentasi MCP.
+func docToolDefinitions() []map[string]any {
+	return toolDefinitions()
 }
 
 // NewServer membuat server MCP dari katalog yang diberikan.
 func NewServer(catalog *Catalog) *Server { return &Server{catalog: catalog} }
-
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
 
 func (s *Server) respond(id json.RawMessage, result any) []byte {
 	if len(id) == 0 {
@@ -80,39 +87,39 @@ func (s *Server) Handle(ctx context.Context, raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return s.fail(json.RawMessage("null"), -32700, "parse error: "+err.Error()), nil
 	}
-	isNotification := len(req.ID) == 0
+	isNotification := len(req.id) == 0
 	switch {
-	case strings.HasPrefix(req.Method, "notifications/"):
+	case strings.HasPrefix(req.method, "notifications/"):
 		return nil, nil
-	case req.Method == "initialize":
+	case req.method == "initialize":
 		var params struct {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
-		_ = json.Unmarshal(req.Params, &params)
+		_ = json.Unmarshal(req.params, &params)
 		protocol := params.ProtocolVersion
 		if protocol == "" {
 			protocol = defaultProtocol
 		}
-		return s.respond(req.ID, map[string]any{
+		return s.respond(req.id, map[string]any{
 			"protocolVersion": protocol,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
 			"instructions":    "Read-only GoTorch documentation: list_packages, get_package_docs, search_docs, list_skills, get_skill.",
 		}), nil
-	case req.Method == "ping":
-		return s.respond(req.ID, map[string]any{}), nil
-	case req.Method == "tools/list":
-		return s.respond(req.ID, map[string]any{"tools": toolDefinitions()}), nil
-	case req.Method == "tools/call":
+	case req.method == "ping":
+		return s.respond(req.id, map[string]any{}), nil
+	case req.method == "tools/list":
+		return s.respond(req.id, map[string]any{"tools": toolDefinitions()}), nil
+	case req.method == "tools/call":
 		if isNotification {
 			return nil, nil
 		}
-		return s.respond(req.ID, s.callTool(ctx, req.Params)), nil
+		return s.respond(req.id, s.callTool(ctx, req.params)), nil
 	default:
 		if isNotification {
 			return nil, nil
 		}
-		return s.fail(req.ID, -32601, "method not found: "+req.Method), nil
+		return s.fail(req.id, -32601, "method not found: "+req.method), nil
 	}
 }
 

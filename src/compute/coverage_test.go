@@ -164,8 +164,9 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 		}
 	}
 
-	// SIMD covers only add/sub/mul for float32/float64 contiguous, experimental.
-	for _, op := range []string{OpAdd, OpSub, OpMul} {
+	// SIMD declares the object-ops it actually supports (aligned with registry
+	// selection in TASK_48) as contiguous float32/float64, experimental.
+	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU, OpExp, OpLog, OpSum, OpMean, OpMatMul} {
 		for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 			entry, ok := m.Lookup(op, dt, tensor.LayoutContiguous, BackendSIMD)
 			if !ok {
@@ -175,10 +176,6 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 				t.Fatalf("simd status for %s/%s = %v, want Experimental", op, dt, entry.Status)
 			}
 		}
-	}
-	// SIMD does not cover matmul.
-	if _, ok := m.Lookup(OpMatMul, dtype.Float32, tensor.LayoutContiguous, BackendSIMD); ok {
-		t.Fatal("simd matmul should not be declared")
 	}
 
 	// OpenBLAS covers matmul for float32/float64 contiguous, experimental.
@@ -201,7 +198,8 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 	}{
 		{OpAdd, dtype.Int32, tensor.LayoutContiguous, BackendReference},
 		{OpAdd, dtype.Float32, tensor.LayoutStrided, BackendReference},
-		{OpMatMul, dtype.Float32, tensor.LayoutContiguous, BackendSIMD},
+		{OpMatMul, dtype.Float32, tensor.LayoutStrided, BackendSIMD},
+		{OpAdd, dtype.Int32, tensor.LayoutContiguous, BackendSIMD},
 	}
 	for _, uc := range unsupported {
 		if _, ok := m.Lookup(uc.op, uc.dt, uc.layout, uc.backend); ok {
