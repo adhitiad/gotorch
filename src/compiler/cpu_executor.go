@@ -171,8 +171,16 @@ func (e *CPUExecutor) executeStep(ctx context.Context, step *ExecutionStep, inpu
 		return e.executePassthrough(step, inputs, outputs)
 	case OpGather:
 		return e.executeGather(step, inputs, outputs)
+	case OpTranspose:
+		// Transpose rank-2 swap sebagai view metadata tanpa salinan
+		// (lihat executeTransposeRank2View); pola lain tetap lewat
+		// dispatch compute biasa.
+		if handled, err := e.executeTransposeRank2View(step, inputs, outputs); handled {
+			return err
+		}
+		return e.executeComputeOp(ctx, step, inputs, outputs)
 	case OpAdd, OpSub, OpMul, OpDiv, OpMatMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt,
-		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax, OpConcat,
+		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpReshape, OpConv2D, OpSoftmax, OpConcat,
 		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
 		"fused_elementwise_chain", "fused_matmul_relu":
 		// Fused ops dispatch langsung ke kernel reference tereksekusi
@@ -185,6 +193,56 @@ func (e *CPUExecutor) executeStep(ctx context.Context, step *ExecutionStep, inpu
 		}
 		return fmt.Errorf("%w: cpu executor does not support op %q", errs.ErrUnsupportedOperation, step.Op)
 	}
+}
+
+// executeTransposeRank2View mengeksekusi transpose rank-2 dengan
+// permutasi swap [1,0] sebagai view tensor atas storage input yang
+// sama (tanpa salinan), untuk pola lowering Linear
+// Transpose(weight)→MatMul. Profil T48.4 menunjukkan salinan
+// transpose per langkah mendominasi decode compiled (82% cum):
+// sebagai view, matmul konsumen membaca B tertranspos langsung
+// lewat kernel typed compute; konsumen lain tetap benar karena
+// jalur compute generik menerima input strided. Nilai logis view
+// identik dengan salinan transpose, sehingga paritas numerik
+// terhadap graph lama terjaga bit-for-bit pada konsumen matmul.
+// handled=false berarti syarat pola tidak terpenuhi dan pemanggil
+// wajib memakai dispatch compute biasa (termasuk error kanonisnya).
+func (e *CPUExecutor) executeTransposeRank2View(step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) (bool, error) {
+	if len(step.Inputs) != 1 || len(step.Outputs) != 1 {
+		return false, nil
+	}
+	spec := stepKernelSpec(step)
+	if len(spec.Axes) != 2 || spec.Axes[0] != 1 || spec.Axes[1] != 0 {
+		return false, nil
+	}
+	v, ok := inputs[step.Inputs[0]]
+	if !ok {
+		return false, nil
+	}
+	in, ok := v.(*tensor.Tensor)
+	if !ok {
+		return false, nil
+	}
+	meta, err := in.Metadata()
+	if err != nil {
+		return false, nil
+	}
+	dims := meta.Shape().Dims()
+	if len(dims) != 2 {
+		return false, nil
+	}
+	if info, ok := e.plan.values[step.Outputs[0]]; ok && info != nil {
+		wantDims := []int64{dims[1], dims[0]}
+		if meta.DType() != info.DType || !kernelDimsEqual(info.Shape, wantDims) {
+			return false, nil
+		}
+	}
+	view, err := in.Transpose()
+	if err != nil {
+		return false, nil
+	}
+	outputs[step.Outputs[0]] = view
+	return true, nil
 }
 
 func (e *CPUExecutor) executeConstant(step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) error {

@@ -107,13 +107,29 @@ square256 17,5–21 ms.
 
 ## Evaluasi lane compiled (TASK_33) dan packed (TASK_36)
 
-- Compiled decoder (`nncompile.CompiledDecoderSession`): diukur pada
-  model tiny yang sudah ada — decode step terkompilasi 6.852.575 ns/op
-  (3 plans compiled) vs eager KV 2.610.350 ns/op. Pada granularitas
-  step decode lane terkompilasi **lebih lambat** (overhead plan per
-  KVLength); integrasi ke bundleForward (manajemen sesi per bucket,
-  seeding parameter per run) tidak diadopsi karena tidak ada bukti
-  keunggulan. Butir ini tetap tidak dicentang di TASK_48.md.
+- Compiled decoder (`nncompile.CompiledDecoderSession`): bukti awal
+  pada model tiny (hidden 8) menunjukkan decode terkompilasi
+  6.852.575 ns/op vs eager KV 2.610.350 ns/op — tetapi skala tiny
+  didominasi overhead dan tidak cukup untuk menolak lane ini.
+  Evaluasi skala menengah yang sesungguhnya (benchmark baru di
+  `src/nncompile/decoder_bench_test.go`) menunjukkan penyebab
+  dominannya: lowering memancarkan node `Transpose(weight)` yang
+  dieksekusi executor per langkah lewat kernel transpose generik
+  per-elemen (82,6% cum profil sized compiled). Perbaikan di
+  `src/compiler/cpu_executor.go`: transpose rank-2 swap dieksekusi
+  sebagai view metadata tanpa salinan; matmul konsumen membaca B
+  tertranspos lewat kernel typed T48.4. Sesudah perbaikan, pada
+  skala sized (hidden 128, 2 layer, f64) compiled 16,0–21,1 ms/step
+  vs eager 17,0–18,3 ms/step — **paritas**, dari sebelumnya
+  83–84 ms (5× lebih lambat). Pada skala SmolLM2-shaped
+  (hidden 576, 4 layer, f32) compiled masih 82–123 ms/step vs
+  eager jalur cepat produksi 29–46 ms/step (~2,7×): profil
+  menunjukkan sisa gap adalah overhead per-op executor compiler
+  (di luar lingkup berkas T48.4; milik workstream TASK_33/P7),
+  bukan lagi salinan transpose. Integrasi sesi compiled ke
+  bundleForward (manajemen bucket per panjang KV) tidak diadopsi
+  di T48.4 karena belum ada bukti keunggulan di skala pinned;
+  butir ini tetap tidak dicentang di TASK_48.md.
 - Packed GGUF (TASK_36): mengubah representasi bobot menjadi
   terkuantisasi sehingga numeriknya bukan lane drop-in untuk
   perbandingan terpin float32 dengan gerbang logit 0,05; tetap jalur

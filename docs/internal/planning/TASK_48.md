@@ -97,9 +97,13 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
   median, 2,6×; clean wall verdict remains T48.5).
 - [ ] Evaluate the existing compiled decoder path (TASK_33) and packed
   kernels (TASK_36) as measured lanes for the pinned model; reuse them,
-  do not build a parallel runtime. Partial: evaluated (audit record) —
-  compiled session decode step slower than eager on the existing tiny
-  benchmark (6,85ms vs 2,61ms, per-KVLength plans), packed weights are
+  do not build a parallel runtime. Partial: evaluated at scale (audit
+  record) — the compiled lane's dominant overhead was per-step weight
+  transpose copies in the executor (82,6% cum sized profile); executing
+  rank-2 transpose as a metadata view brings sized decode to parity
+  with eager (16,0–21,1ms vs 17,0–18,3ms), but SmolLM2-shaped decode
+  remains ~2,7× slower than the production fast eager path due to
+  per-op executor overhead (TASK_33/P7 scope). Packed weights are
   quantized and not a drop-in lane for the pinned float32 parity gate;
   neither adopted. Pinned-model compiled integration not done.
 - [x] Keep full-forward vs incremental labelling exact; parity gates
