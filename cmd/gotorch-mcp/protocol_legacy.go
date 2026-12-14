@@ -18,7 +18,7 @@ func (s *Server) handleLegacy(ctx context.Context, req *rpcRequest) *rpcReply {
 	case "ping":
 		return newResultReply(req.id, map[string]any{})
 	case "tools/list":
-		return newResultReply(req.id, map[string]any{"tools": toolDefinitions()})
+		return newResultReply(req.id, map[string]any{"tools": docToolDefinitions()})
 	case "tools/call":
 		return newResultReply(req.id, s.callTool(ctx, req.params))
 	default:

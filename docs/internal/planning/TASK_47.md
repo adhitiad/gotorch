@@ -1,10 +1,12 @@
 # TASK 47 — Runtime Observability & Monitoring MCP Integration
 
-> **Status:** Proposed — integration planning only; no new telemetry pipeline or monitoring endpoint is implied.
+> **Status:** T47.0 audit and T47.1 health/metrics tools complete (2026-12-14, `docs/internal/audit/TASK_47_AUDIT_T47.0.md`); T47.2–T47.5 not implemented. No new telemetry pipeline or monitoring endpoint is implied by the audit.
 > **Priority:** P1.
 > **Target branch:** main.
 > **Dependencies:** TASK_21 (runtime observability contracts; T21.0–T21.7 recorded complete), TASK_45 (modern MCP protocol), TASK_46 (runtime tool policy and principal propagation), TASK_13 (security controls).
 > **Related:** docs/internal/planning/TASK_21.md, TASK_45, TASK_46 and docs/internal/audit/.
+>
+> **Handoff from TASK_46 (2026-12-14):** TASK_46 T46.0–T46.6 are implemented. TASK_47 should reuse, not duplicate: verified caller-principal propagation (`cmd/gotorch-mcp/runtime_auth.go`, `RuntimeCaller` in context; principal bearer tokens are a startup env snapshot and rotation requires controlled restart), per-tool authorization (`RuntimePolicy.ToolAllowed`, default deny), and TASK_21 audit emission (`cmd/gotorch-mcp/runtime_audit.go`: one redacted `observability.LogRecord` per runtime call, stage `tool.execute`, fields `tool/principal/decision/reason/alias`, correlation `ModelID/ModelRevision`, `DurationMS`, `tokens_generated`). TASK_46 inference is synchronous with no run registry, so any future `get_inference_run_summary` run-ID surface needs its own caller-scoped run design in T47.0 rather than assuming TASK_46 stored runs. See `docs/internal/planning/TASK_46.md` T46.6 evidence and `docs/internal/audit/TASK_46_SECURITY_T46.4.md`.
 
 ## 1. Problem statement
 
@@ -51,24 +53,40 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 
 ### T47.0 — TASK_21 implementation and API audit
 
-- [ ] Read TASK_21 and trace source/test implementations for health/readiness, metrics snapshots, trace summaries, event logs, inference timing, SLO status and redaction.
-- [ ] Map each proposed MCP tool to an existing API and its authorization boundary.
-- [ ] Distinguish data that exists now from metrics that are planned, estimated, unavailable or only locally observable.
-- [ ] Verify caller identity propagation from TASK_45/TASK_46 and existing TASK_21 access-control model.
-- [ ] Define a fixed allowlist of fields/metrics and explicit non-exposure list.
-- [ ] Reject or defer any proposed tool that requires a new telemetry subsystem.
+- [x] Read TASK_21 and trace source/test implementations for health/readiness, metrics snapshots, trace summaries, event logs, inference timing, SLO status and redaction.
+- [x] Map each proposed MCP tool to an existing API and its authorization boundary.
+- [x] Distinguish data that exists now from metrics that are planned, estimated, unavailable or only locally observable.
+- [x] Verify caller identity propagation from TASK_45/TASK_46 and existing TASK_21 access-control model.
+- [x] Define a fixed allowlist of fields/metrics and explicit non-exposure list.
+- [x] Reject or defer any proposed tool that requires a new telemetry subsystem.
 
 **Acceptance:** docs/internal/audit/TASK_47_AUDIT_T47.0.md contains a source-backed tool-to-API map, data classification and no-go decisions.
 
+**Bukti T47.0 (2026-12-14):**
+
+- Dokumen audit: `docs/internal/audit/TASK_47_AUDIT_T47.0.md` memetakan kelima alat yang diusulkan ke existing API (`src/observability`, `src/gateway` sebagai preceden, `src/inference/model_runtime.go`, `cmd/gotorch-mcp`) dengan klasifikasi measured/kumulatif/estimasi/unavailable/konfigurasi dan keputusan no-go.
+- Keputusan per alat: `get_runtime_health` didukung langsung dari `CollectHealth` (T47.1); `get_runtime_metrics`, `get_inference_run_summary`, `list_runtime_events`, dan `get_slo_summary` bersyarat pada wiring yang dinyatakan eksplisit (registry+pencatatan pada call site existing dengan allowlist tiga metrik; desain run store sempit caller-scoped pada audit §5 yang me-reuse `RetentionConfig`; retensi ring record audit yang sudah teredaksi dengan scope principal; konfigurasi SLO operator tanpa mengekspos `ReferenceSLOs` sebagai SLO deployment).
+- Fakta penentu yang dicatat audit: proses MCP hari ini tidak mengikat `observability.Registry`/`MemoryRecorder`/`CollectHealth`/`EvaluateSLO` sama sekali (hanya audit `LogRecord` ke stderr), span inferensi tidak tercatat (generator adapter tanpa `Tracer`), metrik di luar allowlist tidak memiliki call site yang jujur, dan `Snapshot` tidak membawa timestamp sehingga jendela metrik adalah kumulatif sejak start.
+- Verifikasi: `go test ./cmd/gotorch-mcp ./src/observability ./src/gateway ./src/inference -count=1` → PASS keempat paket (Windows AMD64 lokal); pencarian literal kelima nama alat hanya menemukan baris usulan TASK_47 §4; tidak ada perubahan kode pada item ini.
+
 ### T47.1 — Read-only health and metrics tools
 
-- [ ] Implement health/readiness queries using existing TASK_21 contract.
-- [ ] Implement metric summaries only for metrics already collected and supported by bounded snapshots.
-- [ ] Restrict metric names to a compile-time or operator-controlled allowlist; never accept raw query syntax or arbitrary label selectors.
-- [ ] Return metric type, unit, time window, aggregation and availability status so counters/gauges/histograms are not conflated.
-- [ ] Use explicit unavailable/unsupported results rather than returning zero for missing instrumentation.
+- [x] Implement health/readiness queries using existing TASK_21 contract.
+- [x] Implement metric summaries only for metrics already collected and supported by bounded snapshots.
+- [x] Restrict metric names to a compile-time or operator-controlled allowlist; never accept raw query syntax or arbitrary label selectors.
+- [x] Return metric type, unit, time window, aggregation and availability status so counters/gauges/histograms are not conflated.
+- [x] Use explicit unavailable/unsupported results rather than returning zero for missing instrumentation.
 
 **Acceptance:** outputs are deterministic, bounded, typed and correctly distinguish zero from unavailable.
+
+**Bukti T47.1 (2026-12-14):**
+
+- `cmd/gotorch-mcp/observability_tools.go` — `get_runtime_health` dibangun dari `observability.CollectHealth` (Ready dari `BoundedInferenceModels.ReadyCount`, satu antrean terukur `inference` dari `QueueDepth` agregat baru, FD ter-cache 5 detik mengikuti preceden gateway) dan diproyeksikan allowlist saja (workers/sessions/cache yang tidak dimiliki proses MCP tidak diekspos); `get_runtime_metrics` tanpa argumen membaca registry proses dengan allowlist compile-time tiga metrik (`gotorch_generation_tokens_total`, `gotorch_tool_calls_total`, `gotorch_tool_duration_seconds`), envelope `collected_at` + `basis: cumulative_since_process_start`, per metrik kind/unit/deskripsi/agregasi/`available` eksplisit, series terproyeksi per kind. Kegagalan koleksi health menghasilkan `runtime observability unavailable` generik.
+- Pencatatan metrik pada call site existing: `recordRuntimeToolMetrics` dari `auditedRuntimeCall` (`runtime_audit.go`) mencatat `gotorch_tool_calls_total` + `gotorch_tool_duration_seconds` dengan outcome dari klasifikasi audit existing (success/error/cancelled/denied) dan `gotorch_generation_tokens_total{kind=decode}` hanya pada sukses inferensi dengan token > 0 (prefill tidak pernah diestimasi); pencatatan best-effort tidak mengubah hasil panggilan. Registry diikat di `NewServerWithRuntimePolicy`/`NewServerWithRuntimeModels` (`newRuntimeMetricsRegistry`, `RegisterDefaults`); registry nil berarti pencatatan no-op dan metrik melaporkan unavailable, dan alat metrik hanya diiklankan bila registry terikat. Panggilan `get_runtime_metrics` sendiri tercatat **sesudah** snapshot responsnya diambil (dinyatakan pada deskripsi alat).
+- Otorisasi & iklan: kedua nama ditambahkan ke `knownTools` (`runtime_policy_validate.go`, default deny tetap berlaku), dispatch melalui `auditedRuntimeCall` existing, definisi hanya pada jalur modern `toolDefinitions()` bila policy enabled; jalur legacy tetap lima alat dokumentasi.
+- Perbaikan wiring: di `main.go`, instance server hasil `NewServerWithRuntimeModels` kini dipasangi ulang principal teresolusi dan audit logger yang sama — sebelumnya deployment dengan model termuat kehilangan keduanya karena instance dibuat ulang setelah pemasangan.
+- Uji: `observability_tools_test.go` (health ready/not_ready + proyeksi tanpa dimensi asing, penolakan viewer/tak terautentikasi generik, argumen tak dikenal ditolak, iklan modern-only + tidak terikat registry tidak diiklankan, unavailable sebelum pencatatan, pencatatan outcome success/denied + histogram konsisten bounds/counts, nol terukur vs unavailable, token generasi decode, konkurensi 16 panggilan, validasi policy default-deny); dua assertion hitungan alat existing diperbarui (+2 alat observabilitas).
+- Verifikasi: `go build`, `go vet`, `go test ./cmd/gotorch-mcp/... ./src/observability/... -count=1` → PASS; `CC=gcc go test -race ./cmd/gotorch-mcp/... -count=1` → PASS (Windows AMD64 lokal); cross-build `CGO_ENABLED=0` windows/amd64, linux/amd64, linux/arm64 untuk `cmd/gotorch-mcp` → lulus. Native Linux/ARM64 tetap milik CI saat push.
 
 ### T47.2 — Run summaries and sanitized operational events
 

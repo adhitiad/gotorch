@@ -112,8 +112,94 @@ go run ./cmd/gotorch-mcp -version
 ## 制限
 
 - HTTP トランスポートは意図的に最小です。POST ごとに単一の JSON リクエスト/レスポンスで、サーバー主導の SSE ストリーム、セッション、再開はありません。
-- 静的ベアラートークンは 1 つだけです。クライアントごとの識別や細かな認可はありません。共有デプロイでは信頼できるリバースプロキシで TLS 終端とクライアント認証を配置してください。転送ヘッダーは信頼されません。
+- ドキュメント面は静的ベアラートークンを 1 つだけ使います。ランタイムツール（以下）はさらに、役割を持つ検証済みクライアント単位のプリンシパルを要求します。トランスポートトークンだけではランタイムアクセスは得られません。共有デプロイでは信頼できるリバースプロキシで TLS 終端してください。転送ヘッダーは、ランタイム識別用に明示的に設定した場合のみ信頼されます（ランタイムツールを参照）。
 - `list_packages` の `SourceExists` はリポジトリ全体のチェックアウト配置を反映します。ドキュメントのみのデプロイでは、ドキュメントは提供されても false になる場合があります。
+
+## ランタイムツール（オプション、デフォルト無効）
+
+同じ実行ファイルは、オプションで小さな境界付きランタイム面を提供できます。**デフォルトでは無効**です。`-runtime-config` がなければ、サーバーは上で述べたとおりドキュメント専用です。shell、サブプロセス、コード実行、ファイル書き込み、外部ネットワーク、モデルダウンロード、学習、チェックポイント書き込み、デプロイ、ワーカー制御のツールはありません。
+
+| ツール | 目的 |
+| --- | --- |
+| `runtime_status` | 境界付きの ready/degraded/unavailable 要約とモデル/バックエンド数（推論の可用性は決して報告しません） |
+| `list_approved_models` | オペレータ許可リストのエイリアスとイミュータブルな revision、安定順、パスなし |
+| `inspect_approved_model` | 許可リストの 1 エイリアス: アーキテクチャ、dtype、形式、量子化、トークナイザ、revision、証拠レベル、フォールバック理由 |
+| `list_available_backends` | 登録済みアーティファクトアダプタとそのステータス/証拠。登録自体が実行可能サポートとして報告されることはありません |
+| `run_bounded_inference` | 事前ロード済み許可モデルに対する同期の境界付き生成 1 回。モデルが実際にロードされた場合のみ広告されます |
+
+非同期結果ツールはありません。呼び出しは同期かつ境界付きで、拒否された未知エイリアスには、保護されたエイリアスの存在を漏らさない単一の汎用的拒否が返ります。
+
+### 有効化とプロビジョニング
+
+```bash
+go run ./cmd/gotorch-mcp -http 127.0.0.1:8080 \
+  -runtime-config /path/to/runtime-tools.json \
+  -runtime-registry /path/to/models.json
+```
+
+無効または不完全な設定は起動をフェイルクローズで失敗させます。設定例（期間は `"30s"` のような文字列可。このファイルに秘密情報を置かないでください）:
+
+```json
+{
+  "enabled": true,
+  "model_aliases": [
+    { "alias": "qwen-05b", "model_name": "qwen2.5-0.5b-instruct", "revision": "9217f5db79a29953eb74d5343926648285ec7e67" }
+  ],
+  "tool_policies": [
+    { "name": "runtime_status", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_approved_models", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "inspect_approved_model", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_available_backends", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "run_bounded_inference", "enabled": true, "authorized_roles": ["operator"],
+      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 }
+  ],
+  "caller_identity": {
+    "require_authenticated": true,
+    "principals": [
+      { "id": "op-1", "roles": ["operator"], "token_env": "GOTORCH_MCP_OP_TOKEN" }
+    ]
+  },
+  "timeouts": { "mcp_request_timeout": "30s", "inference_timeout": "30s" },
+  "concurrency": { "max_in_flight": 4, "max_queue_depth": 8 },
+  "quotas": { "max_calls_per_caller_per_minute": 60, "max_concurrent_calls_per_caller": 2, "max_total_concurrent_calls": 4 },
+  "retention": { "ttl": "10m", "max_retained_results": 1000 }
+}
+```
+
+モデル選択は常に、これらの不透明エイリアスからイミュータブルなレジストリ revision への対応で行われます。呼び出し側指定のパスや URL は決して使われません。モデルレジストリ（`models.json`、スキーマ version 2）はオペレータがプロビジョニングした名前、バージョン、相対ディレクトリ、SHA-256 ダイジェスト付きアーティファクト、revision、記述メタデータを記録します。起動時、サーバーはレジストリディレクトリ内に含まれる GGUF アーティファクトのみをロードします（重み strictly、GGUF メタデータから束縛されるトークナイザ必須）。ロードに失敗したモデルは degraded と報告され、実行可能と広告されることはありません。他形式は検査のみです。
+
+### 予算、認可、監査
+
+- すべてのランタイム呼び出しは、そのツールのポリシーで許可された役割を持つ認証済み検証プリンシパルを要求します（デフォルト拒否）。プリンシパルのベアラートークンは、設定された環境変数（`token_env`）から起動時に一度だけ読み取られ、定数時間で比較され、起動時スナップショットです。ローテーションには制御された再起動が必要です。設定された `trusted_header` は、それを設定する信頼リバースプロキシの背後でのみ尊重されます。stdio では、オペレータが起動した子プロセス用に `GOTORCH_MCP_STDIO_CALLER` を設定済みプリンシパル ID に明示しない限りプリンシパルはありません。
+- 推論の前後で、サーバーはプロンプトのバイト上限、`max_output_tokens`、モデルコンテキスト上限、推論/MCP タイムアウト、in-flight とキューの上限、モデルディスクリプタから導出される実行ごとのワークスペース予約、呼び出し側ごと/全体のアドミッションクォータを強制します。キュー満杯や予算超過の呼び出しは、バックエンド詳細なしに汎用的に失敗します（`model runtime busy`、`inference timed out`、`inference cancelled`）。
+- 生成は決定論的 greedy デコーディングです。呼び出し側はサンプリングパラメータ、バックエンド、ローダー、コードを選択できません。結果にはエイリアス、revision、実際に束縛されたバックエンドケイパビリティ、境界付き出力、`output_trust: untrusted_model_output`、トークン数、期間、終了理由が含まれます。モデル出力は信頼できないデータです。実行したりサーバーへの指示として扱ったりしないでください。
+- ランタイム呼び出しごとに 1 件の redact 済み監査レコード（allow/deny、許可リストのエイリアス、プリンシパル ID、理由カテゴリ、モデル/revision 相関、期間、トークン数）が、TASK_21 のログ契約を通じて JSON 行として stderr に書かれます。プロンプト、completion、トークン、ヘッダー、ファイルパスは監査されません。
+
+### 汎用クライアント例
+
+クライアントのサポートは MCP リビジョンとトランスポートにより異なります。`tools/list` から開始してください。汎用 HTTP 形式（トークンはシェル環境から。実トークンをコミットしないでください）:
+
+```bash
+curl -s http://127.0.0.1:8080/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: runtime_status' \
+  -H "Authorization: Bearer $GOTORCH_MCP_OP_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"runtime_status","arguments":{}}}'
+```
+
+### インシデント時のシャットダウン
+
+`SIGINT`/`SIGTERM` は実行中のトランスポートリクエストをドレインし、その後ロード済みモデルを閉じます。最速の封じ込めは `-runtime-config` なしで再起動する（ランタイムツールが消えます）、またはオペレータ設定でエイリアスとプリンシパルを削除/失効して再起動することです。設定とトークンは起動時スナップショットであり、編集がライブに適用されることはありません。
+
+### 制限
+
+- 同期呼び出しのみ。バックグラウンドジョブ、結果取得、ストリーミングトークン、バッチ API、呼び出し側選択のサンプリング/バックエンドはありません。
+- 推論を実行できるのは、オペレータがプロビジョニングし起動時に strictly ロードされる GGUF モデルのみです。それ以外は静かにフォールバックせず、unavailable/degraded として明示的に失敗します。
+- 実行ごとのワークスペース予約は、ランタイムアドミッションパスが強制するディスクリプタ由来の見積もりであり、正確なメモリ測定ではありません。
+- この面の実チェックポイントパリティは env ゲートの資格確認（`GOTORCH_MCP_TEST_GGUF`）です。固定フィクスチャのない通常 CI ではスキップされます。ネイティブ Linux 実行の証拠は push 時の CI マトリクスから得られます。
 
 ## 関連項目
 

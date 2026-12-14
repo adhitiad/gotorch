@@ -19,6 +19,7 @@ GoTorch treats model files, checkpoints, datasets, graphs and remote messages as
 | Datasets | JSONL/CSV and streaming sources, dataset manifests, tokenizer assets | Oversized records, decompression bombs, malicious manifest limits/keys | Streaming reads with record/field/depth limits, manifest byte and count caps, validated shard keys (path safety), bounded tokenizer-config reads |
 | Extensions | Extension descriptors and in-process registrations | Capability escalation, validation bypass by third-party code | Descriptor validation only — registration is trusted in-process code, **not a sandbox**; untrusted code requires process isolation |
 | CLI and local file inputs | Flags, paths, registry/inspect arguments | Traversal through artifact paths, oversized arguments | Downstream bounded loaders for every opened file; bounded text arguments in the CLI; same-principal local input still never bypasses parser limits |
+| MCP runtime tools (opt-in) | Runtime MCP config, model registry entries, prompts, bearer tokens, trusted identity headers | Arbitrary model load by caller path/URL, unauthorized inference, queue/memory exhaustion, credential or prompt leakage | Disabled by default; operator allowlist of opaque aliases to immutable revisions; startup-only contained GGUF loading; verified per-caller principals with per-tool roles; bounded input/output/time/concurrency/workspace and rate limits; redacted metadata-only audit records |
 
 ## Model files and manifests
 
@@ -61,6 +62,12 @@ Checkpoint decoders read through a byte limit before decoding and reject unknown
 ## Extensions and CLI inputs
 
 Extension descriptors are validated as data (fields, versions, declared capabilities), but registering an extension executes Go code supplied by the calling application. That is a trusted-code boundary, not a sandbox: never register third-party code you would not run in-process, and isolate untrusted extensions in a separate process. CLI flags and paths are same-principal local input, yet everything opened through them still passes the bounded parsers above, and path-valued inputs go through the same relative-path validation as archive entries.
+
+## MCP runtime tools
+
+When the operator explicitly enables them (`-runtime-config`), the `cmd/gotorch-mcp` server additionally exposes bounded inspection tools and one synchronous bounded inference tool. The trust boundary is the operator configuration, not the caller: model selection uses opaque allowlisted aliases bound to immutable registry revisions, artifacts load only at startup from inside the registry directory, and no tool accepts paths, URLs, loader options, backend overrides, shell, or code. Registry digests remain integrity checks, not authenticity, so the registry directory stays a trusted-writer boundary.
+
+Authorization is per verified caller principal (bearer tokens resolved from environment at startup, or a proxy-set trusted header that the operator explicitly configured) with per-tool roles and default deny; the legacy single transport token alone grants no runtime access. Inference admission additionally enforces prompt/output/context, timeout, concurrency, queue, workspace, and per-caller rate budgets, propagates MCP cancellation to the model, and isolates backend panics. Results mark model text as untrusted (`output_trust: untrusted_model_output`). One redacted TASK_21 audit record per runtime call keeps metadata only (tool, decision, principal, allowlisted alias, reason category, duration, token count); prompts, completions, tokens, headers, and paths are never audited. See the `cmd/gotorch-mcp` usage page for enablement, budgets, and incident shutdown.
 
 ## Fuzz coverage
 

@@ -106,8 +106,94 @@ go run ./cmd/gotorch-mcp -version
 ## 限制
 
 - HTTP 传输故意保持最小化：每个 POST 一个 JSON 请求/响应，没有服务器主动发起的 SSE 流、会话或会话恢复。
-- 只有一个静态 Bearer 令牌——没有按客户端的身份或细粒度授权。共享部署请在受信任的反向代理处配置 TLS 终止和按客户端认证；不信任转发的头部。
+- 文档面使用单个静态 Bearer 令牌。运行时工具（见下）另外要求带角色的已验证按调用方主体；仅有传输令牌不能授予运行时访问权限。共享部署请在受信任的反向代理处终止 TLS；转发头仅在为运行时身份显式配置时才受信任（见运行时工具）。
 - `list_packages` 中的 `SourceExists` 反映完整仓库检出布局；在仅文档部署中，即使文档可提供，该值也可能为 false。
+
+## 运行时工具（可选，默认禁用）
+
+同一可执行文件可选择提供一个小型、受限的运行时接口。**默认禁用**：不带 `-runtime-config` 时，服务器仅提供文档，与上文一致。不存在 shell、子进程、代码执行、文件写入、网络外连、模型下载、训练、检查点写入、部署或 worker 控制工具。
+
+| 工具 | 用途 |
+| --- | --- |
+| `runtime_status` | 有界的 ready/degraded/unavailable 摘要与模型/后端计数（从不报告推理可用性） |
+| `list_approved_models` | 操作员允许列表别名与不可变修订版，稳定排序，不含路径 |
+| `inspect_approved_model` | 单个允许别名：架构、dtype、格式、量化、词表器、修订版、证据等级、回退原因 |
+| `list_available_backends` | 已注册的制品适配器及其状态/证据；仅注册从不报告为可执行支持 |
+| `run_bounded_inference` | 对单个已预加载的允许模型执行一次同步受限生成；仅在模型实际加载后才公布 |
+
+没有异步结果工具：调用是同步且受限的；被拒或未知的别名返回单个通用拒绝，不泄露受保护别名是否存在。
+
+### 启用与预置
+
+```bash
+go run ./cmd/gotorch-mcp -http 127.0.0.1:8080 \
+  -runtime-config /path/to/runtime-tools.json \
+  -runtime-registry /path/to/models.json
+```
+
+无效或不完整的配置会使启动以失败关闭方式终止。配置示例（时长接受 `"30s"` 等字符串；此文件不放任何秘密）：
+
+```json
+{
+  "enabled": true,
+  "model_aliases": [
+    { "alias": "qwen-05b", "model_name": "qwen2.5-0.5b-instruct", "revision": "9217f5db79a29953eb74d5343926648285ec7e67" }
+  ],
+  "tool_policies": [
+    { "name": "runtime_status", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_approved_models", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "inspect_approved_model", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "list_available_backends", "enabled": true, "authorized_roles": ["operator"] },
+    { "name": "run_bounded_inference", "enabled": true, "authorized_roles": ["operator"],
+      "max_input_bytes": 65536, "max_output_tokens": 512, "max_context_tokens": 4096 }
+  ],
+  "caller_identity": {
+    "require_authenticated": true,
+    "principals": [
+      { "id": "op-1", "roles": ["operator"], "token_env": "GOTORCH_MCP_OP_TOKEN" }
+    ]
+  },
+  "timeouts": { "mcp_request_timeout": "30s", "inference_timeout": "30s" },
+  "concurrency": { "max_in_flight": 4, "max_queue_depth": 8 },
+  "quotas": { "max_calls_per_caller_per_minute": 60, "max_concurrent_calls_per_caller": 2, "max_total_concurrent_calls": 4 },
+  "retention": { "ttl": "10m", "max_retained_results": 1000 }
+}
+```
+
+模型选择始终使用这些映射到不可变注册表修订版的不透明别名——从不使用调用方提供的路径或 URL。模型注册表（`models.json`，schema version 2）记录操作员预置的名称、版本、相对目录、带 SHA-256 摘要的制品、修订版与描述元数据。启动时服务器仅加载注册表目录内受限的 GGUF 制品（严格权重；GGUF 元数据绑定的词表器为必需）。加载失败的模型报告为 degraded，从不公布为可执行；其他格式仅供检查。
+
+### 预算、授权与审计
+
+- 每次运行时调用都要求带角色的已验证已认证主体，且该角色须被该工具策略允许（默认拒绝）。主体 Bearer 令牌在启动时从已配置环境变量（`token_env`）读取一次，以常量时间比较，并为启动快照：轮换需要受控重启。已配置的 `trusted_header` 仅在受信任反向代理之后才受尊重。stdio 默认没有主体，除非操作员为其启动的子进程显式设置 `GOTORCH_MCP_STDIO_CALLER` 为已配置主体 ID。
+- 推理前后服务器强制执行提示字节上限、`max_output_tokens`、模型上下文上限、推理/MCP 超时、并发与队列上限、由模型描述符导出的单次运行工作区预留，以及按调用方/总量准入配额。队列满或超预算的调用以通用方式失败（`model runtime busy`、`inference timed out`、`inference cancelled`），不含后端细节。
+- 生成为确定性贪心解码；调用方不能选择采样参数、后端、加载器或代码。结果包含别名、修订版、实际绑定的后端能力、受限输出、`output_trust: untrusted_model_output`、token 数、时长和结束原因。模型输出是不可信数据：切勿执行它或将其视为服务器指令。
+- 每次运行时调用产生一条脱敏审计记录（允许/拒绝、允许别名、主体 ID、原因类别、模型/修订版关联、时长、token 数），通过 TASK_21 日志契约以 JSON 行写入 stderr。提示、补全、令牌、头与文件路径从不审计。
+
+### 通用客户端示例
+
+客户端支持因 MCP 修订与传输而异；从 `tools/list` 开始。通用 HTTP 形状（令牌来自你的 shell 环境，绝不提交真实令牌）：
+
+```bash
+curl -s http://127.0.0.1:8080/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: runtime_status' \
+  -H "Authorization: Bearer $GOTORCH_MCP_OP_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"runtime_status","arguments":{}}}'
+```
+
+### 事件关停
+
+`SIGINT`/`SIGTERM` 先排空在途传输请求，再关闭已加载模型。最快遏制办法是重启时去掉 `-runtime-config`（运行时工具消失），或在操作员配置中删除/撤销别名与主体后重启；配置与令牌均为启动快照，编辑不会实时生效。
+
+### 限制
+
+- 仅同步调用；没有后台任务、结果获取、流式 token、批量 API 或调用方可选的采样/后端。
+- 仅操作员预置且启动严格加载成功的 GGUF 模型可运行推理；其余明确失败为 unavailable/degraded，不会静默回退。
+- 单次运行工作区预留是运行时准入路径强制的描述符导出估值，不是精确内存测量。
+- 该接口的真实检查点一致性为环境门控资格验证（`GOTORCH_MCP_TEST_GGUF`）；普通 CI 无固定夹具时会跳过，原生 Linux 执行证据来自推送时的 CI 矩阵。
 
 ## 参见
 

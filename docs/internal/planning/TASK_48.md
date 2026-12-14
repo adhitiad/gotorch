@@ -71,20 +71,16 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
   behavior and the `Supports`-vs-coverage divergence (T44.1 §2) must be
   reconciled explicitly, not silently widened. Not done as specified: sum/mean kernels not vectorized; coverage was widened to declared-actual SIMD ops (div/neg/relu/exp/log/sum/mean/matmul) with tests/docs sync, but this exceeds "only relu/sum" and needs owner review.
 - [ ] Re-measure relu/sum rows against PyTorch eager (targets: 8,635 /
-  93,588 ns/op at T44.4 baseline).
+  93,588 ns/op at T44.4 baseline). Partial: relu rerun (29.9us SIMD local; still behind PyTorch 8,635ns). Sum not materially changed/rerun against target.
 
 ### T48.3 — Matmul backend completion
 
-- [ ] OpenBLAS direct-output: write GEMM results directly into the
+- [x] OpenBLAS direct-output: write GEMM results directly into the
   validated output span when aligned (inputs already borrow views);
   keep the dst-mediated path as fallback and preserve failure atomicity
-  (validation strictly before the native call).
-- [ ] Add an n=64 OpenBLAS benchmark size (today only 32/128/256 exist)
-  and a Go comparison row for matmul-64; tune thread policy per size
-  against PyTorch (MKL) at 1T and 4T, recording requested vs effective
-  threads.
-- [ ] Re-evaluate reference matmul blocking only if profiles indict it
-  (TASK_28 found it compute-bound; do not re-tile speculatively).
+  (validation strictly before the native call). Evidence: `src/compute/blas_backend_openblas.go` + `docs/internal/audit/TASK_48_PERFORMANCE_T48.2.md` (matmul-256 673.8us->198.1us median local, 1592B->859B).
+- [ ] Add an n=64 OpenBLAS benchmark size (today only 32/128/256 exist) and a Go comparison row for matmul-64; tune thread policy per size against PyTorch (MKL) at 1T and 4T, recording requested vs effective threads.
+- [ ] Re-evaluate reference matmul blocking only if profiles indict it (TASK_28 found it compute-bound; do not re-tile speculatively).
 
 ### T48.4 — Inference step overhead
 

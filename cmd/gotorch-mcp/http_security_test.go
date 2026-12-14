@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestHTTPOriginValidation(t *testing.T) {
@@ -141,6 +142,11 @@ func TestHTTPConcurrencyLimit(t *testing.T) {
 		release: make(chan struct{}),
 		payload: []byte(modernRequest(`"81"`, "server/discover", modernProtocol, "{}")),
 	}
+	// Lepaskan body yang terblokir pada semua jalur keluar (termasuk Fatalf)
+	// agar server.Close() tidak menggantung pada koneksi yang belum selesai.
+	releaseOnce := sync.Once{}
+	releaseBody := func() { releaseOnce.Do(func() { close(body.release) }) }
+	t.Cleanup(releaseBody)
 	req, err := http.NewRequest(http.MethodPost, server.URL+"/mcp", body)
 	if err != nil {
 		t.Fatal(err)
@@ -160,9 +166,21 @@ func TestHTTPConcurrencyLimit(t *testing.T) {
 	}()
 
 	<-body.started
-	busy := doHTTP(t, server.Client(), http.MethodPost, server.URL+"/mcp", modernRequest(`"82"`, "server/discover", modernProtocol, "{}"), modernHTTPHeaders("server/discover", ""))
-	if busy.status != http.StatusServiceUnavailable {
-		t.Fatalf("status=%d want 503 body=%s", busy.status, busy.body)
+	// Sinyal started berarti klien mulai menulis, bukan server sudah
+	// memegang slot konkurensi. Poll sampai 503 membuktikan slot memang
+	// terpegang tanpa asumsi urutan jadwal (race yang sebelumnya dapat
+	// menggantung suite lewat Fatalf tanpa rilis).
+	var busy httpResult
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		busy = doHTTP(t, server.Client(), http.MethodPost, server.URL+"/mcp", modernRequest(`"82"`, "server/discover", modernProtocol, "{}"), modernHTTPHeaders("server/discover", ""))
+		if busy.status == http.StatusServiceUnavailable {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status=%d want 503 body=%s", busy.status, busy.body)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if got := busy.header.Get("Retry-After"); got == "" {
 		t.Fatal("503 must include Retry-After")
@@ -171,6 +189,6 @@ func TestHTTPConcurrencyLimit(t *testing.T) {
 		t.Fatalf("code=%d want %d", code, codeInternalError)
 	}
 
-	close(body.release)
+	releaseBody()
 	<-done
 }

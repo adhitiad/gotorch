@@ -104,7 +104,17 @@ func (t *httpTransport) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeHTTPError(w, http.StatusForbidden, nil, codeInvalidRequest, "forbidden origin")
 		return
 	}
-	if !bearerAuthorized(r.Header.Get("Authorization"), t.opts.Token) {
+	bearerValue, hasBearer := bearerTokenValue(r.Header.Get("Authorization"))
+	transportAuthorized := bearerAuthorized(r.Header.Get("Authorization"), t.opts.Token)
+	var principalCaller RuntimeCaller
+	hasPrincipal := false
+	if hasBearer {
+		if caller, ok := t.server.callerForBearerToken(bearerValue); ok {
+			transportAuthorized = true
+			principalCaller, hasPrincipal = caller, true
+		}
+	}
+	if !transportAuthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="gotorch-mcp"`)
 		writeHTTPError(w, http.StatusUnauthorized, nil, codeInvalidRequest, "unauthorized")
 		return
@@ -133,6 +143,14 @@ func (t *httpTransport) handleMCP(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), t.opts.RequestTimeout)
 	defer cancel()
+	if !hasPrincipal {
+		if caller, ok := t.server.callerFromTrustedHeader(r); ok {
+			principalCaller, hasPrincipal = caller, true
+		}
+	}
+	if hasPrincipal {
+		ctx = withRuntimeCaller(ctx, principalCaller)
+	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, t.opts.MaxBodyBytes+1))
 	if err != nil {

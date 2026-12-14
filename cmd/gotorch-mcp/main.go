@@ -18,9 +18,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // originsFlag mengumpulkan -allow-origin yang dapat diulang.
@@ -43,6 +46,8 @@ func main() {
 	tokenFlag := flag.String("token", "", "bearer token for HTTP transport (default: GOTORCH_MCP_TOKEN)")
 	var allowedOrigins originsFlag
 	flag.Var(&allowedOrigins, "allow-origin", "browser Origin allowed to call the HTTP endpoint, e.g. https://app.example.com (repeatable; loopback origins are always allowed)")
+	runtimeConfigFlag := flag.String("runtime-config", "", "path to JSON file configuring TASK_46 runtime inspection tools (empty = runtime tools disabled)")
+	runtimeRegistryFlag := flag.String("runtime-registry", "", "path to model registry (models.json) for runtime tools; requires -runtime-config")
 	showVersion := flag.Bool("version", false, "print server version and exit")
 	flag.Parse()
 
@@ -62,6 +67,56 @@ func main() {
 		log.Fatalf("gotorch-mcp: %v", err)
 	}
 	server := NewServer(catalog)
+	if *runtimeConfigFlag != "" {
+		policy, source, err := loadRuntimeTools(*runtimeConfigFlag, *runtimeRegistryFlag)
+		if err != nil {
+			log.Fatalf("gotorch-mcp: runtime tools: %v", err)
+		}
+		server = NewServerWithRuntimePolicy(catalog, policy, source)
+		if policy.Enabled() {
+			principals := resolveRuntimePrincipals(policy)
+			server.SetRuntimePrincipals(principals)
+			var auditLogger *observability.Logger
+			if logger := newAuditTeeLogger(server.AuditRing(), os.Stderr); logger != nil {
+				auditLogger = logger
+				server.SetRuntimeAuditLogger(auditLogger)
+			} else {
+				log.Printf("gotorch-mcp: WARNING: runtime audit logger unavailable")
+			}
+			log.Printf("gotorch-mcp: runtime inspection tools enabled (%d approved model aliases)", len(policy.Aliases()))
+			if registrySource, ok := source.(*RegistryRuntimeSource); ok && registrySource.Registry != nil {
+				models, degraded, err := attachBoundedInferenceModels(policy, source, registrySource.Registry, filepath.Dir(*runtimeRegistryFlag))
+				if err != nil {
+					log.Fatalf("gotorch-mcp: runtime tools: %v", err)
+				}
+				for _, alias := range degraded {
+					log.Printf("gotorch-mcp: bounded inference degraded: %s", alias)
+				}
+				if models != nil {
+					server = NewServerWithRuntimeModels(catalog, policy, source, models)
+					// Instance baru tidak mewarisi principal/audit yang
+					// dipasang pada instance sebelumnya; pasang ulang
+					// agar deployment dengan model termuat tidak
+					// kehilangan autentikasi bearer maupun audit.
+					server.SetRuntimePrincipals(principals)
+					if logger := newAuditTeeLogger(server.AuditRing(), os.Stderr); logger != nil {
+						auditLogger = logger
+					}
+					server.SetRuntimeAuditLogger(auditLogger)
+					defer func() {
+						closeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+						defer cancel()
+						if err := models.Close(closeCtx); err != nil {
+							log.Printf("gotorch-mcp: close bounded inference models: %v", err)
+						}
+					}()
+					log.Printf("gotorch-mcp: bounded inference enabled for %d model alias(es)", models.Len())
+				}
+			}
+		}
+	} else if *runtimeRegistryFlag != "" {
+		log.Fatalf("gotorch-mcp: -runtime-registry requires -runtime-config")
+	}
 	ctx := context.Background()
 
 	if *httpAddr != "" {
@@ -94,7 +149,16 @@ func main() {
 		runHTTP(srv)
 		return
 	}
-	if err := server.ServeStdio(ctx, os.Stdin, os.Stdout); err != nil {
+	stdioCtx := ctx
+	if callerID := strings.TrimSpace(os.Getenv(stdioCallerEnv)); callerID != "" {
+		if caller, ok := server.callerByID(callerID); ok {
+			stdioCtx = withRuntimeCaller(ctx, caller)
+			log.Printf("gotorch-mcp: stdio runtime caller %q enabled", callerID)
+		} else {
+			log.Printf("gotorch-mcp: WARNING: %s set but no matching runtime principal; stdio runtime tools remain denied", stdioCallerEnv)
+		}
+	}
+	if err := server.ServeStdio(stdioCtx, os.Stdin, os.Stdout); err != nil {
 		log.Fatalf("gotorch-mcp: stdio serve: %v", err)
 	}
 }

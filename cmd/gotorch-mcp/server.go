@@ -18,6 +18,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
+	"time"
+
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 const (
@@ -30,11 +34,44 @@ const (
 
 // Server menangani pesan JSON-RPC MCP di atas katalog dokumentasi.
 type Server struct {
-	catalog *Catalog
+	catalog           *Catalog
+	runtimePolicy     *RuntimePolicy
+	runtimeSource     RuntimeInspectionSource
+	runtimeModels     *BoundedInferenceModels
+	inferenceLimiter  *inferenceCallerLimiter
+	runtimePrincipals []resolvedRuntimePrincipal
+	auditLogger       *observability.Logger
+	metricsRegistry   *observability.Registry
+	runStore          *runtimeRunStore
+	auditRing         *boundedAuditRing
+
+	healthCacheMu sync.Mutex
+	healthFD      observability.FDInfo
+	healthFDAt    time.Time
+	healthFDSet   bool
 }
 
 // NewServer membuat server MCP dari katalog yang diberikan.
 func NewServer(catalog *Catalog) *Server { return &Server{catalog: catalog} }
+
+// NewServerWithRuntimePolicy membuat server MCP dengan alat inspeksi runtime
+// (TASK_46 T46.2) terikat pada policy dan sumber yang diberikan. Policy nil
+// atau disabled berarti alat runtime tidak diiklankan dan setiap panggilan
+// ditolak.
+func NewServerWithRuntimePolicy(catalog *Catalog, policy *RuntimePolicy, source RuntimeInspectionSource) *Server {
+	return &Server{catalog: catalog, runtimePolicy: policy, runtimeSource: source, metricsRegistry: newRuntimeMetricsRegistry(), runStore: newRuntimeRunStoreForPolicy(policy), auditRing: newBoundedAuditRingForPolicy(policy)}
+}
+
+// NewServerWithRuntimeModels membuat server dengan inferensi terbatasi
+// (TASK_46 T46.3) terikat pada model yang sudah dimuat operator. Limiter
+// admission per-pemanggil dibuat dari policy yang sama.
+func NewServerWithRuntimeModels(catalog *Catalog, policy *RuntimePolicy, source RuntimeInspectionSource, models *BoundedInferenceModels) *Server {
+	server := &Server{catalog: catalog, runtimePolicy: policy, runtimeSource: source, runtimeModels: models, metricsRegistry: newRuntimeMetricsRegistry(), runStore: newRuntimeRunStoreForPolicy(policy), auditRing: newBoundedAuditRingForPolicy(policy)}
+	if policy != nil {
+		server.inferenceLimiter = newInferenceCallerLimiter(policy)
+	}
+	return server
+}
 
 // Handle memproses satu pesan JSON-RPC dan mengembalikan body respons.
 // (nil, nil) berarti tidak ada respons (notifikasi).
@@ -46,7 +83,7 @@ func (s *Server) Handle(ctx context.Context, raw []byte) ([]byte, error) {
 	return reply.body, nil
 }
 
-func toolDefinitions() []map[string]any {
+func docToolDefinitions() []map[string]any {
 	stringProp := map[string]any{"type": "string"}
 	return []map[string]any{
 		{
@@ -220,6 +257,24 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) map[st
 			return toolTextResult(err.Error(), true)
 		}
 		return toolTextResult(docs, false)
+	case "runtime_status":
+		return s.auditedRuntimeCall(ctx, "runtime_status", args, func() map[string]any { return s.callRuntimeStatus(ctx, args) })
+	case "list_approved_models":
+		return s.auditedRuntimeCall(ctx, "list_approved_models", args, func() map[string]any { return s.callListApprovedModels(ctx, args) })
+	case "inspect_approved_model":
+		return s.auditedRuntimeCall(ctx, "inspect_approved_model", args, func() map[string]any { return s.callInspectApprovedModel(ctx, args) })
+	case "list_available_backends":
+		return s.auditedRuntimeCall(ctx, "list_available_backends", args, func() map[string]any { return s.callListAvailableBackends(ctx, args) })
+	case "run_bounded_inference":
+		return s.auditedRuntimeCall(ctx, "run_bounded_inference", args, func() map[string]any { return s.callRunBoundedInference(ctx, args) })
+	case "get_runtime_health":
+		return s.auditedRuntimeCall(ctx, "get_runtime_health", args, func() map[string]any { return s.callGetRuntimeHealth(ctx, args) })
+	case "get_runtime_metrics":
+		return s.auditedRuntimeCall(ctx, "get_runtime_metrics", args, func() map[string]any { return s.callGetRuntimeMetrics(ctx, args) })
+	case "get_inference_run_summary":
+		return s.auditedRuntimeCall(ctx, "get_inference_run_summary", args, func() map[string]any { return s.callGetInferenceRunSummary(ctx, args) })
+	case "list_runtime_events":
+		return s.auditedRuntimeCall(ctx, "list_runtime_events", args, func() map[string]any { return s.callListRuntimeEvents(ctx, args) })
 	default:
 		return toolTextResult(fmt.Sprintf("unknown tool %q", params.Name), true)
 	}

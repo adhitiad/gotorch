@@ -17,7 +17,7 @@ func (s *Server) handleModern(ctx context.Context, req *rpcRequest) *rpcReply {
 	case "server/discover":
 		return newResultReply(req.id, s.discoverResult())
 	case "tools/list":
-		return newResultReply(req.id, cacheableResult(map[string]any{"tools": toolDefinitions()}))
+		return newResultReply(req.id, cacheableResult(map[string]any{"tools": s.toolDefinitions()}))
 	case "tools/call":
 		return newResultReply(req.id, completeResult(s.callTool(ctx, req.params)))
 	case "resources/list":
@@ -47,8 +47,19 @@ func (s *Server) discoverResult() map[string]any {
 				"listChanged": false,
 			},
 		},
-		"instructions": modernInstructions,
+		"instructions": s.modernInstructions(),
 	})
+}
+
+// modernInstructions mengembalikan teks instruksi discover. Bila operator
+// mengaktifkan alat runtime, teks menyebutkannya secara eksplisit agar
+// klien tidak salah mengira permukaan yang tersedia (dan sebaliknya tidak
+// pernah mengiklankan alat yang nonaktif).
+func (s *Server) modernInstructions() string {
+	if s != nil && s.runtimePolicy != nil && s.runtimePolicy.Enabled() {
+		return modernInstructions + " Bounded runtime inspection and inference tools are available to authorized principals only when operator-enabled (disabled by default)."
+	}
+	return modernInstructions
 }
 
 // resourcesList mengembalikan daftar sumber daya yang tersedia dengan petunjuk
