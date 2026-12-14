@@ -91,7 +91,7 @@ Additional adapter guards: `TestGGUFArtifactAdapterRejectsOversizedCanonicalDime
 
 ## 5. Verification record
 
-Commands run from `E:\code\gotorch` on the audited working tree:
+Commands run from the repository root on the audited working tree:
 
 | Command | Result |
 |---|---|

@@ -4,7 +4,7 @@
 - Profil: `quick`
 - Target: `E:/code/gotorch`
 - Identitas sumber: working tree pada `main`; audit dimulai setelah commit lokal `3a1961b` dengan pekerjaan P13 belum di-commit, lalu dilanjutkan setelah `main` bergerak ke `7119548`. Bukti path diperiksa ulang terhadap `7119548`.
-- Root artefak eksternal: `C:\Users\humas\security-audit-skill\gotorch\run-1`
+- Root artefak eksternal: `<external-audit-artifact-root>/run-1` (path absolut lokal sengaja tidak dicantumkan)
 - Status akhir run: `incomplete`
 
 ## Cakupan

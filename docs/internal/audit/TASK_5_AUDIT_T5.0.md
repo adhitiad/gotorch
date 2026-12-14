@@ -40,7 +40,7 @@
 
 ## 2. Baseline verifikasi
 
-Dijalankan dari root repo `E:\code\gotorch` pada Windows AMD64, Go 1.27.4, CPU AMD Ryzen 5 5600G (12 logical processor), `GOAMD64=v1`, `GOEXPERIMENT` unset, `CGO_ENABLED=0`.
+Dijalankan dari root repo pada Windows AMD64, Go 1.27.4, CPU AMD Ryzen 5 5600G (12 logical processor), `GOAMD64=v1`, `GOEXPERIMENT` unset, `CGO_ENABLED=0`.
 
 | Perintah | Hasil | Catatan |
 | --- | --- | --- |

@@ -37,7 +37,7 @@
 
 ## 2. Baseline verifikasi (T4.0)
 
-Perintah dijalankan dari root repo `E:\code\gotorch` pada Windows AMD64.
+Perintah dijalankan dari root repo pada Windows AMD64.
 
 | Perintah | Hasil | Catatan |
 | --- | --- | --- |

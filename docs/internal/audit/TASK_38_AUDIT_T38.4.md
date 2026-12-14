@@ -133,7 +133,7 @@ Rejection ordering: SafeTensors checks file/header length, tensor count, shape r
 
 ## 6. Verification record
 
-Commands run from `E:\code\gotorch` on the audited working tree:
+Commands run from the repository root on the audited working tree:
 
 | Command | Result |
 |---|---|

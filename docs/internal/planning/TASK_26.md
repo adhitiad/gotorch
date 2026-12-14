@@ -91,7 +91,7 @@ Record Go version, OS/architecture, proxy settings, tested module queries, publi
 
 ### T26.0 evidence (2026-12-09)
 
-Reproduction window: `2026-12-09T18:50:41+07:00` to `2026-12-09T18:51:11+07:00` (local, `+07:00`). Repository HEAD during reproduction: `92ae98fb5125be0a862e0ea3850eae7433f527f9`; `git status --porcelain` in the repository was empty. Consumers were fresh modules outside the repository under `C:\Users\humas\AppData\Local\Temp\opencode\t26-0-consumer` (`example.com/t26consumer`) and `t26-0-consumer-upgrade` (`example.com/t26upgrade`), created with `go mod init`, with no `replace` directive and no repository checkout.
+Reproduction window: `2026-12-09T18:50:41+07:00` to `2026-12-09T18:51:11+07:00` (local, `+07:00`). Repository HEAD during reproduction: `92ae98fb5125be0a862e0ea3850eae7433f527f9`; `git status --porcelain` in the repository was empty. Consumers were fresh modules outside the repository under local temporary directories `t26-0-consumer` (`example.com/t26consumer`) and `t26-0-consumer-upgrade` (`example.com/t26upgrade`), created with `go mod init`, with no `replace` directive and no repository checkout.
 
 Environment:
 
@@ -99,7 +99,7 @@ Environment:
 - `GOOS=windows`, `GOARCH=amd64`; OS `Microsoft Windows NT 10.0.28000.0` (computer `HUMAS`)
 - `GOPROXY=https://proxy.golang.org,direct`
 - `GOSUMDB=sum.golang.org`
-- `GOPATH=C:\Users\humas\go`; `GOMODCACHE=C:\Users\humas\go\pkg\mod`
+- `GOPATH=<local-go-path>`; `GOMODCACHE=<local-go-path>/pkg/mod` (path absolut lokal sengaja tidak dicantumkan)
 
 Consumer-resolution results (public proxy, clean consumer):
 
