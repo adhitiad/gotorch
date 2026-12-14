@@ -38,7 +38,7 @@ This is an integration adapter, not a second source of telemetry truth.
 Final names and fields are selected only after T47.0 maps existing TASK_21 APIs.
 
 | Proposed tool | Purpose | Restrictions |
-|---|---|---|
+| --- | --- | --- |
 | get_runtime_health | Read liveness/readiness/degraded/draining state | Minimal status, no secret configuration or host details |
 | get_runtime_metrics | Read a bounded summary of predeclared metrics | Fixed metric allowlist; bounded window; no arbitrary labels/PromQL |
 | get_inference_run_summary | Read approved run timing/backend/token/resource metadata | Opaque run ID; caller-scoped; no prompt/completion content |
@@ -50,6 +50,7 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 ## 5. Work breakdown
 
 ### T47.0 — TASK_21 implementation and API audit
+
 - [ ] Read TASK_21 and trace source/test implementations for health/readiness, metrics snapshots, trace summaries, event logs, inference timing, SLO status and redaction.
 - [ ] Map each proposed MCP tool to an existing API and its authorization boundary.
 - [ ] Distinguish data that exists now from metrics that are planned, estimated, unavailable or only locally observable.
@@ -60,6 +61,7 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 **Acceptance:** docs/internal/audit/TASK_47_AUDIT_T47.0.md contains a source-backed tool-to-API map, data classification and no-go decisions.
 
 ### T47.1 — Read-only health and metrics tools
+
 - [ ] Implement health/readiness queries using existing TASK_21 contract.
 - [ ] Implement metric summaries only for metrics already collected and supported by bounded snapshots.
 - [ ] Restrict metric names to a compile-time or operator-controlled allowlist; never accept raw query syntax or arbitrary label selectors.
@@ -69,6 +71,7 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 **Acceptance:** outputs are deterministic, bounded, typed and correctly distinguish zero from unavailable.
 
 ### T47.2 — Run summaries and sanitized operational events
+
 - [ ] Integrate inference run summaries from TASK_46 and TASK_21 correlation identifiers.
 - [ ] Scope run IDs and event visibility to authenticated caller permissions.
 - [ ] Expose only approved metadata such as status, timestamps, stage durations, backend identity, token counts and bounded resource measurements.
@@ -78,6 +81,7 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 **Acceptance:** cross-caller access is denied and adversarial sensitive fixtures do not appear in tool responses.
 
 ### T47.3 — SLO summary and failure semantics
+
 - [ ] Expose only SLOs already configured and declared by TASK_21/deployment config.
 - [ ] Return observation window, sample sufficiency, measurement source and status.
 - [ ] Distinguish missing data, insufficient samples, degraded and healthy states; never infer healthy from absent measurements.
@@ -86,6 +90,7 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 **Acceptance:** SLO summaries can be independently reconciled with existing runtime telemetry source and are honest about sample/data gaps.
 
 ### T47.4 — Security, cost and privacy verification
+
 - [ ] Test authn/authz, caller scoping, bounded ranges, pagination, output caps, concurrency and cancellation.
 - [ ] Test redaction using seeded prompt, completion, document, token, path and credential canaries.
 - [ ] Verify arbitrary metric names, labels, expressions, log contents and trace IDs cannot bypass the allowlist.
@@ -95,6 +100,7 @@ Do not expose all raw traces or logs. A future trace-inspection surface requires
 **Acceptance:** no sensitive canary is disclosed; monitoring calls remain bounded and fail safely.
 
 ### T47.5 — Documentation and verification
+
 - [ ] Document exact tools, roles, metric availability, units, windows, retention and privacy boundaries.
 - [ ] Update TASK_45/TASK_46 client configuration docs and TASK_21 integration references.
 - [ ] Add docs/internal/audit/TASK_47_AUDIT_T47.0.md and a final conformance/privacy record.
