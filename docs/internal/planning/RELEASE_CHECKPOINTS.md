@@ -1,4 +1,4 @@
-# GoTorch Release Checkpoints — TASK_3 through TASK_44
+# GoTorch Release Checkpoints — TASK_3 through TASK_47
 
 > **Status:** Canonical planning map; all future checkpoint versions are proposed targets only (2026-12-10).
 > **Current supported module baseline:** v0.2.7 (TASK_25/TASK_26 evidence).
@@ -26,7 +26,7 @@
 
 The optional hardware track is intentionally not assigned an artificial version. Hardware availability, backend API/ABI compatibility and evidence must determine its release treatment. TASK_44 is likewise not assigned to one checkpoint because its CPU/backend and benchmark evidence spans A/B/C.
 
-## 3. TASK_3–TASK_44 crosswalk
+## 3. TASK_3–TASK_47 crosswalk
 
 | Task | Canonical scope | Checkpoint assignment | Sequencing and guardrail |
 |---|---|---|---|
@@ -72,6 +72,11 @@ The optional hardware track is intentionally not assigned an artificial version.
 | TASK_42 | ONNX and external-framework graph/model exchange | B | Extend TASK_11 by operator/opset parity; reuse TASK_5 compiler and TASK_29/TASK_33. |
 | TASK_43 | Universal interoperability conformance and competitive validation | B final gate | Reuse TASK_12/TASK_13/TASK_25/TASK_37; publish an evidence matrix, not blanket compatibility. |
 | TASK_44 | Optimized CPU backend competitive qualification, tensor-memory/staging efficiency and real-model runtime performance evidence | Cross-release performance gate A/B/C | Reuse TASK_12 collectors and TASK_28 profiling/optimization; compare Pure Go, SIMD and OpenBLAS separately. Do not create another benchmark system or imply physical hardware/multi-host qualification. |
+
+| TASK_45 | MCP protocol modernization and approved public documentation integration | Cross-release developer-integration workstream | Modernize the existing documentation-only MCP server; no model/runtime execution tools in this task. No release version assigned. |
+| TASK_46 | Safe runtime MCP inspection and optional bounded inference access | Cross-release runtime-integration workstream | Depends on TASK_45; default-off, allowlisted model aliases, per-caller authorization and hard resource limits. No state-changing tools or release version assigned. |
+| TASK_47 | Read-only observability and monitoring queries through MCP | Cross-release operations-integration workstream | Depends on TASK_21, TASK_45 and TASK_46; reuse existing telemetry contracts, do not create another observability stack. No release version assigned. |
+
 
 ## 4. Checkpoint A — proposed v1.1.0
 
@@ -136,9 +141,11 @@ TASK_3 P6/P7 + TASK.md P15–P17 -> optional physical hardware track, version un
 
 TASK_44 is a cross-release evidence workstream rather than a version milestone. It may inform readiness for A/B/C but does not, by itself, close the hardware track, TASK_31 independent-host qualification or TASK_20/P24-008.
 
+TASK_45–TASK_47 are cross-release developer/runtime integration workstreams with no fixed version assignment. TASK_48 is not allocated because no separate validated scope currently exists; do not create an empty placeholder.
+
 ## 9. Definition of Done for this map
 
-- [x] Every TASK_3–TASK_44 is assigned to a checkpoint, cross-release gate, inherited baseline or explicit unscheduled optional track.
+- [x] Every TASK_3–TASK_47 is assigned to a checkpoint, cross-release gate, inherited baseline or explicit unscheduled optional track.
 - [x] Stable module baseline and development marker are distinguished.
 - [x] Task status and evidence are not changed by the version map.
 - [x] TASK_32 first SafeTensors vertical slice remains separate from broad format expansion.
