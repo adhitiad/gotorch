@@ -79,8 +79,8 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
   validated output span when aligned (inputs already borrow views);
   keep the dst-mediated path as fallback and preserve failure atomicity
   (validation strictly before the native call). Evidence: `src/compute/blas_backend_openblas.go` + `docs/internal/audit/TASK_48_PERFORMANCE_T48.2.md` (matmul-256 673.8us->198.1us median local, 1592B->859B).
-- [ ] Add an n=64 OpenBLAS benchmark size (today only 32/128/256 exist) and a Go comparison row for matmul-64; tune thread policy per size against PyTorch (MKL) at 1T and 4T, recording requested vs effective threads.
-- [ ] Re-evaluate reference matmul blocking only if profiles indict it (TASK_28 found it compute-bound; do not re-tile speculatively).
+- [ ] Add an n=64 OpenBLAS benchmark size (today only 32/128/256 exist) and a Go comparison row for matmul-64; tune thread policy per size against PyTorch (MKL) at 1T and 4T, recording requested vs effective threads. Partial: n=64 size added to OpenBLAS + comparative benchmarks and clean-tree sessions executed (`docs/internal/audit/TASK_48_MATMUL_T48.3.md`); 1T rows recorded with requested/effective threads (1/1), but verdicts are Blocked — host saturation (unrelated process at ~1000% CPU, owner-declined stop) fails CV gates on Go rows, and the 4T stratum is blocked by the same saturation. Rerun on idle host pending.
+- [x] Re-evaluate reference matmul blocking only if profiles indict it (TASK_28 found it compute-bound; do not re-tile speculatively). Evidence: n=64 reference profile is 96% cum in the typed MAC loop (compute-bound, operands cache-resident); blocking not changed — see TASK_48_MATMUL_T48.3.md.
 
 ### T48.4 — Inference step overhead
 
@@ -116,7 +116,10 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
 
 - [ ] Clean-tree reruns vs pinned PyTorch (primary) and Burn/Candle
   (secondary), TASK_12 statistics unchanged, second session for every
-  claimed pass; native CI green.
+  claimed pass; native CI green. Partial (matmul lane only): clean
+  sessions executed at `ff46c46` (`git_dirty=false`) but Blocked by
+  host saturation — see TASK_48_MATMUL_T48.3.md; other workloads and
+  native CI (pending push authorization) remain open.
 - [ ] Publish updated baselines (PERFORMANCE_BASELINES.md additive
   series) and a per-workload parity decision record.
 

@@ -1,0 +1,230 @@
+﻿{
+    "schema":  "gotorch-benchmark/1",
+    "collected_utc":  "2026-12-14T11:26:32.0386985Z",
+    "git_head":  "ff46c4694cda400bcead97eaaf7800b4988bc423",
+    "git_dirty":  false,
+    "environment":  {
+                        "collected_utc":  "2026-12-14T11:26:32.0386985Z",
+                        "go_version":  "go version go1.27.4 windows/amd64",
+                        "os":  "Microsoft Windows 10.0.28000 ",
+                        "cpu_model":  "AMD Ryzen 5 5600G with Radeon Graphics",
+                        "logical_processors":  "12",
+                        "GOOS":  "windows",
+                        "GOARCH":  "amd64",
+                        "GOAMD64":  "v1",
+                        "GOARM64":  "",
+                        "GOEXPERIMENT":  "",
+                        "CGO_ENABLED":  "0",
+                        "filter":  "BenchmarkCPUOpenBLASMatMul",
+                        "name_filter":  "^BenchmarkCPUOpenBLASMatMul/float32/n=(64|256)/go-workers=1/blas-threads=1$",
+                        "benchtime":  "200ms",
+                        "count":  "5",
+                        "build_tags":  "gotorch_blas",
+                        "go_flags":  "",
+                        "openblas_library":  "C:\\Users\\humas\\AppData\\Local\\Temp\\opencode\\openblas-t441\\extracted\\bin\\libopenblas.dll",
+                        "packages":  "./src/compute,./src/memory,./src/scheduler,./src/tensor,./src/compiler,./src/data,./src/quantization",
+                        "gomaxprocs_env":  "1",
+                        "git_head":  "ff46c4694cda400bcead97eaaf7800b4988bc423",
+                        "git_dirty":  "false"
+                    },
+    "config":  {
+                   "benchtime":  "200ms",
+                   "count":  5,
+                   "build_tags":  "gotorch_blas",
+                   "filter":  "BenchmarkCPUOpenBLASMatMul",
+                   "name_filter":  "^BenchmarkCPUOpenBLASMatMul/float32/n=(64|256)/go-workers=1/blas-threads=1$",
+                   "packages":  [
+                                    "./src/compute",
+                                    "./src/memory",
+                                    "./src/scheduler",
+                                    "./src/tensor",
+                                    "./src/compiler",
+                                    "./src/data",
+                                    "./src/quantization"
+                                ]
+               },
+    "results":  [
+                    {
+                        "benchmark":  "BenchmarkCPUOpenBLASMatMul/float32/n=256/go-workers=1/blas-threads=1",
+                        "samples":  [
+                                        {
+                                            "iterations":  280,
+                                            "ns_per_op":  1043492,
+                                            "bytes_per_op":  858,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  753.65,
+                                                            "FLOP/s":  32155913884,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  5324800
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  324,
+                                            "ns_per_op":  861051,
+                                            "bytes_per_op":  858,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  913.34,
+                                                            "FLOP/s":  38969160812,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  4259840
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  100,
+                                            "ns_per_op":  2132252,
+                                            "bytes_per_op":  862,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  368.83,
+                                                            "FLOP/s":  15736616497,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  6889472
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  228,
+                                            "ns_per_op":  2045175,
+                                            "bytes_per_op":  858,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  384.53,
+                                                            "FLOP/s":  16406631217,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  5537792
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  273,
+                                            "ns_per_op":  1628966,
+                                            "bytes_per_op":  858,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  482.78,
+                                                            "FLOP/s":  20598608785,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  6610944
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  1628966,
+                                       "bytes_per_op":  858,
+                                       "allocs_per_op":  39,
+                                       "metrics":  {
+                                                       "MB/s":  482.78,
+                                                       "FLOP/s":  20598608785,
+                                                       "configured-blas-threads":  1,
+                                                       "effective-blas-threads":  1,
+                                                       "go-workers":  1,
+                                                       "peak-heap-bytes":  5537792
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  33.3339189286771
+                                       }
+                    },
+                    {
+                        "benchmark":  "BenchmarkCPUOpenBLASMatMul/float32/n=64/go-workers=1/blas-threads=1",
+                        "samples":  [
+                                        {
+                                            "iterations":  10000,
+                                            "ns_per_op":  51316,
+                                            "bytes_per_op":  856,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  957.83,
+                                                            "FLOP/s":  10216868371,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  3637248
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  7468,
+                                            "ns_per_op":  49000,
+                                            "bytes_per_op":  856,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  1003.1,
+                                                            "FLOP/s":  10699758026,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  10000,
+                                            "ns_per_op":  45010,
+                                            "bytes_per_op":  856,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  1092.02,
+                                                            "FLOP/s":  11648173130,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  3825664
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  8139,
+                                            "ns_per_op":  56298,
+                                            "bytes_per_op":  856,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  873.07,
+                                                            "FLOP/s":  9312735238,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  3670016
+                                                        }
+                                        },
+                                        {
+                                            "iterations":  10000,
+                                            "ns_per_op":  65374,
+                                            "bytes_per_op":  856,
+                                            "allocs_per_op":  39,
+                                            "metrics":  {
+                                                            "MB/s":  751.86,
+                                                            "FLOP/s":  8019836663,
+                                                            "configured-blas-threads":  1,
+                                                            "effective-blas-threads":  1,
+                                                            "go-workers":  1,
+                                                            "peak-heap-bytes":  3801088
+                                                        }
+                                        }
+                                    ],
+                        "median":  {
+                                       "ns_per_op":  51316,
+                                       "bytes_per_op":  856,
+                                       "allocs_per_op":  39,
+                                       "metrics":  {
+                                                       "MB/s":  957.83,
+                                                       "FLOP/s":  10216868371,
+                                                       "configured-blas-threads":  1,
+                                                       "effective-blas-threads":  1,
+                                                       "go-workers":  1,
+                                                       "peak-heap-bytes":  3670016
+                                                   }
+                                   },
+                        "cv_percent":  {
+                                           "ns_per_op":  13.131972732936148
+                                       }
+                    }
+                ]
+}
