@@ -58,7 +58,6 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 	if err != nil {
 		return nil, nil, err
 	}
-	defer nnCtx.ReleaseComputeRegistry()
 	if err := nn.RegisterOperations(tape); err != nil {
 		return nil, nil, err
 	}

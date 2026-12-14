@@ -76,14 +76,6 @@ pending/firing/resolved alert signals from deployment-owned thresholds.
 `WebhookExporter` adds an optional JSON push path beside the Prometheus
 text exporter; neither is mandatory.
 
-The read-only MCP surface in `cmd/gotorch-mcp` (TASK_47) projects these
-contracts for authorized callers: health snapshots from `CollectHealth`, a
-bounded summary of the metrics that process actually records, caller-scoped
-run and audit-event metadata, and evaluation of operator-declared SLOs
-only. It adds no exporter or second telemetry store; see the
-[`cmd/gotorch-mcp` usage page](cmd-gotorch-mcp.md) for the exact tools,
-roles, windows, retention, and privacy boundaries.
-
 ## Verification
 
 ```bash

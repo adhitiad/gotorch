@@ -26,12 +26,7 @@ func mapBatchCoords(outBatchCoords, outBatchDims, inBatchDims, dst []int64) {
 
 // executeMatMulImpl memilih jalur contiguous terstage dengan blocking
 // baris bila semua layout contiguous; selain itu jalur generik strided.
-// Matmul dengan B tertranspos-contiguous (pola bobot Linear [out, in])
-// dicoba lebih dulu pada kernel typed T48.4 agar tidak distage penuh.
 func (b *ReferenceCPUBackend) executeMatMulImpl(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
-	if handled, err := b.executeMatMulTransposedBTyped(ctx, spec, call, out, applyRelu); handled {
-		return err
-	}
 	if matMulAllContiguous(call, out) {
 		return b.executeMatMulContiguous(ctx, spec, call, out, applyRelu)
 	}
@@ -49,24 +44,6 @@ func (b *ReferenceCPUBackend) executeMatMulGeneric(ctx context.Context, spec Ker
 	width := dtBytes(spec.DType)
 	nCols := bDims[1]
 	nK := aDims[1]
-	// Bentuk tiga input membawa bias rank-1 [nCols] yang ditambah
-	// dalam float64 sebelum relu/pembulatan (T48.4 bias epilogue);
-	// nilai bias dimuat sekali di sini agar tidak dibaca ulang per
-	// baris dan tidak pernah dibuang oleh jalur fallback mana pun.
-	var biasVals []float64
-	if len(call.Inputs) == 3 {
-		biasArg := call.Inputs[2]
-		biasStrides := biasArg.Metadata.Strides()
-		biasRaw := make([]byte, width)
-		biasVals = make([]float64, nCols)
-		for col := int64(0); col < nCols; col++ {
-			value, err := readFloatAt(biasArg, biasStrides, []int64{col}, spec.DType, biasRaw)
-			if err != nil {
-				return err
-			}
-			biasVals[col] = value
-		}
-	}
 	return b.parallelFor(ctx, aDims[0], func(rowStart, rowEnd int64) error {
 		var aRawBuf, bRawBuf, outRawBuf [8]byte
 		aRaw := aRawBuf[:width]
@@ -122,9 +99,6 @@ func (b *ReferenceCPUBackend) executeMatMulGeneric(ctx context.Context, spec Ker
 				for col := colStart; col < colEnd; col++ {
 					outCoords[1] = col
 					value := acc[col-colStart]
-					if biasVals != nil {
-						value += biasVals[col]
-					}
 					if applyRelu {
 						value = reluFloat64(value)
 					}

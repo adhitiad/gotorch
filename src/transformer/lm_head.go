@@ -158,11 +158,6 @@ func (h *LMHead) Forward(ctx *nn.Context, input *autograd.Variable) (*autograd.V
 	var projected *autograd.Variable
 	if h.linear != nil {
 		projected, err = h.linear.Forward(ctx, flat)
-	} else if fastVariable, handled, ferr := h.tiedFastPath(ctx, input, batch, length); handled {
-		// Jalur cepat tied (T48.4): projected sudah rank-2
-		// [batch*length, outDim]; reshape akhir di bawah berlaku
-		// sama seperti cabang lain.
-		projected, err = fastVariable, ferr
 	} else {
 		weightVar, werr := ctx.Variable(h.weight)
 		if werr != nil {

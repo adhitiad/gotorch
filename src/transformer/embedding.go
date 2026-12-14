@@ -81,15 +81,9 @@ func NewTokenEmbedding(name string, vocabulary, dimension int64, elementType dty
 }
 
 // Forward menerima token [batch, time] dan menghasilkan [batch, time, dim].
-// Pada context borrowed-leaves (inferensi) modul memakai jalur cepat
-// T48.4 yang mengumpulkan baris langsung dari tabel pinjaman; lihat
-// embedding_fastpath.go.
 func (e *TokenEmbedding) Forward(ctx *nn.Context, tokens *autograd.Variable) (*autograd.Variable, error) {
 	if e == nil || e.ModuleBase == nil {
 		return nil, errs.ErrInvalidArgument
-	}
-	if variable, handled, err := e.embeddingFastPath(ctx, tokens); handled {
-		return variable, err
 	}
 	tokenTensor, err := tokens.Value()
 	if err != nil {

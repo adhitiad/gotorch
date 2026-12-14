@@ -351,12 +351,6 @@ func matMulAllContiguous(call Invocation, out Argument) bool {
 }
 
 func (b *ReferenceCPUBackend) executeMatMulContiguous(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
-	// Jalur typed float32/float64 (TASK_48 T48.2): menghindari staging []float64
-	// penuh untuk input/output saat view contiguous tersedia. Fallback ke jalur
-	// staging lama untuk dtype/ukuran/view yang tidak memenuhi syarat.
-	if handled, err := b.executeMatMulContiguousTyped(ctx, spec, call, out, applyRelu); handled {
-		return err
-	}
 	aDims := call.Inputs[0].Metadata.Shape().Dims()
 	bDims := call.Inputs[1].Metadata.Shape().Dims()
 	m, k, n := aDims[0], aDims[1], bDims[1]

@@ -151,30 +151,10 @@ func (*ReferenceCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 		outShape, ok := broadcastShapeDims(abShape, call.Inputs[2].Metadata.Shape().Dims())
 		return ok && equalDims(outShape, out.Shape().Dims())
 	case OpMatMul, OpFusedMatMulRelu:
-		if spec.Operation == OpFusedMatMulRelu {
-			if len(call.Inputs) != 2 {
-				return false
-			}
-			return matMulShapeOK(call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims(), out.Shape().Dims())
-		}
-		if len(call.Inputs) == 2 {
-			return matMulShapeOK(call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims(), out.Shape().Dims())
-		}
-		// Bentuk tiga input (T48.4): bias rank-1 [n] sebagai input
-		// ketiga untuk matmul rank-2; dtype bias sudah diperiksa
-		// oleh pemeriksa dtype input di atas. Jalur
-		// typed/transposed/generik menambahkan bias dalam float64
-		// sebelum pembulatan akhir.
-		if len(call.Inputs) != 3 {
+		if len(call.Inputs) != 2 {
 			return false
 		}
-		aDims := call.Inputs[0].Metadata.Shape().Dims()
-		bDims := call.Inputs[1].Metadata.Shape().Dims()
-		biasDims := call.Inputs[2].Metadata.Shape().Dims()
-		if len(aDims) != 2 || len(bDims) != 2 || len(biasDims) != 1 || biasDims[0] != bDims[1] {
-			return false
-		}
-		return matMulShapeOK(aDims, bDims, out.Shape().Dims())
+		return matMulShapeOK(call.Inputs[0].Metadata.Shape().Dims(), call.Inputs[1].Metadata.Shape().Dims(), out.Shape().Dims())
 	case OpTranspose:
 		if len(call.Inputs) != 1 {
 			return false

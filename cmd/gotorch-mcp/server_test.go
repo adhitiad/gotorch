@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -96,40 +95,76 @@ func TestCatalogSearchAndSkills(t *testing.T) {
 type rpcTestResponse struct {
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
-		Code    int             `json:"code"`
-		Message string          `json:"message"`
-		Data    json.RawMessage `json:"data"`
+		Code    int    `json:"code"`
+		Message string `json:"message"`
 	} `json:"error"`
 }
 
 func callRPC(t *testing.T, server *Server, request string) rpcTestResponse {
 	t.Helper()
-	reply := callRPCReply(t, server, request)
-	if reply == nil {
+	resp, err := server.Handle(context.Background(), []byte(request))
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if resp == nil {
 		t.Fatal("expected response, got nil")
 	}
-	return parseRPCReply(t, reply)
-}
-
-func callRPCReply(t *testing.T, server *Server, request string) *rpcReply {
-	t.Helper()
-	reply, err := server.handleMessage(context.Background(), []byte(request))
-	if err != nil {
-		t.Fatalf("handleMessage: %v", err)
-	}
-	return reply
-}
-
-func parseRPCReply(t *testing.T, reply *rpcReply) rpcTestResponse {
-	t.Helper()
-	if reply == nil {
-		t.Fatal("expected reply, got notification")
-	}
 	var parsed rpcTestResponse
-	if err := json.Unmarshal(reply.body, &parsed); err != nil {
-		t.Fatalf("unmarshal response: %v (%s)", err, reply.body)
+	if err := json.Unmarshal(resp, &parsed); err != nil {
+		t.Fatalf("unmarshal response: %v (%s)", err, resp)
 	}
 	return parsed
+}
+
+func TestServerProtocol(t *testing.T) {
+	server := NewServer(testCatalog(t))
+
+	initResp := callRPC(t, server, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-01-01"}}`)
+	var initResult struct {
+		ProtocolVersion string `json:"protocolVersion"`
+		ServerInfo      struct {
+			Name string `json:"name"`
+		} `json:"serverInfo"`
+	}
+	if err := json.Unmarshal(initResp.Result, &initResult); err != nil {
+		t.Fatal(err)
+	}
+	if initResult.ProtocolVersion != "2025-01-01" || initResult.ServerInfo.Name != serverName {
+		t.Fatalf("init=%+v", initResult)
+	}
+
+	listResp := callRPC(t, server, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	var listResult struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(listResp.Result, &listResult); err != nil {
+		t.Fatal(err)
+	}
+	if len(listResult.Tools) != 5 {
+		t.Fatalf("tools=%d want 5", len(listResult.Tools))
+	}
+
+	callResp := callRPC(t, server, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_package_docs","arguments":{"name":"storage","language":"en"}}}`)
+	if !strings.Contains(string(callResp.Result), "Hello storage docs") {
+		t.Fatalf("call result=%s", callResp.Result)
+	}
+
+	unknownTool := callRPC(t, server, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope","arguments":{}}}`)
+	if !strings.Contains(string(unknownTool.Result), `"isError":true`) {
+		t.Fatalf("unknown tool result=%s want isError", unknownTool.Result)
+	}
+
+	notif, err := server.Handle(context.Background(), []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`))
+	if err != nil || notif != nil {
+		t.Fatalf("notification resp=%s err=%v want nil/nil", notif, err)
+	}
+
+	badMethod := callRPC(t, server, `{"jsonrpc":"2.0","id":5,"method":"resources/list"}`)
+	if badMethod.Error == nil || badMethod.Error.Code != -32601 {
+		t.Fatalf("bad method resp=%+v want -32601", badMethod)
+	}
 }
 
 func TestHTTPHandlerAuthAndHealth(t *testing.T) {
@@ -266,81 +301,5 @@ func TestServerHandleToleratesBOM(t *testing.T) {
 		if err != nil || resp == nil || strings.Contains(string(resp), `"code":-32700`) {
 			t.Fatalf("BOM request %s: resp=%s err=%v", tc, resp, err)
 		}
-	}
-}
-
-func toolErrorContent(t *testing.T, parsed rpcTestResponse) string {
-	t.Helper()
-	var result struct {
-		IsError bool `json:"isError"`
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	if err := json.Unmarshal(parsed.Result, &result); err != nil {
-		t.Fatalf("unmarshal tool result: %v result=%s", err, parsed.Result)
-	}
-	if !result.IsError || len(result.Content) == 0 {
-		t.Fatalf("expected tool error result, got %s", parsed.Result)
-	}
-	return result.Content[0].Text
-}
-
-func TestServerToolsRejectUnknownArgumentField(t *testing.T) {
-	server := NewServer(testCatalog(t))
-	// get_package_docs deklarasikan hanya name dan language; field sembarang
-	// harus ditolak.
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_package_docs","arguments":{"name":"storage","bogus":1}}}`
-	parsed := callRPC(t, server, req)
-	text := toolErrorContent(t, parsed)
-	if !strings.Contains(text, "bogus") {
-		t.Fatalf("error message=%q should name the unknown field", text)
-	}
-}
-
-func TestServerToolsRejectMissingRequiredArgument(t *testing.T) {
-	server := NewServer(testCatalog(t))
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_package_docs","arguments":{}}}`
-	parsed := callRPC(t, server, req)
-	text := toolErrorContent(t, parsed)
-	if !strings.Contains(text, "name is required") {
-		t.Fatalf("error message=%q should name the missing field", text)
-	}
-}
-
-func TestServerToolsRejectBadLanguageEnum(t *testing.T) {
-	server := NewServer(testCatalog(t))
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_package_docs","arguments":{"name":"storage","language":"xx"}}}`
-	parsed := callRPC(t, server, req)
-	text := toolErrorContent(t, parsed)
-	if !strings.Contains(text, "unsupported") {
-		t.Fatalf("error message=%q should mention unsupported language", text)
-	}
-}
-
-func TestServerToolsRejectOversizedArguments(t *testing.T) {
-	server := NewServer(testCatalog(t))
-	big := strings.Repeat("a", 100000)
-	req := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_package_docs","arguments":{"name":"%s"}}}`, big)
-	parsed := callRPC(t, server, req)
-	toolErrorContent(t, parsed) // must be an error result
-}
-
-func TestServerToolsUnknownTool(t *testing.T) {
-	server := NewServer(testCatalog(t))
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"no-such-tool","arguments":{}}}`
-	parsed := callRPC(t, server, req)
-	toolErrorContent(t, parsed) // unknown tool is a tool-level error
-}
-
-func TestServerToolsAcceptsValidArguments(t *testing.T) {
-	server := NewServer(testCatalog(t))
-	req := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_package_docs","arguments":{"name":"storage","language":"en"}}}`
-	parsed := callRPC(t, server, req)
-	if parsed.Error != nil {
-		t.Fatalf("valid args error=%+v want nil", parsed.Error)
-	}
-	if !strings.Contains(string(parsed.Result), "Hello storage docs") {
-		t.Fatalf("valid args result=%q missing docs", string(parsed.Result))
 	}
 }

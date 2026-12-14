@@ -70,8 +70,6 @@ unavailable 的来源加以关联。`MemorySampler` 按调用方选定的间隔�
 pending/firing/resolved 告警信号，阈值由部署方持有。`WebhookExporter`
 在 Prometheus 文本 exporter 之外增加可选的 JSON 推送路径；两者均非必需。
 
-`cmd/gotorch-mcp` 中的只读 MCP 接口（TASK_47）将这些契约投影给经授权的调用方：来自 `CollectHealth` 的健康快照、该进程实际记录的指标的限定汇总、调用方作用域的运行与审计事件元数据，以及仅对操作员声明的 SLO 求值。它不增加导出器或第二个遥测存储；确切的工具、角色、窗口、保留与隐私边界见 [`cmd/gotorch-mcp` 使用页面](cmd-gotorch-mcp.md)。
-
 ## 验证
 
 ```bash

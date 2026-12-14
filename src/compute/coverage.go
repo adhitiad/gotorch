@@ -200,11 +200,8 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 		}
 	}
 
-	// SIMD: backend object operations, contiguous, float32/float64,
-	// experimental (TASK_48: declarations aligned with the registry's
-	// Supports-based selection so inspect snapshots match actual dispatch;
-	// every declared op is differential-tested against the reference).
-	simdOps := []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU, OpExp, OpLog, OpSum, OpMean}
+	// SIMD: only add/sub/mul, contiguous, float32/float64, experimental.
+	simdOps := []string{OpAdd, OpSub, OpMul}
 	simdDtypes := []dtype.DType{dtype.Float32, dtype.Float64}
 	for _, op := range simdOps {
 		for _, dt := range simdDtypes {
@@ -212,10 +209,6 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 				"opt-in GOEXPERIMENT=simd; requires AVX2 (amd64) or ASIMD (arm64); scalar fallback otherwise")
 		}
 	}
-	declare(OpMatMul, dtype.Float32, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
-		"rank-2 contiguous matmul via backend kernels; OpenBLAS takes precedence when configured; scalar fallback below 32 output elements")
-	declare(OpMatMul, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
-		"rank-2 contiguous matmul via backend kernels; OpenBLAS takes precedence when configured; scalar fallback below 32 output elements")
 
 	// OpenBLAS: matmul only, contiguous, float32/float64, experimental.
 	declare(OpMatMul, dtype.Float32, tensor.LayoutContiguous, BackendBLAS, CoverageCPUExperimental,

@@ -44,7 +44,7 @@ Batas bukti yang dinyatakan secara eksplisit:
 Hash commit ditulis penuh agar dapat diverifikasi dengan `git show`. "GH Release" selalu merujuk object GitHub Release (termasuk draft).
 
 | Versi | Commit target | Tag Git | GH Release | `gotorch.Version` di commit | `Makefile VERSION` | CHANGELOG di commit | Go Proxy | SumDB | Workflow pada push tag |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+|---|---|---|---|---|---|---|---|---|---|
 | `0.0.0-dev` (nilai pra-rilis, bukan rilis) | `7d74cdf` (2026-11-27) | tidak pernah ditag sebagai versi ini | tidak ada | `0.0.0-dev` | — (belum ada variabel) | hanya `Unreleased` | 404 | 404 | tidak ada |
 | `v0.1.0-alpha.1` | `1157abbcbdd7924ec4c16f663091f2a803cf2699` (2026-11-27T03:19:02Z) | pernah ada di remote (Origin proxy); kini **tidak ada** ref maupun tag object lokal | tidak ada | `0.0.0-dev` ✗ | — (tidak ada variabel) | hanya `Unreleased` | ada | ada | tidak ada run; kedua workflow rilis belum ada di commit ini |
 | `v0.1.2-rc` | `711954896a4da5d22880dd75d74a4f71c1eb396f` (2026-11-30T08:37:10Z) | annotated object `96484f918f223ef8757640cd5225429352c2516c` masih ada lokal (menggantung); ref remote **tidak ada** | tidak ada | `0.1.0-alpha.1` ✗ | `0.1.0-alpha.1` ✗ | hanya `Unreleased` | ada | ada | `release.yml` run `46386779468` **failure** (verify Linux), `publish-go-module.yml` run `46386779514` **failure**; job proxy ter-skip |
@@ -215,7 +215,7 @@ Tidak ada langkah pada T25.4.2 yang boleh mendahului keputusan T25.4.1, dan tida
 Sumber: `https://sum.golang.org/lookup/github.com/adhitiad/gotorch@<versi>`, read-back 9 Desember 2026.
 
 | Versi | Module `h1:` | `go.mod h1:` |
-| --- | --- | --- |
+|---|---|---|
 | `v0.1.0-alpha.1` | `h1:9MJQElyH5GG/A1BfpUjNJuKZU4f+DpNE0AxnfU9IaTE=` | `h1:2+ZbaFqjlSkrv5Jeh3/j4lb3QhV1l/sKrmuQ1CSXTvQ=` |
 | `v0.1.2-rc` | `h1:wQMKlklNw6y+Z8VLLM2YiZ5U6G8WJJwmFLD+v1dkOr4=` | `h1:9U+03yBzBgULDwYZA6jUV0V/C07D8SC5mysfN6vDmBU=` |
 | `v0.1.2` | `h1:gxEijksaufQivu/PkmlCSMNESMFiqOJm2dEt56BtXjc=` | `h1:9U+03yBzBgULDwYZA6jUV0V/C07D8SC5mysfN6vDmBU=` |

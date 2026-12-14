@@ -147,21 +147,6 @@ func (b *openBLASCPUBackend) Execute(ctx context.Context, spec KernelSpec, call 
 		if err != nil {
 			return err
 		}
-		// GEMM langsung ke span output (TASK_48 T48.3): rentang output sudah
-		// divalidasi di atas dan span output wajib disjoint dari storage input,
-		// sehingga tidak ada alokasi hasil maupun salinan balik. Bila syarat
-		// tidak terpenuhi, jalur dst + write lama tetap dipakai.
-		if outView, ok := float32DirectView(call.Outputs[0], outElems); ok && outElems > 0 && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
-			if err := b.runBLAS(ctx, func() {
-				b.api.sgemm(cblasRowMajor, cblasNoTrans, cblasNoTrans, m, n, k, 1, unsafe.Pointer(unsafe.SliceData(a)), k, unsafe.Pointer(unsafe.SliceData(bb)), n, 0, unsafe.Pointer(unsafe.SliceData(outView)), n)
-			}); err != nil {
-				return err
-			}
-			runtime.KeepAlive(a)
-			runtime.KeepAlive(bb)
-			runtime.KeepAlive(outView)
-			return nil
-		}
 		out := make([]float32, int(outElems))
 		if err := b.runBLAS(ctx, func() {
 			b.api.sgemm(cblasRowMajor, cblasNoTrans, cblasNoTrans, m, n, k, 1, unsafe.Pointer(unsafe.SliceData(a)), k, unsafe.Pointer(unsafe.SliceData(bb)), n, 0, unsafe.Pointer(unsafe.SliceData(out)), n)
@@ -181,19 +166,6 @@ func (b *openBLASCPUBackend) Execute(ctx context.Context, spec KernelSpec, call 
 	bb, err := readBLASFloat64(call.Inputs[1], int64(k)*int64(n))
 	if err != nil {
 		return err
-	}
-	// GEMM langsung ke span output float64 (TASK_48 T48.3); lihat komentar
-	// pada cabang float32 untuk kontrak disjoint dan fallback dst.
-	if outView, ok := float64DirectView(call.Outputs[0], outElems); ok && outElems > 0 && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
-		if err := b.runBLAS(ctx, func() {
-			b.api.dgemm(cblasRowMajor, cblasNoTrans, cblasNoTrans, m, n, k, 1, unsafe.Pointer(unsafe.SliceData(a)), k, unsafe.Pointer(unsafe.SliceData(bb)), n, 0, unsafe.Pointer(unsafe.SliceData(outView)), n)
-		}); err != nil {
-			return err
-		}
-		runtime.KeepAlive(a)
-		runtime.KeepAlive(bb)
-		runtime.KeepAlive(outView)
-		return nil
 	}
 	out := make([]float64, int(outElems))
 	if err := b.runBLAS(ctx, func() {
