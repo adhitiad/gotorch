@@ -160,6 +160,93 @@ func simdMatMulFloat32(ctx context.Context, dst, a, b []float32, rowStart, rowEn
 	return nil
 }
 
+// simdTransposedMatMulAvailable menandai dukungan kernel matmul
+// transposed-B SIMD pada arsitektur ini (amd64); arm64 tetap pada
+// kernel referensi scalar untuk pola yang sama.
+const simdTransposedMatMulAvailable = true
+
+// simdMatMulTransposedFloat32 menghitung dst = a @ bᵀ dengan b
+// sebagai storage contiguous [n, k] (baris j adalah kolom logis ke-j
+// dari operand kanan). Bentuk ini adalah pola bobot Linear [out, in]
+// yang dibaca sebagai view tertranspos tanpa salinan.
+//
+// Kernel ini memakai bentuk dot-product per elemen output: empat
+// akumulator parsial float64 untuk kelas k mod 4 (vektor Float64x4),
+// dijumlahkan akhir sebagai ((p0+p1)+(p2+p3)) lalu ekor skalar
+// menaik. Urutan jumlah ini deterministik untuk binari yang sama
+// tetapi **tidak** bit-identical terhadap akumulasi sekuensial
+// referensi; selisihnya hanya pengurutan ulang jumlah float64
+// (kelas presisi sama, di dalam toleransi DefaultTolerance matmul,
+// dan jauh lebih akurat terhadap nilai eksak daripada akumulasi
+// float32). Jalur referensi scalar tetap menjadi oracle
+// bit-identical dan fallback untuk semua bentuk lain.
+// bias boleh nil; bila terisi panjangnya n dan ditambah dalam
+// float64 sebelum pembulatan akhir.
+func simdMatMulTransposedFloat32(ctx context.Context, dst, a, b, bias []float32, rowStart, rowEnd, kDim, nDim int64) error {
+	kN := int(kDim)
+	for row := rowStart; row < rowEnd; row++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		aRow := a[row*kDim : (row+1)*kDim]
+		outRow := dst[row*nDim : (row+1)*nDim]
+		for j := int64(0); j < nDim; j++ {
+			bRow := b[j*kDim : (j+1)*kDim]
+			var acc archsimd.Float64x4
+			kk := 0
+			for ; kk+8 <= kN; kk += 8 {
+				aV := archsimd.LoadFloat32x8(aRow[kk:])
+				bV := archsimd.LoadFloat32x8(bRow[kk:])
+				acc = aV.GetLo().ConvertToFloat64().MulAdd(bV.GetLo().ConvertToFloat64(), acc)
+				acc = aV.GetHi().ConvertToFloat64().MulAdd(bV.GetHi().ConvertToFloat64(), acc)
+			}
+			var tmp [4]float64
+			acc.Store(tmp[:])
+			total := (tmp[0] + tmp[1]) + (tmp[2] + tmp[3])
+			for ; kk < kN; kk++ {
+				total += float64(aRow[kk]) * float64(bRow[kk])
+			}
+			if bias != nil {
+				total += float64(bias[j])
+			}
+			outRow[j] = float32(total)
+		}
+	}
+	return nil
+}
+
+// simdMatMulTransposedFloat64 adalah pasangan float64 dari
+// simdMatMulTransposedFloat32; kontrak urutan jumlah dan bias sama.
+func simdMatMulTransposedFloat64(ctx context.Context, dst, a, b, bias []float64, rowStart, rowEnd, kDim, nDim int64) error {
+	kN := int(kDim)
+	for row := rowStart; row < rowEnd; row++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		aRow := a[row*kDim : (row+1)*kDim]
+		outRow := dst[row*nDim : (row+1)*nDim]
+		for j := int64(0); j < nDim; j++ {
+			bRow := b[j*kDim : (j+1)*kDim]
+			var acc archsimd.Float64x4
+			kk := 0
+			for ; kk+4 <= kN; kk += 4 {
+				acc = archsimd.LoadFloat64x4(aRow[kk:]).MulAdd(archsimd.LoadFloat64x4(bRow[kk:]), acc)
+			}
+			var tmp [4]float64
+			acc.Store(tmp[:])
+			total := (tmp[0] + tmp[1]) + (tmp[2] + tmp[3])
+			for ; kk < kN; kk++ {
+				total += aRow[kk] * bRow[kk]
+			}
+			if bias != nil {
+				total += bias[j]
+			}
+			outRow[j] = total
+		}
+	}
+	return nil
+}
+
 func simdMatMulFloat64(ctx context.Context, dst, a, b []float64, rowStart, rowEnd, _, kDim, nDim int64) error {
 	const lanes = 4
 	n := int(nDim)

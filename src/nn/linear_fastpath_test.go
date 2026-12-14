@@ -2,10 +2,10 @@ package nn
 
 import (
 	"context"
-	"math"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/autograd"
+	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
@@ -109,23 +109,23 @@ func linearForwardValuesT48(t *testing.T, layer *Linear, dt dtype.DType, borrowe
 }
 
 // TestLinearFastPathParityT48 membuktikan jalur cepat borrowed T48.4
-// menghasilkan nilai yang sama dengan jalur tape biasa — bit-identical
-// termasuk bias, karena epilog bias terfusi di kernel menambahkannya
-// dalam float64 sebelum pembulatan akhir seperti jalur lama — dan
-// benar-benar aktif (node tape yang ditambahkan lebih sedikit karena
-// tidak ada node op Linear maupun leaf salinan parameter).
+// menghasilkan nilai yang sama dengan jalur tape biasa dalam
+// toleransi resmi matmul (bit-identical pada jalur referensi scalar
+// dipin di level compute; build SIMD amd64 memakai kernel
+// dot-product dengan urutan jumlah parsial float64 yang berbeda
+// tetapi presisi kelas yang sama) — dan benar-benar aktif (node tape
+// yang ditambahkan lebih sedikit karena tidak ada node op Linear
+// maupun leaf salinan parameter).
 func TestLinearFastPathParityT48(t *testing.T) {
 	cases := []struct {
-		name   string
-		dtype  dtype.DType
-		bias   bool
-		exact  bool
-		maxRel float64
+		name  string
+		dtype dtype.DType
+		bias  bool
 	}{
-		{"f32_bias", dtype.Float32, true, true, 0},
-		{"f32_no_bias", dtype.Float32, false, true, 0},
-		{"f64_bias", dtype.Float64, true, true, 0},
-		{"f64_no_bias", dtype.Float64, false, true, 0},
+		{"f32_bias", dtype.Float32, true},
+		{"f32_no_bias", dtype.Float32, false},
+		{"f64_bias", dtype.Float64, true},
+		{"f64_no_bias", dtype.Float64, false},
 	}
 	inputValues := []float64{
 		0.5, -1.25, 2.0, 0.75, -0.3,
@@ -149,17 +149,13 @@ func TestLinearFastPathParityT48(t *testing.T) {
 			if len(got) != len(want) {
 				t.Fatalf("panjang output got %d, want %d", len(got), len(want))
 			}
+			tol, ok := compute.DefaultTolerance(compute.OpMatMul, tc.dtype)
+			if !ok {
+				t.Fatal("toleransi matmul tidak ditemukan")
+			}
 			for i := range want {
-				if tc.exact {
-					if math.Float64bits(got[i]) != math.Float64bits(want[i]) {
-						t.Fatalf("index %d: got %v, want bit-identical %v", i, got[i], want[i])
-					}
-					continue
-				}
-				diff := math.Abs(got[i] - want[i])
-				limit := tc.maxRel * (1 + math.Abs(want[i]))
-				if diff > limit {
-					t.Fatalf("index %d: got %v, want %v (diff %v > %v)", i, got[i], want[i], diff, limit)
+				if !tol.Close(got[i], want[i]) {
+					t.Fatalf("index %d: got %v, want %v di luar toleransi %v", i, got[i], want[i], tol)
 				}
 			}
 			// Bukti jalur cepat aktif: jalur biasa menambahkan leaf

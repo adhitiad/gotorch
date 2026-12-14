@@ -7,6 +7,8 @@ import (
 	"math"
 
 	"simd/archsimd"
+
+	"github.com/adhitiad/gotorch/src/errs"
 )
 
 // simdBinaryFloat32 mengeksekusi operasi biner float32 dengan dispatch
@@ -503,4 +505,18 @@ func simdMatMulFloat64(ctx context.Context, dst, a, b []float64, rowStart, rowEn
 		}
 	}
 	return nil
+}
+
+// simdTransposedMatMulAvailable menandai dukungan kernel matmul
+// transposed-B SIMD pada arsitektur ini: arm64 belum memiliki
+// kernelnya, sehingga pola transposed tetap memakai kernel
+// referensi scalar (fallback jujur, bukan diam-diam).
+const simdTransposedMatMulAvailable = false
+
+func simdMatMulTransposedFloat32(_ context.Context, _, _, _, _ []float32, _, _, _, _ int64) error {
+	return errs.ErrUnsupportedBackend
+}
+
+func simdMatMulTransposedFloat64(_ context.Context, _, _, _, _ []float64, _, _, _, _ int64) error {
+	return errs.ErrUnsupportedBackend
 }

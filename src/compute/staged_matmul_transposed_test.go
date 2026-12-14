@@ -107,17 +107,17 @@ func runTransposedMatMulT48(t *testing.T, dt dtype.DType, op string, m, k, n int
 		t.Fatalf("view transpos berlayout contiguous tak terduga untuk bentuk %dx%d", k, n)
 	}
 
-	registry, err := NewDefaultCPURegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
+	// Bit-identity diklaim terhadap kernel referensi scalar; jalankan
+	// backend referensi langsung agar registry (yang pada build SIMD
+	// amd64 dapat memilih kernel dot-product parsial) tidak mengubah
+	// urutan jumlah. Jalur registry diuji terpisah berbasis toleransi
+	// pada TestTransposedBMatMulRegistryPathT48.
 	spec := KernelSpec{Operation: op, DType: dt, Layout: tensor.LayoutContiguous}
 	call := Invocation{
 		Inputs:  []Argument{argOfBughunt(t, aTensor), argOfBughunt(t, wtTensor)},
 		Outputs: []Argument{argOfBughunt(t, outTensor)},
 	}
-	if err := registry.Execute(context.Background(), spec, call); err != nil {
+	if err := Run(context.Background(), NewReferenceCPUBackend(), spec, call); err != nil {
 		t.Fatalf("matmul B tertranspos m=%d k=%d n=%d dtype=%s op=%s: %v", m, k, n, dt, op, err)
 	}
 
@@ -177,7 +177,7 @@ func TestTransposedBMatMulBitIdentical(t *testing.T) {
 // runMatMulBiasT48 menjalankan matmul tiga input (dengan bias) dalam
 // tiga bentuk B dan memverifikasi hasil bit-identical terhadap
 // akumulasi float64 menaik plus bias sebelum pembulatan akhir.
-func runMatMulBiasT48(t *testing.T, dt dtype.DType, mode string, m, k, n int) {
+func runMatMulBiasT48(t *testing.T, dt dtype.DType, mode string, m, k, n int, useRegistry bool) {
 	t.Helper()
 	aVals := nilaiDeterministikT48(0xA17C48, m*k)
 	wVals := nilaiDeterministikT48(0xB0B48, n*k) // underlying [n,k] untuk mode transposed
@@ -273,17 +273,21 @@ func runMatMulBiasT48(t *testing.T, dt dtype.DType, mode string, m, k, n int) {
 		t.Fatalf("mode tak dikenal %q", mode)
 	}
 
-	registry, err := NewDefaultCPURegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registry.Close()
 	spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
 	call := Invocation{
 		Inputs:  []Argument{argOfBughunt(t, aTensor), argOfBughunt(t, bTensor), argOfBughunt(t, biasTensor)},
 		Outputs: []Argument{argOfBughunt(t, outTensor)},
 	}
-	if err := registry.Execute(context.Background(), spec, call); err != nil {
+	if useRegistry {
+		registry, err := NewDefaultCPURegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer registry.Close()
+		if err := registry.Execute(context.Background(), spec, call); err != nil {
+			t.Fatalf("registry mode %s dtype %s m=%d k=%d n=%d: %v", mode, dt, m, k, n, err)
+		}
+	} else if err := Run(context.Background(), NewReferenceCPUBackend(), spec, call); err != nil {
 		t.Fatalf("mode %s dtype %s m=%d k=%d n=%d: %v", mode, dt, m, k, n, err)
 	}
 	var got []float64
@@ -315,6 +319,20 @@ func runMatMulBiasT48(t *testing.T, dt dtype.DType, mode string, m, k, n int) {
 				want = float64(float32(acc))
 			}
 			idx := r*n + j
+			if useRegistry {
+				// Jalur registry dapat memilih kernel SIMD
+				// dot-product (amd64+GOEXPERIMENT=simd) dengan
+				// urutan jumlah parsial berbeda; kualitas diukur
+				// terhadap toleransi matmul resmi, bukan bit.
+				tol, ok := DefaultTolerance(OpMatMul, dt)
+				if !ok {
+					t.Fatal("toleransi matmul tidak ditemukan")
+				}
+				if !tol.Close(got[idx], want) {
+					t.Fatalf("registry mode %s dtype %s index %d: got %v, want %v dalam toleransi %v", mode, dt, idx, got[idx], want, tol)
+				}
+				continue
+			}
 			if math.Float64bits(got[idx]) != math.Float64bits(want) {
 				t.Fatalf("mode %s dtype %s index %d: got %v, want bit-identical %v", mode, dt, idx, got[idx], want)
 			}
@@ -329,8 +347,21 @@ func runMatMulBiasT48(t *testing.T, dt dtype.DType, mode string, m, k, n int) {
 func TestMatMulBiasBitIdenticalT48(t *testing.T) {
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 		for _, mode := range []string{"transposed", "contiguous", "generic-strided"} {
-			runMatMulBiasT48(t, dt, mode, 2, 5, 4)
-			runMatMulBiasT48(t, dt, mode, 1, 33, 17)
+			runMatMulBiasT48(t, dt, mode, 2, 5, 4, false)
+			runMatMulBiasT48(t, dt, mode, 1, 33, 17, false)
+		}
+	}
+}
+
+// TestMatMulBiasRegistryPathT48 membuktikan jalur registry dispatch
+// (yang pada build SIMD amd64 memilih kernel dot-product SIMD untuk
+// pola transposed) menghasilkan nilai dalam toleransi resmi matmul
+// terhadap referensi float64 — kualitas terukur, bukan bit claim.
+func TestMatMulBiasRegistryPathT48(t *testing.T) {
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		for _, mode := range []string{"transposed", "contiguous", "generic-strided"} {
+			runMatMulBiasT48(t, dt, mode, 2, 5, 4, true)
+			runMatMulBiasT48(t, dt, mode, 1, 576, 64, true)
 		}
 	}
 }

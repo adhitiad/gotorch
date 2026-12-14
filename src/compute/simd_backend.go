@@ -82,7 +82,10 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 	if !binary && !unary && !reduction && !matmul {
 		return false
 	}
-	if (binary || matmul) && len(call.Inputs) != 2 {
+	if binary && len(call.Inputs) != 2 {
+		return false
+	}
+	if matmul && len(call.Inputs) != 2 && len(call.Inputs) != 3 {
 		return false
 	}
 	if (unary || reduction) && len(call.Inputs) != 1 {
@@ -109,9 +112,6 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 	}
 	if matmul {
 		a, b := call.Inputs[0].Metadata, call.Inputs[1].Metadata
-		if a.DType() != spec.DType || b.DType() != spec.DType || a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
-			return false
-		}
 		if a.Shape().Rank() != 2 || b.Shape().Rank() != 2 || out.Shape().Rank() != 2 {
 			return false
 		}
@@ -121,6 +121,43 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 		}
 		count, err := out.Numel()
 		if err != nil || count < simdMinElements {
+			return false
+		}
+		// Pola transposed-B (T48.4 lanjutan): B berupa view
+		// tertranspos dari storage contiguous [n,k]; bentuk tiga
+		// input membawa bias rank-1 contiguous. Hanya pada
+		// arsitektur dengan kernel transposed SIMD; selain itu
+		// pola ini diserahkan ke backend referensi.
+		if simdTransposedMatMulAvailable {
+			if _, _, _, transposed := transposedBDims(call.Inputs[0], call.Inputs[1], call.Outputs[0]); transposed {
+				if a.DType() != spec.DType || b.DType() != spec.DType {
+					return false
+				}
+				// Ambang kerja: di bawah ±512K MAC overhead dispatch
+				// SIMD melebihi penghematan dot-product (terukur
+				// kalah pada 64×64, menang ~1,9× pada 576×1536);
+				// bentuk kecil tetap ke kernel referensi.
+				if float64(ad[0])*float64(ad[1])*float64(bd[1]) < 524288 {
+					return false
+				}
+				if len(call.Inputs) == 3 {
+					bias := call.Inputs[2].Metadata
+					biasDims := bias.Shape().Dims()
+					if len(biasDims) != 1 || biasDims[0] != bd[1] ||
+						bias.DType() != spec.DType ||
+						bias.Layout() != tensor.LayoutContiguous {
+						return false
+					}
+				}
+				return true
+			}
+		}
+		// Jalur contiguous lama hanya untuk dua input (kernel
+		// matmul SIMD contiguous tidak memiliki epilog bias).
+		if len(call.Inputs) != 2 {
+			return false
+		}
+		if a.DType() != spec.DType || b.DType() != spec.DType || a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
 			return false
 		}
 		return true
@@ -189,6 +226,14 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		}
 		if outCount < simdMinElements {
 			return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+		}
+		// Pola transposed-B: kernel dot-product SIMD atas storage
+		// di balik view (baris [n,k] contiguous), bias opsional
+		// sebagai input ketiga.
+		if simdTransposedMatMulAvailable {
+			if _, _, _, transposed := transposedBDims(call.Inputs[0], call.Inputs[1], call.Outputs[0]); transposed {
+				return backend.executeMatMulTransposed(ctx, spec, call, m, k, n)
+			}
 		}
 		if spec.DType == dtype.Float32 {
 			a, err := readSIMDFloat32(call.Inputs[0], m*k)
@@ -335,6 +380,75 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		}); err != nil {
 			return err
 		}
+	}
+	return writeSIMDFloat64(call.Outputs[0], dst)
+}
+
+// executeMatMulTransposed menjalankan matmul B tertranspos pada
+// kernel SIMD per arsitektur. Storage B dibaca sebagai contiguous
+// [n,k] di balik view (jumlah elemen sama) sehingga tidak ada
+// materialisasi transpos. Bias, bila ada, adalah input ketiga
+// rank-1 contiguous dan dibaca lewat jalur decode yang sama.
+func (backend *simdCPUBackend) executeMatMulTransposed(ctx context.Context, spec KernelSpec, call Invocation, m, k, n int64) error {
+	overlapBias := len(call.Inputs) == 3 && storagesOverlap(call.Outputs[0].Storage, call.Inputs[2].Storage)
+	if spec.DType == dtype.Float32 {
+		a, err := readSIMDFloat32(call.Inputs[0], m*k)
+		if err != nil {
+			return err
+		}
+		bb, err := readSIMDFloat32(call.Inputs[1], k*n)
+		if err != nil {
+			return err
+		}
+		var bias []float32
+		if len(call.Inputs) == 3 {
+			bias, err = readSIMDFloat32(call.Inputs[2], n)
+			if err != nil {
+				return err
+			}
+		}
+		if outView, ok := float32DirectView(call.Outputs[0], m*n); ok && !overlapBias &&
+			!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
+			!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+			return backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+				return simdMatMulTransposedFloat32(ctx, outView, a, bb, bias, rowStart, rowEnd, k, n)
+			})
+		}
+		dst := make([]float32, int(m*n))
+		if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			return simdMatMulTransposedFloat32(ctx, dst, a, bb, bias, rowStart, rowEnd, k, n)
+		}); err != nil {
+			return err
+		}
+		return writeSIMDFloat32(call.Outputs[0], dst)
+	}
+	a, err := readSIMDFloat64(call.Inputs[0], m*k)
+	if err != nil {
+		return err
+	}
+	bb, err := readSIMDFloat64(call.Inputs[1], k*n)
+	if err != nil {
+		return err
+	}
+	var bias []float64
+	if len(call.Inputs) == 3 {
+		bias, err = readSIMDFloat64(call.Inputs[2], n)
+		if err != nil {
+			return err
+		}
+	}
+	if outView, ok := float64DirectView(call.Outputs[0], m*n); ok && !overlapBias &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+		return backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			return simdMatMulTransposedFloat64(ctx, outView, a, bb, bias, rowStart, rowEnd, k, n)
+		})
+	}
+	dst := make([]float64, int(m*n))
+	if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+		return simdMatMulTransposedFloat64(ctx, dst, a, bb, bias, rowStart, rowEnd, k, n)
+	}); err != nil {
+		return err
 	}
 	return writeSIMDFloat64(call.Outputs[0], dst)
 }

@@ -135,14 +135,44 @@ square256 17,5–21 ms.
   perbandingan terpin float32 dengan gerbang logit 0,05; tetap jalur
   GGUF yang sudah terpisah. Tidak diadopsi untuk lane ini.
 
+## Kernel SIMD transpose-B (lanjutan T48.4, commit sesudahnya)
+
+Kernel scalar murni ternyata memang bukan batas akhir: matmul
+transposed-B kini memiliki kernel SIMD amd64
+(`simdMatMulTransposedFloat32/64` di `simd_backend_amd64a.go`,
+dipilih registry untuk pola transpose-B ≥512K MAC termasuk bentuk
+bias tiga-input; arm64 tetap fallback referensi). Kernel memakai
+dot-product dengan empat akumulator parsial float64 (kelas
+k mod 4, jumlah akhir `((p0+p1)+(p2+p3))` + ekor skalar menaik,
+bias dalam float64 sebelum pembulatan): kelas presisinya tetap
+float64 — jauh lebih akurat terhadap nilai eksak daripada SGEMM
+float32 kompetitor — tetapi urutan jumlahnya terdokumentasi dan
+**tidak** bit-identical terhadap akumulasi sekuensial scalar.
+Bit-identity jalur scalar tetap dipin oleh tes compute pada
+backend referensi langsung; jalur registry diuji dalam toleransi
+resmi matmul. Bukti kecepatan terisolasi (host terkontensi,
+rasio back-to-back sesi yang sama): bentuk decode 1×576×1536
+1.888M vs 973M MAC/dtk scalar (1,94×), lm_head 1×576×49152
+825M vs 485M MAC/dtk (1,70×); bentuk kecil 64×64 kalah sehingga
+ambang 512K MAC mengembalikannya ke referensi. Uji terpin
+SmolLM2 dengan build SIMD (`GOEXPERIMENT=simd`) tetap lulus semua
+gerbang paritas (token identik, selisih logit 0,000000 pada
+presisi cetak 1e-6) dengan median decode wall-clock terkontensi
+2095,9 ms — tidak berubah dari build scalar pada host yang sama
+karena hog proses tak terkait masih memenuhi 100% CPU.
+
 ## Batas / belum dibuktikan
 
-- Decode tetap jauh di belakang PyTorch eager 41–42 ms/step:
-  kernel skalar murni masih sekitar 134M MAC/token dengan akumulasi
-  float64 (syarat bit-identical), belum ada kernel SIMD/OpenBLAS
-  transpose-B, dan op tape untuk norm/aktivasi/attention masih
-  mengonversi aktivasi kecil ke float64. Keputusan Pass/Partial
-  untuk workload ini menunggu rerun clean T48.5.
+- Decode tetap jauh di belakang PyTorch eager 41–42 ms/step pada
+  proyeksi host bebas sekalipun: lantai memori membaca seluruh
+  bobot (±537 MB/token) saja sudah orde puluhan ms pada 1 thread,
+  dan op tape untuk norm/aktivasi/attention masih mengonversi
+  aktivasi kecil ke float64. Kernel SIMD di atas mempersempit gap
+  kernel murni ±1,7–1,9×, tetapi ekspektasi jujurnya decode masih
+  Partial pada rerun clean T48.5. Keputusan Pass/Partial resmi
+  untuk workload ini menunggu rerun clean di host bebas (perintah
+  tercatat di audit TASK_48_MATMUL_T48.3.md); sesi terkontensi
+  tidak menghasilkan verdict.
 - Tidak ada klaim ranking; label full-forward vs incremental tetap
   persis seperti harness T44.3 (gerbang paritas di dalamnya lulus:
   token greedy [7042 30 7042 314], selisih logit maks 0,000000
