@@ -174,6 +174,167 @@ func TestTransposedBMatMulBitIdentical(t *testing.T) {
 	}
 }
 
+// runMatMulBiasT48 menjalankan matmul tiga input (dengan bias) dalam
+// tiga bentuk B dan memverifikasi hasil bit-identical terhadap
+// akumulasi float64 menaik plus bias sebelum pembulatan akhir.
+func runMatMulBiasT48(t *testing.T, dt dtype.DType, mode string, m, k, n int) {
+	t.Helper()
+	aVals := nilaiDeterministikT48(0xA17C48, m*k)
+	wVals := nilaiDeterministikT48(0xB0B48, n*k) // underlying [n,k] untuk mode transposed
+	biasVals := nilaiDeterministikT48(0xB1A5, n)
+
+	var aTensor, bTensor, biasTensor, outTensor *tensor.Tensor
+	var err error
+	materialize := func(vals []float64, dims ...int64) *tensor.Tensor {
+		var out *tensor.Tensor
+		switch dt {
+		case dtype.Float32:
+			converted := make([]float32, len(vals))
+			for i, v := range vals {
+				converted[i] = float32(v)
+			}
+			out, err = tensor.From(converted, dims...)
+		case dtype.Float64:
+			out, err = tensor.From(vals, dims...)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// Nilai efektif sesudah pembulatan dtype yang sama untuk referensi.
+	effective := func(vals []float64) []float64 {
+		if dt != dtype.Float32 {
+			return vals
+		}
+		out := make([]float64, len(vals))
+		for i, v := range vals {
+			out[i] = float64(float32(v))
+		}
+		return out
+	}
+	aTensor = materialize(aVals, int64(m), int64(k))
+	defer aTensor.Close()
+	biasTensor = materialize(biasVals, int64(n))
+	defer biasTensor.Close()
+	outTensor, err = tensor.NewTensor(dt, int64(m), int64(n))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outTensor.Close()
+
+	aEff := effective(aVals)
+	biasEff := effective(biasVals)
+	var bLogical []float64 // nilai B[k][j] efektif, row-major [k,n]
+	switch mode {
+	case "transposed":
+		wTensor := materialize(wVals, int64(n), int64(k))
+		defer wTensor.Close()
+		bTensor, err = wTensor.Transpose()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer bTensor.Close()
+		wEff := effective(wVals)
+		bLogical = make([]float64, k*n)
+		for kk := 0; kk < k; kk++ {
+			for j := 0; j < n; j++ {
+				bLogical[kk*n+j] = wEff[j*k+kk]
+			}
+		}
+	case "contiguous":
+		// B logis [k,n] dibangun langsung; nilai underlying [n,k]
+		// tidak dipakai pada mode ini.
+		bVals := nilaiDeterministikT48(0xB0B48, k*n)
+		bTensor = materialize(bVals, int64(k), int64(n))
+		defer bTensor.Close()
+		bLogical = effective(bVals)
+	case "generic-strided":
+		// B [k,n] sebagai irisan kolom dari backing [k,2n] dengan
+		// stride baris 2n: bukan pola transpos maupun contiguous.
+		backing := make([]float64, k*2*n)
+		bLogical = make([]float64, k*n)
+		src := nilaiDeterministikT48(0xB0B48, k*n)
+		srcEff := effective(src)
+		for kk := 0; kk < k; kk++ {
+			for j := 0; j < n; j++ {
+				backing[kk*2*n+j] = src[kk*n+j]
+				bLogical[kk*n+j] = srcEff[kk*n+j]
+			}
+		}
+		backingTensor := materialize(backing, int64(k), int64(2*n))
+		defer backingTensor.Close()
+		bTensor, err = backingTensor.Slice(1, 0, int64(n), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer bTensor.Close()
+	default:
+		t.Fatalf("mode tak dikenal %q", mode)
+	}
+
+	registry, err := NewDefaultCPURegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer registry.Close()
+	spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+	call := Invocation{
+		Inputs:  []Argument{argOfBughunt(t, aTensor), argOfBughunt(t, bTensor), argOfBughunt(t, biasTensor)},
+		Outputs: []Argument{argOfBughunt(t, outTensor)},
+	}
+	if err := registry.Execute(context.Background(), spec, call); err != nil {
+		t.Fatalf("mode %s dtype %s m=%d k=%d n=%d: %v", mode, dt, m, k, n, err)
+	}
+	var got []float64
+	switch dt {
+	case dtype.Float32:
+		got32, err := tensor.Read[float32](outTensor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = make([]float64, len(got32))
+		for i, v := range got32 {
+			got[i] = float64(v)
+		}
+	case dtype.Float64:
+		got, err = tensor.Read[float64](outTensor)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for r := 0; r < m; r++ {
+		for j := 0; j < n; j++ {
+			acc := float64(0)
+			for kk := 0; kk < k; kk++ {
+				acc += aEff[r*k+kk] * bLogical[kk*n+j]
+			}
+			acc += biasEff[j]
+			want := acc
+			if dt == dtype.Float32 {
+				want = float64(float32(acc))
+			}
+			idx := r*n + j
+			if math.Float64bits(got[idx]) != math.Float64bits(want) {
+				t.Fatalf("mode %s dtype %s index %d: got %v, want bit-identical %v", mode, dt, idx, got[idx], want)
+			}
+		}
+	}
+}
+
+// TestMatMulBiasBitIdenticalT48 membuktikan epilog bias terfusi
+// bit-identical pada ketiga jalur (transposed typed, contiguous
+// typed, generik strided) — kualitas output tidak menurun dari
+// jalur lama yang menambahkannya sebelum pembulatan.
+func TestMatMulBiasBitIdenticalT48(t *testing.T) {
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		for _, mode := range []string{"transposed", "contiguous", "generic-strided"} {
+			runMatMulBiasT48(t, dt, mode, 2, 5, 4)
+			runMatMulBiasT48(t, dt, mode, 1, 33, 17)
+		}
+	}
+}
+
 func TestTransposedBMatMulRelu(t *testing.T) {
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 		runTransposedMatMulT48(t, dt, OpFusedMatMulRelu, 3, 11, 9)

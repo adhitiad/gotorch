@@ -27,6 +27,16 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 	if storagesOverlap(out.Storage, call.Inputs[0].Storage) || storagesOverlap(out.Storage, call.Inputs[1].Storage) {
 		return false, nil
 	}
+	// Bentuk tiga input (bias rank-1 [n]) hanya untuk OpMatMul tanpa
+	// relu terfusi; epilognya ditambah dalam float64 sebelum
+	// pembulatan akhir (lihat berkas transposed T48.4).
+	hasBias := len(call.Inputs) == 3
+	if hasBias && applyRelu {
+		return false, nil
+	}
+	if hasBias && storagesOverlap(out.Storage, call.Inputs[2].Storage) {
+		return false, nil
+	}
 	switch spec.DType {
 	case dtype.Float32:
 		a, ok := float32DirectView(call.Inputs[0], m*k)
@@ -42,6 +52,19 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 			// Hanya jalur direct-output yang dioptimasi di sini; non-direct
 			// memakai jalur staging lama agar tidak duplikasi encode lintas build-tag.
 			return false, nil
+		}
+		var biasView32 []float32
+		if hasBias {
+			biasDims := call.Inputs[2].Metadata.Shape().Dims()
+			if len(biasDims) != 1 || biasDims[0] != n ||
+				call.Inputs[2].Metadata.DType() != dtype.Float32 {
+				return false, nil
+			}
+			view, viewOK := float32DirectView(call.Inputs[2], n)
+			if !viewOK {
+				return false, nil
+			}
+			biasView32 = view
 		}
 		outVals := outView
 		err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
@@ -73,14 +96,15 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 				for r := int64(0); r < blockRows; r++ {
 					dstRow := outVals[(blockStart+r)*n : (blockStart+r)*n+n]
 					srcRow := blockAcc[r*n : r*n+n]
-					if applyRelu {
-						for col := int64(0); col < n; col++ {
-							dstRow[col] = float32(reluFloat64(srcRow[col]))
+					for col := int64(0); col < n; col++ {
+						value := srcRow[col]
+						if hasBias {
+							value += float64(biasView32[col])
 						}
-					} else {
-						for col := int64(0); col < n; col++ {
-							dstRow[col] = float32(srcRow[col])
+						if applyRelu {
+							value = reluFloat64(value)
 						}
+						dstRow[col] = float32(value)
 					}
 				}
 			}
@@ -102,6 +126,19 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 		outView, outDirect := float64DirectView(out, outCount)
 		if !outDirect {
 			return false, nil
+		}
+		var biasView64 []float64
+		if hasBias {
+			biasDims := call.Inputs[2].Metadata.Shape().Dims()
+			if len(biasDims) != 1 || biasDims[0] != n ||
+				call.Inputs[2].Metadata.DType() != dtype.Float64 {
+				return false, nil
+			}
+			view, viewOK := float64DirectView(call.Inputs[2], n)
+			if !viewOK {
+				return false, nil
+			}
+			biasView64 = view
 		}
 		outVals := outView
 		err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
@@ -133,12 +170,15 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 				for r := int64(0); r < blockRows; r++ {
 					dstRow := outVals[(blockStart+r)*n : (blockStart+r)*n+n]
 					srcRow := blockAcc[r*n : r*n+n]
-					if applyRelu {
-						for col := int64(0); col < n; col++ {
-							dstRow[col] = reluFloat64(srcRow[col])
+					for col := int64(0); col < n; col++ {
+						value := srcRow[col]
+						if hasBias {
+							value += biasView64[col]
 						}
-					} else {
-						copy(dstRow, srcRow)
+						if applyRelu {
+							value = reluFloat64(value)
+						}
+						dstRow[col] = value
 					}
 				}
 			}

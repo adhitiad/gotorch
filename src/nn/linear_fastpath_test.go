@@ -109,10 +109,11 @@ func linearForwardValuesT48(t *testing.T, layer *Linear, dt dtype.DType, borrowe
 }
 
 // TestLinearFastPathParityT48 membuktikan jalur cepat borrowed T48.4
-// menghasilkan nilai yang sama dengan jalur tape biasa (bit-identical
-// untuk matmul; bias float32 dalam 1 ulp) dan benar-benar aktif
-// (node tape yang ditambahkan lebih sedikit karena tidak ada node op
-// Linear maupun leaf salinan parameter).
+// menghasilkan nilai yang sama dengan jalur tape biasa — bit-identical
+// termasuk bias, karena epilog bias terfusi di kernel menambahkannya
+// dalam float64 sebelum pembulatan akhir seperti jalur lama — dan
+// benar-benar aktif (node tape yang ditambahkan lebih sedikit karena
+// tidak ada node op Linear maupun leaf salinan parameter).
 func TestLinearFastPathParityT48(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -121,7 +122,7 @@ func TestLinearFastPathParityT48(t *testing.T) {
 		exact  bool
 		maxRel float64
 	}{
-		{"f32_bias", dtype.Float32, true, false, 1e-6},
+		{"f32_bias", dtype.Float32, true, true, 0},
 		{"f32_no_bias", dtype.Float32, false, true, 0},
 		{"f64_bias", dtype.Float64, true, true, 0},
 		{"f64_no_bias", dtype.Float64, false, true, 0},

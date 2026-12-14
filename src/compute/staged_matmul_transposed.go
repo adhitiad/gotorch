@@ -28,6 +28,13 @@ import (
 // pola stride bukan transpos-contiguous, view tidak tersedia, atau
 // output beralias dengan input) dan pemanggil wajib memakai jalur
 // lama; kegagalan di sini tidak pernah menelan error eksekusi.
+//
+// Bentuk tiga input (bias rank-1 [n] sebagai input ketiga, hanya
+// untuk OpMatMul) menambahkan epilog bias dalam float64 sebelum
+// pembulatan akhir — bit-identical dengan jalur Linear lama yang
+// menambahkannya sebelum konversi ke dtype output. Fallback untuk
+// bentuk tiga input selalu sadar-bias (kernel typed contiguous atau
+// generik); tidak ada jalur yang membuang bias secara senyap.
 
 // transposedBDims memvalidasi pola matmul A[m,k] @ B[k,n] dengan B
 // berupa transpos dari storage contiguous [n,k] (strides [1,k]).
@@ -75,6 +82,13 @@ func (b *ReferenceCPUBackend) executeMatMulTransposedBTyped(ctx context.Context,
 		storagesOverlap(out.Storage, call.Inputs[1].Storage) {
 		return false, nil
 	}
+	hasBias := len(call.Inputs) == 3
+	if hasBias && applyRelu {
+		return false, nil
+	}
+	if hasBias && storagesOverlap(out.Storage, call.Inputs[2].Storage) {
+		return false, nil
+	}
 	switch spec.DType {
 	case dtype.Float32:
 		aView, aOK := float32DirectView(call.Inputs[0], m*k)
@@ -90,6 +104,19 @@ func (b *ReferenceCPUBackend) executeMatMulTransposedBTyped(ctx context.Context,
 		outView, outOK := float32DirectView(out, m*n)
 		if !outOK {
 			return false, nil
+		}
+		var biasView []float32
+		if hasBias {
+			biasDims := call.Inputs[2].Metadata.Shape().Dims()
+			if len(biasDims) != 1 || biasDims[0] != n ||
+				call.Inputs[2].Metadata.DType() != dtype.Float32 {
+				return false, nil
+			}
+			view, viewOK := float32DirectView(call.Inputs[2], n)
+			if !viewOK {
+				return false, nil
+			}
+			biasView = view
 		}
 		err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
 			for r := rowStart; r < rowEnd; r++ {
@@ -108,6 +135,9 @@ func (b *ReferenceCPUBackend) executeMatMulTransposedBTyped(ctx context.Context,
 							}
 						}
 						acc += float64(av) * float64(bRow[kk])
+					}
+					if hasBias {
+						acc += float64(biasView[j])
 					}
 					if applyRelu {
 						acc = reluFloat64(acc)
@@ -134,6 +164,19 @@ func (b *ReferenceCPUBackend) executeMatMulTransposedBTyped(ctx context.Context,
 		if !outOK {
 			return false, nil
 		}
+		var biasView []float64
+		if hasBias {
+			biasDims := call.Inputs[2].Metadata.Shape().Dims()
+			if len(biasDims) != 1 || biasDims[0] != n ||
+				call.Inputs[2].Metadata.DType() != dtype.Float64 {
+				return false, nil
+			}
+			view, viewOK := float64DirectView(call.Inputs[2], n)
+			if !viewOK {
+				return false, nil
+			}
+			biasView = view
+		}
 		err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
 			for r := rowStart; r < rowEnd; r++ {
 				aRow := aView[r*k : (r+1)*k]
@@ -151,6 +194,9 @@ func (b *ReferenceCPUBackend) executeMatMulTransposedBTyped(ctx context.Context,
 							}
 						}
 						acc += av * bRow[kk]
+					}
+					if hasBias {
+						acc += biasView[j]
 					}
 					if applyRelu {
 						acc = reluFloat64(acc)

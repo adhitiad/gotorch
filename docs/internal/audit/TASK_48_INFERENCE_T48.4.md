@@ -48,10 +48,14 @@ Linear per token (30 layer × 7 + lm_head), 0 miss, pada model terpin.
 - `src/nn/linear_fastpath.go` (baru): jalur cepat `Linear.Forward`
   untuk context borrowed-leaves — matmul registry langsung di atas
   storage bobot pinjaman (view transpos tanpa materialisasi), bias
-  ditambah dalam domain float64 sesudah hasil matmul dibulatkan
-  (selisih dari jalur lama maksimum 1 ulp; bagian matmul
-  bit-identical), output leaf variable. Context biasa tidak berubah
-  (backward tetap bekerja; dibuktikan tes).
+  diteruskan sebagai input ketiga dengan epilog terfusi di kernel
+  (ditambahkan dalam float64 sebelum pembulatan akhir, persis jalur
+  lama) sehingga hasil **bit-identical termasuk bias**; output leaf
+  variable. Context biasa tidak berubah (backward tetap bekerja;
+  dibuktikan tes). Koreksi pasca-commit awal: versi pertama menambah
+  bias sesudah pembulatan (selisih maksimum 1 ulp); ditegakkan menjadi
+  bit-identical lewat epilog bias terfusi pada kernel transposed,
+  contiguous typed, dan generik (tes `TestMatMulBiasBitIdenticalT48`).
 - `src/transformer/embedding_fastpath.go` (baru): gather baris
   tabel embedding dari storage pinjaman pada context borrowed,
   tanpa menyalin tabel; indeks di luar rentang jatuh ke jalur lama

@@ -7,7 +7,6 @@ import (
 	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/compute"
 	"github.com/adhitiad/gotorch/src/dtype"
-	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -31,13 +30,12 @@ import (
 // untuk Linear; bila satu syarat pun tidak terpenuhi, pemanggil jatuh
 // ke jalur lama yang menghasilkan error kanonis yang sama.
 //
-// Numerik: bagian matmul bit-identical dengan jalur lama karena
-// kernel compute T48.4 memakai urutan akumulasi float64 menaik atas k
-// yang sama. Penambahan bias dilakukan sesudah pembulatan hasil
-// matmul ke dtype output (jalur lama menambahkannya dalam float64
-// sebelum pembulatan), sehingga selisih bias maksimum 1 ulp; toleransi
-// matmul DefaultTolerance tetap terpenuhi dan gerbang paritas model
-// TASK_48 (argmax + logit 0,05) tidak berubah.
+// Numerik: bit-identical dengan jalur lama termasuk bias. Kernel
+// compute T48.4 memakai urutan akumulasi float64 menaik atas k yang
+// sama, dan bias diteruskan sebagai input ketiga sehingga epilog
+// biasnya ditambahkan dalam float64 sebelum pembulatan akhir —
+// persis urutan jalur lama. Tidak ada penurunan kualitas numerik
+// pada jalur cepat ini dalam bentuk apa pun.
 // linearFastPath menjalankan satu syarat aktivasi di atas dan
 // mengembalikan handled=false (tanpa error) bila syarat tidak
 // terpenuhi agar pemanggil memakai jalur lama; handled=true dengan
@@ -134,17 +132,24 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 	if err != nil {
 		return closeOutOnErr(err)
 	}
+	inputs := []compute.Argument{inArg, wArg}
+	if l.useBias {
+		// Bias sebagai input ketiga: epilog terfusi di kernel
+		// menambahkannya dalam float64 sebelum pembulatan akhir
+		// (bit-identical dengan jalur lama). Tensor bias adalah
+		// pinjaman parameter dan tidak pernah ditutup di sini.
+		biasArg, err := tensorArgument(biasTensor)
+		if err != nil {
+			return closeOutOnErr(err)
+		}
+		inputs = append(inputs, biasArg)
+	}
 	spec := compute.KernelSpec{Operation: compute.OpMatMul, DType: weightDType, Layout: tensor.LayoutContiguous}
 	if err := registry.Execute(context.Background(), spec, compute.Invocation{
-		Inputs:  []compute.Argument{inArg, wArg},
+		Inputs:  inputs,
 		Outputs: []compute.Argument{outArg},
 	}); err != nil {
 		return closeOutOnErr(fmt.Errorf("linear %q jalur cepat T48.4: %w", l.Name(), err))
-	}
-	if l.useBias {
-		if err := addBiasFloatDomain(outTensor, biasTensor, weightDType, int(l.Out)); err != nil {
-			return closeOutOnErr(err)
-		}
 	}
 	variable, err := ctx.Tape.NewVariableBorrowed(outTensor, false)
 	_ = outTensor.Close()
@@ -152,47 +157,4 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 		return nil, true, err
 	}
 	return variable, true, nil
-}
-
-// addBiasFloatDomain menambah bias per kolom dalam domain float64
-// (selisih dari jalur lama maksimum 1 ulp setelah pembulatan hasil
-// matmul; lihat komentar linearFastPath). out dan bias adalah tensor
-// contiguous float32/float64 yang bentuknya sudah divalidasi pemanggil.
-func addBiasFloatDomain(out, bias *tensor.Tensor, dt dtype.DType, cols int) error {
-	switch dt {
-	case dtype.Float32:
-		values, err := tensor.Read[float32](out)
-		if err != nil {
-			return err
-		}
-		biasValues, err := tensor.Read[float32](bias)
-		if err != nil {
-			return err
-		}
-		if len(biasValues) != cols {
-			return fmt.Errorf("%w: bias length %d, want %d", errs.ErrInvalidShape, len(biasValues), cols)
-		}
-		for i := range values {
-			values[i] = float32(float64(values[i]) + float64(biasValues[i%cols]))
-		}
-		return tensor.Write(out, values)
-	case dtype.Float64:
-		values, err := tensor.Read[float64](out)
-		if err != nil {
-			return err
-		}
-		biasValues, err := tensor.Read[float64](bias)
-		if err != nil {
-			return err
-		}
-		if len(biasValues) != cols {
-			return fmt.Errorf("%w: bias length %d, want %d", errs.ErrInvalidShape, len(biasValues), cols)
-		}
-		for i := range values {
-			values[i] += biasValues[i%cols]
-		}
-		return tensor.Write(out, values)
-	default:
-		return fmt.Errorf("%w: linear fast path dtype %s unsupported", errs.ErrUnsupportedDType, dt)
-	}
 }
