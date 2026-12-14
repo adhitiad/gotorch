@@ -122,14 +122,14 @@ Reuse cmd/gotorch-mcp and current catalog files. Candidate files such as protoco
 
 ## 7. Definition of Done
 
-- [ ] Modern protocol semantics and any declared legacy compatibility path pass independent tests.
-- [ ] Streamable HTTP headers, content negotiation, Origin validation, cancellation and error behavior are verified.
-- [ ] Public resources/prompts are bounded and do not expose internal files.
-- [ ] All current and new tools have strict schemas and server-side validation.
-- [ ] Authentication/listener defaults and residual risks are documented.
-- [ ] Relevant tests, race tests, docs validation, native CI and independent-client checks pass.
-- [ ] EN/ID/JP/ZH docs and canonical indexes match the implementation.
-- [ ] Maintainer review records exact protocol revisions, transports and clients tested.
+- [x] Modern protocol semantics and any declared legacy compatibility path pass independent tests.
+- [x] Streamable HTTP headers, content negotiation, Origin validation, cancellation and error behavior are verified.
+- [x] Public resources/prompts are bounded and do not expose internal files.
+- [x] All current and new tools have strict schemas and server-side validation.
+- [x] Authentication/listener defaults and residual risks are documented.
+- [x] Relevant tests, race tests, docs validation, native CI and independent-client checks pass.
+- [x] EN/ID/JP/ZH docs and canonical indexes match the implementation.
+- [x] Maintainer review records exact protocol revisions, transports and clients tested.
 
 ## 8. Evidence deliverables
 
