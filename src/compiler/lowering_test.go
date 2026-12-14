@@ -126,9 +126,9 @@ func TestKernelSelectorIsOpAware(t *testing.T) {
 	}{
 		{"add-f32", OpAdd, dtype.Float32, compute.BackendSIMD, false},
 		{"mul-f64", OpMul, dtype.Float64, compute.BackendSIMD, false},
-		// Relu is implemented by the SIMD backend but not declared in the
-		// coverage matrix, so selection is limited to documented coverage.
-		{"relu-f32-falls-back", OpRelu, dtype.Float32, compute.BackendReference, false},
+		// TASK_48 menyelaraskan deklarasi coverage SIMD dengan kemampuan aktual,
+		// sehingga relu sekarang terpilih sebagai SIMD (bukan fallback reference).
+		{"relu-f32-simd", OpRelu, dtype.Float32, compute.BackendSIMD, false},
 		{"add-i64-unsupported", OpAdd, dtype.Int64, compute.BackendInvalid, true},
 		{"output-marker", OpOutput, dtype.Float32, compute.BackendReference, false},
 		{"fused-op", OpType(FusedAddRelu), dtype.Float32, compute.BackendReference, false},
@@ -201,8 +201,8 @@ func TestNewExecutionPlanUsesPreferredBackend(t *testing.T) {
 	if steps[0].Backend != compute.BackendSIMD {
 		t.Fatalf("add step backend = %v, want SIMD (declared coverage, 64 elements)", steps[0].Backend)
 	}
-	if steps[1].Backend != compute.BackendReference {
-		t.Fatalf("relu step backend = %v, want Reference (not SIMD-declared)", steps[1].Backend)
+	if steps[1].Backend != compute.BackendSIMD {
+		t.Fatalf("relu step backend = %v, want SIMD (declared coverage, 64 elements)", steps[1].Backend)
 	}
 	if steps[2].Backend != compute.BackendReference {
 		t.Fatalf("output marker backend = %v, want Reference", steps[2].Backend)

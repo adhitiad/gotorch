@@ -20,6 +20,7 @@ function Test-ExcludedDirectory {
     param([string]$Path)
     return $Path -match '([\\/])\.git([\\/])' -or
            $Path -match '([\\/])\.codegraph([\\/])' -or
+           $Path -match '([\\/])\.venv([\\/])' -or
            $Path -match '([\\/])node_modules([\\/])'
 }
 

@@ -1,0 +1,20 @@
+{
+  "command": [
+    "tools\\pytorch-benchmark\\.venv\\Scripts\\python.exe",
+    "tools\\pytorch-benchmark\\smollm2_incremental_benchmark.py",
+    "--threads",
+    "1",
+    "--runs",
+    "5",
+    "--load-runs",
+    "3",
+    "--output",
+    "E:\\code\\gotorch\\tools\\gotorch-benchmark\\inputs-t444\\pytorch-incremental-1t-clean.json"
+  ],
+  "returncode": 0,
+  "wall_s": 8.076956272125244,
+  "peak_rss_bytes": 1873313792,
+  "samples": 151,
+  "interval_ms": 20,
+  "method": "psutil process-tree RSS polling by parent sampler (same script for Go and PyTorch processes)"
+}

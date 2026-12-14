@@ -57,8 +57,8 @@ GoTorch-owned framework implementation, model loading, tokenization, training an
 | Quantized inference | TASK_14, TASK_30, TASK_36, TASK_41 |
 | Artifact interoperability | TASK_11, TASK_19, TASK_24, TASK_38–TASK_43 |
 | Distributed runtime | TASK_3, TASK_17, TASK_18, TASK_23, TASK_31 |
-| CPU backend performance and memory efficiency | TASK_12, TASK_28, TASK_44 |
-| Competitive validation | TASK_12, TASK_27–TASK_30, TASK_37, TASK_43, TASK_44 |
+| CPU backend performance and memory efficiency | TASK_12, TASK_28, TASK_44, TASK_48 (proposed) |
+| Competitive validation | TASK_12, TASK_27–TASK_30, TASK_37, TASK_43, TASK_44, TASK_48 (proposed) |
 | MCP protocol and documentation integration | TASK_45 |
 | Safe runtime MCP tools and bounded inference | TASK_45, TASK_46 |
 | Runtime observability through MCP | TASK_21, TASK_45, TASK_46, TASK_47 |
@@ -69,7 +69,7 @@ GoTorch-owned framework implementation, model loading, tokenization, training an
 - **v1.2.0 (proposed):** universal artifact and format-interoperability expansion: additional tensor/checkpoint formats, GPTQ/AWQ/EXL2, graph exchange and cross-format conformance.
 - **v1.3.0 (proposed):** separate-physical-host distributed runtime and fleet qualification.
 - **Optional hardware track:** physical GPU/TPU/NPU execution is intentionally unassigned to a version until hardware, backend kernels and native evidence exist.
-- **Cross-release performance qualification:** TASK_44 reuses TASK_12/TASK_28/TASK_37/TASK_43 to qualify Pure Go, SIMD, OpenBLAS, tensor-memory movement and exact model-runtime paths. It has no fixed version assignment and does not close physical hardware or multi-host gates.
+- **Cross-release performance qualification:** TASK_44 reuses TASK_12/TASK_28/TASK_37/TASK_43 to qualify Pure Go, SIMD, OpenBLAS, tensor-memory movement and exact model-runtime paths. It has no fixed version assignment and does not close physical hardware or multi-host gates. T44.0–T44.6 evidence is complete (2026-12-14, clean-tree CI green); PyTorch-parity optimization is proposed as TASK_48 (not started).
 - **Cross-release MCP integration:** TASK_45 modernizes the existing read-only documentation MCP server; TASK_46 adds a separately controlled runtime surface with default-off bounded inference; TASK_47 exposes read-only runtime observability by reusing TASK_21. These workstreams have no preassigned release version.
 - **Task numbering:** TASK_48 is intentionally unassigned until a distinct, source-backed problem and acceptance boundary are established. Do not create an empty placeholder.
 

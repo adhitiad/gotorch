@@ -1,29 +1,31 @@
 // Server MCP tekstual (JSON-RPC 2.0) untuk dokumentasi GoTorch.
 //
-// Protokol yang diimplementasikan adalah subset MCP yang dibutuhkan
-// klien agent mana pun: initialize, ping, tools/list, tools/call, dan
-// notifications. Transport yang didukung: stdio (offline/local) dan
-// HTTP POST JSON (online/remote, lihat http.go). Server ini hanya
-// membaca dokumentasi dari katalog lokal; tidak ada akses tulis,
-// jaringan keluar, atau eksekusi kode.
+// Dua era protokol dilayani terpisah. Era modern 2026-07-28 bersifat
+// stateless: setiap request membawa metadata di params._meta, memakai
+// server/discover, dan tidak memerlukan initialize. Era legacy 2025-03-26
+// dibekukan apa adanya (initialize, ping, tools/list, tools/call) agar klien
+// lama tetap bekerja. Rinciannya ada di protocol.go, protocol_modern.go, dan
+// protocol_legacy.go.
+//
+// Transport yang didukung: stdio (offline/local) dan HTTP POST JSON
+// (online/remote, lihat http.go). Server ini hanya membaca dokumentasi dari
+// katalog lokal; tidak ada akses tulis, jaringan keluar, atau eksekusi kode.
 package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 )
 
 const (
-	serverName      = "gotorch-docs"
-	serverVersion   = "0.1.0"
-	defaultProtocol = "2025-03-26"
-	maxLineBytes    = 10 << 20
-	maxSearchHits   = 50
+	serverName     = "gotorch-docs"
+	serverVersion  = "0.1.0"
+	maxLineBytes   = 10 << 20
+	maxSearchHits  = 50
+	maxMethodBytes = 256
 )
 
 // Server menangani pesan JSON-RPC MCP di atas katalog dokumentasi.
@@ -34,86 +36,14 @@ type Server struct {
 // NewServer membuat server MCP dari katalog yang diberikan.
 func NewServer(catalog *Catalog) *Server { return &Server{catalog: catalog} }
 
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
-}
-
-type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
-	Error   *rpcError       `json:"error,omitempty"`
-}
-
-func (s *Server) respond(id json.RawMessage, result any) []byte {
-	if len(id) == 0 {
-		id = json.RawMessage("null")
-	}
-	data, _ := json.Marshal(rpcResponse{JSONRPC: "2.0", ID: id, Result: result})
-	return data
-}
-
-func (s *Server) fail(id json.RawMessage, code int, message string) []byte {
-	if len(id) == 0 {
-		id = json.RawMessage("null")
-	}
-	data, _ := json.Marshal(rpcResponse{
-		JSONRPC: "2.0", ID: id,
-		Error: &rpcError{Code: code, Message: message},
-	})
-	return data
-}
-
-// Handle memproses satu pesan JSON-RPC. Mengembalikan (nil, nil) untuk
-// notifikasi (tanpa id) yang tidak memerlukan respons.
+// Handle memproses satu pesan JSON-RPC dan mengembalikan body respons.
+// (nil, nil) berarti tidak ada respons (notifikasi).
 func (s *Server) Handle(ctx context.Context, raw []byte) ([]byte, error) {
-	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) // toleransi BOM UTF-8
-	var req rpcRequest
-	if err := json.Unmarshal(raw, &req); err != nil {
-		return s.fail(json.RawMessage("null"), -32700, "parse error: "+err.Error()), nil
+	reply, err := s.handleMessage(ctx, raw)
+	if err != nil || reply == nil {
+		return nil, err
 	}
-	isNotification := len(req.ID) == 0
-	switch {
-	case strings.HasPrefix(req.Method, "notifications/"):
-		return nil, nil
-	case req.Method == "initialize":
-		var params struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		}
-		_ = json.Unmarshal(req.Params, &params)
-		protocol := params.ProtocolVersion
-		if protocol == "" {
-			protocol = defaultProtocol
-		}
-		return s.respond(req.ID, map[string]any{
-			"protocolVersion": protocol,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
-			"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
-			"instructions":    "Read-only GoTorch documentation: list_packages, get_package_docs, search_docs, list_skills, get_skill.",
-		}), nil
-	case req.Method == "ping":
-		return s.respond(req.ID, map[string]any{}), nil
-	case req.Method == "tools/list":
-		return s.respond(req.ID, map[string]any{"tools": toolDefinitions()}), nil
-	case req.Method == "tools/call":
-		if isNotification {
-			return nil, nil
-		}
-		return s.respond(req.ID, s.callTool(ctx, req.Params)), nil
-	default:
-		if isNotification {
-			return nil, nil
-		}
-		return s.fail(req.ID, -32601, "method not found: "+req.Method), nil
-	}
+	return reply.body, nil
 }
 
 func toolDefinitions() []map[string]any {
@@ -173,32 +103,72 @@ func toolTextResult(text string, isError bool) map[string]any {
 	}
 }
 
+// maxToolArgsBytes membatasi ukuran argumen alat agar payload besar tidak
+// menumpuk memori per panggilan.
+const maxToolArgsBytes = 64 << 10
+
+// getPackageDocsArgs adalah skema argumen get_package_docs yang diketahui;
+// field lain ditolak oleh strictUnmarshal.
+type getPackageDocsArgs struct {
+	Name     string `json:"name"`
+	Language string `json:"language,omitempty"`
+}
+
+// searchDocsArgs adalah skema argumen search_docs yang diketahui.
+type searchDocsArgs struct {
+	Query    string `json:"query"`
+	Language string `json:"language,omitempty"`
+	Limit    int    `json:"limit,omitempty"`
+}
+
+// getSkillArgs adalah skema argumen get_skill yang diketahui.
+type getSkillArgs struct {
+	Name string `json:"name"`
+}
+
+// emptyArgs adalah skema argumen kosong untuk list_packages dan list_skills.
+type emptyArgs struct{}
+
 func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) map[string]any {
+	if int64(len(rawParams)) > maxToolArgsBytes {
+		return toolTextResult("tools/call params exceed size limit", true)
+	}
 	var params struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
+		Meta      json.RawMessage `json:"_meta,omitempty"`
 	}
-	if err := json.Unmarshal(rawParams, &params); err != nil {
+	if err := strictUnmarshal(rawParams, &params); err != nil {
 		return toolTextResult("invalid tools/call params: "+err.Error(), true)
 	}
 	args := params.Arguments
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
+	if int64(len(args)) > maxToolArgsBytes {
+		return toolTextResult("tools/call arguments exceed size limit", true)
+	}
 	switch params.Name {
 	case "list_packages":
+		var a emptyArgs
+		if err := strictUnmarshal(args, &a); err != nil {
+			return toolTextResult("invalid arguments: "+err.Error(), true)
+		}
 		packages, err := s.catalog.Packages()
 		if err != nil {
 			return toolTextResult(err.Error(), true)
 		}
 		return toolTextResult(mustJSON(packages), false)
 	case "get_package_docs":
-		var a struct {
-			Name     string `json:"name"`
-			Language string `json:"language"`
-		}
-		if err := json.Unmarshal(args, &a); err != nil {
+		var a getPackageDocsArgs
+		if err := strictUnmarshal(args, &a); err != nil {
 			return toolTextResult("invalid arguments: "+err.Error(), true)
+		}
+		if a.Name == "" {
+			return toolTextResult("invalid arguments: name is required", true)
+		}
+		if a.Language != "" && !knownDocLanguage(a.Language) {
+			return toolTextResult(fmt.Sprintf("invalid arguments: language %q unsupported (want en, id, jp, zh)", a.Language), true)
 		}
 		docs, err := s.catalog.PackageDocs(a.Name, a.Language)
 		if err != nil {
@@ -206,13 +176,21 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) map[st
 		}
 		return toolTextResult(docs, false)
 	case "search_docs":
-		var a struct {
-			Query    string `json:"query"`
-			Language string `json:"language"`
-			Limit    int    `json:"limit"`
-		}
-		if err := json.Unmarshal(args, &a); err != nil {
+		var a searchDocsArgs
+		if err := strictUnmarshal(args, &a); err != nil {
 			return toolTextResult("invalid arguments: "+err.Error(), true)
+		}
+		if a.Query == "" {
+			return toolTextResult("invalid arguments: query is required", true)
+		}
+		if a.Language != "" && !knownDocLanguage(a.Language) {
+			return toolTextResult(fmt.Sprintf("invalid arguments: language %q unsupported (want en, id, jp, zh)", a.Language), true)
+		}
+		if a.Limit < 1 {
+			a.Limit = 1
+		}
+		if a.Limit > maxSearchHits {
+			a.Limit = maxSearchHits
 		}
 		hits, err := s.catalog.SearchDocs(a.Query, a.Language, a.Limit)
 		if err != nil {
@@ -220,17 +198,22 @@ func (s *Server) callTool(ctx context.Context, rawParams json.RawMessage) map[st
 		}
 		return toolTextResult(mustJSON(hits), false)
 	case "list_skills":
+		var a emptyArgs
+		if err := strictUnmarshal(args, &a); err != nil {
+			return toolTextResult("invalid arguments: "+err.Error(), true)
+		}
 		skills, err := s.catalog.Skills()
 		if err != nil {
 			return toolTextResult(err.Error(), true)
 		}
 		return toolTextResult(mustJSON(skills), false)
 	case "get_skill":
-		var a struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(args, &a); err != nil {
+		var a getSkillArgs
+		if err := strictUnmarshal(args, &a); err != nil {
 			return toolTextResult("invalid arguments: "+err.Error(), true)
+		}
+		if a.Name == "" {
+			return toolTextResult("invalid arguments: name is required", true)
 		}
 		docs, err := s.catalog.SkillDocs(a.Name)
 		if err != nil {

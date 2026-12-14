@@ -38,7 +38,7 @@ The MCP server must not select a model by user-provided path. The operator provi
 The following names are proposed contracts, not implemented tools. T46.0 must inspect existing runtime APIs and may reduce or rename the set before implementation.
 
 | Tool | Purpose | Required boundary |
-|---|---|---|
+| --- | --- | --- |
 | runtime_status | Report ready/degraded/unavailable state and bounded runtime summary | No secrets, raw environment, filesystem paths or unbounded inventories |
 | list_approved_models | List operator-configured aliases and approved revisions | No path/URL exposure; omit disabled models |
 | inspect_approved_model | Read architecture, dtype, quantization, tokenizer, revision and tested support metadata | Read-only registry/manifest lookup; distinguish tested from merely parsed |
@@ -51,6 +51,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 ## 5. Work breakdown
 
 ### T46.0 — Runtime/API and threat-model audit
+
 - [ ] Trace existing model registry, model resolution, loaded-model lifecycle, inference API, context cancellation, resource budgets, backend selection and security controls.
 - [ ] Identify exactly which model aliases/revisions and inference paths are qualified by existing tests. No new architecture/format is implied.
 - [ ] Threat-model prompt injection, untrusted output, model alias confusion, path/URL traversal, denial of service, queue exhaustion, cross-client access, cancellation races, resource leaks and telemetry leakage.
@@ -61,6 +62,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 **Acceptance:** docs/internal/audit/TASK_46_AUDIT_T46.0.md maps every proposed tool to an existing API and a tested security/resource boundary. Unsupported tools are removed from scope.
 
 ### T46.1 — Runtime MCP policy and configuration contract
+
 - [ ] Define a default-off configuration flag and immutable model-alias allowlist.
 - [ ] Validate alias syntax, uniqueness, revision identity and model status at server startup.
 - [ ] Define caller identity, per-tool authorization, quotas, timeouts, concurrency and retention policies.
@@ -70,6 +72,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 **Acceptance:** unsafe or incomplete configuration prevents runtime tools from becoming available.
 
 ### T46.2 — Read-only runtime inspection tools
+
 - [ ] Implement only the subset of status/model/backend inspection tools approved by T46.0.
 - [ ] Resolve metadata from existing model registry/runtime status contracts.
 - [ ] Return capability state with explicit evidence level and fallback reason; never infer execution support from parser or adapter registration.
@@ -79,6 +82,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 **Acceptance:** inspection tools are read-only, deterministic, policy-checked and covered by negative authorization/path/size tests.
 
 ### T46.3 — Bounded inference invocation (optional gated tranche)
+
 - [ ] Implement run_bounded_inference only if T46.0–T46.2 establish a safe existing call path and an operator-configured allowlist.
 - [ ] Accept a configured alias, bounded prompt/input and explicit generation parameters only; never accept paths, URLs, loader options, arbitrary backend overrides or code.
 - [ ] Enforce maximum input bytes/tokens, context size, output tokens, time, concurrency, queue depth, memory/workspace budget and rate limits before and during execution.
@@ -90,6 +94,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 **Acceptance:** adversarial, cancellation, resource-exhaustion and concurrent-call tests prove hard limits and cleanup. If safe admission cannot be demonstrated, defer this tranche and ship inspection-only tools.
 
 ### T46.4 — Authentication, authorization and audit
+
 - [ ] Reuse TASK_45 authenticated transport and propagate a verified caller principal into the tool policy layer.
 - [ ] Define role/capability policy per tool; default deny.
 - [ ] Enforce caller-scoped run/result access and per-principal quotas.
@@ -100,6 +105,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 **Acceptance:** authn/authz is tested end-to-end through MCP transport; audit evidence contains metadata only and is bounded.
 
 ### T46.5 — Reliability, numerical and cross-platform qualification
+
 - [ ] Test repeated calls, concurrent calls, context cancellation, timeouts, client disconnect, runtime shutdown, panic isolation and memory pressure.
 - [ ] Verify numerical/output parity against underlying runtime path; do not compare speed until parity is established.
 - [ ] Test all configured resource limits below, at and above boundary values.
@@ -110,6 +116,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 **Acceptance:** tool-level behavior preserves runtime correctness, resource budgets and platform boundaries; unsupported backends fail explicitly.
 
 ### T46.6 — Documentation and operational integration
+
 - [ ] Document default-off enablement, alias provisioning, supported models, budgets, auth policies, output trust and incident shutdown.
 - [ ] Provide generic MCP client examples without exposing sample secrets or implying universal client support.
 - [ ] Update task indexes, security docs and TASK_47 handoff.
@@ -122,6 +129,7 @@ Prefer synchronous bounded inference for the first implementation. Add asynchron
 Reuse cmd/gotorch-mcp for MCP routing and existing runtime/model registry/inference packages for execution. A small internal adapter package is allowed only if T46.0 proves it is needed to keep command wiring isolated; it must not duplicate registry, scheduler, memory manager or model loader code.
 
 Candidate additions (conditional):
+
 - cmd/gotorch-mcp/runtime_tools.go
 - cmd/gotorch-mcp/runtime_policy.go
 - focused runtime tool tests

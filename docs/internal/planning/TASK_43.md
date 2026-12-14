@@ -54,7 +54,7 @@ No format receives one blanket support level if only certain architectures, prod
 #### Matrix rows landed with T43.0 (TASK_41 evidence link)
 
 | Producer/version | Architecture | Quantization | Level | Kind | Evidence anchor |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `gptq-int4-qwen` @ `c34a4a91…` | qwen2 | GPTQ 4-bit g128 sym, qzeros output-packed | L4 | reference-parity | `TestPinnedGPTQFixtureQualification`, `TestPinnedQuantizedAssemblyForwardParity`, T41.2 audit |
 | `awq-gemm-qwen` @ `db09cd27…` | qwen2 | AWQ GEMM 4-bit g128 | L4 | reference-parity | `TestPinnedAWQFixtureQualification`, assembly parity, T41.2 audit |
 | `exl2-0.2.4-cgus` @ `65876023…` | qwen2 | EXL2 variable-bit (q_groups-derived) | L4 | reference-parity | `TestPinnedEXL2FixtureQualification`, assembly parity, T41.2 audit |
@@ -90,7 +90,7 @@ TASK_40 delivers converted artifacts at tensor-parity evidence level, plus probe
 T43.1 pins each handoff directory as a `migrations/*` fixture record whose files, sizes and SHA-256 are verified by `TestInteropFixtureCorpusOnDisk`, and whose producer/version/license/revision are cross-checked against the shipped conversion record by `TestInteropFixtureCorpusMigrationProvenance`. That is corpus provenance only; it does not promote any row above L2. T43.2 re-verified these fixtures at manifest/value level (`TestT43MigrationManifestParity`, including tied-weight payload equality) and likewise did not promote: the table's L3+ column remains owed work requiring equivalent-model runs.
 
 | Converted artifact (fixture dir) | Producer/version pinned | L2 evidence already in repo | Still owed by TASK_43 (L3+) |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `src/interop/testdata/pytorch-checkpoint/` (state dict + Lightning-shaped training checkpoint) | torch 2.12.0+cpu converter | `TestT402*`: record + source/output re-hash, keys/shapes/dtypes/payload digests, tied-weight alias group, skipped optimizer/scheduler/RNG keys. Probe-level forward parity: `TestT40ParityProbesMatchSourceFrameworkReferences/pytorch` (embed→norm→q_proj→lm_head probe vs torch float64 reference, 1e-12) | Full equivalent-model assembly from real converted checkpoints and forward/logit parity vs PyTorch reference at L3–L5 |
 | `src/interop/testdata/tensorflow-checkpoint/` | tensorflow 2.22.0 converter | `TestT403*`: TF V2 bundle re-hash, suffix-strip/slash mapping, skipped object-graph + save_counter. Probe-level forward parity vs TF float64 reference, 1e-12 (`TestT40ParityProbes*`) | Equivalent Keras/tf.Module assembly on real converted checkpoints and forward parity vs TF reference at L3–L5 |
 | `src/interop/testdata/jax-checkpoint/` | jax 0.12.1 / orbax 0.12.13 / flax 0.12.12 | `TestT403*`: Orbax dir re-hash (per-instance pinned source), `params/` prefix mapping, skipped step. Probe-level forward parity (Dense+LayerNorm+q probe) vs JAX float64 reference, 1e-12 (`TestT40ParityProbes*`) | Flax module assembly from real converted params and forward parity vs JAX reference at L3–L5 |

@@ -178,3 +178,55 @@ pwsh -NoProfile -File .github/scripts/compare-benchmarks.ps1 `
 ## Optional accelerator paths
 
 The CPU baselines above are the release baseline. The optional GPU, TPU and NPU reference paths are measured separately, with their own host metadata, commands and medians. None of those figures are CPU baselines or hardware throughput claims. See [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md).
+
+## TASK_44 clean optimized-backend series (2026-12-14, commit 4372b78)
+
+Clean-tree series at `4372b786676734d28fa5ab54f5412f430b826dad` on the same recorded host (collector `git_dirty=false`; TASK_12 collector, 200 ms × 5, medians with CV%). This section is additive: the TASK_28 and interim sections above are unchanged historical data. Full evidence: [T44.1 performance record](../../internal/audit/TASK_44_PERFORMANCE_T44.1.md), [T44.2 optimization record](../../internal/audit/TASK_44_OPTIMIZATION_T44.2.md), [T44.3 model record](../../internal/audit/TASK_44_PERFORMANCE_T44.3.md), [T44.4 verification record](../../internal/audit/TASK_44_VERIFICATION_T44.4.md).
+
+Pure Go reference (default build, no tags):
+
+| Benchmark | ns/op (median) | CV% | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=256` | 11445 | 2.92 | 640 | 28 |
+| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=4096` | 22399 | 5.97 | 752 | 29 |
+| `BenchmarkCPUElementwise/purego-reference/add/float32/contiguous/n=65536` | 235199 | 0.78 | 752 | 29 |
+| `BenchmarkCPUElementwise/purego-reference/mul/float32/contiguous/n=65536` | 253500 | 1.23 | 752 | 29 |
+| `BenchmarkCPUElementwiseUnary/purego-reference/relu/float32/contiguous/n=65536` | 250905 | **49.01**† | 560 | 15 |
+| `BenchmarkCPUReduction/sum/float32/n=1048576` | 776812 | 1.90 | 32 | 4 |
+| `BenchmarkCPUMatMulReference/float32/contiguous/n=64` | 218191 | 2.18 | 115088 | 22 |
+| `BenchmarkCPUModelLevel/mlp-small/batch=1/mixed` | 47131 | 1.89 | 62256 | 128 |
+| `BenchmarkCPUWorkerScaling/elementwise-add/float32/purego-reference/workers=4` | 100924 | 3.57 | 1086 | 37 |
+
+SIMD configuration (`GOEXPERIMENT=simd`, registry-selected rows only; direct-invocation relu/matmul diagnostics are excluded per the T44.1 record §2):
+
+| Benchmark | ns/op (median) | CV% | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `BenchmarkCPUElementwise/archsimd-cpu/add/float32/contiguous/n=65536` | 82902 | 7.18 | 262480 | 12 |
+| `BenchmarkCPUElementwise/archsimd-cpu/mul/float32/contiguous/n=65536` | 81006 | 4.46 | 262480 | 12 |
+| `BenchmarkCPUWorkerScaling/elementwise-add/float32/archsimd-cpu/workers=1` | 75346 | 2.21 | 262480 | 12 |
+
+† CV above the 20% gate: inconclusive row, retained as a warning (see the T44.4 record §3). Typed-path rows at ≥1024 elements allocate 752 B/op vs the 640 B/op baseline (+112 B, one alloc) at 64–74% lower latency; below 1024 elements the previous paths run unchanged (640 B/op restored).
+
+T44.2 optimization deltas (focused before/after, same host/settings; full tables in the T44.2 record §7): Pure Go add n=65536 −73.3%, relu −67.5%, reduction-sum n=1048576 −81.7% with B/op 8,388,648 → 32, SIMD worker-scaling add −55.8%, OpenBLAS matmul-256 w1/t1 −18.4% with B/op 1,574,958 → 263,110. No comparable workload changed verdict against external frameworks (see the T44.1 record).
+
+OpenBLAS local series (new in this revision; previously unpublished from this host): OpenBLAS 0.3.34 (`libopenblas.dll` SHA-256 `0486735c…`, zip SHA-256 `e9cb6134…`, verified against the GitHub release digest; library kept outside the repo, pointed to by `GOTORCH_OPENBLAS_LIBRARY`). Matmul-256: comparative default-policy row (1 Go worker, 12 effective BLAS threads) 597,039 ns/op (CV 5.16); `go-workers=1/blas-threads=1` 825,946 → 673,803 after T44.2; `go-workers=4/blas-threads=4` (effective 3) 677,146 → 396,806 (after-row CV 22.81, flagged). No OpenBLAS n=64 benchmark size exists (32/128/256 only), so matmul-64 OpenBLAS remains not run. The Linux CI `openblas-bench` job remains the native-library evidence on its own runner.
+
+Real-model lanes (SmolLM2-135M pinned, 1 thread, clean session; details and gates in the T44.3/T44.4 records): Go full-forward TTFT 2,804.8 ms / step 3,018.5 ms vs PyTorch 91.6 / 93.1 ms; Go incremental-KV prefill 2,677.9 ms / decode 2,261.9 ms vs PyTorch 100.1 / 41.9 ms. Peak process RSS by one external sampler: Go 4.35–4.37 GB, PyTorch 1.77–1.87 GB (Go heap reported separately in the records, never compared with RSS). The GGUF incremental lane is unsupported on the pinned tied-embedding artifact (loader rejects it before assembly; see KNOWN_LIMITATIONS).
+
+Flagged for the T44.6 decision: Pure Go matmul worker-scaling w4 reads +12.1% against the T44.1 session in both post-change sessions while the matmul path itself was not modified (recorded in the T44.4 record §3); it does not affect any headline row above.
+
+## TASK_48 interim follow-up (2026-12-14, working tree, NOT clean-tree)
+
+This section is an additive interim record for TASK_48 (`docs/internal/planning/TASK_48.md`). It is **not** a clean publishable baseline (T48.5/T44.4 clean-tree policy applies): measurements were taken on a dirty working tree after `4372b78`, external PyTorch/TF/Candle/Burn harnesses were not rerun, and PyTorch numbers below are the frozen T44.4 references. Evidence: `docs/internal/audit/TASK_48_BASELINE_T48.0.md`, `TASK_48_PERFORMANCE_T48.1.md`, `TASK_48_PERFORMANCE_T48.2.md`, `TASK_48_PERFORMANCE_T48.3.md`.
+
+Selected Go-side before/after (same host, median, count=5 unless noted):
+
+| Workload | T44.4 clean baseline | T48 interim (dirty tree) | PyTorch frozen reference (T44.4) | Status |
+|---|---:|---:|---:|---|
+| add f32 n=65536 SIMD (`BenchmarkCPUElementwise/archsimd-cpu`) | 75,346 ns/op, 1680 B/op, 32 allocs | 44,647 ns/op, 336 B/op, 11 allocs | 11,412 ns/op | improved vs GoTorch baseline; still behind PyTorch |
+| relu f32 n=65536 SIMD (`BenchmarkCPUElementwiseUnary/archsimd-cpu`; T44.4 selected Pure Go) | 228,535 ns/op (Pure Go selected), 560 B/op, 15 allocs | 29,892 ns/op, 272 B/op, 8 allocs | 8,635 ns/op | improved vs GoTorch baseline; still behind PyTorch |
+| matmul f32 256x256 OpenBLAS (`BenchmarkCPUComparativeMatMul/openblas-cpu`, gotorch_blas + OpenBLAS 0.3.34) | 673,803 ns/op, 1592 B/op, 38 allocs | 198,114 ns/op (179,840-242,533), 859 B/op, 39 allocs | 338,508 ns/op | improved vs GoTorch baseline; below PyTorch on this local run only, **not a clean-tree claim** |
+| Pure Go matmul f32 256x256 | 6,731,000 ns/op (MatMulReference bench) | 9,462,780 ns/op median, 65,936 B/op, 19 allocs (ComparativeMatMul bench, different name) | 338,508 ns/op | not apple-to-apples; alloc down materially, time not claimed improved |
+| SmolLM2 incremental decode (pinned, Go side) | 2,261.9 ms median | 2,581.2 ms median (1 set, dirty tree) | 41.9 ms | parity PASS (0.000000 diff, tokens `[7042 30 7042 314]`); no performance improvement claimed |
+
+Correctness gates: `go test ./src/compute -count=1` PASS; SIMD/dispatch/coverage/compiler matrix tests PASS; SmolLM2 incremental-vs-full-forward parity PASS. No global "beats PyTorch/Burn/Candle" claim is made; T48.5 clean-tree rerun and full external harness rerun remain required before any final verdict.

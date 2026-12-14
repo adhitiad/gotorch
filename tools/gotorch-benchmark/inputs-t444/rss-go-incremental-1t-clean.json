@@ -1,0 +1,15 @@
+{
+  "command": [
+    "C:\\Users\\humas\\AppData\\Local\\Temp\\opencode\\t444-wt\\interop-clean.test.exe",
+    "-test.run",
+    "^TestSmolLM2PinnedIncrementalTimingT44$",
+    "-test.v",
+    "-test.count=1"
+  ],
+  "returncode": 0,
+  "wall_s": 56.00040602684021,
+  "peak_rss_bytes": 4373245952,
+  "samples": 942,
+  "interval_ms": 20,
+  "method": "psutil process-tree RSS polling by parent sampler (same script for Go and PyTorch processes)"
+}

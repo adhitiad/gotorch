@@ -1,0 +1,6 @@
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights:   0%|          | 1/272 [00:00<01:42,  2.65it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 661.38it/s]
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3500.20it/s]
+Loading weights:   0%|          | 0/272 [00:00<?, ?it/s]Loading weights: 100%|██████████| 272/272 [00:00<00:00, 3465.86it/s]
+generated=[7042, 30, 7042, 314] top_logit=15.965490
+load_ms_median=169.6 ttft_ms_median=91.6 gen_step_ms_median=93.1
+wrote E:\code\gotorch\tools\gotorch-benchmark\inputs-t444\pytorch-fullforward-1t-clean.json

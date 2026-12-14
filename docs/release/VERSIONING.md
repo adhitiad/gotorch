@@ -11,7 +11,7 @@ Dokumen ini adalah kebijakan **identitas versi**: dari mana nomor versi berasal,
 File `VERSION` di root repository adalah **satu-satunya sumber kebenaran** nomor versi proyek. Setiap komponen lain adalah cerminan yang divalidasi terhadapnya, atau identitas turunan yang dihasilkan darinya:
 
 | Komponen | Fungsi | Hubungan ke `VERSION` |
-|---|---|---|
+| --- | --- | --- |
 | `VERSION` | Sumber kebenaran versi proyek | Satu baris teks, tanpa prefix `v` (§2) |
 | `gotorch.Version` (`gotorch.go`) | Nilai versi Go yang dibaca runtime dan CLI | Konstanta cermin; wajib sama persis dengan isi `VERSION` |
 | `Makefile` (`VERSION ?=`) | Input target rilis lokal | Nilai default wajib sama persis dengan isi `VERSION` |
@@ -55,7 +55,7 @@ Git tag rilis selalu berbentuk `v` + isi `VERSION` pada commit rilisnya: `vMAJOR
 Klasifikasi perubahan mengikuti API_STABILITY.md. Pemetaan ke komponen versi:
 
 | Perubahan | Komponen yang naik | Catatan |
-|---|---|---|
+| --- | --- | --- |
 | Breaking change pada public API / kontrak kompatibilitas **setelah v1.0.0** | MAJOR | Wajib path modul `/vN` baru (§6) |
 | Breaking change pada supported API **sebelum v1.0.0** (garis `v0.x` saat ini) | MINOR, PATCH direset | Mengikuti aturan garis `v0.x` di API_STABILITY.md; tidak ada jaminan kompatibilitas dalam garis `v0.x` |
 | Penambahan fitur yang tetap kompatibel | MINOR, PATCH direset | |
@@ -68,7 +68,7 @@ Setiap breaking change wajib terdokumentasi sebelum tag: entry CHANGELOG, catata
 ## 4. Development, prerelease, dan stable
 
 | Bentuk | Contoh | Boleh ditag? | Arti |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Development | `0.2.5-dev`, `<inti berikutnya>-dev` | **Tidak pernah** | Keadaan `main` di antara rilis. Pengidentifikasi prerelease tepat satu segmen `-dev`. Kebijakan ini menolak pengetagannya secara otomatis (§9) |
 | Prerelease | `1.1.0-alpha.1`, `1.2.0-rc.2` | Ya, sebagai prerelease GitHub Release | Versi percobaan yang terpublikasi; tanpa promise kompatibilitas, dan urutan precedence-nya di bawah rilis stabil pada inti yang sama |
 | Stable | `1.2.0` | Ya | Rilis penuh; satu-satunya bentuk yang boleh disebut "current release" oleh dokumen |

@@ -9,10 +9,51 @@ import (
 	"simd/archsimd"
 )
 
+// simdBinaryFloat32 mengeksekusi operasi biner float32 dengan dispatch
+// operasi yang diangkat keluar loop utama dan blok utama di-unroll 4 vektor
+// per iterasi (TASK_48 T48.1; profil T44.2 menunjukkan switch string per
+// vektor dan loop satu vektor mendominasi kernel-only). Operasi tak dikenal
+// mempertahankan semantik lama: blok vektor menulis nol, ekor skalar tidak
+// menulis apa pun.
 func simdBinaryFloat32(ctx context.Context, dst, a, b []float32, operation string) error {
 	const lanes = 8
+	code := -1
+	switch operation {
+	case OpAdd:
+		code = 0
+	case OpSub:
+		code = 1
+	case OpMul:
+		code = 2
+	case OpDiv:
+		code = 3
+	}
+	n := len(dst)
 	i := 0
-	for ; i+lanes <= len(dst); i += lanes {
+	for ; i+4*lanes <= n; i += 4 * lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		for j := 0; j < 4; j++ {
+			off := i + j*lanes
+			x, y := archsimd.LoadFloat32x8(a[off:]), archsimd.LoadFloat32x8(b[off:])
+			var z archsimd.Float32x8
+			switch code {
+			case 0:
+				z = x.Add(y)
+			case 1:
+				z = x.Sub(y)
+			case 2:
+				z = x.Mul(y)
+			case 3:
+				z = x.Div(y)
+			}
+			z.Store(dst[off:])
+		}
+	}
+	for ; i+lanes <= n; i += lanes {
 		if i&4095 == 0 {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -20,42 +61,79 @@ func simdBinaryFloat32(ctx context.Context, dst, a, b []float32, operation strin
 		}
 		x, y := archsimd.LoadFloat32x8(a[i:]), archsimd.LoadFloat32x8(b[i:])
 		var z archsimd.Float32x8
-		switch operation {
-		case OpAdd:
+		switch code {
+		case 0:
 			z = x.Add(y)
-		case OpSub:
+		case 1:
 			z = x.Sub(y)
-		case OpMul:
+		case 2:
 			z = x.Mul(y)
-		case OpDiv:
+		case 3:
 			z = x.Div(y)
 		}
 		z.Store(dst[i:])
 	}
-	for ; i < len(dst); i++ {
+	for ; i < n; i++ {
 		if i&4095 == 0 {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 		}
-		switch operation {
-		case OpAdd:
+		switch code {
+		case 0:
 			dst[i] = a[i] + b[i]
-		case OpSub:
+		case 1:
 			dst[i] = a[i] - b[i]
-		case OpMul:
+		case 2:
 			dst[i] = a[i] * b[i]
-		case OpDiv:
+		case 3:
 			dst[i] = a[i] / b[i]
 		}
 	}
 	return ctx.Err()
 }
 
+// simdBinaryFloat64 adalah pasangan float64 dari simdBinaryFloat32 (T48.1):
+// kode operasi integer diangkat keluar loop dan blok utama di-unroll 4 vektor.
 func simdBinaryFloat64(ctx context.Context, dst, a, b []float64, operation string) error {
 	const lanes = 4
+	code := -1
+	switch operation {
+	case OpAdd:
+		code = 0
+	case OpSub:
+		code = 1
+	case OpMul:
+		code = 2
+	case OpDiv:
+		code = 3
+	}
+	n := len(dst)
 	i := 0
-	for ; i+lanes <= len(dst); i += lanes {
+	for ; i+4*lanes <= n; i += 4 * lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		for j := 0; j < 4; j++ {
+			off := i + j*lanes
+			x, y := archsimd.LoadFloat64x4(a[off:]), archsimd.LoadFloat64x4(b[off:])
+			var z archsimd.Float64x4
+			switch code {
+			case 0:
+				z = x.Add(y)
+			case 1:
+				z = x.Sub(y)
+			case 2:
+				z = x.Mul(y)
+			case 3:
+				z = x.Div(y)
+			}
+			z.Store(dst[off:])
+		}
+	}
+	for ; i+lanes <= n; i += lanes {
 		if i&4095 == 0 {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -63,67 +141,105 @@ func simdBinaryFloat64(ctx context.Context, dst, a, b []float64, operation strin
 		}
 		x, y := archsimd.LoadFloat64x4(a[i:]), archsimd.LoadFloat64x4(b[i:])
 		var z archsimd.Float64x4
-		switch operation {
-		case OpAdd:
+		switch code {
+		case 0:
 			z = x.Add(y)
-		case OpSub:
+		case 1:
 			z = x.Sub(y)
-		case OpMul:
+		case 2:
 			z = x.Mul(y)
-		case OpDiv:
+		case 3:
 			z = x.Div(y)
 		}
 		z.Store(dst[i:])
 	}
-	for ; i < len(dst); i++ {
+	for ; i < n; i++ {
 		if i&4095 == 0 {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
 		}
-		switch operation {
-		case OpAdd:
+		switch code {
+		case 0:
 			dst[i] = a[i] + b[i]
-		case OpSub:
+		case 1:
 			dst[i] = a[i] - b[i]
-		case OpMul:
+		case 2:
 			dst[i] = a[i] * b[i]
-		case OpDiv:
+		case 3:
 			dst[i] = a[i] / b[i]
 		}
 	}
 	return ctx.Err()
 }
 
+// simdUnaryFloat32 menjalankan operasi uner float32 dengan loop khusus per
+// operasi (TASK_48 T48.1): dispatch string dan broadcast nol per iterasi pada
+// implementasi lama terukur mendominasi profil kernel relu. Operasi tak
+// dikenal mempertahankan semantik lama (blok vektor nol, ekor tidak menulis).
 func simdUnaryFloat32(ctx context.Context, dst, a []float32, operation string) error {
 	const lanes = 8
 	i := 0
-	for ; i+lanes <= len(dst); i += lanes {
-		if i&4095 == 0 {
-			if err := ctx.Err(); err != nil {
-				return err
+	switch operation {
+	case OpNeg:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 			}
+			z := archsimd.LoadFloat32x8(a[i:]).Neg()
+			z.Store(dst[i:])
 		}
-		x := archsimd.LoadFloat32x8(a[i:])
-		var z archsimd.Float32x8
-		switch operation {
-		case OpNeg:
-			z = x.Neg()
-		case OpReLU:
-			z = x.Max(archsimd.BroadcastFloat32x8(0))
+	case OpReLU:
+		zero := archsimd.BroadcastFloat32x8(0)
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			x := archsimd.LoadFloat32x8(a[i:])
+			z := x.Max(zero)
 			z = x.Merge(z, x.IsNaN())
-		case OpExp:
-			z = simdExpFloat32x8(x)
-		case OpLog:
+			z.Store(dst[i:])
+		}
+	case OpExp:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			z := simdExpFloat32x8(archsimd.LoadFloat32x8(a[i:]))
+			z.Store(dst[i:])
+		}
+	case OpLog:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
 			if hasSubnormalFloat32Block(a[i : i+lanes]) {
 				for j := 0; j < lanes; j++ {
 					dst[i+j] = float32(math.Log(float64(a[i+j])))
 				}
 				continue
 			}
-			z = simdLogFloat32x8(x)
+			z := simdLogFloat32x8(archsimd.LoadFloat32x8(a[i:]))
+			z.Store(dst[i:])
 		}
-		z.Store(dst[i:])
+	default:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			var z archsimd.Float32x8
+			z.Store(dst[i:])
+		}
 	}
 	for ; i < len(dst); i++ {
 		if i&4095 == 0 {
@@ -149,35 +265,71 @@ func simdUnaryFloat32(ctx context.Context, dst, a []float32, operation string) e
 	return ctx.Err()
 }
 
+// simdUnaryFloat64 adalah pasangan float64 dari simdUnaryFloat32 (T48.1):
+// loop khusus per operasi dengan broadcast nol relu yang di-hoist.
 func simdUnaryFloat64(ctx context.Context, dst, a []float64, operation string) error {
 	const lanes = 4
 	i := 0
-	for ; i+lanes <= len(dst); i += lanes {
-		if i&4095 == 0 {
-			if err := ctx.Err(); err != nil {
-				return err
+	switch operation {
+	case OpNeg:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 			}
+			z := archsimd.LoadFloat64x4(a[i:]).Neg()
+			z.Store(dst[i:])
 		}
-		x := archsimd.LoadFloat64x4(a[i:])
-		var z archsimd.Float64x4
-		switch operation {
-		case OpNeg:
-			z = x.Neg()
-		case OpReLU:
-			z = x.Max(archsimd.BroadcastFloat64x4(0))
+	case OpReLU:
+		zero := archsimd.BroadcastFloat64x4(0)
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			x := archsimd.LoadFloat64x4(a[i:])
+			z := x.Max(zero)
 			z = x.Merge(z, x.IsNaN())
-		case OpExp:
-			z = simdExpFloat64x4(x)
-		case OpLog:
+			z.Store(dst[i:])
+		}
+	case OpExp:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			z := simdExpFloat64x4(archsimd.LoadFloat64x4(a[i:]))
+			z.Store(dst[i:])
+		}
+	case OpLog:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
 			if hasSubnormalFloat64Block(a[i : i+lanes]) {
 				for j := 0; j < lanes; j++ {
 					dst[i+j] = math.Log(a[i+j])
 				}
 				continue
 			}
-			z = simdLogFloat64x4(x)
+			z := simdLogFloat64x4(archsimd.LoadFloat64x4(a[i:]))
+			z.Store(dst[i:])
 		}
-		z.Store(dst[i:])
+	default:
+		for ; i+lanes <= len(dst); i += lanes {
+			if i&4095 == 0 {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+			}
+			var z archsimd.Float64x4
+			z.Store(dst[i:])
+		}
 	}
 	for ; i < len(dst); i++ {
 		if i&4095 == 0 {

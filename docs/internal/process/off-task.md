@@ -324,3 +324,12 @@ This file records completed work that does **not** map to a task ID in [`docs/in
 - Files: `src/gpu/borrow.go`, `src/gpu/kernels.go`, `src/gpu/buffer.go`, `src/gpu/borrow_internal_test.go`, `docs/public/guides/MEMORY_MODEL.md`, `docs/internal/process/off-task.md`.
 - Verification: test regresi baru `TestBorrowBuffersErrorPathsNoPanic`, `TestGPUKernelMatMulAliasedOutputRejected`, `TestGPUKernelsRejectNonF32F64WithoutPanic`, `TestBorrowSwappedConcurrentKernelsNoDeadlock` hijau; mutation check: `borrow.go` versi ter-commit sebelum perbaikan dipasang kembali sementara dan test jalur-error panic (stack pada unlock borrow), versi perbaiki hijau — bukti perbaikan menutup cacat nyata, bukan perubahan kosmetik. `go test ./src/gpu/ ./src/accelerator/` hijau; `-tags gotorch_gpu ./src/gpu/` hijau; race `CC=gcc` pada subset gpu (TestDeviceTensor|TestBorrow|TestGPUKernel|TestBughunt) hijau; benchmark ulang `-tags gotorch_gpu` 20x pada host sesi tidak menunjukkan regresi dari pengurutan kunci (ukuran sampel kecil, dicatat apa adanya di sesi). `validate-docs.ps1` tanpa temuan pada file yang diubah (kegagalan validator hanya venv lokal ter-ignore seperti sebelumnya).
 - Status: completed
+
+### OFF-20261214-001 — Validator dokumentasi berhenti memindai `.venv` yang di-ignore
+
+- Date: 2026-12-14
+- Reason off-task: saat verifikasi T45.0, `validate-docs.ps1` gagal dengan 78 masalah yang seluruhnya berasal dari `tools/*/.venv/.../numpy/**/LICENSE.md` — pohon dependensi Python yang di-ignore Git (`.gitignore:15`), bukan berkas repo. Ini defek alat verifikasi, bukan item TASK mana pun.
+- Scope: `Test-ExcludedDirectory` hanya mengecualikan `.git`, `.codegraph`, dan `node_modules`, sehingga `Get-ChildItem -Recurse` ikut memindai `.venv` lokal dan melaporkan trailing whitespace pihak ketiga. Ditambahkan satu pola `.venv` ke daftar pengecualian. Perilaku CI tidak berubah karena checkout bersih tidak memiliki `.venv`; yang pulih adalah kegunaan validator lokal. Tidak ada aturan validasi lain yang dilonggarkan.
+- Files: `.github/scripts/validate-docs.ps1`, `docs/internal/process/off-task.md`.
+- Verification: sebelum perbaikan `powershell -NoProfile -File .github/scripts/validate-docs.ps1` exit 1 dengan 78 masalah (semuanya path `.venv`); sesudah perbaikan exit 0 "Validasi dokumentasi dan cakupan API lulus" pada working tree yang sama.
+- Status: completed

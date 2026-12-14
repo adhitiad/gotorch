@@ -199,6 +199,13 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			if err != nil {
 				return err
 			}
+			// Direct-output untuk matmul (TASK_48 T48.2): hindari alokasi dst+copy
+			// saat span output contiguous dapat dipinjam dan tidak overlap input.
+			if outView, ok := float32DirectView(call.Outputs[0], m*n); ok && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+				return backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+					return simdMatMulFloat32(ctx, outView, a, bb, rowStart, rowEnd, m, k, n)
+				})
+			}
 			dst := make([]float32, int(m*n))
 			if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
 				return simdMatMulFloat32(ctx, dst, a, bb, rowStart, rowEnd, m, k, n)
@@ -214,6 +221,11 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		bb, err := readSIMDFloat64(call.Inputs[1], k*n)
 		if err != nil {
 			return err
+		}
+		if outView, ok := float64DirectView(call.Outputs[0], m*n); ok && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) && !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+			return backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+				return simdMatMulFloat64(ctx, outView, a, bb, rowStart, rowEnd, m, k, n)
+			})
 		}
 		dst := make([]float64, int(m*n))
 		if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
@@ -234,6 +246,32 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		a, err := readSIMDFloat32(call.Inputs[0], count)
 		if err != nil {
 			return err
+		}
+		// Jalur langsung ke output (TASK_48 T48.1): bila span output dapat
+		// dipinjam sebagai view bertipe dan tidak overlap dengan input, kernel
+		// menulis langsung ke sana sehingga alokasi dst + copy balik hilang.
+		// Overlap storage (termasuk in-place identik) memakai jalur dst+copy
+		// lama karena readSIMDFloat32 dapat mengembalikan borrowed view ke
+		// storage yang sama; menulis output sambil membaca view input yang
+		// overlap parsial akan korup.
+		if outView, ok := float32DirectView(call.Outputs[0], count); ok {
+			outOverlapsInput := storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage)
+			if !outOverlapsInput {
+				if simdUnaryOp(spec.Operation) {
+					return backend.parallelFor(ctx, count, func(start, end int64) error {
+						return simdUnaryFloat32(ctx, outView[start:end], a[start:end], spec.Operation)
+					})
+				}
+				bb, err := readSIMDFloat32(call.Inputs[1], count)
+				if err != nil {
+					return err
+				}
+				if !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+					return backend.parallelFor(ctx, count, func(start, end int64) error {
+						return simdBinaryFloat32(ctx, outView[start:end], a[start:end], bb[start:end], spec.Operation)
+					})
+				}
+			}
 		}
 		dst := make([]float32, int(count))
 		if simdUnaryOp(spec.Operation) {
@@ -258,6 +296,27 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 	a, err := readSIMDFloat64(call.Inputs[0], count)
 	if err != nil {
 		return err
+	}
+	// Jalur langsung ke output float64 (TASK_48 T48.1); lihat komentar pada
+	// cabang float32 untuk kontrak aliasing dan pembatalan.
+	if outView, ok := float64DirectView(call.Outputs[0], count); ok {
+		outOverlapsInput := storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage)
+		if !outOverlapsInput {
+			if simdUnaryOp(spec.Operation) {
+				return backend.parallelFor(ctx, count, func(start, end int64) error {
+					return simdUnaryFloat64(ctx, outView[start:end], a[start:end], spec.Operation)
+				})
+			}
+			bb, err := readSIMDFloat64(call.Inputs[1], count)
+			if err != nil {
+				return err
+			}
+			if !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+				return backend.parallelFor(ctx, count, func(start, end int64) error {
+					return simdBinaryFloat64(ctx, outView[start:end], a[start:end], bb[start:end], spec.Operation)
+				})
+			}
+		}
 	}
 	dst := make([]float64, int(count))
 	if simdUnaryOp(spec.Operation) {
@@ -324,11 +383,11 @@ func storageRange(arg Argument, length int64) error {
 func readSIMDFloat32(arg Argument, count int64) ([]float32, error) {
 	// Jalur view bertipe (T44.2): bila storage dapat dipinjam langsung,
 	// kernel membaca view tersebut selama Execute sinkron ini tanpa alokasi
-	// dan tanpa loop decode per elemen. View input tidak pernah ditulis
-	// oleh kernel SIMD (hasil selalu ke buffer dst terpisah), sehingga
-	// semantik alias in-place tetap aman: penulisan output terjadi hanya
-	// setelah kernel selesai membaca. Kegagalan view (tak sejajar, bukan
-	// DirectAccess, host big-endian) jatuh ke jalur decode lama.
+	// dan tanpa loop decode per elemen. Pemanggil harus memastikan output
+	// tidak menimpa input yang belum dibaca (jalur direct-output elementwise
+	// hanya aktif saat output tidak overlap input; jalur dst memakai buffer
+	// terpisah lalu menulis output setelah komputasi). Kegagalan view
+	// (tak sejajar, bukan DirectAccess, host big-endian) jatuh ke decode.
 	if view, ok := float32DirectView(arg, count); ok {
 		return view, nil
 	}

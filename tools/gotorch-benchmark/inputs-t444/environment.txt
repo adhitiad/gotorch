@@ -1,0 +1,24 @@
+series=TASK_44 T44.4 reproducibility, regression and platform verification (clean-tree second session)
+commit=4372b786676734d28fa5ab54f5412f430b826dad (feat(compute): kualifikasi performa CPU TASK_44 T44.0-T44.3)
+clean_method=separate git worktree at the commit above with empty git status --porcelain; collector environment records git_dirty=false, git_head=4372b786676734d28fa5ab54f5412f430b826dad. Main worktree retains only an unrelated owner-directed uncommitted formatting change in docs/internal/planning/TASK_47.md (not measured code).
+host=AMD Ryzen 5 5600G, 6C/12T, 16424173568 bytes usable RAM, Windows 11 Pro for Workstations 10.0.28000, power Performa tinggi (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c) — same host as T44.0-T44.3
+go_version=go1.27.4 windows/amd64
+GOAMD64=v1
+CGO_ENABLED_collector=0
+GOMAXPROCS=unset-runtime-default (effective 12) for collector; GOMAXPROCS=1 for Go model lanes; PyTorch --threads 1
+native_ci=Go CI run 49202733232 conclusion=success (test windows/amd64 + ubuntu linux/amd64 + ubuntu-24.04-arm linux/arm64, SIMD experiment windows/ubuntu/ubuntu-arm, OpenBLAS benchmark Linux AMD64, accelerator contracts, Rust worker, version consistency; API compatibility gate skipped on push per workflow design)
+native_ci_docs=Documentation validation run 49202733200 conclusion=success
+cross_builds_local=CGO_ENABLED=0 go build ./... for windows/amd64, linux/amd64, linux/arm64 (compile checks only, not native execution); GOEXPERIMENT=simd builds for linux/amd64, linux/arm64, windows/amd64 (./src/compute); -tags gotorch_blas linux/amd64 CGO_ENABLED=0 build ./src/compute
+openblas_library=C:\Users\humas\AppData\Local\Temp\opencode\openblas-t441\extracted\bin\libopenblas.dll (same verified OpenBLAS 0.3.34 DLL as T44.1/T44.2; used only for dispatch-blas snapshot)
+model_pin=same SmolLM2 snapshot and digests as T44.3 (see inputs-t443/environment.txt); binaries built from the clean worktree
+rss_method=same external psutil process-tree sampler (20ms) as T44.3
+
+commands:
+  git worktree add <temp>/t444-wt 4372b78
+  (in worktree) dispatch/env snapshots x4 build variants -> inputs-t444/dispatch-*.json, env-*.json
+  (in worktree) powershell .github/scripts/collect-benchmarks.ps1 -OutputDir <main>/inputs-t444/clean-collector/purego -Filter <T44.1 filter> -NameFilter <T44.1 name-filter> -Benchtime 200ms -Count 5   (CGO_ENABLED=0)
+  (in worktree) same with GOEXPERIMENT=simd -> .../clean-collector/simd
+  (in worktree) go test -c -o <temp>/interop-clean.test.exe ./src/interop (CGO_ENABLED=0 GOAMD64=v1); run pinned full-forward + incremental tests via rss_sampler.py with GOMAXPROCS=1
+  (main tree tools) pytorch smollm2_inference_benchmark.py + smollm2_incremental_benchmark.py --threads 1 via rss_sampler.py
+  (in worktree) cross-builds listed above; focused fallback tests (TestOpenBLASRequiresOptInBuildTag, TestNativeBoundary*, TestSIMDBackendDisabled*, TestSIMDSupportedOpsRouteToReferenceWhenSIMDUnavailable, TestDefaultCPURegistryAlwaysHasScalarFallback)
+  gh run view 49202733232 / 49202733200

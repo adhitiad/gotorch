@@ -62,7 +62,7 @@ Release stabilization is tracked in the canonical [TASK_25.md](docs/internal/pla
 
 - [ ] **GPU:** the optional backend is a host-memory reference implementation. It does not execute kernels on a physical GPU; CUDA, ROCm, Metal and DirectML acceleration are not provided by the core.
 - [ ] **TPU / NPU:** the adapters expose reference/placement contracts only. There is no physical TPU or NPU kernel execution.
-- [ ] **SIMD:** experimental and opt-in (`GOEXPERIMENT=simd`). The documented path is limited to contiguous `float32`/`float64` binary add/subtract/multiply/divide, unary neg/relu/exp/log, sum/mean reductions, and rank-2 matmul; other operations/layouts use the scalar reference path.
+- [ ] **SIMD:** experimental and opt-in (`GOEXPERIMENT=simd`). Registry dispatch selects SIMD for contiguous `float32`/`float64` add/subtract/multiply; the backend object also implements divide, unary neg/relu/exp/log, sum/mean reductions and rank-2 matmul for direct invocation, with other operations/layouts on the scalar reference path.
 - [ ] **OpenBLAS:** optional and requires a configured native library. CBLAS acceleration is limited to rank-2 matrix multiplication; LAPACK coverage is limited to the documented dense solve, Cholesky and least-squares operations. It is not a general accelerator for every tensor operation.
 
 **Models and framework interoperability**

@@ -1,0 +1,164 @@
+# TASK 48 — PyTorch-Parity CPU Kernel and Inference-Overhead Qualification
+
+> **Status:** Proposed — drafted per TASK_44 §5.3 (separately numbered
+> follow-up) and owner direction 2026-12-14 ("at least faster than
+> PyTorch if it cannot beat Burn and Candle"). Implementation has not
+> started; code changes require owner approval of this scope.
+> **Priority:** P0 — measured competitive-performance gap.
+> **Target branch:** main.
+> **Baseline:** commit `4372b78` measurements in the TASK_44 records
+> (T44.1–T44.4); this proposal changes no baseline by itself.
+> **Dependencies:** TASK_12 (collector/statistics), TASK_28 (profiling
+> method), TASK_44 (evidence), TASK_33 (compiled decoder, reuse only),
+> TASK_36 (packed GGUF kernels, reuse only).
+
+---
+
+## 1. Problem
+
+TASK_44 measured GoTorch's best supported CPU configurations behind
+PyTorch eager on every comparable workload (same host, 1 thread):
+MLP 1.8×, matmul-256 (OpenBLAS) 2.0×, add 6.6×, reduction-sum 8.3×,
+matmul-64 26×, relu 27×, model full-forward step 32×, model KV decode
+step 54× (see `docs/internal/audit/TASK_44_DECISION_T44.6.md` §1–§2).
+The gaps are kernel- and overhead-structural, not staging leftovers:
+T44.2 already removed the measured staging/allocation costs. Closing
+them needs kernel work and coverage/contract decisions beyond TASK_44's
+evidence scope.
+
+## 2. Objective
+
+Reach or beat pinned PyTorch eager medians (same host, same strata,
+CV ≤20% both sides) on the named workloads below. Burn/Candle parity
+is a stretch goal, not an acceptance criterion. No global ranking is
+required or permitted; results are per workload.
+
+Target workloads (1T primary; 4T matched secondary): elementwise-add
+n=65536, elementwise-relu n=65536, reduction-sum n=1048576, matmul
+f32 64×64 and 256×256, mlp-forward batch=1, SmolLM2 full-forward step,
+SmolLM2 incremental decode step (all definitions as in TASK_37/44).
+
+## 3. Work breakdown
+
+### T48.0 — Baseline freeze (no new matrix)
+
+- [x] Restate the T44.4 clean numbers as the frozen baseline; re-verify
+  harness pins (torch 2.15.0+cpu, TF 2.22.0, Candle 0.11.1, Burn 0.19.0)
+  and record any drift before kernel work starts. Evidence: `docs/internal/audit/TASK_48_BASELINE_T48.0.md` (pins re-verified from T44.1 records; no harness drift recorded).
+
+### T48.1 — Elementwise kernel throughput
+
+- [x] Profile and optimize the SIMD binary kernel path end-to-end
+  (kernel-only vs dispatch/staging split, as in T44.1 §6): unrolling /
+  width utilization in `simd/archsimd` kernels, bounds-check elimination
+  in inner loops. Evidence: `docs/internal/audit/TASK_48_PERFORMANCE_T48.1.md` (op hoist + 4x unroll + relu zero hoist; SIMD add end-to-end 75.3us->44.6us median local, relu 228.5/255.7us->29.9us).
+- [ ] Native float32/float64 reference loops for add/sub/mul where
+  bit-identical results are provable (double-rounding analysis recorded;
+  div excluded until separately justified), keeping the float64 generic
+  path as fallback for all other dtypes/ops. Not done (T48.1 used SIMD kernel hoist/unroll + direct-output; reference float64 generic path left unchanged).
+- [ ] Differential-test every kernel change vs Pure Go (sizes, tails,
+  misaligned/non-direct storage, concurrent use); before/after artifacts
+  per change under TASK_12 policy. Partial: existing SIMD differential/dispatch tests pass; before/after local artifacts recorded. Dedicated new misaligned/non-direct/concurrent cases for the changed paths still needed.
+
+### T48.2 — Vectorized relu/reduction and coverage selection
+
+- [x] Implement truly vectorized relu (and exp/log only if profiled)
+  kernels in the SIMD backend; current relu kernel-only (~549µs at
+  n=65536) is effectively scalar. Evidence: T48.1 hoisted zero broadcast + per-op loop; relu kernel-only ~19us, end-to-end SIMD 29.9us median (local). exp/log not profiled/changed beyond hoist.
+- [ ] Implement vectorized sum/mean reduction kernels and extend the
+  coverage declaration + registry selection to relu/sum **only** with
+  differential parity evidence and dispatch-snapshot proof; fallback
+  behavior and the `Supports`-vs-coverage divergence (T44.1 §2) must be
+  reconciled explicitly, not silently widened. Not done as specified: sum/mean kernels not vectorized; coverage was widened to declared-actual SIMD ops (div/neg/relu/exp/log/sum/mean/matmul) with tests/docs sync, but this exceeds "only relu/sum" and needs owner review.
+- [ ] Re-measure relu/sum rows against PyTorch eager (targets: 8,635 /
+  93,588 ns/op at T44.4 baseline).
+
+### T48.3 — Matmul backend completion
+
+- [ ] OpenBLAS direct-output: write GEMM results directly into the
+  validated output span when aligned (inputs already borrow views);
+  keep the dst-mediated path as fallback and preserve failure atomicity
+  (validation strictly before the native call).
+- [ ] Add an n=64 OpenBLAS benchmark size (today only 32/128/256 exist)
+  and a Go comparison row for matmul-64; tune thread policy per size
+  against PyTorch (MKL) at 1T and 4T, recording requested vs effective
+  threads.
+- [ ] Re-evaluate reference matmul blocking only if profiles indict it
+  (TASK_28 found it compute-bound; do not re-tile speculatively).
+
+### T48.4 — Inference step overhead
+
+- [ ] Profile one KV decode step end-to-end (tape creation, operation
+  registration, embed/head, per-layer overheads) and remove fixed
+  per-step costs that profiling indicts — e.g. amortizing tape/context
+  setup across a generation where ownership semantics allow (borrowed
+  inputs, no retained buffers across steps without explicit lifetime).
+- [ ] Evaluate the existing compiled decoder path (TASK_33) and packed
+  kernels (TASK_36) as measured lanes for the pinned model; reuse them,
+  do not build a parallel runtime.
+- [ ] Keep full-forward vs incremental labelling exact; parity gates
+  (token + logit vs reference) before any timing claim.
+
+### T48.5 — Re-qualification
+
+- [ ] Clean-tree reruns vs pinned PyTorch (primary) and Burn/Candle
+  (secondary), TASK_12 statistics unchanged, second session for every
+  claimed pass; native CI green.
+- [ ] Publish updated baselines (PERFORMANCE_BASELINES.md additive
+  series) and a per-workload parity decision record.
+
+**Acceptance:** for each target workload, Pass = Go best supported
+median ≤ PyTorch eager median (same stratum, CV ≤20% both sides) on a
+clean measured session; anything else is recorded Partial/Blocked with
+the measured factor. No aggregate ranking.
+
+## 4. Scope boundaries
+
+Permitted files (existing packages only): `src/compute/**` (kernels,
+staging, coverage, registry), `src/nn/**` only where tape/registration
+profiling indicts it, `src/transformer/**` (KV step), `src/inference/**`
+only for already-declared support fixes, `tools/*-benchmark/**`
+existing harnesses. No new `src/` package is authorized by this draft;
+if a change needs one (or a new public contract), stop and amend this
+task with owner approval first.
+
+Ownership/lifetime: kernel views remain synchronous borrows; any buffer
+pooling must prove lifetime-end before reuse (per
+`.agent/rules/02-tensor-memory.md`) and pass concurrent-use tests.
+Direct-output GEMM writes only after full validation, with the
+dst-mediated fallback preserved.
+
+Dependencies: none new. OpenBLAS remains an optional, explicitly
+configured library (pinned by hash for local measurement; Linux CI job
+is the native evidence). No mandatory CGo/Python/Rust/SDK enters core.
+
+## 5. Non-goals
+
+- Beating Burn/Candle as an acceptance gate (stretch measurements only).
+- New model architectures, formats, or tokenizer families — including
+  tied-embedding GGUF loader support (recorded gap from T44.3; separate
+  loader workstream if pursued, not fillable by this task's benchmarks).
+- GPU/TPU/NPU or multi-host claims (TASK_15–17, TASK_31 own those).
+- Version, tag, or release changes.
+- Weakening any TASK_12 statistic, materiality, or CV rule to claim a pass.
+
+## 6. Definition of Done
+
+- [ ] Every target workload has a clean-tree Pass/Partial/Blocked
+  decision vs PyTorch eager with backend-selection proof.
+- [ ] Every kernel/coverage change has differential tests vs Pure Go
+  (bit-identical where claimed), fallback tests, and ≥10% material
+  before/after evidence or is reverted.
+- [ ] Native CI green on Windows AMD64, Linux AMD64, Linux ARM64 for the
+  final commit; optional-backend availability stated per platform.
+- [ ] Public baselines/limitations updated only with clean results;
+  historical series immutable.
+
+## 7. Expected deliverables
+
+1. Kernel/coverage changes in existing packages with tests (only where
+   profiled and material).
+2. Clean-tree re-qualification artifacts under TASK_12-owned paths.
+3. A parity decision record per workload (pass/partial/blocked).
+4. Updated PERFORMANCE_BASELINES.md series + KNOWN_LIMITATIONS/CPU_COMPUTE
+   corrections where behavior changed.

@@ -76,6 +76,7 @@ The optional hardware track is intentionally not assigned an artificial version.
 | TASK_45 | MCP protocol modernization and approved public documentation integration | Cross-release developer-integration workstream | Modernize the existing documentation-only MCP server; no model/runtime execution tools in this task. No release version assigned. |
 | TASK_46 | Safe runtime MCP inspection and optional bounded inference access | Cross-release runtime-integration workstream | Depends on TASK_45; default-off, allowlisted model aliases, per-caller authorization and hard resource limits. No state-changing tools or release version assigned. |
 | TASK_47 | Read-only observability and monitoring queries through MCP | Cross-release operations-integration workstream | Depends on TASK_21, TASK_45 and TASK_46; reuse existing telemetry contracts, do not create another observability stack. No release version assigned. |
+| TASK_48 | PyTorch-parity CPU kernel and inference-overhead qualification (follow-up to TASK_44) | Cross-release performance-gate follow-up | Prove per-workload parity vs pinned PyTorch eager with clean-tree evidence; no version assignment. Proposed, not started. |
 
 
 ## 4. Checkpoint A — proposed v1.1.0
@@ -139,7 +140,7 @@ TASK_31 + TASK_17.7 + TASK_18 separate-host work + TASK_23.7 + TASK_3 P5 -> prop
 
 TASK_3 P6/P7 + TASK.md P15–P17 -> optional physical hardware track, version unassigned.
 
-TASK_44 is a cross-release evidence workstream rather than a version milestone. It may inform readiness for A/B/C but does not, by itself, close the hardware track, TASK_31 independent-host qualification or TASK_20/P24-008.
+TASK_44 is a cross-release evidence workstream rather than a version milestone. It may inform readiness for A/B/C but does not, by itself, close the hardware track, TASK_31 independent-host qualification or TASK_20/P24-008. TASK_48 carries the PyTorch-parity optimization follow-up as a proposed cross-release workstream with no version assignment. T44.0–T44.4 evidence was completed 2026-12-14 at commit `4372b78` (see TASK_44.md); this map entry's assignment is unchanged.
 
 TASK_45–TASK_47 are cross-release developer/runtime integration workstreams with no fixed version assignment. TASK_48 is not allocated because no separate validated scope currently exists; do not create an empty placeholder.
 

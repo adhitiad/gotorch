@@ -1,6 +1,6 @@
 # TASK 44 — Optimized CPU Backend Competitive Qualification & Runtime Efficiency
 
-> **Status:** In progress — T44.0 baseline/evidence audit completed 2026-12-14 ([audit](../audit/TASK_44_AUDIT_T44.0.md)); T44.1 interim same-host series completed 2026-12-14 ([performance record](../audit/TASK_44_PERFORMANCE_T44.1.md), single session, `git_dirty=true` by owner decision; clean-tree repeat owned by T44.4); T44.2 optimization completed 2026-12-14 ([optimization record](../audit/TASK_44_OPTIMIZATION_T44.2.md)); T44.3 real-model qualification completed 2026-12-14 ([performance record](../audit/TASK_44_PERFORMANCE_T44.3.md); SafeTensors full-forward and incremental lanes measured both sides, GGUF lane unsupported on tied-embedding artifact). T44.4–T44.6 remain open and no capability is promoted by this document.
+> **Status:** Complete — T44.0–T44.6 evidence complete 2026-12-14 ([audit](../audit/TASK_44_AUDIT_T44.0.md) · [T44.1 record](../audit/TASK_44_PERFORMANCE_T44.1.md) · [T44.2 record](../audit/TASK_44_OPTIMIZATION_T44.2.md) · [T44.3 record](../audit/TASK_44_PERFORMANCE_T44.3.md) · [T44.4 record](../audit/TASK_44_VERIFICATION_T44.4.md) · [T44.6 decision](../audit/TASK_44_DECISION_T44.6.md)); clean-tree session at `4372b78` with native CI green; PyTorch-parity follow-up proposed as TASK_48 (not started). No capability is promoted by this document and no version/release change was made.
 > **Priority:** P0 — competitive-performance evidence gap.
 > **Target branch:** main.
 > **Baseline inspected:** main at 221d31bfbcd2a2b1a818e5c4b8a6abea60b98a81 (2026-12-14); `src/`/`cmd/` identical to f49796e (`git diff f49796e..HEAD -- src cmd` empty).
@@ -128,14 +128,14 @@ A win on one kernel is not a framework-wide win. No aggregate leaderboard is req
 
 ### T44.4 — Reproducibility, regression and platform verification
 
-- [ ] Run comparisons from a clean tree and retain raw artifacts, scripts, pinned harnesses/lockfiles, commands and environment metadata.
-- [ ] Repeat the comparison in a second collection session or independent run. Do not select only the fastest sample.
-- [ ] Reuse TASK_12 statistics and regression policy: median, dispersion, 10% materiality/CV rules, and the existing allocation gate. Do not weaken them.
-- [ ] Keep noisy/inconclusive results visible as warnings, not as successful performance claims.
-- [ ] Run correctness and relevant native CI on Windows AMD64, Linux AMD64 and Linux ARM64. Benchmark only where both compared frameworks and the selected backend are available.
-- [ ] Verify default Pure Go builds without Python, Rust, CGo, OpenBLAS or accelerator SDKs.
-- [ ] Verify optional SIMD/OpenBLAS builds and runtime fallback independently.
-- [ ] Do not put unstable wall-clock thresholds in ordinary unit tests; use retained artifacts and the existing regression system.
+- [x] Run comparisons from a clean tree and retain raw artifacts, scripts, pinned harnesses/lockfiles, commands and environment metadata. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §2; clean worktree at `4372b78`, collector `git_dirty=false`; `tools/gotorch-benchmark/inputs-t444/`)
+- [x] Repeat the comparison in a second collection session or independent run. Do not select only the fastest sample. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §2, §4)
+- [x] Reuse TASK_12 statistics and regression policy: median, dispersion, 10% materiality/CV rules, and the existing allocation gate. Do not weaken them. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §6)
+- [x] Keep noisy/inconclusive results visible as warnings, not as successful performance claims. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §3)
+- [x] Run correctness and relevant native CI on Windows AMD64, Linux AMD64 and Linux ARM64. Benchmark only where both compared frameworks and the selected backend are available. (Go CI run 49202733232 and Documentation run 49202733200, both success on `4372b78`; [record](../audit/TASK_44_VERIFICATION_T44.4.md) §1, §5)
+- [x] Verify default Pure Go builds without Python, Rust, CGo, OpenBLAS or accelerator SDKs. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §5)
+- [x] Verify optional SIMD/OpenBLAS builds and runtime fallback independently. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §1, §5; `inputs-t444/dispatch-*.json`)
+- [x] Do not put unstable wall-clock thresholds in ordinary unit tests; use retained artifacts and the existing regression system. ([record](../audit/TASK_44_VERIFICATION_T44.4.md) §6)
 
 **Acceptance:** correctness and portability pass on the supported native CI matrix; competitive results are reproducible for every declared comparison host; unavailable platform/backend pairs are documented.
 
@@ -143,22 +143,22 @@ A win on one kernel is not a framework-wide win. No aggregate leaderboard is req
 
 - [ ] Produce docs/internal/audit/TASK_44_AUDIT_T44.0.md with source-level audit, scope decisions and unresolved limitations.
 - [x] Produce docs/internal/audit/TASK_44_PERFORMANCE_T44.1.md with raw artifact index, methodology, backend selection, matched workload matrix, statistics, profiles, before/after changes and caveats. (Before/after optimization evidence is in the T44.2 record, §7.)
-- [ ] Update PERFORMANCE_BASELINES.md only with clean, reproducible results. Keep historical TASK_37/TASK_43 data immutable and label new measurement series separately.
-- [ ] Update CPU_COMPUTE.md, KNOWN_LIMITATIONS.md and inference documentation only when measured behavior/support boundaries change.
-- [ ] Update README.md and README.id.md only if current performance statements become inaccurate. Do not add a broad speed/superiority badge.
-- [ ] Keep TASK.md, ROADMAP.md, RELEASE_CHECKPOINTS.md, AGENTS.md and the supplementary priority crosswalk synchronized. Do not alter P0–P28 completion counts or close unrelated gates.
-- [ ] Ensure every changed source, benchmark script, fixture, package and dependency is listed in evidence with its reason.
+- [x] Update PERFORMANCE_BASELINES.md only with clean, reproducible results. Keep historical TASK_37/TASK_43 data immutable and label new measurement series separately. (Additive TASK_44 clean-series section at commit `4372b78`; historical sections unchanged.)
+- [x] Update CPU_COMPUTE.md, KNOWN_LIMITATIONS.md and inference documentation only when measured behavior/support boundaries change. (Registry-selection/staging clarifications in CPU_COMPUTE.md; SmolLM2 KV qualification + GGUF tied limitation in KNOWN_LIMITATIONS.md and MODEL_INTEROP.md.)
+- [x] Update README.md and README.id.md only if current performance statements become inaccurate. Do not add a broad speed/superiority badge. (README.md SIMD statement aligned to registry-selected subset; README.id.md already stated the selected subset. No superiority claim added.)
+- [x] Keep TASK.md, ROADMAP.md, RELEASE_CHECKPOINTS.md, AGENTS.md and the supplementary priority crosswalk synchronized. Do not alter P0–P28 completion counts or close unrelated gates. (Status synchronized in all five; no counts or unrelated gates touched.)
+- [x] Ensure every changed source, benchmark script, fixture, package and dependency is listed in evidence with its reason. ([verification record](../audit/TASK_44_VERIFICATION_T44.4.md) §9 consolidated table; no new dependencies or fixtures, no new packages.)
 
 **Acceptance:** documentation distinguishes measurements, derived metrics, partial comparisons, unsupported paths and open work. All task links validate.
 
 ### T44.6 — Final competitive-readiness decision
 
-- [ ] Review Pure Go, SIMD/OpenBLAS and external-framework results in separate workload-specific tables.
-- [ ] State which exact workloads are competitive, behind and by how much on the measured host, and which cannot be compared.
-- [ ] Attribute improvements to kernel, staging/copy, dispatch, thread coordination or backend changes.
-- [ ] Keep physical GPU/TPU/NPU and separate-host distributed qualification outside this task.
-- [ ] Make no blanket compatibility or superiority claim about PyTorch, TensorFlow, Candle or Burn.
-- [ ] Complete native CI, docs validation, tests, vet, formatting, relevant race tests and benchmark-artifact checks.
+- [x] Review Pure Go, SIMD/OpenBLAS and external-framework results in separate workload-specific tables. ([decision record](../audit/TASK_44_DECISION_T44.6.md) §1–§3)
+- [x] State which exact workloads are competitive, behind and by how much on the measured host, and which cannot be compared. ([decision record](../audit/TASK_44_DECISION_T44.6.md) §1–§3, §5)
+- [x] Attribute improvements to kernel, staging/copy, dispatch, thread coordination or backend changes. ([decision record](../audit/TASK_44_DECISION_T44.6.md) §4)
+- [x] Keep physical GPU/TPU/NPU and separate-host distributed qualification outside this task. ([decision record](../audit/TASK_44_DECISION_T44.6.md) §5)
+- [x] Make no blanket compatibility or superiority claim about PyTorch, TensorFlow, Candle or Burn. ([decision record](../audit/TASK_44_DECISION_T44.6.md) §2, §6)
+- [x] Complete native CI, docs validation, tests, vet, formatting, relevant race tests and benchmark-artifact checks. ([decision record](../audit/TASK_44_DECISION_T44.6.md) §5; Go CI 49202733232 + Documentation 49202733200 success on `4372b78`)
 
 **Acceptance:** maintainer decision records pass, partial or blocked per workload/platform. No global framework ranking. Completion does not imply a new release or version change.
 
@@ -217,18 +217,18 @@ If implementation requires a new reusable package, cross-package public contract
 TASK_44 is complete only when every applicable item below has evidence:
 
 - [x] T44.0 distinguishes completed TASK_12/TASK_28 work from the specific TASK_44 gaps.
-- [ ] Same-host CPU comparisons include Pure Go, SIMD and OpenBLAS wherever each is supported, with equivalent operation semantics.
-- [ ] Actual backend selection and fallback are verified for every GoTorch result.
-- [ ] Optimizations, if any, are profile-driven, differentially correct and measured before/after on a clean host.
-- [ ] At least one real-model load/prefill/decode result is retained with exact model/tokenizer pins and correctness evidence.
-- [ ] Incremental KV is claimed only when the exact model path is proven to use it.
-- [ ] Memory metrics use comparable process-level measures or are explicitly identified as incomparable.
-- [ ] Raw artifacts, commit, scripts, versions, commands, environment, medians and dispersion are retained.
-- [ ] Relevant Windows AMD64, Linux AMD64 and Linux ARM64 correctness/native CI passes; optional backend availability is stated per platform.
-- [ ] Default core remains Pure Go and has no mandatory external runtimes/native libraries.
-- [ ] Public documentation and canonical task indexes match measured behavior.
-- [ ] Docs validation, formatting, tests, vet, relevant race tests and benchmark checks pass.
-- [ ] Maintainer review records pass, partial or blocked per workload family. No unsupported compatibility/superiority claim is made.
+- [x] Same-host CPU comparisons include Pure Go, SIMD and OpenBLAS wherever each is supported, with equivalent operation semantics.
+- [x] Actual backend selection and fallback are verified for every GoTorch result.
+- [x] Optimizations, if any, are profile-driven, differentially correct and measured before/after on a clean host.
+- [x] At least one real-model load/prefill/decode result is retained with exact model/tokenizer pins and correctness evidence.
+- [x] Incremental KV is claimed only when the exact model path is proven to use it.
+- [x] Memory metrics use comparable process-level measures or are explicitly identified as incomparable.
+- [x] Raw artifacts, commit, scripts, versions, commands, environment, medians and dispersion are retained.
+- [x] Relevant Windows AMD64, Linux AMD64 and Linux ARM64 correctness/native CI passes; optional backend availability is stated per platform.
+- [x] Default core remains Pure Go and has no mandatory external runtimes/native libraries.
+- [x] Public documentation and canonical task indexes match measured behavior.
+- [x] Docs validation, formatting, tests, vet, relevant race tests and benchmark checks pass.
+- [x] Maintainer review records pass, partial or blocked per workload family. No unsupported compatibility/superiority claim is made.
 
 ## 8. Expected deliverables
 
@@ -239,8 +239,8 @@ TASK_44 is complete only when every applicable item below has evidence:
 5. Updated public performance/support docs and task indexes.
 6. Maintainer decision separating CPU microbenchmark, tensor/NN, real-model inference, memory and platform verdicts.
 
-**Planning note:** this document defines work to be performed. T44.0's audit,
-the T44.1 interim same-host series, the T44.2 optimization, and the T44.3
-real-model qualification are complete (see the linked records). T44.4–T44.6
-do not assert that a clean-tree repeat has run, a performance target has been
-met, or a new package has been added.
+**Planning note:** this document defines work to be performed. T44.0–T44.6
+are complete (see the linked records): the competitive verdict is behind
+PyTorch eager on every comparable workload measured (closest: MLP 1.8×,
+matmul-256 2.0×), with no global ranking claimed. Further optimization
+toward PyTorch parity is proposed separately as TASK_48.

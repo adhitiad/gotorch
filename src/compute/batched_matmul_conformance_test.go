@@ -339,12 +339,17 @@ func TestRegistryBatchedMatMulFallsBackToReference(t *testing.T) {
 }
 
 func TestCoverageMatrixBatchedMatMulDeclarations(t *testing.T) {
+	// TASK_48 menyelaraskan deklarasi coverage SIMD dengan kemampuan registry
+	// aktual: SIMD mendeklarasikan MatMul rank-2 contiguous float32/float64
+	// sebagai experimental (reference tetap baseline; OpenBLAS tetap deklarasi
+	// terpisah dan dipilih lebih dulu saat tersedia oleh registry/selector).
 	m := DefaultCPUCoverage()
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
-		if _, ok := m.Lookup(OpMatMul, dt, tensor.LayoutContiguous, BackendSIMD); ok {
-			t.Fatalf("SIMD unexpectedly declares MatMul support for %s", dt)
+		entry, ok := m.Lookup(OpMatMul, dt, tensor.LayoutContiguous, BackendSIMD)
+		if !ok || entry.Status != CoverageCPUExperimental {
+			t.Fatalf("SIMD MatMul declaration missing for %s: %+v ok=%v", dt, entry, ok)
 		}
-		entry, ok := m.Lookup(OpMatMul, dt, tensor.LayoutContiguous, BackendBLAS)
+		entry, ok = m.Lookup(OpMatMul, dt, tensor.LayoutContiguous, BackendBLAS)
 		if !ok || entry.Status != CoverageCPUExperimental {
 			t.Fatalf("BLAS MatMul declaration missing for %s: %+v ok=%v", dt, entry, ok)
 		}
