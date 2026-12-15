@@ -60,6 +60,31 @@ func (b *ReferenceCPUBackend) executeElementwiseSameShapeTyped(ctx context.Conte
 				return false, nil
 			}
 		}
+		// Native float32 loop untuk add/sub/mul (T48.1): komputasi langsung
+		// dalam float32 tanpa promosi ke float64. Analisis double-rounding
+		// (docs/internal/audit/TASK_48_REFERENCE_T48.1.md) membuktikan
+		// hasil bit-identical dengan jalur float64-promosi untuk add/sub/mul.
+		// Div dan semua op unary tetap di jalur float64-promosi sebagai
+		// fallback.
+		if isBinary &&
+			(spec.Operation == OpAdd || spec.Operation == OpSub || spec.Operation == OpMul) {
+			err := b.parallelFor(ctx, count, func(start, end int64) error {
+				for i := start; i < end; i++ {
+					if (i-start)&1023 == 0 {
+						if err := ctx.Err(); err != nil {
+							return err
+						}
+					}
+					var z float32
+					if isBinary {
+						z = zView[i]
+					}
+					outView[i] = elementwiseFloat32(spec.Operation, xView[i], z, isBinary)
+				}
+				return nil
+			})
+			return true, err
+		}
 		err := b.parallelFor(ctx, count, func(start, end int64) error {
 			for i := start; i < end; i++ {
 				if (i-start)&1023 == 0 {

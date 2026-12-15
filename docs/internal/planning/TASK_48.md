@@ -52,10 +52,20 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
   (kernel-only vs dispatch/staging split, as in T44.1 §6): unrolling /
   width utilization in `simd/archsimd` kernels, bounds-check elimination
   in inner loops. Evidence: `docs/internal/audit/TASK_48_PERFORMANCE_T48.1.md` (op hoist + 4x unroll + relu zero hoist; SIMD add end-to-end 75.3us->44.6us median local, relu 228.5/255.7us->29.9us).
-- [ ] Native float32/float64 reference loops for add/sub/mul where
+- [x] Native float32/float64 reference loops for add/sub/mul where
   bit-identical results are provable (double-rounding analysis recorded;
   div excluded until separately justified), keeping the float64 generic
-  path as fallback for all other dtypes/ops. Not done (T48.1 used SIMD kernel hoist/unroll + direct-output; reference float64 generic path left unchanged).
+  path as fallback for all other dtypes/ops. Done 2026-12-15:
+  `src/compute/staged_elementwise_typed.go` Float32 branch now computes
+  add/sub/mul directly in native float32 via `elementwiseFloat32`
+  (`src/compute/staged_reference.go`) instead of float64-promotion;
+  Float64 branch already native. Div and all unary ops remain on the
+  float64-promoted generic path as fallback. Double-rounding analysis:
+  `docs/internal/audit/TASK_48_REFERENCE_T48.1.md`. Bit-identity
+  differential tests vs pure Go scalar arithmetic:
+  `src/compute/t48_reference_native_test.go` (float32 + float64 add/sub/mul,
+  bit-identical across sizes/tails/misaligned/non-direct storage; float32
+  div correct within tolerance, no bit-identity claim).
 - [x] Differential-test every kernel change vs Pure Go (sizes, tails,
   misaligned/non-direct storage, concurrent use); before/after artifacts
   per change under TASK_12 policy. Dedicated cases added 2026-12-15 in

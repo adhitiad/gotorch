@@ -215,6 +215,30 @@ func elementwiseFloat(op string, x, z float64, binary bool) float64 {
 	return 0
 }
 
+// elementwiseFloat32 adalah semantik per-elemen dalam float32 native
+// untuk add/sub/mul. Komputasi langsung dalam float32 (tidak melalui
+// promosi float64) sehingga tidak ada double-rounding. Hasil bit-sama
+// dengan jalur float64-promosi untuk add/sub/mul karena operan float32
+// (mantisa 24 bit) dalam float64 (mantisa 53 bit) dapat direpresentasikan
+// eksak sebelum pembulatan akhir ke float32. Div sengaja tidak termasuk:
+// hasil bagi float32 dalam float64 belum tentu eksak, sehingga
+// pembulatan dua kali (float64 -> float32) mungkin tidak bit-sama dengan
+// pembagian float32 langsung.
+func elementwiseFloat32(op string, x, z float32, binary bool) float32 {
+	if !binary {
+		return 0
+	}
+	switch op {
+	case OpAdd:
+		return x + z
+	case OpSub:
+		return x - z
+	case OpMul:
+		return x * z
+	}
+	return 0
+}
+
 func broadcastContiguousIndex(outCoords, inDims []int64) int64 {
 	offset := len(outCoords) - len(inDims)
 	idx := int64(0)
