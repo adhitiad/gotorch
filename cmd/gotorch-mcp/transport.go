@@ -18,12 +18,6 @@ const (
 	maxOriginBytes     = 2048
 )
 
-// httpTransport membatasi konkurensi permintaan HTTP MCP agar tidak
-// membanjiri server dokumentasi. slots adalah semaphore channel.
-type httpTransport struct {
-	slots chan struct{}
-}
-
 // buildAllowedOrigins memvalidasi origin browser yang diizinkan secara
 // eksplisit lewat -allow-origin. Origin loopback selalu diterima dan tidak
 // perlu didaftarkan.
@@ -174,6 +168,20 @@ func normalizeHTTPAddr(addr string) string {
 		return net.JoinHostPort("127.0.0.1", addr)
 	}
 	return addr
+}
+
+// isLoopbackAddr melaporkan apakah alamat dengar HTTP menunjuk ke loopback
+// saja. Host kosong (":8080") berarti semua antarmuka dan karenanya bukan
+// loopback.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if host == "" {
+		return false
+	}
+	return isLoopbackHost(host)
 }
 
 // validateHTTPListen menolak HTTP tanpa autentikasi pada alamat non-loopback.

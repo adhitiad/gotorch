@@ -84,18 +84,11 @@ func TestModernRejectsUnsupportedVersion(t *testing.T) {
 	if parsed.Error == nil || parsed.Error.Code != codeUnsupportedVersion {
 		t.Fatalf("error=%+v want %d", parsed.Error, codeUnsupportedVersion)
 	}
-	dataBytes, ok := parsed.Error.Data.(json.RawMessage)
-	if !ok {
-		dataBytes, ok = parsed.Error.Data.([]byte)
-		if !ok {
-			t.Fatalf("Error.Data is %T, want json.RawMessage or []byte", parsed.Error.Data)
-		}
-	}
 	var data struct {
 		Supported []string `json:"supported"`
 		Requested string   `json:"requested"`
 	}
-	if err := json.Unmarshal(dataBytes, &data); err != nil {
+	if err := json.Unmarshal(parsed.Error.Data, &data); err != nil {
 		t.Fatal(err)
 	}
 	if len(data.Supported) != 2 || data.Supported[0] != modernProtocol || data.Supported[1] != legacyProtocol {

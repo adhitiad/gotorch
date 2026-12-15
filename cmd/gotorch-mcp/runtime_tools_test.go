@@ -74,11 +74,7 @@ func callRuntimeRPC(t *testing.T, server *Server, ctx context.Context, request s
 	if reply == nil {
 		t.Fatal("expected response, got nil")
 	}
-	var parsed rpcTestResponse
-	if err := json.Unmarshal(reply.body, &parsed); err != nil {
-		t.Fatalf("unmarshal response: %v (%s)", err, reply.body)
-	}
-	return parsed
+	return parseRPCReply(t, reply)
 }
 
 func modernToolsListNames(t *testing.T, server *Server, ctx context.Context) []string {
