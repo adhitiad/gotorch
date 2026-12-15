@@ -1,0 +1,14 @@
+﻿collected_utc=2026-12-15T03:23:26.5904623Z
+go_version=go version go1.27.4 windows/amd64
+os=Microsoft Windows 10.0.28000 
+logical_processors=12
+GOOS=windows
+GOARCH=amd64
+CGO_ENABLED=0
+GOMAXPROCS=1
+git_head=15baff463e8681f4c9e8a21ddbaa0cb378b24e54
+git_dirty=True
+filter=BenchmarkCPUComparativeMatMul
+name_filter=^BenchmarkCPUComparativeMatMul/purego-reference/float32/n=(64|256)$
+benchtime=200ms
+count=5

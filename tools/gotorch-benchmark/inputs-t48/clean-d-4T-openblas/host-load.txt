@@ -1,0 +1,13 @@
+﻿HOST_LOAD_SESSION=clean-d UTC=2026-12-15T03:54:39.3400986Z GOMAXPROCS=4 CPU_AVG_PCT=18
+TOP_PROCS:
+
+Name            Id         CPU WorkingSet64
+----            --         --- ------------
+kiri-win     13804 24134,71875     16060416
+OpenCode     10332  8224,40625    599740416
+OpenCode     12304 5727,640625     90468352
+Code          2280 1974,859375     89223168
+opencode-cli  2808 1755,921875    551542784
+
+
+

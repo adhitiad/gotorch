@@ -1,0 +1,10 @@
+﻿collected_utc=2026-12-15T03:50:34.9138934Z
+go_version=go version go1.27.4 windows/amd64
+GOMAXPROCS=1
+CGO_ENABLED=0
+filter=BenchmarkCPUComparativeMatMul
+bench_regex=BenchmarkCPUComparativeMatMul/purego-reference/float32/n=(64|256)
+benchtime=200ms
+count=5
+session=clean-b
+stratum=1T
