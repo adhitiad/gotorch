@@ -101,6 +101,30 @@ Clean collector run at `21a1ed2` with `GOEXPERIMENT=simd` (otherwise identical s
 
 Within the SIMD run itself, the SIMD elementwise path (574,898 ns/op) is faster than its own Pure Go row (1,200,676 ns/op) on the identical workload — the supported same-configuration comparison. OpenBLAS numbers are **not** published here: this host has no OpenBLAS library configured (`GOTORCH_OPENBLAS_LIBRARY` unset in every run above), so OpenBLAS remains measured only by the CI OpenBLAS job and `BenchmarkCPUComparativeMatMul` when configured, per the backend coverage table below.
 
+## Packed-GEMV transpose-B kernel (TASK_48 T48.5, GOEXPERIMENT=simd)
+
+Kernel `simdMatMulTransposedPackedFloat32` (16 akumulator) dan
+`simdMatMulTransposedPackedFloat32x32` (32 akumulator, n ≥ 4096)
+diimplementasi di `src/compute/simd_backend_amd64b.go`, dipanggil dari
+`executeMatMulTransposed` pada pola B tertranspos dengan MAC ≥262K dan
+k ≥128. arm64 fallback ke referensi. Benchmark dijalankan pada host
+idle (Windows AMD64, Ryzen 5 5600G), 5 samples × 200ms:
+
+| Benchmark | purego-reference ns/op (median, CV) | registry-default (packed SIMD) ns/op (median, CV) | Speedup |
+|---|---|---|---|
+| `BenchmarkCPUSIMDTransposedMatMul/float32/m=1/k=576/n=49152` (lm-head) | 21.361.020 (≈2%) | 12.560.500 (≈2%) | **1,70×** |
+| `BenchmarkCPUSIMDTransposedMatMul/float32/m=1/k=576/n=1536` (FFN) | 666.252 (≈2%) | 241.166 (≈2%) | **2,76×** |
+| `BenchmarkCPUSIMDTransposedMatMul/float32/m=1/k=64/n=64` (small, di bawah ambang) | 11.893 | 14.066 | lebih lambat (dispatch overhead, kembali ke referensi) |
+
+Peningkatan material ≥10% terpenuhi untuk lm-head dan FFN. Kernel
+skalar tetap dijaga sebagai oracle bit-identical; jalur SIMD diuji
+terhadap toleransi resmi matmul (tidak klaim bit-identical terhadap
+skalar). Verdict T48.5 KV decode tetap **Partial** (estimasi total
+decode step ~47,1 ms vs PyTorch 37,16 ms, ~1,27× di belakang) hingga
+rerun clean vs PyTorch dapat dilakukan dengan pinned SmolLM2
+checkpoint.
+
+
 ## Comparative methodology and interpretation limits
 
 Comparative benchmarks (Pure Go vs SIMD vs OpenBLAS, micro-kernel vs model-level) must follow the same rules:

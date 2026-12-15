@@ -175,7 +175,17 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
     Kedua sisi lolos gate CV ≤20%.
   * KV decode: **Partial** — Go SIMD 66,2/66,4 ms vs PyTorch 37,16/37,42
     ms (1,78× di belakang), 2 sesi bersih di `19ef0ea`, semua CV gate
-    lulus. Bukti: `docs/internal/audit/TASK_48_KV_T48.5.md`.
+    lulus. Kernel packed-GEMV transpose-B diimplementasi
+    (`simdMatMulTransposedPackedFloat32/64` di
+    `src/compute/simd_backend_amd64b.go`, dipanggil dari
+    `executeMatMulTransposed`): benchmark terisolasi lm-head
+    {1,576,49152} 12,56 ms (9,03 GB/s) vs referensi 21,36 ms (5,31
+    GB/s) — 1,70× lebih cepat, melewati ambang material ≥10%.
+    Estimasi total decode step dengan kernel baru ~47,1 ms (1,27× di
+    belakang PyTorch), rerun clean vs PyTorch memerlukan pinned
+    SmolLM2 checkpoint yang tidak tersedia di host. Bukti:
+    `docs/internal/audit/TASK_48_PACKED_GEMV_T48.5.md` dan
+    `docs/internal/audit/TASK_48_KV_T48.5.md`.
   * elementwise-add f32 n=65536: **Partial** — Go 119,946 ns/op (CV 1,55%)
     vs PyTorch 11,892 ns/op (CV 5,55%) (~10,1× di belakang).
   * elementwise-relu f32 n=65536: **Partial** — Go SIMD 22,383 ns/op
