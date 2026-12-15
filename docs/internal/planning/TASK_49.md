@@ -37,6 +37,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 3. Reduce LLM prefill/decode latency and memory pressure, with bounded KV-cache, request scheduling, streaming and model-residency lifecycles.
 4. Improve the existing compiler/execution engine without creating a parallel compiler or silently changing runtime semantics.
 5. Compare against pinned PyTorch, Candle, Burn and TensorFlow configurations per workload where comparable; publish measured evidence, not a single framework ranking.
+6. Build a source-backed capability comparison against PyTorch, Candle, Burn and TensorFlow, then prioritize GoTorch gaps by strategic value, maturity, cost, dependencies and evidence—not by copying every competitor feature.
 
 ## 3. Non-negotiable engineering rules
 
@@ -204,6 +205,21 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 **Acceptance:** every published comparison includes exact environment and reproducible commands/artifacts; Pass/Partial/Blocked is decided per workload using unchanged TASK_12 thresholds. No global leaderboard or competitor superiority claim from a small subset.
 
+### T49.15 — Cross-framework capability matrix and gap prioritization (P1)
+
+- [ ] Compare GoTorch with pinned, explicitly identified versions of PyTorch, Candle, Burn and TensorFlow across the following domains: tensor/autograd; CPU kernels and scheduling; GPU/accelerator execution; compiler/graph execution; model architecture and LLM runtime; attention/KV cache and batching; quantization; training/PEFT; data/tokenizer/checkpoint interoperability; serving/deployment/observability; and distributed execution.
+- [ ] For each domain, compare equivalent capability semantics rather than feature names. Record implementation boundary, supported dtype/shape/layout/model/format, backend/device, platform, integration mode, maturity, limitations and relevant API/contract version.
+- [ ] Use primary evidence wherever available: official documentation and release notes for declared support, source/tests for implementation behavior, and reproducible harnesses for performance. Mark documentation-only, inferred, stale, or independently unverified claims explicitly; never treat a package name or API symbol as proof of working execution.
+- [ ] Pin the comparison snapshot date, framework release/commit, backend, toolchain, OS/architecture, hardware and optional dependencies. Re-check versions when the matrix is refreshed; do not combine results from different releases without identifying the mismatch.
+- [ ] Use maturity labels consistently: production-supported; supported with bounded scope; experimental/beta; adapter or external-runtime dependent; reference/mock/contract only; unsupported; and not verified. These labels describe evidence maturity, not a simplistic quality ranking.
+- [ ] Distinguish GoTorch's native-Go core from optional/external adapters and conversion tools. Do not count Python/Rust/C/C++ helper execution as native GoTorch core capability.
+- [ ] Classify each identified GoTorch gap as one of: implement now; strengthen/optimize existing subset; maintain bounded subset; defer pending dependency/evidence; or explicitly out of scope. Record user value, technical impact, dependency, estimated complexity/risk and evidence needed for promotion.
+- [ ] Prioritize gaps that materially improve the declared GoTorch product direction. Do not attempt blanket feature parity, mirror every public API, or expand scope merely because a competitor offers a feature.
+- [ ] Keep performance data in T49.14 and TASK_12-owned benchmark artifacts; link to those records rather than mixing unlike measurements into a capability score.
+- [ ] Publish the matrix as an internal planning artifact first. Any public support or superiority claim must pass the relevant implementation, security, platform and benchmark gates independently.
+
+**Acceptance:** every compared domain has a source-linked and date-pinned maturity assessment; non-comparable capabilities are labelled rather than scored; every material GoTorch gap has a documented decision and priority rationale; no competitor capability is promoted from documentation-only evidence to verified implementation; the matrix makes no aggregate framework ranking or blanket parity claim.
+
 ## 5. Dependencies and execution order
 
 1. T49.0 is read-only and may begin while TASK_48 T48.5 is pending. It must not duplicate or overwrite TASK_48 baselines.
@@ -214,6 +230,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 6. T49.11 reuses TASK_15/TASK_18 mapped storage and budget contracts.
 7. T49.12–T49.13 extend TASK_5/TASK_7/TASK_29/TASK_33 compiler/IR/runtime ownership; do not optimize unsupported operators by silently changing semantics.
 8. T49.14 reuses TASK_12 and the existing framework benchmark projects. Benchmark work must not block correctness fixes, and benchmark results must not be represented as implementation.
+9. T49.15 is a source-backed capability analysis workstream. It complements T49.14 but does not replace implementation or performance acceptance; it may run in parallel as research/documentation, while implementation decisions remain subject to their owning T49 subtask dependencies.
 
 ## 6. Out of scope
 
@@ -245,6 +262,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 - [ ] Shape/dtype/platform dispatch, memory planning and dynamic-shape handling are bounded, observable and concurrency-tested.
 - [ ] Reproducible PyTorch, Candle, Burn and TensorFlow comparisons are published only for comparable workloads, with exact pinned environments and additive artifacts.
 - [ ] No aggregate ranking, unsupported model-parity claim or hardware/distributed promotion is inferred from partial results.
+- [ ] The cross-framework capability matrix is version-pinned, source-linked, maturity-labelled and ends in explicit implement/optimize/maintain/defer/out-of-scope decisions for each material gap.
 
 ### Final governance
 
@@ -260,3 +278,4 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 4. Format/quantization compatibility rows and secure conversion/conformance records.
 5. Compiler optimization, specialization and memory-planning tests/benchmarks.
 6. Additive public performance/limitations updates and a final per-workload decision record.
+7. Internal cross-framework capability matrix with evidence links, maturity labels and prioritized gap decisions.

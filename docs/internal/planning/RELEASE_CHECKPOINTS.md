@@ -76,7 +76,7 @@ The optional hardware track is intentionally not assigned an artificial version.
 | TASK_46 | Safe runtime MCP inspection and optional bounded inference tools | Cross-release runtime tooling A/B/C | Default-off, allowlisted, principal-scoped and resource-bounded; no arbitrary shell/filesystem/network/model mutation. |
 | TASK_47 | Read-only MCP observability integration | Cross-release observability A/B/C | Reuse TASK_21 observability contracts; do not duplicate telemetry or expose unbounded/high-cardinality queries. |
 | TASK_48 | PyTorch-parity CPU kernel and inference-overhead qualification | Cross-release CPU performance gate A/B | Freeze per-workload clean baselines and native CI before TASK_49 CPU tuning; partial results remain partial. |
-| TASK_49 | CPU performance, Go-native AI runtime and compiler execution gap closure | A/B and cross-release performance gate | P0 CPU/runtime and P1 compiler; reuse TASK_12/TASK_15/TASK_18/TASK_21/TASK_24/TASK_28/TASK_30/TASK_33/TASK_36/TASK_38–TASK_48. No physical GPU or independent-host promotion. |
+| TASK_49 | Cross-framework performance and capability gap closure: CPU engine, Go-native AI runtime, compiler execution and version-pinned capability comparison | A/B and cross-release performance/capability gate | P0 CPU/runtime and P1 compiler/capability matrix; compare pinned PyTorch/Candle/Burn/TensorFlow releases using source-backed maturity labels; reuse existing benchmarks and contracts. No physical GPU or independent-host promotion. |
 
 ## 4. Checkpoint A — proposed v1.1.0
 
