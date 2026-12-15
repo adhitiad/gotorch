@@ -520,3 +520,14 @@ func simdMatMulTransposedFloat32(_ context.Context, _, _, _, _ []float32, _, _, 
 func simdMatMulTransposedFloat64(_ context.Context, _, _, _, _ []float64, _, _, _, _ int64) error {
 	return errs.ErrUnsupportedBackend
 }
+
+// Stub kernel packed-GEMV untuk arm64: fungsi ada agar build SIMD
+// arm64 terkompilasi, tetapi tidak pernah terpilih karena
+// simdTransposedMatMulAvailable=false di arsitektur ini.
+func simdMatMulTransposedPackedFloat32(_ context.Context, _, _, _, _ []float32, _, _, _, _ int64) error {
+	return errs.ErrUnsupportedBackend
+}
+
+func simdMatMulTransposedPackedFloat64(_ context.Context, _, _, _, _ []float64, _, _, _, _ int64) error {
+	return errs.ErrUnsupportedBackend
+}
