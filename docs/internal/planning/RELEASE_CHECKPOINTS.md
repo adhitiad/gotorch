@@ -1,4 +1,4 @@
-# GoTorch Release Checkpoints — TASK_3 through TASK_44
+# GoTorch Release Checkpoints — TASK_3 through TASK_49
 
 > **Status:** Canonical planning map; all future checkpoint versions are proposed targets only (2026-12-10).
 > **Current supported module baseline:** v0.2.7 (TASK_25/TASK_26 evidence).
@@ -24,9 +24,9 @@
 | C | v1.3.0 | Separate-host distributed runtime and fleet qualification | Two or more independent physical hosts, authenticated transport, real collective/inference/fleet recovery tests and reproducible network/failure evidence |
 | H | Unscheduled optional track | Physical GPU, TPU and NPU execution | Real device discovery, transfer, kernels, synchronization, numerical parity, native hardware CI and support policy |
 
-The optional hardware track is intentionally not assigned an artificial version. Hardware availability, backend API/ABI compatibility and evidence must determine its release treatment. TASK_44 is likewise not assigned to one checkpoint because its CPU/backend and benchmark evidence spans A/B/C.
+The optional hardware track is intentionally not assigned an artificial version. Hardware availability, backend API/ABI compatibility and evidence must determine its release treatment. TASK_44 and TASK_49 are cross-release performance/qualification workstreams: TASK_44 owns the prior CPU/backend baseline, while TASK_49 closes measured CPU/runtime/compiler gaps across A/B.
 
-## 3. TASK_3–TASK_44 crosswalk
+## 3. TASK_3–TASK_49 crosswalk
 
 | Task | Canonical scope | Checkpoint assignment | Sequencing and guardrail |
 |---|---|---|---|
@@ -72,6 +72,11 @@ The optional hardware track is intentionally not assigned an artificial version.
 | TASK_42 | ONNX and external-framework graph/model exchange | B | Extend TASK_11 by operator/opset parity; reuse TASK_5 compiler and TASK_29/TASK_33. |
 | TASK_43 | Universal interoperability conformance and competitive validation | B final gate | Reuse TASK_12/TASK_13/TASK_25/TASK_37; publish an evidence matrix, not blanket compatibility. |
 | TASK_44 | Optimized CPU backend competitive qualification, tensor-memory/staging efficiency and real-model runtime performance evidence | Cross-release performance gate A/B/C | Reuse TASK_12 collectors and TASK_28 profiling/optimization; compare Pure Go, SIMD and OpenBLAS separately. Do not create another benchmark system or imply physical hardware/multi-host qualification. |
+| TASK_45 | MCP protocol modernization and documentation resources/prompts | Cross-release developer tooling A/B/C | Reuse the existing documentation MCP server; protocol modernization does not imply runtime access. |
+| TASK_46 | Safe runtime MCP inspection and optional bounded inference tools | Cross-release runtime tooling A/B/C | Default-off, allowlisted, principal-scoped and resource-bounded; no arbitrary shell/filesystem/network/model mutation. |
+| TASK_47 | Read-only MCP observability integration | Cross-release observability A/B/C | Reuse TASK_21 observability contracts; do not duplicate telemetry or expose unbounded/high-cardinality queries. |
+| TASK_48 | PyTorch-parity CPU kernel and inference-overhead qualification | Cross-release CPU performance gate A/B | Freeze per-workload clean baselines and native CI before TASK_49 CPU tuning; partial results remain partial. |
+| TASK_49 | CPU performance, Go-native AI runtime and compiler execution gap closure | A/B and cross-release performance gate | P0 CPU/runtime and P1 compiler; reuse TASK_12/TASK_15/TASK_18/TASK_21/TASK_24/TASK_28/TASK_30/TASK_33/TASK_36/TASK_38–TASK_48. No physical GPU or independent-host promotion. |
 
 ## 4. Checkpoint A — proposed v1.1.0
 
@@ -134,11 +139,11 @@ TASK_31 + TASK_17.7 + TASK_18 separate-host work + TASK_23.7 + TASK_3 P5 -> prop
 
 TASK_3 P6/P7 + TASK.md P15–P17 -> optional physical hardware track, version unassigned.
 
-TASK_44 is a cross-release evidence workstream rather than a version milestone. It may inform readiness for A/B/C but does not, by itself, close the hardware track, TASK_31 independent-host qualification or TASK_20/P24-008.
+TASK_44 and TASK_48 are cross-release evidence workstreams rather than version milestones. TASK_49 spans checkpoint A/B and the cross-release performance gate; its task-level P0/P1 status does not by itself close any release checkpoint. None of these tasks closes the physical hardware track, TASK_31 independent-host qualification or TASK_20/P24-008.
 
 ## 9. Definition of Done for this map
 
-- [x] Every TASK_3–TASK_44 is assigned to a checkpoint, cross-release gate, inherited baseline or explicit unscheduled optional track.
+- [x] Every TASK_3–TASK_49 is assigned to a checkpoint, cross-release gate, inherited baseline or explicit unscheduled optional track.
 - [x] Stable module baseline and development marker are distinguished.
 - [x] Task status and evidence are not changed by the version map.
 - [x] TASK_32 first SafeTensors vertical slice remains separate from broad format expansion.
