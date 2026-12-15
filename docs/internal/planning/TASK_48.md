@@ -168,12 +168,11 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
     / 18,275 ns/op (CV 5,69%) vs PyTorch 25,872 ns/op (CV 2,49%) /
     26,644 ns/op (CV 1,71%), 2 sessions (clean-g, clean-h). Go lebih
     cepat ~0,65×. Bukti: `docs/internal/audit/TASK_48_REQUA_T48.5.md`.
-  * matmul-64 f32 1T: **Partial** — Go OpenBLAS 13,075 ns/op vs
-    PyTorch 8,479 ns/op (~1,54× di belakang).
-  * matmul-64 f32 4T: **Partial** — Go OpenBLAS 26,961 ns/op vs
-    PyTorch ~9,0 µs (8,666 CV 8,24% / 9,330 CV 4,26%, 2 sesi konsisten),
-    ~3,0× di belakang. PyTorch 4T n=64 CV kini konsisten di bawah 20%,
-    verdict diupgrade dari Blocked ke Partial.
+  * matmul-64 f32 1T: **Partial** — Go OpenBLAS 13,482 ns/op (CV 17,48%, 15 samples
+    gabungan 3 sesi) vs PyTorch 8,479 ns/op (~1,59× di belakang).
+  * matmul-64 f32 4T: **Partial** — Go OpenBLAS 13,190 ns/op (CV 4,63%, 15 samples)
+    vs PyTorch 8,838 ns/op (CV 4,53%, 6 sessions konsisten) (~1,49× di belakang).
+    Kedua sisi lolos gate CV ≤20%.
   * KV decode: **Partial** — Go SIMD 66,2/66,4 ms vs PyTorch 37,16/37,42
     ms (1,78× di belakang), 2 sesi bersih di `19ef0ea`, semua CV gate
     lulus. Bukti: `docs/internal/audit/TASK_48_KV_T48.5.md`.

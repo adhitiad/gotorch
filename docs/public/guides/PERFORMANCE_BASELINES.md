@@ -123,10 +123,10 @@ An isolated PyTorch harness (PyTorch 2.12.0+cpu, Python 3.14.5, CPU only, one th
 | elementwise-relu f32 n=65536 | 22,383 ns (SIMD archsimd-cpu) | 8,30% | 8,254 ns | 4,72% | ~2,71× behind | **Partial** |
 | reduction-sum f32 n=1048576 | 776,932 ns (Pure Go ref) | 1,22% | 106,131 ns | 7,32% | ~7,3× behind | **Partial** |
 | mlp-forward batch=1 (64->64->10) | 16,892 / 18,275 ns (Pure Go ref, 2 sessions) | 2,75% / 5,69% | 25,872 / 26,644 ns | 2,49% / 1,71% | 0,65× (Go **faster**) | **PASS** |
-| matmul f32 64x64 (1T) | 13,075 ns (OpenBLAS w1t1) | — | 8,479 ns | 0,75% | ~1,54× behind | **Partial** |
+| matmul f32 64x64 (1T) | 13,482 ns (OpenBLAS w1t1, 15 samples) | 17,48% | 8,479 ns | 0,75% | ~1,59× behind | **Partial** |
 | matmul f32 256x256 (1T) | 337,262 ns (OpenBLAS w4t4) | 1,29% | 343,401 ns | 0,55% | ~0,98× | **PASS** (2 sessions) |
 | matmul f32 256x256 (4T) | 149,159 ns (OpenBLAS w1t4) | 13,96% | 152,549 ns | 4,71% | ~0,98× | **PASS** (2 sessions) |
-| matmul f32 64x64 (4T) | 26,961 ns (OpenBLAS w4t4) | 3,81% | ~9,000 ns (8,666 CV 8,24% / 9,330 CV 4,26%, 2 sesi) | 8,24% / 4,26% | ~3,0× behind | **Partial** |
+| matmul f32 64x64 (4T) | 13,190 ns (OpenBLAS w4t4, 15 samples) | 4,63% | 8,838 ns | 4,53% | ~1,49× behind | **Partial** |
 | KV decode step SmolLM2 | 66,2 / 66,4 ms (Go SIMD) | 0,97% / 3,39% | 37,16 / 37,42 ms | 2,35% / 2,57% | ~1,78× behind | **Partial** |
 | full-forward TinyGPT prefill | 103,597 ms (median) | — | 7,202 ms | 1,25% | ~14,4× behind | **Partial** |
 | full-forward SmolLM2 (baseline) | 3,018.5 ms (T48.0 frozen) | — | 93.1 ms | — | ~32× behind | **Partial** |

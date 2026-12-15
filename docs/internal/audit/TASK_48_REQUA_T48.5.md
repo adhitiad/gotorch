@@ -59,14 +59,14 @@ Artefak:
 | reduction-sum f32 n=1048576 | 776.932 µs | 106.131 µs | ~7,3× behind | Yes | No | **Partial** |
 | mlp-forward batch=1 | 16.892 µs | 25.872 µs | 0,65× (Go **faster**) | Yes | Yes | **Pass** (1 session, needs 2nd) |
 | matmul-256 f32 1T | 337.262 µs | 343.401 µs | ~0,98× | Yes | Yes | **Pass** (2 sessions: clean-a, clean-b) |
-| matmul-64 f32 1T | 13.075 µs | 8.479 µs | ~1,54× behind | Yes | No | **Partial** |
+| matmul-64 f32 1T | 13.482 µs (CV 17,48%, 15 samples) | 8.479 µs | ~1,59× behind | Yes | No | **Partial** |
 
 ### 4T stratum (from T48.3 clean-c/d + clean-j/k PyTorch 4T n=64)
 
 | Workload | Go | PyTorch | Factor | Verdict |
 |---|---|---|---|---|
 | matmul-256 f32 4T | 149.159 µs | 152.549 µs | ~0,98× | **Pass** (2 sessions: clean-c, clean-d) |
-| matmul-64 f32 4T | 26.961 µs | ~9.0 µs (8,666 CV 8,24% / 9,330 CV 4,26%) | ~3,0× behind | **Partial** (PyTorch CV kini konsisten 2 sesi) |
+| matmul-64 f32 4T | 13.190 µs (CV 4,63%, 15 samples) | 8.838 µs (CV 4,53%, 6 sessions) | ~1,49× behind | **Partial** (both sides CV ≤20%) |
 
 ### KV decode lane (from T48.5 KV audit, `19ef0ea`)
 
@@ -127,8 +127,8 @@ Burn dan Candle menggunakan vendor BLAS (oneDNN/whatever backend Rust uses) untu
 | matmul-256 | 1T | **PASS** | ~0,98× (Go sama/lebih cepat) |
 | matmul-256 | 4T | **PASS** | ~0,98× (Go sama/lebih cepat) |
 | mlp-forward batch=1 | 1T | **PASS** | 0,65× (Go **lebih cepat**) |
-| matmul-64 | 1T | **Partial** | ~1,54× behind |
-| matmul-64 | 4T | **Partial** | ~3,0× behind (PyTorch CV kini konsisten: 8,24% dan 4,26%) |
+| matmul-64 | 1T | **Partial** | ~1,59× behind (Go CV 17,48%, 15 samples gabungan 3 sesi) |
+| matmul-64 | 4T | **Partial** | ~1,49× behind (Go CV 4,63%, PyTorch CV 4,53%, 6 sessions konsisten) |
 | elementwise-add | 1T | **Partial** | ~10,1× behind |
 | elementwise-relu | 1T | **Partial** | ~2,71× behind |
 | reduction-sum | 1T | **Partial** | ~7,3× behind |
