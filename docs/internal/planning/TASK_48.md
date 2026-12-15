@@ -187,11 +187,24 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
     `docs/internal/audit/TASK_48_PACKED_GEMV_T48.5.md` dan
     `docs/internal/audit/TASK_48_KV_T48.5.md`.
   * elementwise-add f32 n=65536: **Partial** — Go 119,946 ns/op (CV 1,55%)
-    vs PyTorch 11,892 ns/op (CV 5,55%) (~10,1× di belakang).
+    vs PyTorch 11,892 ns/op (CV 5,55%) (~10,1× di belakang). Kernel
+    SIMD add (~19,5 µs) adalah bandwidth-bound; unroll 8 vektor hanya
+    memberikan ~4% perbaikan (di bawah ambang material ≥10%, direvert).
+    Bukti: `docs/internal/audit/TASK_48_ELEMENTWISE_T48.5.md`, tes
+    diferensial bit-identical di
+    `src/compute/t48_elementwise_t485_test.go`.
   * elementwise-relu f32 n=65536: **Partial** — Go SIMD 22,383 ns/op
     (CV 8,30%) vs PyTorch 8,254 ns/op (CV 4,72%) (~2,71× di belakang).
+    ReLU SIMD sudah menggunakan zero broadcast hoisted; tidak ada
+    manfaat dari unroll lebih lanjut (bandwidth-bound). Bukti: sama
+    seperti add di atas.
   * reduction-sum f32 n=1048576: **Partial** — Go 776,932 ns/op (CV 1,22%)
-    vs PyTorch 106,131 ns/op (CV 7,32%) (~7,3× di belakang).
+    vs PyTorch 106,131 ns/op (CV 7,32%) (~7,3× di belakang). Kernel sum
+    sudah menggunakan multi-akumulator 8 cabang (lo/hi × 4 blok);
+    float64 multi-akumulator diukur lebih lambat dan direvolt (T48.2).
+    Bandwidth-bound (~5,4 GB/s), tidak ada manfaat dari unroll lebih
+    lanjut. Tes diferensial bit-identical di
+    `src/compute/t48_elementwise_t485_test.go`.
   * full-forward TinyGPT prefill: **Partial** — Go 103.6 ms vs PyTorch
     7.2 ms (~14,4× behind); SmolLM2 baseline 32× behind (T48.0 frozen).
   * Burn/Candle secondary: **Measured** — Go 0,84×–20× behind depending
