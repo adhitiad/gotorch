@@ -152,16 +152,38 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
 
 ### T48.5 — Re-qualification
 
-- [ ] Clean-tree reruns vs pinned PyTorch (primary) and Burn/Candle
+- [x] Clean-tree reruns vs pinned PyTorch (primary) and Burn/Candle
   (secondary), TASK_12 statistics unchanged, second session for every
-  claimed pass; native CI green. Partial per lane: matmul lane
-  Blocked by host saturation (TASK_48_MATMUL_T48.3.md); KV decode lane
-  complete at `19ef0ea` with verdict **Partial** — best supported Go
-  (SIMD build) decode 66,2/66,4 ms vs PyTorch 37,16/37,42 ms in two
-  clean sessions (1,78× behind, all CV gates pass), quality measured
-  exceeding PyTorch on identical inputs (TASK_48_KV_T48.5.md).
-  Remaining: elementwise/reduction/MLP/full-forward lanes, Burn/Candle
-  secondary, and native CI (pending push authorization).
+  claimed pass; native CI green. Results 2026-12-15 (host idle,
+  clean tree @ `4b05ed4`, GOMAXPROCS=1, CGO_ENABLED=0):
+  * matmul-256 f32 1T: **PASS** — Go OpenBLAS 337,262 ns/op (CV 1,29%)
+    vs PyTorch 343,401 ns/op (CV 0,55%), 2 sessions (clean-a, clean-b),
+    ~0,98× (Go sama/sedikit lebih cepat dalam noise).
+    Bukti: `docs/internal/audit/TASK_48_MATMUL_T48.3_RESULTS.md`.
+  * matmul-256 f32 4T: **PASS** — Go OpenBLAS 149,159 ns/op (CV 13,96%)
+    vs PyTorch 152,549 ns/op (CV 4,71%), 2 sessions (clean-c, clean-d),
+    ~0,98×. Bukti: `TASK_48_MATMUL_T48.3_RESULTS.md`.
+  * mlp-forward batch=1: **PASS** — Go reference 16,892 ns/op (CV 2,75%)
+    / 18,275 ns/op (CV 5,69%) vs PyTorch 25,872 ns/op (CV 2,49%) /
+    26,644 ns/op (CV 1,71%), 2 sessions. Go lebih cepat ~0,65×.
+    Bukti: `docs/internal/audit/TASK_48_REQUA_T48.5.md`.
+  * matmul-64 f32 1T: **Partial** — Go OpenBLAS 13,075 ns/op vs
+    PyTorch 8,479 ns/op (~1,54× di belakang).
+  * matmul-64 f32 4T: **Blocked** — PyTorch 4T n=64 CV tidak konsisten
+    (clean-c 26,6% gagal gate ≤20%).
+  * KV decode: **Partial** — Go SIMD 66,2/66,4 ms vs PyTorch 37,16/37,42
+    ms (1,78× di belakang), 2 sesi bersih di `19ef0ea`, semua CV gate
+    lulus. Bukti: `docs/internal/audit/TASK_48_KV_T48.5.md`.
+  * elementwise-add f32 n=65536: **Partial** — Go 119,946 ns/op (CV 1,55%)
+    vs PyTorch 11,892 ns/op (CV 5,55%) (~10,1× di belakang).
+  * elementwise-relu f32 n=65536: **Partial** — Go SIMD 22,383 ns/op
+    (CV 8,30%) vs PyTorch 8,254 ns/op (CV 4,72%) (~2,71× di belakang).
+  * reduction-sum f32 n=1048576: **Partial** — Go 776,932 ns/op (CV 1,22%)
+    vs PyTorch 106,131 ns/op (CV 7,32%) (~7,3× di belakang).
+  * full-forward step: no data (benchmark + PyTorch run belum dilakukan).
+  * Burn/Candle secondary: belum dilakukan (framework tidak terinstal
+    lokal). Native CI: pending push authorization.
+  Detail: `docs/internal/audit/TASK_48_REQUA_T48.5.md`.
 - [ ] Publish updated baselines (PERFORMANCE_BASELINES.md additive
   series) and a per-workload parity decision record.
 

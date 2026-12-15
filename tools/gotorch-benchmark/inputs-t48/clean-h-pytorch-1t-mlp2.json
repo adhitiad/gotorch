@@ -1,0 +1,46 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-15T04:31:47.037989+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 12,
+    "threads": 1,
+    "interop_threads": 6,
+    "cuda_available": false
+  },
+  "config": {
+    "modes": [
+      "eager"
+    ],
+    "workloads": [
+      "mlp-forward-batch1"
+    ],
+    "threads": 1,
+    "samples": 5,
+    "target_seconds_per_sample": 0.2
+  },
+  "results": [
+    {
+      "workload": "mlp-forward-batch1",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 7771,
+      "samples_ns_per_op": [
+        26644.048385549562,
+        25844.666065705485,
+        26723.806461040804,
+        25898.224167801294,
+        26945.940033194594
+      ],
+      "median_ns_per_op": 26644.048385549562,
+      "cv_percent": 1.7117823589433292,
+      "equivalence": "exact",
+      "go_equivalent": "BenchmarkCPUModelLevel/mlp-small/batch=1/mixed"
+    }
+  ]
+}
