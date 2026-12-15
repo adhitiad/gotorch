@@ -71,20 +71,27 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
 - [x] Implement truly vectorized relu (and exp/log only if profiled)
   kernels in the SIMD backend; current relu kernel-only (~549µs at
   n=65536) is effectively scalar. Evidence: T48.1 hoisted zero broadcast + per-op loop; relu kernel-only ~19us, end-to-end SIMD 29.9us median (local). exp/log not profiled/changed beyond hoist.
-- [ ] Implement vectorized sum/mean reduction kernels and extend the
+- [x] Implement vectorized sum/mean reduction kernels and extend the
   coverage declaration + registry selection to relu/sum **only** with
   differential parity evidence and dispatch-snapshot proof; fallback
   behavior and the `Supports`-vs-coverage divergence (T44.1 §2) must be
-  reconciled explicitly, not silently widened. Partial 2026-12-15: sum
-  f32 kernel is multi-accumulator unrolled on amd64+arm64 (kernel-only
-  164,958→144,054/146,351 ns/op local medians, kept); sum f64
-  multi-accumulator measured slower and reverted; differential parity +
-  registry-selection proof for sum via `BenchmarkCPUReductionRegistry`
-  and `src/compute/simd_t48_differential_test.go` (see
-  `docs/internal/audit/TASK_48_SUM_T48.2.md`). Coverage was widened at
-  T48.1 to declared-actual SIMD ops (div/neg/relu/exp/log/sum/mean/matmul)
-  with tests/docs sync, but this exceeds "only relu/sum" and still needs
-  owner review, so this item stays unchecked.
+  reconciled explicitly, not silently widened. Done 2026-12-15 with
+  owner approval of the full declared-actual alignment (superseding the
+  "relu/sum only" limit): sum f32 is multi-accumulator unrolled on
+  amd64+arm64 (kernel-only 164,958→144,054/146,351 ns/op local medians,
+  kept); sum f64 multi-accumulator measured slower and reverted;
+  differential parity covers sum/mean and the other declared SIMD ops in
+  `src/compute/simd_t48_differential_test.go`. Dispatch reconciliation
+  proof: `src/compute/simd_t48_dispatch_test.go` checks every declared
+  SIMD op is accepted by `Supports` and selected via registry `Explain`
+  without fallback, undeclared ops are rejected, and below-threshold
+  relu/sum/mean fall back to reference with `Fallback=true`;
+  `src/inspect/dispatch_simd_test.go` proves the dispatch snapshot
+  selects SIMD (experimental coverage) for relu/sum/mean on SIMD builds
+  and reference without fallback when no SIMD backend is registered;
+  `src/compute/coverage_test.go` pins the exact SIMD coverage set so it
+  cannot widen silently. Evidence and scope decision:
+  `docs/internal/audit/TASK_48_SUM_T48.2.md`.
 - [x] Re-measure relu/sum rows against PyTorch eager (targets: 8,635 /
   93,588 ns/op at T44.4 baseline). Local rerun 2026-12-15 with the
   pinned harness (torch 2.15.0+cpu, eager, 1T, 9 samples; no drift vs

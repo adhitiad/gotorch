@@ -166,7 +166,27 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 
 	// SIMD declares the object-ops it actually supports (aligned with registry
 	// selection in TASK_48) as contiguous float32/float64, experimental.
-	for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU, OpExp, OpLog, OpSum, OpMean, OpMatMul} {
+	expectedSIMD := map[string]bool{
+		OpAdd: true, OpSub: true, OpMul: true, OpDiv: true,
+		OpNeg: true, OpReLU: true, OpExp: true, OpLog: true,
+		OpSum: true, OpMean: true, OpMatMul: true,
+	}
+	simdEntries := 0
+	for _, entry := range entries {
+		if entry.Backend != BackendSIMD {
+			continue
+		}
+		simdEntries++
+		if !expectedSIMD[entry.Operation] ||
+			(entry.DType != dtype.Float32 && entry.DType != dtype.Float64) ||
+			entry.Layout != tensor.LayoutContiguous {
+			t.Fatalf("unexpected SIMD coverage entry: %+v", entry)
+		}
+	}
+	if simdEntries != len(expectedSIMD)*2 {
+		t.Fatalf("SIMD coverage entries = %d, want %d", simdEntries, len(expectedSIMD)*2)
+	}
+	for op := range expectedSIMD {
 		for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 			entry, ok := m.Lookup(op, dt, tensor.LayoutContiguous, BackendSIMD)
 			if !ok {

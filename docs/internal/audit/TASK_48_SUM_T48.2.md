@@ -102,14 +102,33 @@ Verdict clean-tree dengan sesi kedua tetap milik T48.5.
   mengecualikan `.venv`. Nol masalah pada file repo, termasuk kedua
   file docs sesi ini. Di checkout CI yang bersih venv tidak ada.
 
+## Owner review 2026-12-15 — rekonsiliasi coverage penuh
+
+Owner menyetujui pelebaran penuh deklarasi coverage SIMD agar sama
+dengan op yang benar-benar didukung backend (add/sub/mul/div, neg/relu/
+exp/log, sum/mean, matmul; float32/float64 contiguous, experimental),
+bukan dibatasi ke relu/sum saja. Rekonsiliasi T44.1 §2 dibuat eksplisit:
+
+- `src/compute/coverage_test.go` memeriksa himpunan entri SIMD persis
+  (11 op × 2 dtype contiguous) sehingga pelebaran tanpa review tidak
+  mungkin lolos diam-diam.
+- `src/compute/simd_t48_dispatch_test.go` membuktikan backend `Supports`
+  menerima setiap op terdeklarasi, registry `Explain` memilih SIMD tanpa
+  fallback untuk pemanggilan konkret ≥32 elemen, op tak terdeklarasi
+  ditolak `Supports`, dan ukuran 31 (relu/sum/mean) jatuh ke reference
+  dengan `Fallback=true`.
+- `src/inspect/dispatch_simd_test.go` membuktikan snapshot dispatch
+  memilih `simd` (coverage experimental) untuk relu/sum/mean pada build
+  SIMD, dan memilih reference tanpa fallback pada build tanpa backend
+  SIMD terdaftar.
+- Komentar `src/compiler/selector.go` dan `docs/public/guides/COMPILER.md`
+  disinkronkan dari daftar lama add/sub/mul.
+
 ## Boundaries / not done
 
 - Butir T48.1 "native float32/float64 reference loops" tetap belum
   dikerjakan (jalur generik float64 referensi tidak diubah sesi ini).
-- Cakupan coverage SIMD yang dilebarkan pada T48.1 (div/neg/exp/log/
-  matmul di luar relu/sum) tidak berubah sesi ini dan tetap menunggu
-  owner review sesuai catatan T48.2; dua butir yang direvert di atas
-  didokumentasikan lewat komentar kode.
+- Dua butir yang direvert di atas didokumentasikan lewat komentar kode.
 - Kandidat berikutnya yang dicatat, **tidak diimplementasikan**:
   akumulasi lane float32 dengan pelebaran berkala ke float64 +
   deteksi overflow dan recompute jalur lebar penuh. Ini bertabrakan

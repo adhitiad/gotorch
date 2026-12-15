@@ -89,9 +89,9 @@ func (s *KernelSelector) selectBackend(spec compute.KernelSpec, device accelerat
 //     includes all fused ops), plus registered graph markers
 //     (placeholder/constant/output) which execute as passthroughs without a
 //     compute kernel.
-//   - SIMD: only coverage-declared combinations (currently add/sub/mul
-//     float32/float64 contiguous), plus the concrete output-size threshold
-//     when the shape is known.
+//   - SIMD: hanya kombinasi yang dideklarasikan coverage (float32/float64
+//     contiguous; daftar op mengikuti compute.DefaultCPUCoverage), ditambah
+//     ambang ukuran output konkret saat shape diketahui.
 //   - BLAS: only coverage-declared combinations (currently float32/float64
 //     rank-2 matmul).
 //
