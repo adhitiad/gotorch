@@ -213,17 +213,13 @@ func TestGGUFLoadGenerateMetrics(t *testing.T) {
 	t.Logf("METRIC gguf_file_bytes=%d tensor_payload_bytes=%d", fileInfo.Size(), payloadBytes)
 	t.Logf("METRIC platform=%s/%s", runtime.GOOS, runtime.GOARCH)
 
-	// loadElapsed hanya metrik informasional: pada resolusi clock yang kasar
-	// (mis. Windows) load yang sangat cepat dapat terukur 0, sehingga tidak
-	// dijadikan assertion yang flaky.
-	if genElapsed <= 0 {
-		t.Fatal("generation elapsed must be positive")
-	}
+	// loadElapsed, genElapsed, dan tokensPerSec hanya metrik informasional:
+	// pada resolusi clock yang kasar (mis. runner Windows) operasi yang sangat
+	// cepat dapat terukur 0, sehingga positivity-nya tidak dijadikan assertion
+	// yang flaky. Invariant yang diuji adalah generation benar-benar
+	// menghasilkan token dan payload tensor berada dalam batas berkas.
 	if len(result.GeneratedIDs) == 0 {
 		t.Fatal("expected generated tokens")
-	}
-	if tokensPerSec <= 0 {
-		t.Fatal("tokens/sec must be positive")
 	}
 	if payloadBytes <= 0 || payloadBytes > fileInfo.Size() {
 		t.Fatalf("payload bytes %d out of range for file size %d", payloadBytes, fileInfo.Size())
