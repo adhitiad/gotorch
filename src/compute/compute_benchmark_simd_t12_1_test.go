@@ -138,6 +138,130 @@ func BenchmarkCPUSIMDKernelOnly(b *testing.B) {
 	}
 }
 
+// BenchmarkCPUSIMDSumKernelOnly mengukur kernel reduksi SIMD mentah
+// (simdReduceSumFloat32/64) tanpa dispatch/staging, sebagai pasangan
+// BenchmarkCPUReductionRegistry. Baseline T48.2 diukur dengan benchmark
+// ini sebelum/sesudah multi-akumulator.
+func BenchmarkCPUSIMDSumKernelOnly(b *testing.B) {
+	features := DetectCPUFeatures()
+	supported := false
+	switch runtime.GOARCH {
+	case "amd64":
+		supported = features.Initialized && features.AVX2
+	case "arm64":
+		supported = features.Initialized && features.ASIMD
+	}
+	if !supported {
+		b.Skip("SIMD kernel requires AVX2 (amd64) or ASIMD (arm64) with GOEXPERIMENT=simd")
+	}
+	benchmarkEnvironment(b)
+	ctx := context.Background()
+	for _, size := range []int{65536, 1048576} {
+		b.Run(fmt.Sprintf("archsimd-cpu-kernel/sum/float32/n=%d", size), func(b *testing.B) {
+			a := make([]float32, size)
+			var want float64
+			for i := range a {
+				a[i] = float32((i%31)-15) / 32
+				want += float64(a[i])
+			}
+			got, err := simdReduceSumFloat32(ctx, a)
+			if err != nil {
+				b.Fatal(err)
+			}
+			tolerance, ok := DefaultTolerance(OpSum, dtype.Float32)
+			if !ok || !tolerance.Close(float64(got), want) {
+				b.Fatalf("kernel-only sum mismatch: got=%g want=%g ok=%v", got, want, ok)
+			}
+			b.SetBytes(int64(size) * 4)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				s, err := simdReduceSumFloat32(ctx, a)
+				if err != nil {
+					b.Fatal(err)
+				}
+				_ = s
+			}
+			b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+		})
+		b.Run(fmt.Sprintf("archsimd-cpu-kernel/sum/float64/n=%d", size), func(b *testing.B) {
+			a := make([]float64, size)
+			var want float64
+			for i := range a {
+				a[i] = float64((i%31)-15) / 32
+				want += a[i]
+			}
+			got, err := simdReduceSumFloat64(ctx, a)
+			if err != nil {
+				b.Fatal(err)
+			}
+			tolerance, ok := DefaultTolerance(OpSum, dtype.Float64)
+			if !ok || !tolerance.Close(got, want) {
+				b.Fatalf("kernel-only sum mismatch: got=%g want=%g ok=%v", got, want, ok)
+			}
+			b.SetBytes(int64(size) * 8)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				s, err := simdReduceSumFloat64(ctx, a)
+				if err != nil {
+					b.Fatal(err)
+				}
+				_ = s
+			}
+			b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+		})
+	}
+}
+
+// BenchmarkCPUReductionRegistry mengukur sum/mean end-to-end lewat
+// registry default (seleksi SIMD untuk contiguous >= simdMinElements
+// pada build GOEXPERIMENT=simd), sebagai lane Go pada pengukuran
+// TASK_48 T48.5. BenchmarkCPUReduction yang lama hanya mengukur backend
+// referensi secara langsung dan tetap dipertahankan apa adanya.
+func BenchmarkCPUReductionRegistry(b *testing.B) {
+	benchmarkEnvironment(b)
+	registry, err := NewDefaultCPURegistry()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer registry.Close()
+	for _, op := range []string{OpSum, OpMean} {
+		for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+			for _, size := range []int64{65536, 1048576} {
+				name := fmt.Sprintf("registry/%s/%s/n=%d", op, dt, size)
+				b.Run(name, func(b *testing.B) {
+					a := benchmarkArgument(b, benchmarkMeta(b, dt, []int64{size}, nil), 1)
+					out := benchmarkOutput(b, dt)
+					spec := KernelSpec{Operation: op, DType: dt, Layout: tensor.LayoutContiguous}
+					call := Invocation{Inputs: []Argument{a}, Outputs: []Argument{out}}
+					selected, err := registry.Select(spec, call)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if selected.Kind() != BackendSIMD {
+						b.Skipf("registry selected %q, want archsimd-cpu for size %d", selected.Name(), size)
+					}
+					benchmarkCheckDifferential(b, selected, spec, call.Inputs, out)
+					width, _ := dt.Size()
+					b.SetBytes(size * width)
+					b.ReportAllocs()
+					samplePeak, reportPeak := benchPeakHeapBytes(b)
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						if err := registry.Execute(context.Background(), spec, call); err != nil {
+							b.Fatal(err)
+						}
+						samplePeak()
+					}
+					b.ReportMetric(float64(size)*float64(b.N)/b.Elapsed().Seconds(), "elem/s")
+					reportPeak()
+				})
+			}
+		}
+	}
+}
+
 // BenchmarkCPUSIMDContiguousMatMulDecodeShapes mengukur matmul
 // contiguous B pada bentuk decode m=1 (referensi langsung vs
 // registry default) sebagai pembanding jalur bobot tertranspos

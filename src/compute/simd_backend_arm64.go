@@ -365,8 +365,30 @@ func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 	// Float64x2 untuk separuh rendah/tinggi tiap blok float32)
 	// sebelum penjumlahan; parsial float32 dapat overflow pada
 	// data adversarial yang jumlah float64-nya finite (A3).
-	var accLo, accHi archsimd.Float64x2
+	// Empat pasangan akumulator independen (T48.2) mematahkan rantai
+	// latensi tunggal; reassosiasi float64 akhir tetap deterministik.
+	var accLo0, accHi0, accLo1, accHi1 archsimd.Float64x2
+	var accLo2, accHi2, accLo3, accHi3 archsimd.Float64x2
 	i := 0
+	for ; i+4*lanes <= len(a); i += 4 * lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+		}
+		v0 := archsimd.LoadFloat32x4(a[i:])
+		accLo0 = accLo0.Add(v0.ConvertLo2ToFloat64())
+		accHi0 = accHi0.Add(v0.HiToLo().ConvertLo2ToFloat64())
+		v1 := archsimd.LoadFloat32x4(a[i+lanes:])
+		accLo1 = accLo1.Add(v1.ConvertLo2ToFloat64())
+		accHi1 = accHi1.Add(v1.HiToLo().ConvertLo2ToFloat64())
+		v2 := archsimd.LoadFloat32x4(a[i+2*lanes:])
+		accLo2 = accLo2.Add(v2.ConvertLo2ToFloat64())
+		accHi2 = accHi2.Add(v2.HiToLo().ConvertLo2ToFloat64())
+		v3 := archsimd.LoadFloat32x4(a[i+3*lanes:])
+		accLo3 = accLo3.Add(v3.ConvertLo2ToFloat64())
+		accHi3 = accHi3.Add(v3.HiToLo().ConvertLo2ToFloat64())
+	}
 	for ; i+lanes <= len(a); i += lanes {
 		if i&4095 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -374,18 +396,16 @@ func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 			}
 		}
 		v := archsimd.LoadFloat32x4(a[i:])
-		accLo = accLo.Add(v.ConvertLo2ToFloat64())
-		accHi = accHi.Add(v.HiToLo().ConvertLo2ToFloat64())
+		accLo0 = accLo0.Add(v.ConvertLo2ToFloat64())
+		accHi0 = accHi0.Add(v.HiToLo().ConvertLo2ToFloat64())
 	}
-	var tmpLo, tmpHi [2]float64
-	accLo.Store(tmpLo[:])
-	accHi.Store(tmpHi[:])
 	var sum float64
-	for _, v := range tmpLo {
-		sum += v
-	}
-	for _, v := range tmpHi {
-		sum += v
+	for _, acc := range [...]archsimd.Float64x2{accLo0, accHi0, accLo1, accHi1, accLo2, accHi2, accLo3, accHi3} {
+		var tmp [2]float64
+		acc.Store(tmp[:])
+		for _, v := range tmp {
+			sum += v
+		}
 	}
 	for ; i < len(a); i++ {
 		if i&4095 == 0 {
@@ -403,6 +423,9 @@ func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 
 func simdReduceSumFloat64(ctx context.Context, a []float64) (float64, error) {
 	const lanes = 2
+	// Satu akumulator dipertahankan, konsisten dengan amd64: varian
+	// multi-akumulator terukur lebih lambat pada Zen3 (T48.2, audit
+	// TASK_48_SUM_T48.2).
 	var acc archsimd.Float64x2
 	i := 0
 	for ; i+lanes <= len(a); i += lanes {

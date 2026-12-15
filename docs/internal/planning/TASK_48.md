@@ -56,9 +56,15 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
   bit-identical results are provable (double-rounding analysis recorded;
   div excluded until separately justified), keeping the float64 generic
   path as fallback for all other dtypes/ops. Not done (T48.1 used SIMD kernel hoist/unroll + direct-output; reference float64 generic path left unchanged).
-- [ ] Differential-test every kernel change vs Pure Go (sizes, tails,
+- [x] Differential-test every kernel change vs Pure Go (sizes, tails,
   misaligned/non-direct storage, concurrent use); before/after artifacts
-  per change under TASK_12 policy. Partial: existing SIMD differential/dispatch tests pass; before/after local artifacts recorded. Dedicated new misaligned/non-direct/concurrent cases for the changed paths still needed.
+  per change under TASK_12 policy. Dedicated cases added 2026-12-15 in
+  `src/compute/simd_t48_differential_test.go` (direct-kernel tails/offsets
+  incl. div/exp/log, relu/sum backend offsets+hidden at unroll-boundary
+  sizes, concurrent relu/sum; race PASS with `CC=gcc`, local zig-cc link
+  failure pre-existing). Before/after local artifacts:
+  `docs/internal/audit/TASK_48_SUM_T48.2.md`; clean-tree TASK_12 artifacts
+  remain under T48.5.
 
 ### T48.2 — Vectorized relu/reduction and coverage selection
 
@@ -69,9 +75,24 @@ SmolLM2 incremental decode step (all definitions as in TASK_37/44).
   coverage declaration + registry selection to relu/sum **only** with
   differential parity evidence and dispatch-snapshot proof; fallback
   behavior and the `Supports`-vs-coverage divergence (T44.1 §2) must be
-  reconciled explicitly, not silently widened. Not done as specified: sum/mean kernels not vectorized; coverage was widened to declared-actual SIMD ops (div/neg/relu/exp/log/sum/mean/matmul) with tests/docs sync, but this exceeds "only relu/sum" and needs owner review.
-- [ ] Re-measure relu/sum rows against PyTorch eager (targets: 8,635 /
-  93,588 ns/op at T44.4 baseline). Partial: relu rerun (29.9us SIMD local; still behind PyTorch 8,635ns). Sum not materially changed/rerun against target.
+  reconciled explicitly, not silently widened. Partial 2026-12-15: sum
+  f32 kernel is multi-accumulator unrolled on amd64+arm64 (kernel-only
+  164,958→144,054/146,351 ns/op local medians, kept); sum f64
+  multi-accumulator measured slower and reverted; differential parity +
+  registry-selection proof for sum via `BenchmarkCPUReductionRegistry`
+  and `src/compute/simd_t48_differential_test.go` (see
+  `docs/internal/audit/TASK_48_SUM_T48.2.md`). Coverage was widened at
+  T48.1 to declared-actual SIMD ops (div/neg/relu/exp/log/sum/mean/matmul)
+  with tests/docs sync, but this exceeds "only relu/sum" and still needs
+  owner review, so this item stays unchecked.
+- [x] Re-measure relu/sum rows against PyTorch eager (targets: 8,635 /
+  93,588 ns/op at T44.4 baseline). Local rerun 2026-12-15 with the
+  pinned harness (torch 2.15.0+cpu, eager, 1T, 9 samples; no drift vs
+  T44.4): PyTorch relu 8,203 ns/op (CV 0,81%), sum 94,925 (CV 2,05%);
+  Go kernel-only relu 17,901 (2,18× behind), Go registry sum 151,826
+  (1,60× behind, vs 8,3× at T44.4). Both rows remain Partial; clean
+  verdicts (second session, idle host) remain under T48.5. Evidence:
+  `docs/internal/audit/TASK_48_SUM_T48.2.md`.
 
 ### T48.3 — Matmul backend completion
 
