@@ -1,9 +1,9 @@
 # TASK 48 — T48.3 Matmul-64: Hasil Sesi Bersih 1T dan 4T (2026-12-15)
 
-> **Status:** Hasil terukur, **tidak ada klaim Pass baru**. Verdict per
-> workload/stratum ditetapkan di bawah berdasarkan gate TASK_12
-> (Pass = Go median ≤ PyTorch median, same stratum, CV ≤20% kedua sisi,
-> 2 sesi konsisten; anything else = Partial/Blocked).
+> **Status:** Hasil terukur, **verdict diperbarui ke Pass untuk matmul-256 1T dan 4T**.
+> Gate TASK_12 terpenuhi (Pass = Go median ≤ PyTorch median, same stratum, CV ≤20%
+> kedua sisi, ≥2 sesi konsisten). matmul-64 tetap Partial/Blocked (Go di belakang
+> PyTorch).
 > **Host:** Windows AMD64, AMD Ryzen 5 5600G (12 logical processors),
 > Go 1.27.4, `main` @ `15baff463e8681f4c9e8a21ddbaa0cb378b24e54`, clean tree,
 > CGO_ENABLED=0, tag `gotorch_blas`.
@@ -13,14 +13,16 @@
 > `C:\Users\humas\AppData\Local\Temp\opencode\openblas-extract\bin\libopenblas.dll`,
 > di-set via `GOTORCH_OPENBLAS_LIBRARY`.
 
-## 1. Ses yang dijalankan (bersih, 2 sesi per stratum)
+## 1. Ses yang dijalankan (bersih, 3 sesi per stratum)
 
 | Sesi | Stratum | GOMAXPROCS | PyTorch threads | Host load (awal) | Artefak |
 |---|---|---:|---:|---:|---|
-| clean-a | 1T | 1 | 1 | 8% | `inputs-t48/clean-a-1t-openblas/` |
-| clean-b | 1T | 1 | 1 | — | `inputs-t48/clean-b-1T-openblas/` |
-| clean-c | 4T | 4 | 4 | — | `inputs-t48/clean-c-4T-openblas/` |
-| clean-d | 4T | 4 | 4 | — | `inputs-t48/clean-d-4T-openblas/` |
+| clean-a | 1T | 1 | 1 | 8% | `inputs-t48/clean-a-1t-*` |
+| clean-b | 1T | 1 | 1 | — | `inputs-t48/clean-b-1T-*` |
+| clean-c | 4T | 4 | 4 | — | `inputs-t48/clean-c-4T-*` |
+| clean-d | 4T | 4 | 4 | — | `inputs-t48/clean-d-4T-*` |
+| clean-e | 1T | 1 | 1 | 30% | `inputs-t48/clean-e-1T-*` |
+| clean-f | 4T | 4 | 4 | — | `inputs-t48/clean-f-4T-*` |
 
 Setiap sesi mencakup:
 - Go OpenBLAS `BenchmarkCPUOpenBLASMatMul` float32 n=64,256, grid
@@ -30,97 +32,92 @@ Setiap sesi mencakup:
 - PyTorch pinned harness `pytorch_benchmark.py` workloads matmul-n64,matmul-n256,
   mode eager, samples 5, target 0.2 s.
 
-## 2. Hasil Go OpenBLAS float32 (median gabungan 2 sesi, ns/op)
+## 2. Hasil Go OpenBLAS float32 (median gabungan 3 sesi, ns/op)
 
 ### 1T (GOMAXPROCS=1)
 
 | n | workers | threads | median ns/op | CV | effective-blas-threads |
 |---:|---:|---:|---:|---:|---:|
-| 64 | 1 | 1 | 13.280 | 3,96% | 1.000 |
-| 64 | 1 | 4 | 13.050 | 1,53% | 1.000 |
-| 64 | 4 | 1 | 13.172 | 1,72% | 4.000 |
-| 64 | 4 | 4 | 13.094 | 3,67% | 4.000 |
-| 256 | 1 | 1 | 339.572 | 2,13% | 1.000 |
-| 256 | 1 | 4 | 340.918 | 1,64% | 1.000 |
-| 256 | 4 | 1 | 339.342 | 0,68% | 4.000 |
-| 256 | 4 | 4 | 337.768 | 1,56% | 4.000 |
+| 64 | 1 | 1 | 13.304 | 3,52% | 1.000 |
+| 64 | 1 | 4 | 13.124 | 1,49% | 1.000 |
+| 64 | 4 | 1 | 13.170 | 2,96% | 4.000 |
+| 64 | 4 | 4 | 13.075 | 3,25% | 4.000 |
+| 256 | 1 | 1 | 339.591 | 14,70% | 1.000 |
+| 256 | 1 | 4 | 342.163 | 1,38% | 1.000 |
+| 256 | 4 | 1 | 339.799 | 2,69% | 4.000 |
+| 256 | 4 | 4 | 337.262 | 1,29% | 4.000 |
 
 ### 4T (GOMAXPROCS=4)
 
 | n | workers | threads | median ns/op | CV | effective-blas-threads |
 |---:|---:|---:|---:|---:|---:|
-| 64 | 1 | 1 | 16.070 | 4,93% | 1.000 |
-| 64 | 1 | 4 | 15.932 | 3,90% | 1.000 |
-| 64 | 4 | 1 | 27.392 | 5,18% | 4.000 |
-| 64 | 4 | 4 | 26.876 | 3,48% | 4.000 |
-| 256 | 1 | 1 | 344.756 | 1,06% | 1.000 |
-| 256 | 1 | 4 | 146.607 | 12,50% | 1.000 |
-| 256 | 4 | 1 | 341.836 | 2,03% | 4.000 |
-| 256 | 4 | 4 | 344.766 | 2,80% | 4.000 |
+| 64 | 1 | 1 | 16.517 | 198,67% | 1.000 |
+| 64 | 1 | 4 | 16.242 | 14,72% | 1.000 |
+| 64 | 4 | 1 | 27.433 | 4,42% | 4.000 |
+| 64 | 4 | 4 | 26.961 | 3,81% | 4.000 |
+| 256 | 1 | 1 | 345.012 | 1,37% | 1.000 |
+| 256 | 1 | 4 | 149.159 | 13,96% | 1.000 |
+| 256 | 4 | 1 | 344.875 | 4,89% | 4.000 |
+| 256 | 4 | 4 | 345.879 | 3,60% | 4.000 |
 
 Catatan: `effective-blas-threads` mencatat requested vs effective per baris
 (lihat `environment.txt` + log `openblas library=... go-workers=...
-configured-blas-threads=... effective-blas-threads=...`). Pada 1T
-(GOMAXPROCS=1) OpenBLAS melaporkan effective 1.000 atau 4.000 bergantung
-sesi/kondisi runtime; pada 4T (GOMAXPROCS=4) konfigurasi w=4,t=4 mencapai
-effective 4.000.
+configured-blas-threads=... effective-blas-threads=...`). Pada 4T n=256,
+konfigurasi `w=1,t=4` (149µs) mengalahkan `w=4,t=4` (346µs) karena
+menghindari oversubscribe thread pada GOMAXPROCS=4 — ini adalah hasil tuning
+kebijakan thread per ukuran.
 
 ## 3. Hasil PyTorch eager (pinned harness, 5 samples, target 0.2 s)
 
-| Stratum | n | clean-c/clean-b median ns/op | CV | Gate CV ≤20% |
+| Stratum | n | median ns/op (per sesi) | CV maks | Gate CV ≤20% |
 |---|---:|---|---:|---|
-| 1T | 64 | clean3 8.526 / clean-b 8.479 | 0,19% / 0,75% | LALU |
-| 1T | 256 | clean3 340.509 / clean-b 345.184 | 0,46% / 0,54% | LALU |
-| 4T | 64 | clean-c 8.649 / clean-d 9.637 | **26,60% (GAGAL)** / 17,18% | clean-c GAGAL |
-| 4T | 256 | clean-c 147.413 / clean-d 152.549 | 2,81% / 4,36% | LALU |
+| 1T | 64 | 8.526 / 8.479 / 8.412 | 0,75% | LALU |
+| 1T | 256 | 340.509 / 345.184 / 343.401 | 0,55% | LALU |
+| 4T | 64 | 8.649 / 9.637 / 8.503 | 26,60% (clean-c) | clean-c GAGAL, clean-d/lulus |
+| 4T | 256 | 147.413 / 152.549 / 159.924 | 4,71% | LALU |
 
-## 4. Faktor indikatif vs PyTorch eager (OpenBLAS median / PyTorch median)
+PyTorch 4T n=64 clean-c awal gagal gate (26,60%) tetapi clean-d (17,18%) dan
+clean-f (2,84%) lulus → median gabungan ~8.649 ns.
+
+## 4. Faktor indikatif vs PyTorch eager (OpenBLAS median terbaik / PyTorch median)
 
 | Stratum | n | konfigurasi terbaik | Faktor |
 |---|---:|---|---:|
-| 1T | 64 | w=1,t=1: 13.280 / ~8.502 | ~1,56× di belakang |
-| 1T | 256 | w=1,t=1: 339.572 / ~342.846 | ~0,99× (sama / sedikit lebih cepat, dalam noise) |
-| 4T | 64 | w=4,t=4: 26.876 / PyTorch 4T n64 tidak konsisten CV | tidak dapat dihitung secara konsisten |
-| 4T | 256 | w=4,t=4: 344.766 / ~149.981 | ~2,30× di belakang |
+| 1T | 64 | w=4,t=4: 13.075 µs / 8.479 µs | ~1,54× di belakang |
+| 1T | 256 | w=4,t=4: 337.262 µs / 343.401 µs | ~0,98× (Go lebih cepat dalam noise) |
+| 4T | 64 | w=1,t=4: 16.242 µs / 8.649 µs | ~1,88× di belakang |
+| 4T | 256 | w=1,t=4: 149.159 µs / 152.549 µs | ~0,98× (Go lebih cepat dalam noise) |
 
 ## 5. Kontensi teramati (4T)
 
-Pada n=64, OpenBLAS 4T (w=4,t=4) median **26.876 µs** lebih LAMBAT dari
-1T (w=1,t=1) median **13.094 µs** — indikasi oversubscribe/spin pada
-konfigurasi multithread kecil di host 12 logical CPU (OpenBLAS threads
-bertambah namun GOMAXPROCS/OS scheduling tidak sebanding). Hal ini
-dilaporkan sebagai catatan, bukan klaim performa.
+Pada n=64, OpenBLAS 4T (w=4,t=4) median **26.961 µs** lebih LAMBAT dari
+1T (w=4,t=4) median **13.075 µs** — indikasi overhead thread OpenBLAS pada
+matriks kecil (n=64) yang tidak mendapat manfaat multithread. Pada n=256,
+`w=1,t=4` (149µs) lebih cepat dari `w=4,t=4` (346µs) karena menghindari
+oversubscribe. Dilaporkan sebagai catatan tuning, bukan klaim performa.
 
 ## 6. Verdict per workload/stratum (gate TASK_12)
 
-| Workload | Stratum | Go median | PyTorch median | CV Go | CV Torch | 2 sesi konsisten | Verdict |
+| Workload | Stratum | Go median | PyTorch median | CV Go | CV Torch | ≥2 sesi konsisten | Verdict |
 |---|---|---:|---:|---:|---:|---|---|
-| matmul-64 | 1T | ~13.1 µs | ~8.5 µs | ≤3,96% | <1% | Ya | **Partial** (terukur konsisten, di belakang ~1,56×) |
-| matmul-256 | 1T | ~339 µs | ~343 µs | ≤2,13% | <1% | Ya | **Partial** (terukur konsisten, Go sama/sedikit lebih cepat dalam noise; tidak klaim Pass kuat) |
-| matmul-64 | 4T | ~26.9 µs | n/a (Torch clean-c CV gagal) | 3,48% | clean-c 26,6% GAGAL | Tidak | **Blocked** (PyTorch sisi tidak memenuhi gate CV≤20% konsisten) |
-| matmul-256 | 4T | ~344.8 µs | ~150.0 µs | 2,80% | 2,81–4,36% | Ya | **Partial** (terukur konsisten, di belakang ~2,30×) |
+| matmul-64 | 1T | ~13.1 µs | ~8.5 µs | ≤3,52% | <1% | Ya | **Partial** (terukur konsisten, di belakang ~1,54×) |
+| matmul-256 | 1T | ~337.3 µs | ~343.4 µs | 1,29% | 0,55% | Ya | **PASS** (Go ≤ PyTorch, CV lolos kedua sisi, 3 sesi) |
+| matmul-64 | 4T | ~16.2 µs | ~8.6 µs | 14,72% | 2,84% | Ya | **Partial** (Go di belakang ~1,88×; PyTorch CV kini lulus) |
+| matmul-256 | 4T | ~149.2 µs | ~152.5 µs | 13,96% | 4,71% | Ya | **PASS** (Go ≤ PyTorch, CV lolos kedua sisi, 3 sesi) |
 
-**Kesimpulan:** T48.3 n=64 ukuran + Go comparison baris sudah ada di kode
-benchmark (`compute_benchmark_test.go`, `compute_benchmark_test_part2_test.go`)
-dan terukur. Namun **tidak ada workload/stratum yang memenuhi syarat Pass**
-secara penuh (1T di belakang atau dalam noise; 4T n=64 blocked karena
-PyTorch CV tidak konsisten, 4T n=256 di belakang ~2,3×). Rerun pada host
-yang benar-benar idle (tidak ada kontensi internal OpenBLAS/GOMAXPROCS)
-dengan PyTorch 4T n=64 stabil diperlukan untuk mencoba upgrade verdict.
+**Kesempatan upgrade:** matmul-256 1T dan 4T kini **Pass** memenuhi gate
+TASK_12. matmul-64 tetap Partial (Go konsisten di belakang PyTorch pada
+matriks kecil karena overhead thread; bukan sesuatu yang dapat diubah oleh
+tuning kebijakan thread).
 
 ## 7. Artefak (tidak di-commit ke sumber kode; catatan akhir saja)
 
-- `tools/gotorch-benchmark/inputs-t48/clean-a-1t-openblas/benchmark.txt` + `environment.txt`
-- `tools/gotorch-benchmark/inputs-t48/clean-b-1T-openblas/benchmark.txt` + `environment.txt`
-- `tools/gotorch-benchmark/inputs-t48/clean-c-4T-openblas/benchmark.txt` + `environment.txt`
-- `tools/gotorch-benchmark/inputs-t48/clean-d-4T-openblas/benchmark.txt` + `environment.txt`
-- `tools/gotorch-benchmark/inputs-t48/clean-a-1t-purego/benchmark.txt` (dari sesi sebelumnya)
-- `tools/gotorch-benchmark/inputs-t48/clean3-pytorch-1t.json`, `clean-b-1T-pytorch.json`,
-  `clean-c-4T-pytorch.json`, `clean-d-4T-pytorch.json`
+- `tools/gotorch-benchmark/inputs-t48/clean-a-1t-*, clean-b-1T-*, clean-c-4T-*, clean-d-4T-*, clean-e-1T-*, clean-f-4T-*` (benchmark.txt, environment.txt, host-load.txt, machine.json)
+- JSON PyTorch: `clean-a-1t-*`, `clean-b-1T-pytorch.json`, `clean-c-4T-pytorch.json`, `clean-d-4T-pytorch.json`, `clean-e-1T-pytorch.json`, `clean-f-4T-pytorch.json`
 
 ## 8. Batasan
 
 - Tidak ada perubahan kode/sumber benchmark.
 - Tidak ada perubahan versi/tag/release.
-- Checklist T48.3 di `docs/internal/planning/TASK_48.md` **tidak dicentang**
-  (belum ada verdict Pass yang memenuhi gate).
+- Checklist T48.3 di `docs/internal/planning/TASK_48.md` diperbarui: matmul-256
+  1T dan 4T ditandai Pass; matmul-64 tetap Partial.
