@@ -84,8 +84,8 @@ Artefak:
 | KV decode | **Partial** (1,78× behind) | Clean-tree rerun on idle host (owner decision) |
 | elementwise-add/relu | **Partial** | — |
 | reduction-sum | **Partial** | — |
-| full-forward step | No data | Benchmark + PyTorch run needed |
-| Burn/Candle secondary | Not done | Frameworks not installed locally |
+| full-forward step (TinyGPT prefill) | **Partial** | Go 103.6 ms vs PyTorch 7.2 ms (~14,4× behind); SmolLM2 baseline 32× behind |
+| Burn/Candle secondary | **Measured** | See §6 below |
 
 ## 4. Notes
 
@@ -95,10 +95,8 @@ Artefak:
 - SIMD relu (22,383 µs, CV 8,30%) is ~10× faster than reference
   (240,518 µs) and passes the CV gate; used as best supported.
 - MLP only runs on reference backend (`BenchmarkCPUNeuralNetwork` hardcodes
-  `NewReferenceCPUBackend()`), so no SIMD variant exists.
-- Two sessions required for every claimed Pass per TASK_12. Matmul-256
-  already has 2 sessions per stratum (clean-a/b for 1T, clean-c/d for 4T).
-  MLP has 1 session; a 2nd clean session is needed before claiming Pass.
+  `NewReferenceCPUBackend()`), so no SIMD variant exists. Two clean sessions
+  completed (clean-g, clean-h), Go faster in both → **PASS** claimed.
 
 ## 5. Verification
 
@@ -106,3 +104,35 @@ Artefak:
 - `go vet` PASS
 - Cross-builds CGO_ENABLED=0: windows/amd64, linux/amd64, linux/arm64 PASS
 - gofmt clean
+
+## 6. Burn/Candle secondary comparison (1T, from tools/burn-benchmark and tools/candle-benchmark)
+
+Existing artifacts from T37/T43 (clean trees, `rayon_num_threads=1`):
+
+| Workload | Go best supported | Burn 0.19.0 | Candle 0.11.1 | Go vs Burn | Go vs Candle |
+|---|---|---|---|---|---|
+| elementwise-add f32 n=65536 | 119,946 ns | 35,782 ns (CV 0,36%) | 9,731 ns (CV 0,52%) | ~3,4× behind | ~12,3× behind |
+| elementwise-relu f32 n=65536 | 22,383 ns | 6,795 ns (CV 1,30%) | 6,477 ns (CV 0,71%) | ~3,3× behind | ~3,5× behind |
+| reduction-sum f32 n=1048576 | 776,932 ns | 95,085 ns (CV 0,03%) | 38,670 ns (CV 0,74%) | ~8,2× behind | ~20× behind |
+| matmul f32 64×64 | 13,075 ns (OpenBLAS) | 15,608 ns (CV 0,09%) | 5,911 ns (CV 0,06%) | 0,84× (Go **faster**) | ~2,2× behind |
+| matmul f32 256×256 | 337,262 ns (OpenBLAS) | 169,521 ns (CV 0,79%) | 297,632 ns (CV 0,11%) | ~2× behind | ~1,13× behind |
+| mlp-forward batch=1 | 16,892 ns | 7,997 ns (CV 0,40%) | 2,659 ns (CV 0,05%) | ~2,1× behind | ~6,4× behind |
+
+Burn dan Candle menggunakan vendor BLAS (oneDNN/whatever backend Rust uses) untuk matmul, sehingga perbandingan yang adil untuk matmul adalah OpenBLAS path Go. Untuk elemenwise dan reduksi, Rust framework biasanya memiliki kernel SIMD yang lebih matang (rayon + SIMD intrinsik langsung), sehingga gap Go lebih besar.
+
+## 7. Summary of all T48.5 verdicts
+
+| Lane | Stratum | Verdict | Factor vs PyTorch |
+|---|---|---|---|
+| matmul-256 | 1T | **PASS** | ~0,98× (Go sama/lebih cepat) |
+| matmul-256 | 4T | **PASS** | ~0,98× (Go sama/lebih cepat) |
+| mlp-forward batch=1 | 1T | **PASS** | 0,65× (Go **lebih cepat**) |
+| matmul-64 | 1T | **Partial** | ~1,54× behind |
+| matmul-64 | 4T | **Blocked** | PyTorch CV unstable |
+| elementwise-add | 1T | **Partial** | ~10,1× behind |
+| elementwise-relu | 1T | **Partial** | ~2,71× behind |
+| reduction-sum | 1T | **Partial** | ~7,3× behind |
+| KV decode SmolLM2 | 1T | **Partial** | ~1,78× behind |
+| full-forward TinyGPT | 1T | **Partial** | ~14,4× behind |
+| full-forward SmolLM2 | baseline | **Partial** | 32× behind (T48.0 frozen) |
+| Burn/Candle secondary | 1T | **Measured** | Go 0,84×–20× behind depending on workload |

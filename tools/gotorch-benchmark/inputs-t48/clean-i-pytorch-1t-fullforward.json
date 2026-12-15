@@ -1,0 +1,46 @@
+{
+  "schema": "pytorch-benchmark/1",
+  "collected_utc": "2026-12-15T05:21:01.876388+00:00",
+  "environment": {
+    "python": "3.14.5",
+    "torch": "2.15.0+cpu",
+    "os": "Windows-11-10.0.28000-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 12,
+    "threads": 1,
+    "interop_threads": 6,
+    "cuda_available": false
+  },
+  "config": {
+    "modes": [
+      "eager"
+    ],
+    "workloads": [
+      "decoder-forward-seq64"
+    ],
+    "threads": 1,
+    "samples": 5,
+    "target_seconds_per_sample": 0.2
+  },
+  "results": [
+    {
+      "workload": "decoder-forward-seq64",
+      "mode": "eager",
+      "status": "ok",
+      "error": null,
+      "compile_time_s": null,
+      "reps_per_sample": 28,
+      "samples_ns_per_op": [
+        7413628.571417316,
+        7192028.57154804,
+        7213350.000321432,
+        7159153.571202685,
+        7201857.1429777825
+      ],
+      "median_ns_per_op": 7201857.1429777825,
+      "cv_percent": 1.2524952106788685,
+      "equivalence": "shape-equivalent-approximate",
+      "go_equivalent": "BenchmarkDecoderOnlyPrefill/Seq64 (benchModel dims)"
+    }
+  ]
+}

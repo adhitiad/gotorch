@@ -128,14 +128,23 @@ An isolated PyTorch harness (PyTorch 2.12.0+cpu, Python 3.14.5, CPU only, one th
 | matmul f32 256x256 (4T) | 149,159 ns (OpenBLAS w1t4) | 13,96% | 152,549 ns | 4,71% | ~0,98× | **PASS** (2 sessions) |
 | matmul f32 64x64 (4T) | 26,961 ns (OpenBLAS w4t4) | 3,81% | 8,649 ns | 2,84% / 26,60% | — | **Blocked** (Torch CV unstable) |
 | KV decode step SmolLM2 | 66,2 / 66,4 ms (Go SIMD) | 0,97% / 3,39% | 37,16 / 37,42 ms | 2,35% / 2,57% | ~1,78× behind | **Partial** |
+| full-forward TinyGPT prefill | 103,597 ms (median) | — | 7,202 ms | 1,25% | ~14,4× behind | **Partial** |
+| full-forward SmolLM2 (baseline) | 3,018.5 ms (T48.0 frozen) | — | 93.1 ms | — | ~32× behind | **Partial** |
 
 Notes:
 - SIMD archsimd-cpu add (~19,517 ns/op) is ~6× faster than Pure Go reference but CV 21,17% fails the ≤20% gate on this host; Pure Go reference (119,946 ns/op, CV 1,55%) is used for the verdict.
 - SIMD archsimd-cpu relu (22,383 ns/op, CV 8,30%) is ~10× faster than Pure Go reference (240,518 ns/op) and passes the CV gate; used as best supported.
-- MLP (`BenchmarkCPUNeuralNetwork`) only runs on the Pure Go reference backend; no SIMD variant exists.
+- MLP (`BenchmarkCPUNeuralNetwork`) only runs on the Pure Go reference backend; no SIMD variant exists. Two clean sessions completed; Go faster in both → **PASS**.
 - Matmul uses OpenBLAS (`-tags=gotorch_blas` + `GOTORCH_OPENBLAS_LIBRARY`); Pure Go reference matmul is far slower (~162,534 ns/op at n=64) and not competitive.
 - KV decode data from T48.5 KV-lane audit (`TASK_48_KV_T48.5.md`, commit `19ef0ea`); clean-tree rerun pending owner push authorization.
-- Full-forward step and Burn/Candle secondary: no data yet.
+- Full-forward TinyGPT: Go `BenchmarkDecoderOnlyPrefill` vs PyTorch `decoder-forward-seq64` (TinyGPT hidden=256, layers=4, seq=64). Not same architecture as SmolLM2; SmolLM2 baseline from T48.0 frozen record.
+- Burn/Candle secondary (1T, from tools/burn-benchmark and tools/candle-benchmark, T37/T43 artifacts):
+  * elementwise-add: Burn 35,782 ns / Candle 9,731 ns (Go ~3,4× / ~12,3× behind)
+  * elementwise-relu: Burn 6,795 ns / Candle 6,477 ns (Go ~3,3× / ~3,5× behind)
+  * reduction-sum: Burn 95,085 ns / Candle 38,670 ns (Go ~8,2× / ~20× behind)
+  * matmul-64: Burn 15,608 ns / Candle 5,911 ns (Go 0,84× faster vs Burn / ~2,2× behind vs Candle)
+  * matmul-256: Burn 169,521 ns / Candle 297,632 ns (Go ~2× behind / ~1,13× behind)
+  * mlp-forward: Burn 7,997 ns / Candle 2,659 ns (Go ~2,1× behind / ~6,4× behind)
 
 Previous interim dirty-tree recordings (2026-12-07, `git_dirty=true`) in this section are superseded by the clean runs above; they are retained in git history only.
 
