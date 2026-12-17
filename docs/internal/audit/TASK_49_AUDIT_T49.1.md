@@ -186,5 +186,20 @@ Perubahan: coverage SIMD `fused_add_relu` (f32/f64, kontigu, same-shape) + kerne
 - Peningkatan besar sebagian berasal dari staging bertipe SIMD vs decode/encode per elemen di reference; angka ini mengukur jalur backend end-to-end, bukan klaim kernel ISA terisolasi.
 - Diferensial: `TestSIMDFusedAddReluDifferential` (n=32..1024, f32/f64, -0, ±Inf, NaN) dan `TestSIMDFusedAddReluNarrowScope` (broadcast, di bawah ambang, output alias ditolak).
 
+## 10. Kandidat yang ditolak setelah diukur — half precision staging (T49.1 butir 2)
+
+Kandidat: elemenwise float16/bfloat16 (add/mul/relu) via staging float32 (decode half → kernel SIMD f32 → encode half).
+
+**Metode (TASK_12):** `BenchmarkSIMDHalfElementwise`, float16 add n=16384, `-benchtime=200ms -count=5 -benchmem`, host dan konfigurasi yang sama dengan §9.
+
+| Backend | median ns/op | B/op | allocs/op | Verdict |
+|---|---:|---:|---:|---|
+| purego-reference | 365.037 | 784 | 29 | baseline |
+| archsimd-cpu (staging) | ~4.072.104 | ~1.376.743 | ~147.471 | **~11× lebih lambat — DITOLAK** |
+
+- Penyebab: decode/encode half per elemen (via `readFloat`/`writeFloat`) mendominasi; alokasi per elemen membuat jalur SIMD jauh lebih buruk daripada reference.
+- Sesuai aturan materialitas TASK_49 §3 butir 2 (revert di bawah ambang / tanpa perbaikan material), seluruh perubahan di-revert: tidak ada coverage SIMD half yang dikirim, tidak ada perubahan dispatch.
+- Pelajaran untuk percobaan berikutnya: staging half harus memakai decode blok (bukan per elemen) atau kernel half native, dan harus lolos benchmark sebelum dipromosikan.
+
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
