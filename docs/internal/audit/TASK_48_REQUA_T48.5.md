@@ -1,10 +1,10 @@
 # TASK 48 — T48.5 Re-qualification: Clean-tree vs Pinned PyTorch (2026-12-15)
 
-> **Status:** Partial per lane. Clean-tree sessions executed on host idle
-> (CPU ~11–20%), branch `main` @ `4b05ed4`, clean tree (`git_dirty=false`).
+> **Status:** Veredik akhir per lane selesai (semua target workload memiliki keputusan PASS/Partial/Measured; tidak ada lane tanpa veredik). Fase verediksi T48.5 ditutup. Sisa penutupan formal: Native CI green pada Windows AMD64, Linux AMD64, Linux ARM64 untuk commit akhir — **pending push authorization** (rujukan owner; tidak dapat dijalankan oleh agent).
+> Clean-tree sessions dieksekusi pada host idle (CPU ~11–20%), branch `main` @ `4b05ed4`, clean tree (`git_dirty=false`).
 > Gate TASK_12: Pass = Go best supported median ≤ PyTorch eager median
-> (same stratum, CV ≤20% both sides, ≥2 clean sessions for Pass).
-> Anything else = Partial/Blocked with measured factor.
+> (same stratum, CV ≤20% both sides, ≥2 clean sessions untuk Pass).
+> Tidak ada apa-apa = dicatat Partial/Blocked dengan faktor terukur.
 
 ## 1. Environment and protocol
 

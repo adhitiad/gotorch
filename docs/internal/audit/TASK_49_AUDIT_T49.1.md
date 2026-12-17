@@ -1,0 +1,165 @@
+# TASK_49 T49.1 — SIMD/native CPU Kernel Path and Dispatch (Analysis & Plan)
+
+> **Status:** Planned — GATED. TASK_49 §5 butir 2: CPU performance changes T49.1–T49.6 harus menunggu clean TASK_48 T48.5 decision. T48.5 saat ini Partial pada add, relu, reduction-sum, matmul-64, KV decode, full-forward. Dokumen ini adalah read-only analisis dan rencana; tidak ada perubahan kode.
+> **Prioritas:** P0
+> **Tanggal:** 2026-12-16
+
+## 1. Definisi "native CPU kernel" per platform (T49.1 butir 1)
+
+| Platform | Arsitektur | Native CPU kernel definisi | Build tag | Gate fitur | Keterangan |
+| --- | --- | --- | --- | --- | --- |
+| Windows AMD64 | x86-64 (v1 baseline) | Go-kompilasi implementasi spesifik arsitektur menggunakan `golang.org/x/sys/cpu` + `simd/archsimd` | `goexperiment.simd && amd64` | `cpu.Initialized && cpu.X86.HasAVX2` | Tidak ada CGo, tidak ada vendor SDK, tidak ada foreign runtime |
+| Linux AMD64 | x86-64 | Sama dengan Windows AMD64 | `goexperiment.simd && amd64` | `cpu.Initialized && cpu.X86.HasAVX2` | Native CI runner wajib |
+| Linux ARM64 | AArch64 | Go-kompilasi implementasi spesifik arsitektur menggunakan `golang.org/x/sys/cpu` + `simd/archsimd` | `goexperiment.simd && arm64` | `cpu.ARM64.HasASIMD` (ASIMD = ARM64 baseline) | Native CI runner `ubuntu-24.04-arm` |
+| Lainnya (tidak didukung) | — | — | `!goexperiment.simd | | (!amd64 && !arm64)` | — | `NewSIMDCPUBackend()` returns nil; Pure Go reference saja |
+
+**Aturan non-negoosiabel:** Native CPU kernel adalah Go-compiled implementasi spesifik arsitektur atau backend opsional yang dideklarasi eksplisit, **bukan** dependensi foreign-runtime implisit. Tidak ada CGo, Python, Rust, C/C++, CUDA, atau vendor SDK di core CPU path.
+
+## 2. State SIMD saat ini (inventory dari kode)
+
+### 2.1 Backend
+
+| File | Build tag | Role | Status |
+| --- | --- | --- | --- |
+| `src/compute/simd_backend.go` | `goexperiment.simd && (amd64 | | arm64)` | `simdCPUBackend`, `Name()="archsimd-cpu"`, `Kind()=BackendSIMD`, `Supports`/`Execute` | Implemented |
+| `src/compute/simd_backend_amd64.go` | `goexperiment.simd && amd64` | `simdBinaryFloat32/64`, `simdUnaryFloat32/64`, `simdMatMul*` | Implemented |
+| `src/compute/simd_backend_arm64.go` | `goexperiment.simd && arm64` | Pasangan ARM64 dari amd64 | Implemented |
+| `src/compute/simd_backend_part2.go` | `goexperiment.simd && (amd64 | | arm64)` | `writeSIMDFloat32/64`, `parallelFor` (bounded goroutine pool) | Implemented |
+| `src/compute/simd_backend_amd64b.go` | `goexperiment.simd && amd64 && amd64` | `simdMatMulTransposedPackedFloat32` (16 kolom output, 16 akumulator) | Implemented |
+| `src/compute/simd_backend_disabled.go` | `!goexperiment.simd | | (!amd64 && !arm64)` | Stub: `NewSIMDCPUBackend()` returns nil | Fallback |
+
+### 2.2 Feature detection
+
+| File | Role | Status |
+| --- | --- | --- |
+| `src/compute/cpu_features.go` | `DetectCPUFeatures()` → `CPUFeatures{Architecture, Initialized, AVX2, ASIMD, AES}` | Implemented; konsersatif (Initialized=false jika tidak ada info terpercaya) |
+| `src/compute/cpu_features_test.go` | Tes konsistensi arsitektur, inisialisasi, tidak ada inferensi AVX2 di luar amd64 | Implemented |
+
+### 2.3 Dispatch & registry
+
+| File | Role | Status |
+| --- | --- | --- |
+| `src/compute/registry.go` | `Registry`: precedence ascending (OpenBLAS=10, SIMD=20, Reference=30), `Select`, `Explain`, `Execute`, inflight/close discipline | Implemented |
+| `src/compute/coverage.go` | `DefaultCPUCoverage()`: deklarasi coverage per op/dtype/layout/backend, status Unsupported/Reference/Experimental/ParityVerified | Implemented |
+| `src/inspect/dispatch.go` | `DispatchConfig`, `DispatchRequest`, `Dispatch` snapshot (data-safe, no tensor values) | Implemented |
+
+### 2.3.1 Precedence (registry.go)
+
+| Precedence | Backend | Kind |
+| --- | --- | --- |
+| 10 | OpenBLAS | BackendBLAS |
+| 20 | SIMD | BackendSIMD |
+| 30 | Reference | BackendReference |
+
+Lower = selected first. `Explain` returns all candidates with support/reason; fallback flagged only when Reference selected after others fail.
+
+### 2.4 SIMD Supported ops (simd_backend.go Supports)
+
+| Kategori | Ops | DType | Layout | Threshold |
+| --- | --- | --- | --- | --- |
+| Binary | add, sub, mul, div | f32/f64 | contiguous | count ≥ 32 (simdMinElements) |
+| Unary | neg, relu, exp, log | f32/f64 | contiguous | count ≥ 32 |
+| Reduction | sum, mean | f32/f64 | contiguous | count ≥ 32, output numel == 1 |
+| MatMul | matmul (rank-2) | f32/f64 | contiguous | output numel ≥ 32; transposed-B: MAC ≥ 262K && k ≥ 128 |
+| Fused | — | — | — | — (reference only) |
+| Conv2D | — | — | — | — (reference only) |
+
+Di bawah ambang: fallback ke `ReferenceCPUBackend` (dipanggil langsung di `Execute`).
+
+## 3. Gap analysis T49.1
+
+### 3.1 Sudah terpenuhi (dari TASK_48)
+
+- [x] SIMD backend ada untuk add/sub/mul/div, neg/relu/exp/log, sum/mean, matmul (contiguous f32/f64)
+- [x] Feature detection terpisah dari GPU/TPU/NPU (`cpu_features.go` hanya CPU)
+- [x] Dispatch precedence dan `Explain` inspectable
+- [x] Fallback ke Reference di bawah ambang (simdMinElements=32)
+- [x] Differential tests untuk declared SIMD ops (`simd_t48_differential_test.go`)
+- [x] Dispatch coverage test (`simd_t48_dispatch_test.go`, `inspect/dispatch_simd_test.go`)
+- [x] Build disabled stub untuk non-SIMD platform
+
+### 3.2 Belum terpenuhi (T49.1 work)
+
+| Gap | Detail | Referensi |
+| --- | --- | --- |
+| Belum semua kombinasi dtype/layout/shape tervalidasi | Hanya contiguous f32/f64; strided, f16/bf16, int8 belum | simd_backend.go Supports |
+| Belum semua test kategori ada | Boundary, alignment, tail, zero-size, overflow, concurrent-use, unsupported-feature belum lengkap per kernel | T49.1 butir 4 |
+| Fallback reason belum terinspeksi per-kernel | `DispatchDecision.Fallback` hanya boolean; tidak ada alasan fallback spesifik per kernel | registry.go |
+| Opt-in flag belum terinspeksi | `GOEXPERIMENT=simd` adalah build-time, tidak ada runtime flag terlihat di diagnostik | simd_backend_disabled.go |
+| Backend identity per kernel belum lengkap | `DispatchDecision.Selected` ada, tapi tidak ada alasan spesifik kenapa SIMD dipilih/tidak | registry.go |
+| CPU feature discovery terpisah dari GPU | Sudah terpisah (cpu_features.go hanya CPU), tapi belum ada dokumen yang menyatakan ini eksplisit | cpu_features.go |
+
+## 4. Rencana implementasi T49.1 (saat gate T48.5 terbuka)
+
+### 4.1 Butir 1: Definisi native CPU kernel per platform
+
+- Dokumentasikan di `docs/public/guides/CPU_BACKEND.md` (baru): apa itu native CPU kernel per platform, build tag, gate fitur, dan jaminan tidak ada foreign runtime.
+- Tidak ada perubahan kode diperlukan untuk definisi; dokumentasi saja.
+
+### 4.2 Butir 2: Expand SIMD coverage hanya untuk kombinasi yang tervalidasi, retain Pure Go fallback
+
+- Audit setiap op yang saat ini dideklarasi SIMD: verifikasi differential parity terhadap Pure Go untuk semua ukuran, tail, misaligned, non-direct storage.
+- Jika suatu op tidak lolos differential parity untuk semua kombinasi: turunkan status coverage menjadi `CoverageCPUReference` atau `CoverageCPUUnsupported`, jangan jadikan experimental.
+- Pertahankan Pure Go sebagai fallback untuk semua kasus non-SIMD (strided, f16/bf16, int8, di bawah ambang).
+
+### 4.3 Butir 3: Make runtime feature detection, dispatch priority, opt-in flags, backend identity, fallback reason inspectable and testable
+
+- Tambahkan field `FallbackReason string` ke `DispatchDecision` (atau `DispatchCandidate`) sehingga alasan fallback tercatat (mis. "below simdMinElements threshold", "strided layout unsupported", "dtype f16 unsupported").
+- Tambahkan runtime inspectable opt-in flag: `SIMDAvailable()` fungsi yang melaporkan apakah SIMD backend tersedia pada runtime ini (build tag + CPU feature), tanpa memicu eksekusi.
+- Tambahkan `DispatchReason string` ke `DispatchCandidate` untuk menjelaskan kenapa backend dipilih atau ditolak.
+- Pastikan setiap dispatch choice deterministik dari input yang dideklarasi + kemampuan platform.
+
+### 4.4 Butir 4: Tambah tes untuk setiap optimized kernel
+
+| Kategori tes | Contoh kasus |
+| --- | --- |
+| Correctness | Output cocok dengan Pure Gold reference untuk semua ukuran |
+| Boundary | Ukuran tepat pada ambang SIMD (32, 33, 64, 65 elemen) |
+| Alignment | Storage terjangkau / tidak terjangkau, offset non-nol |
+| Tail | Elemen sisa yang tidak habis dibagi lebar vektor (8 untuk f32 amd64, 4 untuk f64) |
+| Zero-size | Input/output nol elemen |
+| Overflow | Accumulator overflow untuk reduksi besar |
+| Concurrent-use | Berbagai goroutine memanggil Execute secara bersamaan |
+| Unsupported-feature | f16/bf16/int8, strided, di bawah ambang → Reference atau error |
+
+### 4.5 Butir 5: Keep CPU feature discovery separate from GPU/TPU/NPU
+
+- `cpu_features.go` hanya mengakomodasi AVX2/ASIMD/AES (CPU). Tidak ada referensi ke GPU/TPU/NPU.
+- Dokumentasikan pemisahan ini.
+
+## 5. Acceptance criteria T49.1
+
+- Setiap optimized dispatch choice deterministik dari input yang dideklarasi + kemampuan platform.
+- Setiap dispatch choice observable dalam diagnostics (`Explain`, `DispatchDecision`, `DispatchBackend`).
+- Setiap optimized kernel differential-verified terhadap Pure Go.
+- Fallback reason tercatat dan testable.
+- CPU feature discovery terpisah dari GPU/TPU/NPU.
+- Semua tes kategori (correctness, boundary, alignment, tail, zero-size, overflow, concurrent-use, unsupported-feature) lolos untuk setiap kernel yang dioptimasi.
+- Pure Go fallback retained untuk semua kasus non-SIMD.
+
+## 6. Dependensi dan gate
+
+| Dependensi | Status | Keterangan |
+| --- | --- | --- |
+| TASK_48 T48.5 clean-tree/native-CI | **Pending (Partial)** | Gate T49.1–T49.6; implementasi belum boleh mulai |
+| TASK_12 statistical gates | Tersedia | Digunakan untuk before/after evidence |
+| `golang.org/x/sys/cpu` | Tersedia | Digunakan cpu_features.go |
+| `simd/archsimd` | Tersedia | Go 1.27 SIMD experimental |
+
+## 7. Files yang akan diubah (saat gate terbuka)
+
+| File | Perubahan yang diantisipasi |
+| --- | --- |
+| `src/compute/registry.go` | Tambahkan `FallbackReason` dan `DispatchReason` ke `DispatchDecision`/`DispatchCandidate` |
+| `src/compute/simd_backend.go` | Tambahkan `SIMDAvailable()` fungsi inspectable; verifikasi `Supports` untuk semua declared op |
+| `src/compute/simd_backend_test.go` (baru/perluas) | Tes correctness, boundary, alignment, tail, zero-size, overflow, concurrent-use, unsupported-feature per kernel |
+| `src/compute/simd_t48_differential_test.go` (perluas) | Perluas coverage differential test ke semua kombinasi yang tervalidasi |
+| `src/compute/coverage.go` (perluas) | Perbarui status coverage berdasarkan hasil differential parity |
+| `docs/public/guides/CPU_BACKEND.md` (baru) | Dokumentasi native CPU kernel per platform |
+
+## 8. Read-only conclusion
+
+T49.1 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Saat gate terbuka, pekerjaan di atas adalah backlog T49.1.
+
+---
+*T49.1 subtasks status: [ ] Analisis state saat ini ✓ · [ ] Gap analysis ✓ · [ ] Rencana implementasi ✓ · [ ] Implementasi kode (GATED menunggu T48.5) · [ ] Tes kategori lengkap · [ ] Acceptance criteria terpenuhi*

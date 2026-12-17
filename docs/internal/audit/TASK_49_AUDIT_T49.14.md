@@ -1,0 +1,76 @@
+# TASK_49 T49.14 — Reproducible Cross-Framework Qualification (Audit & Plan)
+
+> **Status:** In Progress — audit read-only selesai; belum ada sesi pengukuran baru dalam cakupan T49.14. T49.14 adalah P1 dan tidak menunggu gate T48.5 untuk audit, tetapi Pass yang dipublikasikan tetap menuntut clean tree + sesi bersih.
+> **Prioritas:** P1
+> **Tanggal:** 2026-12-17
+> **Aturan keras:** reuse kolektor TASK_12 + harness yang ada; dilarang membuat standar benchmark/format hasil kedua; jangan mengisi sel yang tidak sebanding dengan estimasi; jangan pernah mengedit angka historis.
+
+## 1. Inventaris yang sudah ada (butir 1 — fondasi lengkap, tidak perlu harness baru)
+
+| Komponen | Keadaan | Lokasi |
+|---|---|---|
+| Kolektor TASK_12 | `results.json` skema `gotorch-benchmark/1` (raw samples disimpan), `environment.txt` (git head/dirty, GOMAXPROCS, packages), `machine.json`, `summary.md`, profil per paket; workflow matrix native Windows/Linux AMD64/ARM64, cron mingguan + dispatch | `.github/scripts/collect-benchmarks.ps1`, `.github/workflows/benchmarks.yml` |
+| Kebijakan regresi TASK_12 | `compare-benchmarks.ps1` mode JSON: wall time hard ≥+10% bila kedua CV ≤20%; CV 20–35% warning; CV >35% inconclusive; allocs/byte hard >+10%; exit 0/2/3; baseline hanya maju saat pass bersih | `.github/scripts/compare-benchmarks.ps1`, `TASK_12_AUDIT_T12.6.md` |
+| PyTorch harness | torch 2.15.0+cpu, Python 3.14.5, skema `pytorch-benchmark/1`; W1 tensor suite eager/compile, W2 training step, W3 SmolLM2 inference + incremental | `tools/pytorch-benchmark/` |
+| Candle harness | candle-core 0.11.1, release opt-3, skema `candle-benchmark/1`, strata 1T/12T | `tools/candle-benchmark/` |
+| Burn harness | burn 0.19.0 feature `ndarray`, release opt-3, skema `burn-benchmark/1`, strata 1T/12T | `tools/burn-benchmark/` |
+| TensorFlow harness | tensorflow 2.22.0, Python 3.14.5, skema `tensorflow-benchmark/1`; mode eager + graph (`tf.function`, `compile_time_s` terpisah); W2 spec-matched dengan PyTorch | `tools/tensorflow-benchmark/` |
+| Protokol pembandingan | strata, status comparable/partially comparable/unsupported/not run, protokol adil §5 | `TASK_37_AUDIT_T37.0.md`, `COMPETITIVE_TARGETS.md` |
+| Artefak mentah tertahan | T37.2 (dirty-tree interim), T43, T48 clean (`inputs-t48/`, `inputs-t48kv/`); belum ada seri baru untuk T49.14 | `tools/*/results-t*.json`, `tools/gotorch-benchmark/inputs-t48*/` |
+
+Tidak ada komponen yang perlu dibuat ulang. T49.14 sepenuhnya soal **seri pengukuran baru yang bersih + artefak lingkungan lengkap + penyajian per-workload**, di atas harness yang ada.
+
+## 2. Yang sudah terpenuhi vs belum
+
+| Butir | Keadaan | Bukti / catatan |
+|---|---|---|
+| 1. Reuse TASK_12 + harness | **Terpenuhi** | kolektor, compare policy, empat harness eksternal + Go semua tertahan; `PERF_MATRIX_20261211.md` sudah digantikan artefak T37.2 |
+| 2. Versi pinned, host sama, strata sebanding | **Sebagian** | versi pinned ada di JSON environment; host tercatat (Ryzen 5 5600G, 12 logical, Windows AMD64); strata 1T/12T, f32 kontigu, seed sama; tetapi thread mismatch (Q4), power scheme tak tercatat (Q5), mode optimasi tidak seragam tersedia (Q8) |
+| 3. Catat kasus tak sebanding | **Sebagian** | T37.2 §5 mencatat per-workload `not run`/`excluded`/`partially comparable` dengan alasan; belum ada satu matriks T49.14 (Q7) |
+| 4. Laporan median/CV/p50/p95/throughput/latency/allocation/memory + warm-up + ≥2 sesi bersih | **Belum** | median+CV+raw samples ada; p95/p50, throughput, allocation/memory eksternal, warm-up seragam, sesi bersih ganda belum (Q1–Q3) |
+| 5. Preserve historis + seri additive baru | **Belum diformalkan** | artefak lama utuh; belum ada namespace/seri T49.14 dan prosedur penambahan (Q9) |
+| 6. PyTorch eager referensi utama; Candle/Burn/TF lane sekunder | **Sebagian** | T48.5 membandingkan Go vs PyTorch eager per strata; tetapi tabel T37.2 menampilkan kolom "Tercepat sesi ini" lintas framework, bukan penyajian primer-vs-sekunder (Q6) |
+
+## 3. Matriks cakupan komparabilitas dari artefak yang ada
+
+| Workload | GoTorch | PyTorch | Candle | Burn | TensorFlow |
+|---|---|---|---|---|---|
+| W1 tensor suite (add, relu, sum, matmul-64/256, mlp) | terukur (T37.2 dirty; T48.5 clean Go↔PyTorch sebagian) | terukur, referensi utama | terukur T37.2 dirty | terukur T37.2 dirty | terukur T37.2 dirty |
+| W2 training step | **partially comparable** (resep MLP penuh berbeda) | terukur spec-matched | **not run** | **not run** | terukur spec-matched (eager + graph) |
+| W3 decoder SmolLM2 | terukur (heapAlloc, bukan RSS) | terukur (RSS puncak) | **not run** | **not run** | **not comparable** (tanpa jalur native) |
+| W4 SFT decoder / W5 LoRA | terukur internal | **not run** | **not run** | **not run** | **not comparable** |
+| W6 GGUF packed | terukur internal | **excluded** (tanpa kernel sepadan) | excluded | excluded | excluded |
+| W7 eager vs compiled/graph | terukur internal (functional, tidak lebih cepat) | compile **gagal di host** (MSVC `cl` absen); matmul compile terukur | belum dibangun | belum dibangun | graph terukur (strata terpisah) |
+
+Semua sel di atas sudah berada pada status 4 tingkat (comparable / partially comparable / unsupported / not run). Tidak ada sel yang diisi dengan estimasi.
+
+## 4. Gap analysis
+
+| # | Gap | Bukti | Penutup |
+|---|---|---|---|
+| Q1 | **Belum ada seri bersih multi-sesi T49.14 lintas framework** | T37.2 = satu host, dirty-tree interim (`c58eaf0`), bukan publishable; T48.5 clean tetapi hanya Go↔PyTorch dan verdict Pass menuntut ≥2 sesi bersih (mlp-forward masih "Pass candidate"; KV decode Partial, rerun belum) | Seri baru dua sesi bersih (host idle, tree bersih) untuk Go 1T (+4T bila relevan) vs PyTorch eager; lane sekunder menyusul di seri yang sama. Pass hanya bila ≥2 sesi bersih memenuhi gerbang |
+| Q2 | **Field laporan tidak seragam** | semua harness: median + CV + 5 raw sample. `p50/p95` tidak dihitung di mana pun; `throughput` tidak jadi field (hanya diturunkan di prosa, mis. token/s); alloc/byte/peak-heap hanya di `gotorch-benchmark/1`; harness eksternal tak punya field allocation/memory; memori W3 Go = `heapAlloc` vs PyTorch RSS (dinyatakan tak sebanding) | Laporkan median + CV + p50/p95 dari raw sample yang sudah tersimpan (tanpa harness baru), throughput/latency sebagai turunan berlabel, dan memory dengan metrik yang dinyatakan per framework (RSS vs heapAlloc tidak pernah dibandingkan langsung) |
+| Q3 | **Definisi pengukuran drift antar harness** | CV: PyTorch `pstdev/mean`; TF `pstdev/median`; Candle/Burn `pstdev/median`; PyTorch harness tidak punya warm-up untimed eksplisit (kalibrasi yang berfungsi sebagai pemanasan ikut dihitung), TF/Candle/Burn punya | Tetapkan satu definisi pelaporan CV (sebutkan pembaginya per harness di tabel) dan aturan warm-up minimal yang sama; jangan ubah angka lama — normalisasi hanya di seri baru |
+| Q4 | **Thread strata tidak seragam di tabel W1 T37.2** | Go berjalan pada `GOMAXPROCS` default runtime (12) sementara kolom eksternal 1T memakai 1 thread; T48.5 mem-pin `GOMAXPROCS=1` untuk 1T; PyTorch `interop_threads=6` | Seri T49.14 harus pairing strata eksplisit: Go 1T vs eksternal 1T (dan 4T vs 4T); sel yang beda strata ditandai partially comparable, bukan dibandingkan diam-diam |
+| Q5 | **Environment tidak lengkap per artefak eksternal** | JSON PyTorch/Candle/Burn/TF memuat versi, OS, machine, thread; tidak memuat git head/dirty, model CPU, power policy, command/hash artefak. T37.2 menyatakan power scheme tidak tercatat; Go collector punya `git_head`/`git_dirty`/`machine.json` | Manifes lingkungan per seri (git head + dirty, CPU, power scheme, perintah persis, hash artefak) sebagai artefak baru aditif; JSON lama tidak diedit |
+| Q6 | **Penyajian primer-vs-sekunder belum diterapkan** | Requirement: PyTorch eager = referensi utama; Candle/Burn/TF lane sekunder, bukan target ranking. Tabel T37.2 §2 punya kolom "Tercepat sesi ini" lintas lima framework | Tabel verdict T49.14 selalu Go-vs-PyTorch-eager per strata; lane sekunder disajikan terpisah tanpa kolom agregat/peringkat; jangan menyimpulkan superioritas dari subset |
+| Q7 | **Cakupan komparabel belum diputuskan** | W4/W5 eksternal belum dibangun; Candle/Burn W3 belum; TF W3/W4 excluded; W2 Go belum punya benchmark inisialisasi-identik | Masukkan semuanya ke matriks T49.14 dengan status + alasan; keputusan bangun vs defer eksplisit — dilarang mengisi dengan angka proksi |
+| Q8 | **Lane mode optimasi tidak seragam** | PyTorch `torch.compile` gagal di host (MSVC), TF graph terukur, Candle/Burn compiled belum dibangun, Go compiled (nncompile) fungsional tetapi belum lebih cepat | Setiap mode adalah strata terpisah (eager / graph / compiled); sel yang gagal dicatat `failed` + alasan; tidak pernah mencampur eager dan compiled dalam satu verdict |
+| Q9 | **Prosedur seri aditif belum diformalkan** | Artefak T37/T43/T48 tertahan utuh, tetapi belum ada lokasi/nama seri T49.14 atau aturan penulisan | Direktori artefak seri baru (mis. `tools/gotorch-benchmark/inputs-t49...`) + dokumen audit T49.14 baru; `PERFORMANCE_BASELINES.md` hanya ditambah bagian baru; angka lama tidak disentuh |
+
+## 5. Rencana bertahap
+
+1. **Tahap 1 — kunci protokol (dokumen saja, tanpa host run):** matriks komparabilitas tunggal (§3) + aturan penyajian primer/sekunder (Q6) + definisi field (Q2/Q3: CV, p50/p95, warm-up, metrik memori) + aturan verdict memakai ambang TASK_12/T48.5 tanpa perubahan (Go best supported ≤ PyTorch eager, CV ≤20% kedua sisi, ≥2 sesi bersih; else Partial/Blocked dengan faktor terukur).
+2. **Tahap 2 — seri baru aditif (hanya pada tree bersih + host idle):** dua sesi bersih Go 1T (+4T) vs PyTorch eager 1T/4T dengan perintah README yang ada; lanjut lane sekunder Candle/Burn/TF pada strata yang sama; tulis manifes lingkungan lengkap (Q5); semua output ke namespace seri baru (Q9).
+3. **Tahap 3 — publikasi aditif:** verdict Pass/Partial/Blocked per workload/strata di dokumen audit + bagian baru `PERFORMANCE_BASELINES.md`; kasus not run/not comparable tetap tercantum; tanpa leaderboard agregat.
+
+## 6. Acceptance checklist (tetap terbuka)
+
+- [ ] Setiap perbandingan yang dipublikasikan memuat environment persis + perintah/artefak reproducible — belum lengkap (Q5/Q9).
+- [ ] Pass/Partial/Blocked diputuskan per workload dengan ambang TASK_12 yang tidak diubah — aturan ada, seri bersih multi-sesi belum (Q1/Q8).
+- [ ] Tanpa leaderboard global/klaim superioritas kompetitor dari subset kecil — aturan ditegakkan lewat layout tabel (Q6).
+- [ ] Kasus tidak sebanding dicatat, bukan diisi estimasi — praktik ada di T37.2; matriks tunggal T49.14 belum (Q7).
+- [ ] Reuse TASK_12 + harness yang ada, tanpa standar benchmark kedua — terpenuhi (§1).
+
+---
+*T49.14 status: [x] Audit reuse kolektor/harness · [x] Audit field & strata · [x] Matriks komparabilitas · [x] Gap analysis Q1–Q9 · [ ] Protokol T49.14 terkunci (Tahap 1) · [ ] Seri bersih ≥2 sesi (Tahap 2) · [ ] Publikasi aditif (Tahap 3) · [ ] Acceptance terpenuhi*

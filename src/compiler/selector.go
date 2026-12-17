@@ -35,19 +35,39 @@ func DefaultBackendPreference() BackendPreference {
 }
 
 // KernelSelector selects the optimal backend kernel for each operation based
-// on documented coverage and, during planning, the actual output shape. It
-// is stateless and safe for concurrent calls after construction.
+// on documented coverage, runtime CPU features, and (during planning) the
+// actual output shape. It is stateless and safe for concurrent calls after
+// construction.
 type KernelSelector struct {
-	preference BackendPreference
+	preference  BackendPreference
+	cpuFeatures compute.CPUFeatures
 }
 
-// NewKernelSelector creates a kernel selector with the given backend preference.
-// A nil or empty preference uses DefaultBackendPreference.
+// NewKernelSelector creates a kernel selector with the given backend preference
+// and snapshots the current CPU capabilities for SIMD eligibility. A nil or
+// empty preference uses DefaultBackendPreference.
 func NewKernelSelector(preference BackendPreference) *KernelSelector {
 	if len(preference) == 0 {
 		preference = DefaultBackendPreference()
 	}
-	return &KernelSelector{preference: preference}
+	return &KernelSelector{
+		preference:  preference,
+		cpuFeatures: compute.DetectCPUFeatures(),
+	}
+}
+
+// simdFeaturesAvailable melaporkan apakah CPU proses saat ini memiliki
+// instruksi dasar yang dibutuhkan backend SIMD untuk dieksekusi dengan aman:
+// amd64: Initialized + AVX2; arm64: Initialized + ASIMD.
+func (s *KernelSelector) simdFeaturesAvailable() bool {
+	switch s.cpuFeatures.Architecture {
+	case "amd64":
+		return s.cpuFeatures.Initialized && s.cpuFeatures.AVX2
+	case "arm64":
+		return s.cpuFeatures.Initialized && s.cpuFeatures.ASIMD
+	default:
+		return false
+	}
 }
 
 // Select selects the best backend for the given kernel spec and device placement.
@@ -91,7 +111,8 @@ func (s *KernelSelector) selectBackend(spec compute.KernelSpec, device accelerat
 //     compute kernel.
 //   - SIMD: hanya kombinasi yang dideklarasikan coverage (float32/float64
 //     contiguous; daftar op mengikuti compute.DefaultCPUCoverage), ditambah
-//     ambang ukuran output konkret saat shape diketahui.
+//     gerbang fitur CPU (amd64: AVX2; arm64: ASIMD) dan ambang ukuran output
+//     konkret saat shape diketahui.
 //   - BLAS: only coverage-declared combinations (currently float32/float64
 //     rank-2 matmul).
 //
@@ -118,6 +139,13 @@ func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpe
 		return declared && entry.Status == compute.CoverageCPUReference
 	case compute.BackendSIMD:
 		if !declared || entry.Status < compute.CoverageCPUExperimental {
+			return false
+		}
+		// Gerbang fitur CPU: SIMD hanya layak bila proses host memiliki
+		// instruksi dasar yang dibutuhkan (amd64: AVX2; arm64: ASIMD).
+		// Ini memastikan selector tidak pernah menamai SIMD pada platform
+		// yang tidak mendukungnya, meski coverage statik menyatakan dukungannya.
+		if !s.simdFeaturesAvailable() {
 			return false
 		}
 		if shapeKnown {

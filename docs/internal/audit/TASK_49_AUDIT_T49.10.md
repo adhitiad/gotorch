@@ -1,0 +1,81 @@
+# TASK_49 T49.10 — Prefill, Continuous Batching and Streaming Generation (Audit & Plan)
+
+> **Status:** In Progress — audit read-only selesai; desain belum diimplementasikan. T49.10 tidak menunggu gate T48.5.
+> **Prioritas:** P0
+> **Tanggal:** 2026-12-17
+> **Aturan:** kualifikasikan hanya perilaku yang benar-benar terimplementasi. Nama konfigurasi (`ContinuousBatchConfig`) bukan bukti iteration-level batching.
+
+## 1. Yang SUDAH ada (audit butir 1 — jangan dibangun ulang)
+
+### 1.1 Scheduler bounded + admission + fairness (sudah nyata)
+
+| Komponen | File | Perilaku terbukti |
+|---|---|---|
+| `RequestScheduler` | `scheduler.go`, `scheduler_submit.go`, `scheduler_lifecycle.go`, `scheduler_part2.go` | Worker tetap, antrean terbatas, hasil idempoten dengan cache FIFO berbatas (`CompletedCacheSize`, default 1024), `Stop` melepas waiter/quota |
+| Admission | `scheduler_admission.go` (`AdmissionConfig`: MaxQueue, MaxQueuedTokens, MaxActiveRequests/Tokens, adaptive) | Penolakan deterministik saat penuh, deadline expired, reservasi quota dilepas saat cancel (`TestRequestSchedulerCancellationReleasesReservation`) |
+| Fair queue | `scheduler_fair.go` (`FairQueue`, `FairnessConfig`) | Prioritas per kelas + deadline expiry (`TestFairQueuePriorityAndDeadlineExpiry`) |
+| Tenant/quota | `scheduler_tenant.go` | Idempotensi ter-namespace per tenant/principal, quota ditegakkan (`TestSchedulerQuotaEnforced...`) |
+| Adaptive | `scheduler_adaptive.go` | Penyesuaian berbasis `QueueWaitP95MS`/memory pressure (input eksplisit pemanggil) |
+
+### 1.2 "Continuous batching" yang ada BUKAN iteration-level (fakta kunci)
+
+`ContinuousBatchConfig` (`scheduler_batch.go:7-16`) menyatakan sendiri:
+
+> *"Batch hanya berisi request yang CompatibilityKey-nya sama persis. ExecuteConcurrent menjalankan anggota batch secara bersamaan pada goroutine terpisah (stream inkremental independen per request); tanpa itu anggota batch dieksekusi sekuensial oleh satu worker. **Tidak ada kernel batched/padded: setiap request tetap mengeksekusi forward batch-efektif-1 miliknya sendiri.**"*
+
+Artinya yang terimplementasi adalah **pengelompokan request + eksekusi konkuren stream independen**, bukan decode iteration-level (satu langkah forward melayani banyak request yang sedang decode dengan admission di tengah generasi). Keduanya sah, tetapi tidak boleh tertukar klaimnya (butir 2 T49.10).
+
+### 1.3 Chunked prefill sudah ada di generation layer
+
+`generation.Generator.PrefillChunkSize` (`generate.go:64-66,164-203`): prompt panjang dibagi chunk terbatas **sebelum token output pertama**, diproses bertahap dengan `prepareCache` per chunk. Ditambah cap grouping `ChunkPrefillTokens` di scheduler. Jadi butir 3 ("tambah chunked prefill hanya bila bukti menuntut") sebagian besar sudah terimplementasi — yang belum ada adalah **bukti workload** kapan chunking membantu vs merugikan (TTFT vs inter-token), bukan mekanismenya.
+
+### 1.4 Streaming token delivery sudah ada di tiga lapisan
+
+| Lapisan | API | Semantik |
+|---|---|---|
+| `generation.Generator.GenerateStream` | callback `emit(GenerationResult) error` sinkron per token | Emit error menghentikan generasi; stage prefill/decode ter-trace |
+| `inference.TextGenerator.GenerateStream` | sama, di atas Generator | **Diserialisasi** per generator (`mu sync.Mutex`, `generateStreamLocked`) karena RNG + ForwardFn dapat memegang state per-request |
+| `app/serving` stream | `StreamInferencer.InferStream` opsional → NDJSON per event | Timeout request, flush header awal agar disconnect terdeteksi, budget `MaxResponseBytes` (event raksasa ditolak tanpa materialisasi JSON penuh), header `no-store` |
+
+### 1.5 Isolasi per-request sudah ada bukti tes
+
+| Tes | Membuktikan |
+|---|---|
+| `TestRequestSchedulerLoadNoCrossContamination` | Beban konkuren tidak mencampur hasil antar request |
+| `TestGGUFIncrementalStreamIsolationAndConcurrency` | Stream GGUF terisolasi dan aman konkuren |
+| `TestGGUFIncrementalEOSStopAndCancellation`, `...ContextLimitMidStreamTransactional` | Cancel/limit di tengah stream bersifat transaksional |
+| `TestSchedulerIdempotencyNamespacedByTenant` (+principal) | Replay idempoten tidak bocor lintas tenant |
+| `ggufStreamState.broken/poison()` | Stream yang gagal setelah state maju **diracuni** dan langkah berikut wajib gagal — tidak mengonsumsi token dua kali |
+
+## 2. Gap analysis (butir 2–6)
+
+| # | Gap | Keadaan sekarang | Yang dibutuhkan T49.10 |
+|---|---|---|---|
+| B1 | **Iteration-level continuous batching belum ada** | Batch = grup se-CompatibilityKey dieksekusi sekuensial atau konkuren per-worker; tiap request forward batch-1 sendiri (`scheduler_batch.go:12-13`) | Desain eksplisit: satu iteration melayani N request decode aktif + admission request baru di batas iteration, dengan grouping kompatibel, isolasi state per request, fairness, backpressure. **Hanya** dibangun bila profil B4 menunjukkan grouping saat ini tidak cukup |
+| B2 | Serialisasi `TextGenerator` membatasi konkurensi | `Generate/GenerateStream/GenerateBatch` terkunci satu per satu — benar untuk RNG/ForwardFn stateful, tetapi throughput per generator = 1 request | Dokumentasikan sebagai batas terdeklarasi (bukan bug): konkurensi datang dari banyak generator/scheduler worker. Jangan "perbaiki" dengan melepas kunci tanpa memisahkan RNG/cache per request dan membuktikan isolasi |
+| B3 | Semantik streaming belum terdefinisi sebagai satu kontrak | Potongan-potongan sudah baik (emit error stop, timeout serving, disconnect via ctx, poisoned stream) tetapi tersebar di 3 lapisan tanpa tabel semantik tunggal | Satu tabel kontrak: ordering token, cancel, client disconnect, queue limit, timeout, error parsial (token sudah terkirim sebelum gagal — apa yang klien lihat) |
+| B4 | Pengukuran multi-concurrency belum sistematis | Ada potongan bagus: `t30_perf_test.go` (TTFT p50/p95, inter-token), `benchmark_t12_4_test.go` (queue-p95), `BenchmarkT20GenerateInterTokenLatency` (p50/p95/p99 + RSS) — tetapi pada beban/konkurensi yang tidak dipin satu seri | Seri pengukuran terpin yang sama: konkurensi 1/2/4/8/16 × (TTFT, inter-token p50/p95, throughput, queue delay, tail) untuk scheduler saja dan scheduler+batch; pisahkan throughput vs latency (tidak saling menyiratkan) |
+| B5 | Chunked prefill tanpa keputusan berbasis bukti | Mekanisme ada (`PrefillChunkSize`); tidak ada record kapan mengaktifkan | Ukur TTFT+inter-token dengan chunking on/off pada prompt panjang di seri B4; aktifkan sebagai rekomendasi konfigurasi hanya dari data itu |
+| B6 | Statistik runtime tidak membawa latensi | `SessionStats` hanya counter (submitted/completed/failed/rejected/active) — pantas untuk counter, bukan latensi | Latensi tetap di harness pengukuran (B4) dan/atau observability tracer yang ada (`StagePrefill/StageDecode`), jangan tambahkan pipeline telemetri baru |
+
+## 3. Desain sasaran B1 (hanya bila B4 membenarkannya)
+
+Prinsip yang tetap berlaku untuk desain apa pun di T49.10:
+
+1. **Admission di batas iteration**, bukan saat request masuk saja: request baru hanya bergabung pada iteration boundary; yang sedang decode tidak pernah di-preempt di tengah langkah.
+2. **Grouping kompatibel** memakai `CompatibilityKey` yang sudah ada (sama persis) — jangan longgarkan menjadi "model sama saja".
+3. **Isolasi state** per request memakai mekanisme yang sudah terbukti (ggufStreamState/KVState per stream + poison-on-error); kegagalan satu request tidak menyentuh cache request lain.
+4. **Fairness/backpressure** reuse `FairQueue` + `AdmissionConfig` yang ada; tidak ada scheduler paralel baru.
+5. **Prefill** request baru tidak boleh mendominasi iteration decode yang sedang jalan — di sinilah `ChunkPrefillTokens`/`PrefillChunkSize` yang ada menjadi tuasnya, ditentukan oleh B5.
+
+Baru setelah B4 selesai keputusan "implementasikan B1" atau "pertahankan grouping sekarang + dokumentasikan batasnya" boleh diambil. Keduanya adalah hasil T49.10 yang sah; yang tidak sah adalah mengklaim B1 dari konfigurasi `ContinuousBatchConfig` yang sekarang.
+
+## 4. Acceptance checklist (tetap terbuka)
+
+- [ ] Request konkuren terisolasi dan bounded — **sebagian besar terbukti** (§1.1, §1.5); isolasi di bawah iteration-level batching (B1) belum ada karena B1 belum ada.
+- [ ] Perilaku streaming/cancellation/backpressure teruji sebagai satu kontrak — potongan teruji (§1.4–1.5); tabel kontrak tunggal (B3) belum ada.
+- [ ] Throughput dan latensi dilaporkan terpisah pada banyak tingkat konkurensi — harness ada (§B4); seri terpin belum dijalankan.
+- [ ] Tidak ada implikasi dukungan multi-host — **terjaga**: semua jalur di atas single-process.
+
+---
+*T49.10 status: [x] Audit scheduler/batch/streaming yang ada · [x] Klarifikasi "continuous batching" saat ini ≠ iteration-level · [x] Gap analysis B1–B6 · [x] Desain sasaran berprinsip · [ ] Seri pengukuran multi-concurrency (B4/B5) · [ ] Keputusan B1 berbasis bukti · [ ] Tabel kontrak streaming (B3) · [ ] Acceptance terpenuhi*

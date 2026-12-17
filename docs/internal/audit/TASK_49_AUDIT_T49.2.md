@@ -1,0 +1,188 @@
+# TASK_49 T49.2 — Optimized GEMM and GEMV (Analysis & Plan)
+
+> **Status:** Planned — GATED. TASK_49 §5 butir 2: CPU performance changes T49.1–T49.6 harus menunggu clean TASK_48 T48.5 decision. T48.5 saat ini Partial pada add, relu, reduction-sum, matmul-64, KV decode, full-forward. Dokumen ini adalah read-only analisis dan rencana; tidak ada perubahan kode.
+> **Prioritas:** P0
+> **Tanggal:** 2026-12-16
+
+## 1. Definisi cakupan T49.2
+
+| Elemen | Deskripsi |
+|---|---|
+| GEMM | Matrix-matrix multiplication rank-2 (dan batched rank≥3 sebagai ekstensi) |
+| GEMV | Matrix-vector multiplication (baru; belum ada di repo saat ini) |
+| Dimensi | Small, medium, large; transposed operands; contiguous/strided layouts |
+| Backend yang diukur terpisah | Pure Go reference, SIMD, OpenBLAS (tidak sembunyikan BLAS startup/thread-pool/conversion overhead) |
+| Aturan | Blocking/packing/cache reuse/direct-output hanya jika profil mengidentifikasi manfaat; shape-specific dispatch thresholds hanya dari pengukuran berulang; fallback aman selalu retained |
+
+## 2. State GEMM saat ini (inventory dari kode)
+
+### 2.1 Operasi yang tersedia
+
+| Operasi | Backend | File | Status | Detail |
+|---|---|---|---|---|
+| OpMatMul rank-2 | Reference | `cpu_reference_ops.go` `executeMatMulImpl` | Implemented | float64 accumulation, sequential-k per output, parallelFor over rows |
+| OpMatMul rank-2 | Reference (typed direct) | `staged_matmul_typed.go` `executeMatMulContiguousTyped` | Implemented (T48.2) | float32/float64 direct view, float64 acc, bias + relu epilog, overlap safety |
+| OpMatMul rank-2 | Reference (transposed-B) | `staged_matmul_transposed.go` `executeMatMulTransposedBTyped` | Implemented (T48.4) | B as [n,k] contiguous via strides [1,k], no materialization transpose |
+| OpMatMul rank-2 | SIMD | `simd_backend.go` `Execute` → `simdMatMulFloat32/64` | Experimental (GOEXPERIMENT=simd) | Direct-output view, parallelFor rows, fallback < simdMinElements |
+| OpMatMul rank-2 | SIMD (transposed-B) | `simd_backend_amd64b.go` `simdMatMulTransposedPackedFloat32` | Experimental (amd64 only) | 16 output columns, 16 named accumulators, float64 final combine, threshold MAC≥262K && k≥128 |
+| OpMatMul rank-2 | SIMD arm64 transposed | `simd_backend_arm64.go` | Stub | `simdMatMulTransposedPacked*` arm64 stub exists but not functional |
+| OpMatMul rank-2 | OpenBLAS | `blas_backend_openblas.go` `Execute` | Optional (`-tags=gotorch_blas`) | CBLAS SGEMM/DGEMM, direct-output when disjoint, runBLAS serializes thread setting |
+| OpMatMul batched rank≥3 | Reference | `executeBatchedMatMul` | Implemented | float64 acc, parallelFor over batches, no SIMD/OpenBLAS batched path |
+| OpMatMul 3-input bias | Reference + SIMD transposed | `staged_matmul_typed.go`, `simd_backend.go` | Implemented | Bias rank-1 [n] as third input, float64 epilog |
+
+### 2.2 Dispatch precedence (registry.go)
+
+| Precedence | Backend | Kind |
+|---|---|---|
+| 10 | OpenBLAS | BackendBLAS |
+| 20 | SIMD | BackendSIMD |
+| 30 | Reference | BackendReference |
+
+### 2.3 SIMD matmul selection logic (simd_backend.go)
+
+- Contiguous path: 2 inputs only, no bias epilog, no transposed-B. No dimension threshold beyond `simdMinElements` (32 output elements).
+- Transposed-B path: 2 or 3 inputs (bias), requires `simdTransposedMatMulAvailable`, threshold `float64(m)*float64(k)*float64(n) < 262144 || ad[1] < 128` → returns false (reference handles).
+- Below `simdMinElements` output elements: fallback to ReferenceCPUBackend.
+- Direct-output: when output span is direct-view and disjoint from inputs, writes directly to output; else allocates dst + copy.
+
+### 2.4 OpenBLAS matmul selection logic (blas_backend_openblas.go)
+
+- Rank-2 contiguous f32/f64 only, dims ≤ math.MaxInt32.
+- Direct-output when output direct-view and disjoint from inputs; else dst + copy.
+- `runBLAS` serializes via `openBLASProcessMu`, sets/restores thread count from `ExecutionPolicy.EffectiveBLASThreads()`.
+- Thread budget: `GOMAXPROCS / GoWorkers`, min 1.
+
+### 2.5 Reference matmul (cpu_reference_ops.go)
+
+- Rank-2: `executeMatMulImpl` with float64 accumulation, sequential k per output element, `parallelFor` over rows.
+- Batched rank≥3: `executeBatchedMatMul` with float64 acc, parallelFor over batches, per-batch coordinate mapping.
+- Aliasing guard: `outputAliasesAnyInput` → error (in-place not supported).
+- Staged limit: `cols > stagedMaxElements` → `ErrResourceExhausted`.
+
+## 3. State GEMV saat ini
+
+| Item | Status | Keterangan |
+|---|---|---|
+| OpGemv operation | **Tidak ada** | Tidak didefinisikan di `cpu_reference.go` |
+| GEMV kernel reference | **Tidak ada** | Tidak ada implementasi |
+| GEMV kernel SIMD | **Tidak ada** | Tidak ada implementasi |
+| GEMV kernel OpenBLAS | **Tidak ada** | Hanya SGEMM/DGEMM (matrix-matrix) |
+| Packed matvec (Q6_K) | Ada | `packed.go` — hanya untuk quantized Q6_K, bukan GEMV umum |
+
+**Gap utama:** Tidak ada operasi GEMV sama sekali. Incremental KV decode (single-token) memerlukan matrix-vector untuk proyeksi Q/K/V dan output. Saat ini decode menggunakan matmul dengan dimensi [1,k]@[k,n] melalui jalur matmul umum, yang tidak optimal untuk vektor.
+
+## 4. Benchmark coverage saat ini
+
+| Benchmark | File | Cakupan |
+|---|---|---|
+| `BenchmarkCPUMatMulReference` | `compute_benchmark_test.go` | Reference, n=8/32/64, contiguous + strided-input, f32/f64 |
+| `BenchmarkCPUComparativeMatMul` | `compute_benchmark_test_part2_test.go` | Reference + SIMD + OpenBLAS, n=32/64/128/256, f32/f64, differential check |
+| `BenchmarkCPUOpenBLASMatMul` | `compute_benchmark_test.go` | OpenBLAS only, requires library |
+| `BenchmarkCPUSIMDThreshold` | `compute_benchmark_test.go` | Elementwise threshold (add/sub/mul), not matmul |
+| `BenchmarkCPUReferenceBatchedMatMul` | `batched_matmul_benchmark_test.go` | Reference batched, batch=8, n=32/64, workers=1/4 |
+
+**Gap:** Tidak ada benchmark GEMV. Tidak ada benchmark matmul untuk dimensi large (di atas 256). Tidak ada pemisahan ukuran BLAS startup/thread-pool/conversion overhead. Tidak ada benchmark transposed-B terpisah dari contiguous.
+
+## 5. Gap analysis T49.2
+
+### 5.1 Sudah terpenuhi (dari TASK_48)
+
+| Item | Status |
+|---|---|
+| Reference matmul rank-2 contiguous f32/f64 | Implemented |
+| Reference matmul batched rank≥3 | Implemented |
+| Reference matmul transposed-B (no materialization) | Implemented (T48.4) |
+| Reference matmul 3-input bias | Implemented (T48.4) |
+| SIMD matmul rank-2 contiguous f32/f64 | Implemented (experimental) |
+| SIMD matmul transposed-B amd64 | Implemented (experimental, threshold-gated) |
+| OpenBLAS SGEMM/DGEMM rank-2 | Implemented (optional) |
+| Direct-output for matmul (avoid dst+copy) | Implemented (T48.2/T48.3) |
+| Overlap/alias safety for direct-output | Implemented |
+| Differential benchmarks (comparative) | Implemented |
+
+### 5.2 Belum terpenuhi (T49.2 work)
+
+| Gap | Detail | Referensi |
+|---|---|---|
+| **GEMV operation tidak ada** | Tidak ada OpGemv, tidak ada kernel di backend apa pun | cpu_reference.go, simd_backend.go, blas_backend_openblas.go |
+| **GEMV untuk decode** | Incremental KV decode single-token butuh matvec optimal | Tidak ada |
+| **Blocking/packing per dimensi** | Tidak ada evaluasi blocking/packing untuk small/medium/large terpisah | Tidak ada profil |
+| **Cache reuse tuning** | Tidak ada evaluasi cache reuse untuk matmul besar | Tidak ada profil |
+| **BLAS overhead terpisah** | BLAS startup/thread-pool/conversion overhead tidak diukur terpisah dari GEMM murni | blas_backend_openblas.go runBLAS |
+| **Shape-specific dispatch thresholds** | Tidak ada threshold dari pengukuran berulang; SIMD transposed-B threshold hardcoded (262K, k≥128) | simd_backend.go |
+| **Arm64 transposed-B SIMD** | Stub only, tidak functional | simd_backend_arm64.go |
+| **Batched GEMM SIMD/OpenBLAS** | Hanya reference untuk batched rank≥3 | executeBatchedMatMul |
+| **Strided layout matmul** | Reference accepted strided input but SIMD/OpenBLAS require contiguous | simd_backend.go Supports, blas Supports |
+| **Direct-output validation-before-write** | Ada untuk SIMD/OpenBLAS tapi perlu audit ulang untuk setiap ukuran | simd_backend.go, blas_backend_openblas.go |
+
+## 6. Rencana implementasi T49.2 (saat gate T48.5 terbuka)
+
+### 6.1 Butir 1: Profile dan optimasi GEMM/GEMV across dimensi
+- Tambahkan `OpGemv` ke `cpu_reference.go` (`OpGemv = "gemv"`).
+- Implementasi GEMV reference: `executeMatVec` — A[m,k] @ x[k] → y[m], float64 accumulation, parallelFor over rows.
+- Implementasi GEMV SIMD: contiguous f32/f64, direct-output, threshold-gated.
+- Implementasi GEMV OpenBLAS: cblas Sgemv/Dgemv (jika tersedia), atau gunakan SGEMM/DGEMM dengan m=1.
+- Profil untuk small (n<64), medium (64≤n≤256), large (n>256) dimensi, termasuk transposed operands.
+- Evaluasi blocking/packing/cache reuse hanya jika profil menunjukkan manfaat.
+
+### 6.2 Butir 2: Ukur tiap backend terpisah
+- Benchmark Pure Go, SIMD, OpenBLAS terpisah untuk GEMM dan GEMV.
+- Jangan sembunyikan BLAS startup, thread-pool, atau conversion overhead.
+- Catat B/op, allocs/op, ns/op, FLOP/s untuk setiap kombinasi.
+- Tambahkan benchmark transposed-B terpisah dari contiguous.
+- Tambahkan benchmark untuk dimensi large (512, 1024, 2048) selain yang ada (32, 64, 128, 256).
+
+### 6.3 Butir 3: Blocking/packing/cache reuse hanya dengan bukti profil
+- Jika profil menunjukkan manfaat: implementasi tiling/blocking untuk matmul besar.
+- Jika tidak: jangan ubah; retained reference path.
+- Dokumentasikan keputusan berdasarkan profil, bukan spekulasi.
+
+### 6.4 Butir 4: Validation-before-write dan alias/overlap safety
+- Setiap direct-output kernel: validasi rentang output SEBELUM alokasi.
+- Pastikan output storage disjoint dari input storage sebelum direct-write.
+- Jika overlap: fallback ke jalur staging lama (dst + copy).
+- Ada untuk SIMD dan OpenBLAS saat ini; perlu audit ulang dan tes untuk GEMV baru.
+
+### 6.5 Butir 5: Shape-specific dispatch thresholds hanya dari pengukuran berulang
+- Jika ingin menambah threshold (mis. SIMD matmul hanya di atas ukuran X): harus didukung oleh pengukuran berulang (before/after).
+- Threshold saat ini (262K MAC, k≥128 untuk transposed-B) perlu diverifikasi atau disesuaikan berdasarkan data.
+- Simpan fallback aman (Reference) untuk di bawah threshold.
+
+## 7. Acceptance criteria T49.2
+
+- Setiap kombinasi shape/dtype/layout yang di klaim punya tes diferensial dan bukti before/after yang bersih.
+- Tidak ada workload yang regresi lebih dari deklarasi tolerance tanpa trade-off yang direview secara eksplisit.
+- GEMV implemented di reference + SIMD + OpenBLAS (jika tersedia) dengan differential parity terhadap referensi.
+- Overhead BLAS startup/thread-pool/conversion diukur dan dilaporkan terpisah dari GEMM murni.
+- Direct-output kernels: validation-before-write, alias/overlap safety, fallback ke staging saat overlap.
+- Shape-specific dispatch thresholds hanya dari pengukuran berulang, dengan fallback aman.
+- Tidak ada shape-specific threshold yang menyebabkan regresi tanpa bukti.
+
+## 8. Dependensi dan gate
+
+| Dependensi | Status | Keterangan |
+|---|---|---|
+| TASK_48 T48.5 clean-tree/native-CI | **Pending (Partial)** | Gate T49.1–T49.6 |
+| TASK_12 statistical gates | Tersedia | Digunakan untuk before/after evidence |
+| OpenBLAS library | Opsional | Perlu `GOTORCH_OPENBLAS_LIBRARY` dan `-tags=gotorch_blas` |
+| `golang.org/x/sys/cpu` | Tersedia | Untuk feature detection |
+
+## 9. Files yang akan diubah (saat gate terbuka)
+
+| File | Perubahan yang diantisipasi |
+|---|---|
+| `src/compute/cpu_reference.go` | Tambahkan `OpGemv = "gemv"` konstanta |
+| `src/compute/cpu_reference_ops.go` | Implementasi `executeMatVec` reference (GEMV) |
+| `src/compute/simd_backend.go` | `simdGemvFloat32/64`, `simdGemvOp` deteksi, `Supports` untuk OpGemv |
+| `src/compute/simd_backend_amd64.go` | Kernel GEMV float32/float64 SIMD |
+| `src/compute/simd_backend_arm64.go` | Kernel GEMV float32/float64 SIMD arm64 |
+| `src/compute/blas_backend_openblas.go` | `Supports` + `Execute` untuk OpGemv (cblas Sgemv/Dgemv atau SGEMM m=1) |
+| `src/compute/compute_benchmark_test.go` / `part2` | Benchmark GEMV, matmul large dimensi, transposed-B terpisah, BLAS overhead terpisah |
+| `src/compute/simd_t48_differential_test.go` (perluas) | Differential test GEMV vs reference |
+
+## 10. Read-only conclusion
+
+T49.2 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Saat gate terbuka, pekerjaan utama adalah: (1) tambahkan operasi GEMV, (2) profil dan optimasi GEMM/GEMV per dimensi, (3) ukur setiap backend terpisah termasuk overhead BLAS, (4) shape-specific dispatch thresholds dari data, (5) validation-before-write dan alias safety.
+
+---
+*T49.2 subtasks status: [ ] Analisis state saat ini ✓ · [ ] Gap analysis ✓ · [ ] Rencana implementasi ✓ · [ ] Implementasi kode (GATED menunggu T48.5) · [ ] Tes diferensial dan benchmark · [ ] Acceptance criteria terpenuhi*

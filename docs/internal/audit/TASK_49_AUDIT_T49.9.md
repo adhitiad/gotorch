@@ -1,0 +1,94 @@
+# TASK_49 T49.9 — Attention and KV-Cache Efficiency (Audit & Plan)
+
+> **Status:** In Progress — audit read-only selesai; optimasi belum dimulai. T49.9 tidak menunggu gate T48.5, tetapi perubahan layout cache tetap tunduk pada aturan profil-sebelum-optimasi (TASK_49 §3 butir 2) dan parity-sebelum-speed (butir T49.9 terakhir).
+> **Prioritas:** P0
+> **Tanggal:** 2026-12-17
+> **Aturan keras:** block allocator **bukan** paged attention. Jangan klaim paged-attention dari `PagedKVBlockTable`/`KVBlockAllocator` saja.
+
+## 1. State saat ini: tiga lapisan KV yang hidup bersamaan
+
+| Lapisan | File kunci | Peran | Status |
+|---|---|---|---|
+| `transformer.KVState` | `kv_state.go`, `model_kv.go` (`ForwardWithKV`), `attention_kv.go` (`ForwardWithKV`/`forwardCore`) | State inkremental model: per-layer `[batch, kvHeads, seq, headDim]`, transaksional (hanya berubah bila forward penuh berhasil), satu stream per state | Implemented (T30.1) |
+| `generation.KVCache` | `kv_cache*.go`, `cache_policy.go` (`CachePolicy`: Capacity, reject/evict-oldest, `Budget`), `prefix_cache*.go` | Cache generasi di atas ForwardFn: kapasitas/budget/eviction + `PositionOffset` untuk evict-oldest | Implemented |
+| GGUF incremental + block mode | `src/inference/gguf_kv.go` (`forwardWithKVState`, `stateFromGenerationCache`, `mirrorKVStateToCache`), `gguf_kv_transpose.go`, `generation/kv_block_allocator.go`, `kv_paged_block_table.go` | Loader GGUF: KVState ↔ generation cache; mode blok menyimpan KV tercermin di blok lease-backed (`MaxBlocks` terbatas) | Implemented (T30.2), **tanpa paged kernel** |
+
+Reuse wajib T49.9: ketiga lapisan ini. Tidak ada cache/layout baru di sampingnya.
+
+## 2. Biaya decode saat ini (bukti dari kode)
+
+`forwardCore` (`attention_kv.go:105-115, 143-153`) pada **setiap** langkah decode:
+
+1. `concatCachedKV` → `nn.Concat(ctx, [cached, fresh], 2)` untuk Key **dan** Value, per layer.
+2. `ownedValueCopy(keyAll/valueAll)` → salinan owned kedua dari hasil concat.
+3. Attention membaca tensor contiguous gabungan penuh `[batch, kvHeads, totalSeq, headDim]`.
+
+Akibat terukur dari bentuk algoritmanya (bukan spekulasi):
+
+| Besaran | Per langkah decode (token ke-s) | Total untuk n token |
+|---|---|---|
+| Byte tercopy di Concat K+V per layer | O(s · kvHeads · headDim) | O(n² · layers · kvHeads · headDim) |
+| Byte tercopy di ownedValueCopy | O(s) lagi per layer | O(n²) kedua |
+| Alokasi tensor cache baru | 2 tensor/layer/langkah | 2·layers·n tensor |
+
+Inilah bottleneck struktural decode inkremental yang harus dibuktikan dengan profil (butir 1) sebelum diubah: prefill adalah satu `Forward` penuh, sedangkan decode membayar copying yang tumbuh linear per token. Benchmark yang sudah ada untuk membuktikannya: `BenchmarkDecoderOnlyPrefill`, `BenchmarkDecoderOnlyDecodeFullRecompute` (`model_bench_test.go`), `BenchmarkKVCacheAppendStep/AppendByLength` (`kv_cache_bench*_test.go`), `BenchmarkGGUFForwardWarm`, `BenchmarkChunkedPrefillGGUF`. **Belum ada** benchmark yang memisahkan: proyeksi vs concat vs attention vs copy, pada seq-length bertingkat — itulah pekerjaan pertama T49.9.
+
+### 2.1 Block mode GGUF tidak mengubah biaya ini
+
+Mode blok (T30.2) menyimpan KV tercermin di blok `KVBlockAllocator`, tetapi `mirrorKVStateToCache` tetap mentranspos delta dan jalur attention tetap **mematerialisasi K/V contiguous** untuk `nn.Attention`. Komentar allocator sendiri: *"kernel attention paged per blok belum…"* (`kv_block_allocator.go:36`). `PagedKVBlockTable` (`kv_paged_block_table.go:9`) menyatakan eksplisit: *"metadata paged-block (bukan layout tensor kernel penuh)"* — map logis→fisik + refcount + fork-for-write, tanpa kernel yang membaca per blok.
+
+## 3. Cakupan perilaku yang sudah benar (jangan diregresi)
+
+| Perilaku | Bukti |
+|---|---|
+| Causal mask dengan offset | `attentionMask(..., startPos)` mengizinkan `keyIndex ≤ startPos+queryIndex` (`attention.go:177-190`) |
+| GQA/MQA/MHA satu jalur | `KVHeads` (MHA bila =QueryHeads) di `attention.go:15,42,50` |
+| RoPE posisi absolut inkremental | `forwardWithOffset(startPos)` untuk Q/K baru saja (`attention_kv.go:93-102`) |
+| Self-attention only di jalur KV | Q/K/V harus variabel sama; padding mask ditolak (`forwardCore:33-38`) |
+| Transaksional | Error ⇒ `next=nil`, `prev` tidak berubah; validasi bentuk/dtype/length per forward |
+| Paritas inkremental vs full-forward | `TestKVForwardPrefillThenDecodeMatchesFullForward`, `...TokenByToken...`, `...ChunkedPrefill...`, `...LearnedPosition...` (`kv_state_test.go`) |
+| Foreign-model rejection | `TestKVStateRejectsForeignModel` |
+| Budget KV | `CachePolicy.Budget` kategori `MemoryKVCache`; reservasi lepas saat close/reset/evict |
+| Eviction eksplisit | Default reject; evict-oldest wajib kapasitas positif + `PositionOffset` |
+
+## 4. Gap analysis (butir 1–5)
+
+| # | Gap | Bukti kurang | Penutup yang dibenarkan |
+|---|---|---|---|
+| A1 | Profil prefill vs decode **belum terpisah per komponen** | Yang ada: benchmark ujung-ke-ujung. Belum ada split allocation/cache-update/projection/norm/attention per seq-length | Benchmark profil berjenjang (seq 64..4096): waktu + B/op + allocs per komponen; konfirmasi hipotesis Concat+Copy O(n²) di §2 sebelum mengubah layout |
+| A2 | Append/update O(s) per langkah (Concat + owned copy) | `concatCachedKV` + `ownedValueCopy` menggandakan copy | Layout cache preallocated/grow-eksplisit **hanya** untuk subset terdeklarasi (§5), dengan parity bit/tolerance vs jalur concat lama; jalur concat lama tetap sebagai reference/fallback |
+| A3 | Paged/block attention **belum ada kernelnya** | Allocator + block table hanya metadata/penyimpanan | Kualifikasikan terpisah: (a) block storage (sudah ada, bukti terpisah), (b) kernel yang membaca per blok via `PagedKVBlockTable` (belum ada). Jangan klaim (b) dari (a) |
+| A4 | Cache memory bounded tapi akuntansi belum lengkap di semua jalur | Budget ada di `generation.KVCache`; jalur `transformer.KVState` langsung (tanpa generation layer) tidak melewati Budget | Akuntansi per state/layer yang terlihat (bytes tercatat) untuk subset terdeklarasi; budget enforcement hanya di jalur yang memang melewati `CachePolicy.Budget` |
+| A5 | Eviction dari lifecycle KV ke residency cache belum ter-wire | KNOWN_LIMITATIONS: pemicu eviction langsung dari lifecycle KV belum terpasang | Pekerjaan kecil terpisah (T49.11 territory); T49.9 hanya mencatat, tidak memperluas scope |
+| A6 | Variable seq length + concurrent sessions belum terprofil | Paritas ada; tidak ada bukti latensi/memori saat banyak sesi bersamaan menumbuhkan cache | Uji beban: N sesi × seq bertingkat, ukur memori per sesi + interferensi; state tetap per-stream (tidak aman dipakai bersama — dokumentasikan, jangan ubah kontrak diam-diam) |
+| A7 | Cancellation di tengah langkah | `ctx` ada di Forward; perilaku state saat cancel di tengah concat/forward perlu bukti | Tes: cancel saat decode langkah ke-s ⇒ state transaksional tidak berubah (prev utuh), next nil |
+
+## 5. Subset terdeklarasi untuk bounded attention/KV (butir 3)
+
+Implementasi T49.9 hanya untuk kombinasi berikut; di luar ini jalur lama tetapsebagai reference/fallback eksplisit:
+
+| Dimensi | Nilai subset pertama |
+|---|---|
+| Arsitektur | Decoder-only existing: llama/mistral/qwen2 (descriptor yang sudah divalidasi `transformer`) |
+| Attention | Self-attention kausal + GQA (`KVHeads ≤ QueryHeads`), RoPE existing; padding mask tetap ditolak di jalur KV |
+| Dtype | float32/float64 sesuai jalur existing per model (tidak menambah dtype baru) |
+| Shape | `[batch, kvHeads, seq, headDim]` existing; batch dari jalur yang sudah mendukung KV inkremental |
+| Layout cache | Preallocated dengan grow eksplisit **atau** block-backed baca-per-blok — dipilih **satu** berdasarkan profil A1, bukan keduanya sekaligus |
+
+### 5.1 Urutan kerja yang aman
+
+1. **Profil A1 dulu.** Jika Concat+Copy bukan bottleneck dominan pada seq yang diukur, berhenti di dokumentasi — jangan ubah layout.
+2. **Parity harness kunci** (§3 baris paritas) dijalankan sebagai gate sebelum dan sesudah perubahan layout; selisih di luar tolerance terdokumentasi = gagal, bukan "lebih cepat".
+3. **Ubah satu jalur:** mulai dari `transformer.KVState` (paling bawah, dipakai semua) — bukan dari GGUF block mode.
+4. **Paged kernel (A3b) hanya setelah** block-backed layout terbukti dan profil menunjukkan materialisasi contiguous masih dominan.
+
+## 6. Acceptance checklist (tetap terbuka)
+
+- [ ] Prefill dan decode punya record parity/performance **terpisah** — belum (benchmark ujung-ke-ujung saja).
+- [ ] Cache memory bounded dan accounted — sebagian (generation path berbudget; KVState langsung belum).
+- [ ] Lifecycle cache/session lolos race, cancellation, close/reuse tests — paritas+close ada; race/cancel pada pertumbuhan cache belum dibuktikan (A6/A7).
+- [ ] Logits/token parity terhadap referensi terpin **sebelum** speed diklaim — harness ada untuk full-forward synthetic; belum untuk layout baru (memang belum ada layout baru).
+
+---
+*T49.9 status: [x] Audit tiga lapisan KV · [x] Identifikasi biaya Concat+Copy O(n²) dari kode · [x] Gap analysis A1–A7 · [x] Subset terdeklarasi & urutan kerja · [ ] Profil komponen prefill/decode · [ ] Perubahan layout (bila profil membenarkan) · [ ] Race/cancellation/growth tests · [ ] Acceptance terpenuhi*
+
