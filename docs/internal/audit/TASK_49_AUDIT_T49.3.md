@@ -176,9 +176,18 @@ Sebelum implementasi konvolusi teroptimasi, definisikan profil bounded:
 | `src/compute/simd_backend_test.go` (perluas) | Tes adversarial: tails, empty axes, overflow, non-contiguous, numerical error |
 | `src/compute/tolerance.go` | Tidak ada perubahan (tolerance sudah ada) |
 
-## 9. Read-only conclusion
+## 9. Implementasi & bukti (2026-12-17, gate T48.5 dibuka)
 
-T49.3 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Pekerjaan utama saat gate terbuka: (1) definisikan bounded convolution support profile, (2) optimasi SIMD reduction untuk sum/mean (jika profil menunjukkan manfaat), (3) implementasi SIMD conv2d hanya untuk profil bounded, (4) tes adversarial lengkap, (5) semua differential-validated terhadap Pure Go.
+| Item | Status | Bukti |
+|---|---|---|
+| Kontrak akumulasi/determinisme/toleransi reduksi | Selesai | `src/compute/tolerance.go` (akumulasi float64, urutan row-major, SIMD reassosiasi deterministik per build, mean kosong ditolak) + `TestReferenceReductionOrderDeterminism` |
+| Cakupan diferensial sum/mean penuh | Selesai | `TestFullReductionDifferential` (f32/f64, n=1/31/32/33/127/1024, magnitude campuran) |
+| Cakupan diferensial sum_axes/mean_axes | Selesai | `TestReductionAxesDifferential` (axes {0},{1},{2},{0,2},{} × keep_dims true/false, f32/f64, vs naive independen) |
+| Optimasi reduksi SIMD | Terukur | f32 sum n=1M: SIMD ~152 µs vs reference ~789 µs (~5,2×); f64 multi-akumulator diukur lebih lambat dan direvert (T48.2, tercatat) |
+| Reduksi strided | Selesai | staging tanpa alokasi per elemen (`simd_strided_stage.go`), ~5,5× pada elementwise; `TestSIMDStridedReductionDifferential` |
+| Konvolusi bounded | Selesai | `simdConv2D*` (NCHW kontigu, stride/dilation (1,1), padding/groups bebas), `TestSIMDConv2DDifferential`, ~1,76–1,85× |
+
+Tidak ada perluasan public surface baru: SIMD tetap hanya untuk op yang dideklarasikan; `sum_axes`/`mean_axes` tetap di reference dengan tes diferensial.
 
 ---
-*T49.3 subtasks status: [ ] Analisis state saat ini ✓ · [ ] Gap analysis ✓ · [ ] Rencana implementasi ✓ · [ ] Implementasi kode (GATED menunggu T48.5) · [ ] Tes adversarial lengkap · [ ] Acceptance criteria terpenuhi*
+*T49.3 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Implementasi kode subset terdeklarasi ✓ · [x] Tes adversarial/diferensial ✓ · [~] Acceptance criteria terpenuhi untuk subset yang ada*

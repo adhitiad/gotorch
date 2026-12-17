@@ -15,7 +15,7 @@ The current repository contains substantial CPU, compiler, inference, quantizati
 The current evidence is the starting point, not a promise that this task has already fixed any gap:
 
 | Area | Verified baseline / limitation | Required direction |
-|---|---|---|
+| --- | --- | --- |
 | CPU performance | TASK_48 records passes for selected MLP and 256×256 OpenBLAS GEMM lanes, while add, ReLU, reduction, 64×64 GEMM and model inference remain Partial versus pinned PyTorch. Examples include add about 10.1× slower, ReLU about 2.71×, sum about 7.3×, 64×64 GEMM about 1.5×, incremental KV decode about 1.78×, and TinyGPT full-forward about 14.4× slower. | Optimize from profiles and repeatable workload evidence; no aggregate or universal ranking. |
 | CPU backend coverage | Pure Go is the correctness reference; Go SIMD is experimental/opt-in with limited operation and layout coverage; OpenBLAS remains optional. | Expand exact, tested kernel coverage and make dispatch/fallback inspectable. |
 | Model interoperability | GGUF, SafeTensors, ONNX and other artifact paths have bounded format, operator, architecture and dtype support. | Publish per-combination support levels and qualify each extension/producer/architecture rather than claiming universal file compatibility. |
@@ -85,7 +85,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.3 — Reduction and convolution kernels (P0)
 
-- [ ] Optimize reductions with documented accumulation and deterministic/tolerance rules; cover representative sum/mean and other already-supported reductions before expanding the public surface.
+- [x] Optimize reductions with documented accumulation and deterministic/tolerance rules; cover representative sum/mean and other already-supported reductions before expanding the public surface. Evidence: `tolerance.go` documents the reduction contract (float64 accumulation, row-major order, deterministic per-build SIMD reassociation, empty-mean rejection); `TestFullReductionDifferential` and `TestReductionAxesDifferential` cover sum/mean/sum_axes/mean_axes against an independent naive implementation; SIMD f32 sum is ~5,2× faster than reference (f64 multi-accumulator measured slower and reverted, T48.2); strided reduction staging is differential-tested. No public surface was expanded.
 - [x] Audit convolution gaps and define a bounded first support profile (dimensions, dtype, layout, stride, padding, dilation, groups and bias) before implementation. Evidence: `TASK_49_AUDIT_T49.1.md` §13 and coverage entry: NCHW contiguous f32/f64, stride (1,1), dilation (1,1), free padding/groups, no bias in the kernel.
 - [x] Implement and benchmark only the declared convolution subset; unsupported modes must reject or fall back explicitly. Evidence: `simdConv2DFloat32/64` (amd64+arm64) with register blocking; `BenchmarkSIMDConv2D` small ~8.483→~4.821 ns/op (~1,76×), large ~951.565→~515.359 ns/op (~1,85×); `TestSIMDConv2DDifferential` (valid/padded/groups2/stride2 rejected, f32/f64); `TestBughunt49ConvSIMDProperty`.
 - [ ] Add adversarial tests for non-divisible tails, empty axes, overflow, non-contiguous inputs and numerical error.

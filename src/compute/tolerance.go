@@ -16,6 +16,14 @@ import (
 // are per operation and dtype and are shared across backends until differential
 // evidence requires a different epsilon for one backend; no unmeasured
 // per-backend epsilon is declared.
+//
+// Reduction contract (sum/mean/sum_axes/mean_axes): accumulation is float64
+// for every supported storage dtype, in logical row-major order. The Pure Go
+// reference accumulates sequentially per output element; the SIMD backend may
+// reassociate (multi-accumulator), which is deterministic per build but not
+// bitwise identical to the reference. Empty reductions: sum yields 0, mean of
+// zero elements is rejected with ErrInvalidArgument. Budgets are the
+// sum/mean/softmax group above.
 type Tolerance struct {
 	Abs float64
 	Rel float64
