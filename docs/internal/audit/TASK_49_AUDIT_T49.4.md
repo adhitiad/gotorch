@@ -155,9 +155,24 @@
 | `src/compute/compute_benchmark_test.go` / `part2` | Benchmark fused vs unfused: bytes, allocs, peak memory, latency |
 | `docs/public/guides/` | Dokumentasi owned/lifetime per fusion yang dipertahankan |
 
-## 9. Read-only conclusion
+## 9. Memory-traffic evidence per retained fusion (2026-12-17)
 
-T49.4 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Pekerjaan utama saat gate terbuka: (1) profil untuk identific adjacent ops yang fusion-nya menghapus alokasi, (2) implementasi fused kernel SIMD narrowly scoped, (3) ukur memory traffic (bytes allocated/copied, peak live memory, end-to-end latency), (4) pertahankan unfused reference untuk differential testing dan fallback, (5) dokumentasi ownership/lifetime per fusion.
+**Metode (TASK_12):** `BenchmarkFusedOpMemoryTraffic` (compute, reference fused path), n=16384 float32, `-benchtime=100ms -count=3 -benchmem`, Windows AMD64 Ryzen 5 5600G, Go 1.27.4. `bytes-moved` = `SetBytes` (jumlah input+output), `B/op`/`allocs/op` = bytes teralokasi, `peak-heap-bytes` = peak live heap, `ns/op` = latency end-to-end.
+
+| Fusion | ns/op | bytes-moved (MB/s) | peak live heap | B/op | allocs/op |
+|---|---:|---:|---:|---:|---:|
+| add_relu | ~181.712 | ~1.082 | ~2.678.784 | 640 | 25 |
+| add_sigmoid | ~674.009 | ~292 | ~2.359.296 | 640 | 25 |
+| add_add | ~176.425 | ~1.486 | ~3.235.840 | 768 | 34 |
+| mul_add | ~178.238 | ~1.471 | ~3.235.840 | 768 | 34 |
+| mul_mul | ~179.974 | ~1.457 | ~3.235.840 | 768 | 34 |
+| elementwise_chain | ~176.898 | ~1.482 | ~3.235.840 | 768 | 34 |
+
+Semua fusion yang dipertahankan kini punya ketiga metrik yang diminta (bytes allocated/copied, peak live memory, end-to-end latency) selain kernel time. `add_sigmoid` didominasi transendental (exp) sehingga throughput lebih rendah.
+
+## 10. Kesimpulan
+
+T49.4 dieksekusi setelah gate T48.5 dibuka: fast path kontigu `executeFusedElementwise` (6,2×), kernel SIMD untuk semua fused elemenwise, `fused_matmul_relu` diukur dan ditolak, dan memory-traffic per fusion di atas. Acceptance tetap terbuka untuk dokumentasi ownership/lifetime per fusion di `docs/public/guides/` dan review acceptance penuh.
 
 ---
-*T49.4 subtasks status: [ ] Analisis state saat ini ✓ · [ ] Gap analysis ✓ · [ ] Rencana implementasi ✓ · [ ] Implementasi kode (GATED menunggu T48.5) · [ ] Tes diferensial dan memory-traffic · [ ] Acceptance criteria terpenuhi*
+*T49.4 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Implementasi kode fused elemenwise ✓ · [x] Tes diferensial dan memory-traffic ✓ · [~] Acceptance criteria (dokumentasi ownership/lifetime per fusion masih terbuka)*
