@@ -17,8 +17,8 @@ func t48DeclaredSIMDOps() map[string]bool {
 		OpAdd: true, OpSub: true, OpMul: true, OpDiv: true,
 		OpNeg: true, OpReLU: true, OpExp: true, OpLog: true,
 		OpSum: true, OpMean: true, OpMatMul: true, OpFusedAddRelu: true,
-		OpFusedAddSigmoid: true,
-		OpFusedAddAdd:     true, OpFusedMulAdd: true, OpFusedMulMul: true, OpFusedElementwiseChain: true,
+		OpFusedAddSigmoid: true, OpConv2D: true,
+		OpFusedAddAdd: true, OpFusedMulAdd: true, OpFusedMulMul: true, OpFusedElementwiseChain: true,
 	}
 }
 
@@ -53,6 +53,11 @@ func t48ConcreteCall(t *testing.T, op string, dt dtype.DType) (KernelSpec, Invoc
 		b := t442OffsetArg(t, dt, []int64{8, 8}, t442Pattern(64, 2), 0)
 		out := outputArgDT(t, dt, 8, 8)
 		return spec, Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{out}}
+	case OpConv2D:
+		x := t442OffsetArg(t, dt, []int64{1, 2, 8, 8}, t442Pattern(128, 1), 0)
+		w := t442OffsetArg(t, dt, []int64{3, 2, 3, 3}, t442Pattern(54, 2), 0)
+		out := outputArgDT(t, dt, 1, 3, 6, 6)
+		return spec, Invocation{Inputs: []Argument{x, w}, Outputs: []Argument{out}}
 	case OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
 		a := t442OffsetArg(t, dt, dims, t442Pattern(64, 1), 0)
 		b := t442OffsetArg(t, dt, dims, t442Pattern(64, 2), 0)
@@ -103,7 +108,7 @@ func TestT48SIMDCoverageMatchesRegistrySelection(t *testing.T) {
 	undeclared := []string{
 		OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin,
 		OpSumAxes, OpMeanAxes, OpConcat, OpStack, OpSplit, OpWhere,
-		OpGather, OpScatter, OpTranspose, OpReshape, OpConv2D, OpSoftmax,
+		OpGather, OpScatter, OpTranspose, OpReshape, OpSoftmax,
 	}
 	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
 		for op := range declared {

@@ -121,7 +121,8 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 	fusedAddSigmoid := simdFusedAddSigmoidOp(spec.Operation)
 	fusedBinary := fusedAddRelu || fusedAddSigmoid
 	fusedArith := simdFusedArithOp(spec.Operation)
-	if !binary && !unary && !reduction && !matmul && !fusedBinary && !fusedArith {
+	conv := spec.Operation == OpConv2D
+	if !binary && !unary && !reduction && !matmul && !fusedBinary && !fusedArith && !conv {
 		return false, "op " + spec.Operation + " not supported by SIMD"
 	}
 	if fusedBinary && len(call.Inputs) != 2 {
@@ -340,6 +341,40 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 		}
 		return true, "supported"
 	}
+	if spec.Operation == OpConv2D {
+		// Profil dukungan pertama yang terbatas (T49.3): NCHW kontigu,
+		// f32/f64, stride (1,1) dan dilation (1,1); padding dan groups bebas.
+		// Mode lain (strided/dilated) tetap pada reference secara eksplisit.
+		if spec.Layout != tensor.LayoutContiguous {
+			return false, "conv2d requires contiguous layout"
+		}
+		if len(call.Inputs) != 2 || len(call.Outputs) != 1 {
+			return false, "conv2d requires two inputs and one output"
+		}
+		for _, arg := range []Argument{call.Inputs[0], call.Inputs[1], call.Outputs[0]} {
+			if arg.Metadata.DType() != spec.DType || arg.Metadata.Layout() != tensor.LayoutContiguous {
+				return false, "conv2d requires contiguous matching dtype"
+			}
+		}
+		params, ok := normalizeConvParams(spec)
+		if !ok {
+			return false, "conv2d parameters invalid"
+		}
+		if params.stride != [2]int64{1, 1} || params.dilation != [2]int64{1, 1} {
+			return false, "conv2d SIMD supports stride (1,1) and dilation (1,1) only"
+		}
+		if outputAliasesAnyInput(call.Outputs[0], call.Inputs) {
+			return false, "aliased conv2d output unsupported"
+		}
+		if !conv2DShapeOK(spec, call, out.Shape().Dims()) {
+			return false, "conv2d shape mismatch"
+		}
+		count, err := out.Numel()
+		if err != nil || count < simdMinElements {
+			return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+		}
+		return true, "supported"
+	}
 	for _, in := range call.Inputs {
 		if in.Metadata.DType() != spec.DType ||
 			in.Metadata.Layout() != tensor.LayoutContiguous ||
@@ -492,6 +527,9 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			return executeFusedAddReluFloat32(ctx, spec, call)
 		}
 		return executeFusedAddReluFloat64(ctx, spec, call)
+	}
+	if spec.Operation == OpConv2D {
+		return executeConv2DSIMD(ctx, spec, call)
 	}
 	if simdFusedAddSigmoidOp(spec.Operation) {
 		if spec.DType == dtype.Float32 {
@@ -1258,6 +1296,64 @@ func executeFusedArithFloat64(ctx context.Context, spec KernelSpec, call Invocat
 		return err
 	}
 	return writeSIMDFloat64(call.Outputs[0], dst)
+}
+
+// executeConv2DSIMD menjalankan conv2d pada subset terdeklarasi (NCHW
+// kontigu, f32/f64, stride (1,1), dilation (1,1), padding/groups bebas).
+// Input dibaca sebagai slice kontigu lalu kernel SIMD per arsitektur mengisi
+// output; mode di luar subset sudah ditolak Supports.
+func executeConv2DSIMD(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	if count < simdMinElements {
+		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+	}
+	params, ok := normalizeConvParams(spec)
+	if !ok {
+		return errs.ErrInvalidArgument
+	}
+	xDims := call.Inputs[0].Metadata.Shape().Dims()
+	wDims := call.Inputs[1].Metadata.Shape().Dims()
+	outDims := call.Outputs[0].Metadata.Shape().Dims()
+	xCount, err := call.Inputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	wCount, err := call.Inputs[1].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	pad := [2]int64{params.padding[0], params.padding[1]}
+	if spec.DType == dtype.Float32 {
+		x, err := readSIMDFloat32(call.Inputs[0], xCount)
+		if err != nil {
+			return err
+		}
+		w, err := readSIMDFloat32(call.Inputs[1], wCount)
+		if err != nil {
+			return err
+		}
+		out := make([]float32, count)
+		if err := simdConv2DFloat32(ctx, x, w, out, xDims, wDims, outDims, pad, params.groups); err != nil {
+			return err
+		}
+		return writeSIMDFloat32(call.Outputs[0], out)
+	}
+	x, err := readSIMDFloat64(call.Inputs[0], xCount)
+	if err != nil {
+		return err
+	}
+	w, err := readSIMDFloat64(call.Inputs[1], wCount)
+	if err != nil {
+		return err
+	}
+	out := make([]float64, count)
+	if err := simdConv2DFloat64(ctx, x, w, out, xDims, wDims, outDims, pad, params.groups); err != nil {
+		return err
+	}
+	return writeSIMDFloat64(call.Outputs[0], out)
 }
 
 // executeStridedReductionFloat64 adalah pasangan float64 dari

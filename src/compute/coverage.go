@@ -222,6 +222,12 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 		"opt-in GOEXPERIMENT=simd; single-pass relu(a+b); contiguous same-shape inputs only; scalar fallback below 32 elements")
 	declare(OpFusedAddRelu, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
 		"opt-in GOEXPERIMENT=simd; single-pass relu(a+b); contiguous same-shape inputs only; scalar fallback below 32 elements")
+	// Conv2D (T49.3/T49.1 butir 2): subset terdeklarasi NCHW kontigu, f32/f64,
+	// stride (1,1), dilation (1,1), padding/groups bebas; mode lain ke reference.
+	declare(OpConv2D, dtype.Float32, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
+		"opt-in GOEXPERIMENT=simd; NCHW contiguous, stride (1,1), dilation (1,1), free padding/groups; other modes fall back to reference")
+	declare(OpConv2D, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
+		"opt-in GOEXPERIMENT=simd; NCHW contiguous, stride (1,1), dilation (1,1), free padding/groups; other modes fall back to reference")
 	// Fused add+sigmoid (T49.1 butir 2): satu lintasan SIMD sigmoid(a+b)
 	// untuk input kontigu berbentuk sama.
 	declare(OpFusedAddSigmoid, dtype.Float32, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,

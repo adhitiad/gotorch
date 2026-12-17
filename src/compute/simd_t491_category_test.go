@@ -1514,6 +1514,124 @@ func TestSIMDStridedElementwiseDifferentialMatrix(t *testing.T) {
 	}
 }
 
+// convVals menghasilkan nilai deterministik untuk tes conv.
+func convVals(n int, seed float64) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = math.Sin(float64(i)*0.7+seed) * 0.5
+	}
+	return out
+}
+
+// TestSIMDConv2DDifferential membandingkan kernel conv2d SIMD dengan Pure Go
+// reference untuk subset terdeklarasi: f32/f64, NCHW kontigu, stride (1,1),
+// dilation (1,1), padding 0/1, dan groups 1/2. Mode stride 2 harus ditolak
+// SIMD (jatuh ke reference).
+func TestSIMDConv2DDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	type convCase struct {
+		name     string
+		xDims    []int64
+		wDims    []int64
+		outDims  []int64
+		pad      int
+		stride   int
+		groups   int
+		supports bool
+	}
+	cases := []convCase{
+		{"valid", []int64{1, 2, 8, 8}, []int64{3, 2, 3, 3}, []int64{1, 3, 6, 6}, 0, 1, 1, true},
+		{"padded", []int64{1, 2, 8, 8}, []int64{3, 2, 3, 3}, []int64{1, 3, 8, 8}, 1, 1, 1, true},
+		{"groups2", []int64{1, 4, 6, 6}, []int64{4, 2, 3, 3}, []int64{1, 4, 6, 6}, 1, 1, 2, true},
+		{"stride2-reference-only", []int64{1, 2, 8, 8}, []int64{3, 2, 3, 3}, []int64{1, 3, 3, 3}, 0, 2, 1, false},
+	}
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpConv2D, dt)
+		if !ok {
+			t.Fatalf("missing conv tolerance for %s", dt)
+		}
+		for _, tc := range cases {
+			t.Run(fmt.Sprintf("%s/%s", dt, tc.name), func(t *testing.T) {
+				xCount := tc.xDims[0] * tc.xDims[1] * tc.xDims[2] * tc.xDims[3]
+				wCount := tc.wDims[0] * tc.wDims[1] * tc.wDims[2] * tc.wDims[3]
+				x := fusedTestArg(t, dt, tc.xDims, convVals(int(xCount), 0.3))
+				w := fusedTestArg(t, dt, tc.wDims, convVals(int(wCount), 1.7))
+				spec := KernelSpec{
+					Operation: OpConv2D, DType: dt, Layout: tensor.LayoutContiguous,
+					Stride: []int{tc.stride, tc.stride}, Padding: []int{tc.pad, tc.pad},
+				}
+				if tc.groups > 1 {
+					spec.Groups = tc.groups
+				}
+				simdOut := fusedTestOut(t, dt, tc.outDims)
+				refOut := fusedTestOut(t, dt, tc.outDims)
+				if got := backend.Supports(spec, Invocation{Inputs: []Argument{x, w}, Outputs: []Argument{simdOut}}); got != tc.supports {
+					t.Fatalf("supports = %v, want %v", got, tc.supports)
+				}
+				if tc.supports {
+					if err := Run(context.Background(), backend, spec, Invocation{Inputs: []Argument{x, w}, Outputs: []Argument{simdOut}}); err != nil {
+						t.Fatalf("simd conv: %v", err)
+					}
+				}
+				if err := Run(context.Background(), ref, spec, Invocation{Inputs: []Argument{x, w}, Outputs: []Argument{refOut}}); err != nil {
+					t.Fatalf("ref conv: %v", err)
+				}
+				if !tc.supports {
+					return
+				}
+				got := t284ReadAll(t, simdOut, dt)
+				want := t284ReadAll(t, refOut, dt)
+				for i := range want {
+					if !tol.Close(got[i], want[i]) {
+						t.Fatalf("idx=%d: simd=%g ref=%g tol=%+v", i, got[i], want[i], tol)
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkSIMDConv2D mencatat before/after conv2d f32 pada bentuk kecil dan
+// besar: reference vs SIMD.
+func BenchmarkSIMDConv2D(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	shapes := []struct {
+		name      string
+		x, w, out []int64
+	}{
+		{"small", []int64{1, 2, 8, 8}, []int64{3, 2, 3, 3}, []int64{1, 3, 6, 6}},
+		{"large", []int64{1, 3, 32, 32}, []int64{16, 3, 3, 3}, []int64{1, 16, 30, 30}},
+	}
+	spec := KernelSpec{Operation: OpConv2D, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+	for _, sh := range shapes {
+		x := benchNDArg(b, dtype.Float32, sh.x...)
+		w := benchNDArg(b, dtype.Float32, sh.w...)
+		out := benchNDArg(b, dtype.Float32, sh.out...)
+		call := Invocation{Inputs: []Argument{x, w}, Outputs: []Argument{out}}
+		for _, backend := range backends {
+			b.Run(sh.name+"/"+backend.Name(), func(b *testing.B) {
+				if !backend.Supports(spec, call) {
+					b.Skip("backend does not support conv2d subset")
+				}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if err := Run(context.Background(), backend, spec, call); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
 // BenchmarkSIMDFusedAddRelu mencatat before/after untuk T49.1 butir 2:
 // fused_add_relu n=16384 float32 pada reference (sebelum) vs SIMD (sesudah).
 // Setiap backend diverifikasi sekali terhadap reference sebelum timing.
