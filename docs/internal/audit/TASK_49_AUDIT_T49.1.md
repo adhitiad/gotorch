@@ -231,6 +231,20 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - Alokasi byte SIMD lebih tinggi karena staging input/output matmul (0,14 MB vs 1,7 KB), tetapi waktu jauh lebih rendah; angka ini mengukur jalur end-to-end.
 - Cakupan sempit: hanya rank-3 batch sama dan kontigu; broadcast batch dan bentuk lain tetap pada reference.
 
+## 12a. Bug hunt T49 (2026-12-17)
+
+Analisis, evaluasi, dan verifikasi terarah pada area yang diubah T49, dengan tes properti deterministik yang membandingkan SIMD terhadap Pure Go reference:
+
+| Tes bughunt | Cakupan | Hasil |
+|---|---|---|
+| `TestBughunt49ConvSIMDProperty` | Grid acak bentuk/padding/groups conv (≥10 trial dijamin dieksekusi), f32/f64 | Lulus — tidak ada mismatch |
+| `TestBughunt49StridedMatMulProperty` | Matmul A strided × B kontigu, bentuk acak, f32/f64 | Lulus |
+| `TestBughunt49StridedStorageOffset` | Staging strided dengan offset storage non-nol | Lulus |
+
+Cacat nyata yang **ditemukan dan diperbaiki** selama T49 (ringkas): staging strided awalnya 2,3× lebih lambat (metadata disalin per elemen) → diperbaiki 5,5×; loop conv staged tanpa partisi baris → 1,26×; batched matmul ~56× lebih lambat dari matmul individual → kernel SIMD 24×; fused reference ~6,5× lebih lambat dari unfused → fast path 6,2×. Kandidat yang **diukur lalu ditolak**: half precision staging (dua percobaan), dot SIMD int8 per panggilan.
+
+Tidak ada bug baru ditemukan pada area yang diperiksa dalam bughunt ini; tes properti tetap ditambahkan sebagai jaring regresi.
+
 ## 12b. Kepatuhan aturan (2026-12-17)
 
 Pemeriksaan aturan AGENTS.md/.agent/rules di codebase:
