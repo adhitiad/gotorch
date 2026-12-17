@@ -976,6 +976,69 @@ func TestSIMDFusedArithDifferential(t *testing.T) {
 	}
 }
 
+// TestSIMDFusedAddSigmoidDifferential membandingkan fused_add_sigmoid SIMD
+// satu lintasan dengan Pure Go reference, termasuk kasus khusus yang
+// menentukan perilaku exp vektor (NaN, ±Inf, rentang saturasi).
+func TestSIMDFusedAddSigmoidDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpSigmoid, dt)
+		if !ok {
+			t.Fatalf("missing sigmoid tolerance for %s", dt)
+		}
+		for _, n := range []int64{32, 33, 127, 1024} {
+			t.Run(fmt.Sprintf("%s/n=%d", dt, n), func(t *testing.T) {
+				aVals := make([]float64, n)
+				bVals := make([]float64, n)
+				for i := int64(0); i < n; i++ {
+					aVals[i] = math.Sin(float64(i)*0.01) * float64(i%7+1)
+					bVals[i] = math.Cos(float64(i)*0.02) * float64(i%5+1)
+				}
+				// Kasus khusus.
+				aVals[0], bVals[0] = 0, 0
+				aVals[1], bVals[1] = 100, 0  // saturasi -> 1
+				aVals[2], bVals[2] = -100, 0 // saturasi -> 0
+				aVals[3], bVals[3] = math.Inf(1), 0
+				aVals[4], bVals[4] = math.Inf(-1), 0
+				aVals[5], bVals[5] = math.NaN(), 0
+				a := typedFloatArg(t, dt, aVals)
+				bb := typedFloatArg(t, dt, bVals)
+				simdOut := typedFloatOutput(t, dt, int(n))
+				refOut := typedFloatOutput(t, dt, int(n))
+				spec := KernelSpec{Operation: OpFusedAddSigmoid, DType: dt, Layout: tensor.LayoutContiguous}
+				simdCall := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{simdOut}}
+				refCall := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{refOut}}
+				if !backend.Supports(spec, simdCall) {
+					t.Fatalf("simd should support fused_add_sigmoid %s", dt)
+				}
+				if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+					t.Fatalf("simd fused_add_sigmoid dt=%s: %v", dt, err)
+				}
+				if err := Run(context.Background(), ref, spec, refCall); err != nil {
+					t.Fatalf("ref fused_add_sigmoid dt=%s: %v", dt, err)
+				}
+				for i := int64(0); i < n; i++ {
+					got, err := readFloat(simdOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := readFloat(refOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !tol.Close(got, want) {
+						t.Fatalf("dt=%s n=%d idx=%d: simd=%g ref=%g tol=%+v", dt, n, i, got, want, tol)
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestSIMDFusedAddReluNarrowScope menolak broadcast, bentuk di bawah ambang,
 // dan output alias pada backend SIMD: ketiganya harus jatuh ke reference
 // secara eksplisit, bukan dieksekusi diam-diam sebagai SIMD.
@@ -1499,6 +1562,35 @@ func BenchmarkSIMDFusedArith(b *testing.B) {
 			call := Invocation{Inputs: []Argument{a, bb, cc}, Outputs: []Argument{out}}
 			if !backend.Supports(spec, call) {
 				b.Skip("backend does not support fused arithmetic")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSIMDFusedAddSigmoid mencatat before/after fused_add_sigmoid
+// n=16384 float32: reference vs SIMD satu lintasan.
+func BenchmarkSIMDFusedAddSigmoid(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	const n = 16384
+	for _, backend := range backends {
+		b.Run(backend.Name(), func(b *testing.B) {
+			a := benchContiguousArg(b, dtype.Float32, n)
+			bb := benchContiguousArg(b, dtype.Float32, n)
+			out := benchContiguousArg(b, dtype.Float32, n)
+			spec := KernelSpec{Operation: OpFusedAddSigmoid, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+			call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
+			if !backend.Supports(spec, call) {
+				b.Skip("backend does not support fused add+sigmoid")
 			}
 			b.ReportAllocs()
 			b.ResetTimer()

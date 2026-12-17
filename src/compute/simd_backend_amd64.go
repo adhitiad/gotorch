@@ -396,6 +396,53 @@ func simdFusedAddReluFloat32(ctx context.Context, dst, a, b []float32) error {
 	return ctx.Err()
 }
 
+// simdFusedAddSigmoidFloat32 menjalankan sigmoid(a+b) dalam satu lintasan:
+// exp vektor dari -(a+b), lalu 1/(1+exp). Kasus khusus (NaN, ±Inf) mengikuti
+// perilaku exp vektor yang sudah diuji.
+func simdFusedAddSigmoidFloat32(ctx context.Context, dst, a, b []float32) error {
+	const lanes = 8
+	one := archsimd.BroadcastFloat32x8(1)
+	i := 0
+	for ; i+lanes <= len(dst); i += lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		s := archsimd.LoadFloat32x8(a[i:]).Add(archsimd.LoadFloat32x8(b[i:]))
+		e := simdExpFloat32x8(s.Neg())
+		z := one.Div(one.Add(e))
+		z.Store(dst[i:])
+	}
+	for ; i < len(dst); i++ {
+		dst[i] = float32(1 / (1 + math.Exp(-(float64(a[i]) + float64(b[i])))))
+	}
+	return ctx.Err()
+}
+
+// simdFusedAddSigmoidFloat64 adalah pasangan float64 dari
+// simdFusedAddSigmoidFloat32.
+func simdFusedAddSigmoidFloat64(ctx context.Context, dst, a, b []float64) error {
+	const lanes = 4
+	one := archsimd.BroadcastFloat64x4(1)
+	i := 0
+	for ; i+lanes <= len(dst); i += lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		s := archsimd.LoadFloat64x4(a[i:]).Add(archsimd.LoadFloat64x4(b[i:]))
+		e := simdExpFloat64x4(s.Neg())
+		z := one.Div(one.Add(e))
+		z.Store(dst[i:])
+	}
+	for ; i < len(dst); i++ {
+		dst[i] = 1 / (1 + math.Exp(-(a[i] + b[i])))
+	}
+	return ctx.Err()
+}
+
 // simdFusedArithFloat32 menjalankan pola fused aritmetika tiga input
 // (add_add, mul_add, mul_mul, elementwise_chain) dalam satu lintasan. Kode
 // operasi diangkat keluar loop; semantik skalar sama dengan reference.

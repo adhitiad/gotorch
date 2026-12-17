@@ -85,7 +85,7 @@ The table below is the supported compiler surface. `TestCompatibilityMatrixMatch
 | `gather` | float32/float64 table plus int64 indices | reference via custom CPU executor | same custom kernel | rank-2 table only; output shape is the indices shape plus the table row dimension; out-of-range indices fail before allocation |
 | `concat` | float16/bfloat16/float32/float64, same input dtype | reference floats | reference kernels | exactly two inputs; required `axis` attr (negative counts from the end); all dimensions except the axis must match, the axis dimension is summed |
 | `fused_add_relu` | real numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes relu(a+b); broadcast shapes on reference, same-shape only on SIMD |
-| `fused_add_sigmoid` | float16/bfloat16/float32/float64, same input dtype | reference floats | same fused kernel | computes sigmoid(a+b); broadcast shapes |
+| `fused_add_sigmoid` | float16/bfloat16/float32/float64, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes sigmoid(a+b); broadcast shapes on reference, same-shape only on SIMD |
 | `fused_matmul_relu` | real numeric, same input dtype | reference floats | same fused kernel | computes relu(a@b); matmul shape rules |
 | `fused_add_add` | numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes (a+b)+c; broadcast shapes on reference, same-shape only on SIMD |
 | `fused_mul_add` | numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes (a*b)+c; broadcast shapes on reference, same-shape only on SIMD |

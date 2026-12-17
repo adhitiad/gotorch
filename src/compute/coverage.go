@@ -222,6 +222,12 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 		"opt-in GOEXPERIMENT=simd; single-pass relu(a+b); contiguous same-shape inputs only; scalar fallback below 32 elements")
 	declare(OpFusedAddRelu, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
 		"opt-in GOEXPERIMENT=simd; single-pass relu(a+b); contiguous same-shape inputs only; scalar fallback below 32 elements")
+	// Fused add+sigmoid (T49.1 butir 2): satu lintasan SIMD sigmoid(a+b)
+	// untuk input kontigu berbentuk sama.
+	declare(OpFusedAddSigmoid, dtype.Float32, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
+		"opt-in GOEXPERIMENT=simd; single-pass sigmoid(a+b); contiguous same-shape inputs only")
+	declare(OpFusedAddSigmoid, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
+		"opt-in GOEXPERIMENT=simd; single-pass sigmoid(a+b); contiguous same-shape inputs only")
 	// Fused aritmetika tiga input (T49.1 butir 2): satu lintasan SIMD untuk
 	// add_add, mul_add, mul_mul, elementwise_chain; kontigu same-shape.
 	for _, op := range []string{OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain} {

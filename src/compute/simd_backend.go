@@ -84,6 +84,12 @@ func simdFusedAddReluOp(op string) bool {
 	return op == OpFusedAddRelu
 }
 
+// simdFusedAddSigmoidOp menandai pola fused sigmoid(a+b) yang punya kernel
+// SIMD satu lintasan (T49.1 butir 2).
+func simdFusedAddSigmoidOp(op string) bool {
+	return op == OpFusedAddSigmoid
+}
+
 // simdFusedArithOp menandai pola fused aritmetika tiga input yang punya
 // kernel SIMD satu lintasan (T49.1 butir 2).
 func simdFusedArithOp(op string) bool {
@@ -112,12 +118,14 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 	reduction := simdReductionOp(spec.Operation)
 	matmul := simdMatMulOp(spec.Operation)
 	fusedAddRelu := simdFusedAddReluOp(spec.Operation)
+	fusedAddSigmoid := simdFusedAddSigmoidOp(spec.Operation)
+	fusedBinary := fusedAddRelu || fusedAddSigmoid
 	fusedArith := simdFusedArithOp(spec.Operation)
-	if !binary && !unary && !reduction && !matmul && !fusedAddRelu && !fusedArith {
+	if !binary && !unary && !reduction && !matmul && !fusedBinary && !fusedArith {
 		return false, "op " + spec.Operation + " not supported by SIMD"
 	}
-	if fusedAddRelu && len(call.Inputs) != 2 {
-		return false, "fused_add_relu requires two inputs"
+	if fusedBinary && len(call.Inputs) != 2 {
+		return false, "fused binary op requires two inputs"
 	}
 	if fusedArith && len(call.Inputs) != 3 {
 		return false, "fused arithmetic requires three inputs"
@@ -181,12 +189,12 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 			return false, "strided layout unsupported for this op"
 		}
 	}
-	if fusedAddRelu {
+	if fusedBinary {
 		// Cakupan sempit T49.1 butir 2: hanya input kontigu berbentuk sama
 		// dengan output. Broadcast dan strided tetap pada reference secara
 		// eksplisit (ditolak di atas untuk strided, di sini untuk broadcast).
 		if spec.Layout != tensor.LayoutContiguous {
-			return false, "fused_add_relu requires contiguous layout"
+			return false, "fused binary op requires contiguous layout"
 		}
 		// Reference fused menolak output yang alias input; SIMD menolak di
 		// Supports agar semantik yang teramati tidak berubah oleh backend
@@ -198,7 +206,7 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 			if in.Metadata.DType() != spec.DType ||
 				in.Metadata.Layout() != tensor.LayoutContiguous ||
 				!sameShape(in.Metadata, out) {
-				return false, "fused_add_relu requires contiguous same-shape inputs"
+				return false, "fused binary op requires contiguous same-shape inputs"
 			}
 		}
 		count, err := out.Numel()
@@ -484,6 +492,12 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			return executeFusedAddReluFloat32(ctx, spec, call)
 		}
 		return executeFusedAddReluFloat64(ctx, spec, call)
+	}
+	if simdFusedAddSigmoidOp(spec.Operation) {
+		if spec.DType == dtype.Float32 {
+			return executeFusedAddSigmoidFloat32(ctx, spec, call)
+		}
+		return executeFusedAddSigmoidFloat64(ctx, spec, call)
 	}
 	if simdFusedArithOp(spec.Operation) {
 		if spec.DType == dtype.Float32 {
@@ -1061,13 +1075,12 @@ func executeBatchedMatMul(ctx context.Context, spec KernelSpec, call Invocation)
 	return writeSIMDFloat64(call.Outputs[0], dst)
 }
 
-// executeFusedAddReluFloat32 menjalankan fused_add_relu float32 kontigu
-// dalam satu lintasan SIMD (relu(a+b) pada register, tanpa tensor
-// intermediate). Penulisan langsung ke view output hanya bila output tidak
-// overlap dengan kedua input; bila overlap, hasil dihitung ke buffer dst
-// lalu ditulis setelah semua pembacaan selesai (semantik yang sama dengan
-// jalur elementwise kontigu).
-func executeFusedAddReluFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+// executeFusedBinaryFloat32 menjalankan pola fused biner (relu(a+b) atau
+// sigmoid(a+b)) kontigu dalam satu lintasan SIMD tanpa tensor intermediate.
+// Penulisan langsung ke view output hanya bila output tidak overlap dengan
+// kedua input; bila overlap, hasil dihitung ke buffer dst lalu ditulis
+// setelah semua pembacaan selesai.
+func executeFusedBinaryFloat32(ctx context.Context, spec KernelSpec, call Invocation, kernel func(context.Context, []float32, []float32, []float32) error) error {
 	count, err := call.Outputs[0].Metadata.Numel()
 	if err != nil {
 		return err
@@ -1089,22 +1102,22 @@ func executeFusedAddReluFloat32(ctx context.Context, spec KernelSpec, call Invoc
 		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
 		return backend.parallelFor(ctx, count, func(start, end int64) error {
 			s, e := int(start), int(end)
-			return simdFusedAddReluFloat32(ctx, outView[s:e], a[s:e], bb[s:e])
+			return kernel(ctx, outView[s:e], a[s:e], bb[s:e])
 		})
 	}
 	dst := make([]float32, int(count))
 	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
 		s, e := int(start), int(end)
-		return simdFusedAddReluFloat32(ctx, dst[s:e], a[s:e], bb[s:e])
+		return kernel(ctx, dst[s:e], a[s:e], bb[s:e])
 	}); err != nil {
 		return err
 	}
 	return writeSIMDFloat32(call.Outputs[0], dst)
 }
 
-// executeFusedAddReluFloat64 adalah pasangan float64 dari
-// executeFusedAddReluFloat32.
-func executeFusedAddReluFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+// executeFusedBinaryFloat64 adalah pasangan float64 dari
+// executeFusedBinaryFloat32.
+func executeFusedBinaryFloat64(ctx context.Context, spec KernelSpec, call Invocation, kernel func(context.Context, []float64, []float64, []float64) error) error {
 	count, err := call.Outputs[0].Metadata.Numel()
 	if err != nil {
 		return err
@@ -1126,17 +1139,39 @@ func executeFusedAddReluFloat64(ctx context.Context, spec KernelSpec, call Invoc
 		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
 		return backend.parallelFor(ctx, count, func(start, end int64) error {
 			s, e := int(start), int(end)
-			return simdFusedAddReluFloat64(ctx, outView[s:e], a[s:e], bb[s:e])
+			return kernel(ctx, outView[s:e], a[s:e], bb[s:e])
 		})
 	}
 	dst := make([]float64, int(count))
 	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
 		s, e := int(start), int(end)
-		return simdFusedAddReluFloat64(ctx, dst[s:e], a[s:e], bb[s:e])
+		return kernel(ctx, dst[s:e], a[s:e], bb[s:e])
 	}); err != nil {
 		return err
 	}
 	return writeSIMDFloat64(call.Outputs[0], dst)
+}
+
+// executeFusedAddReluFloat32 menjalankan fused_add_relu float32 kontigu.
+func executeFusedAddReluFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+	return executeFusedBinaryFloat32(ctx, spec, call, simdFusedAddReluFloat32)
+}
+
+// executeFusedAddReluFloat64 adalah pasangan float64 dari
+// executeFusedAddReluFloat32.
+func executeFusedAddReluFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+	return executeFusedBinaryFloat64(ctx, spec, call, simdFusedAddReluFloat64)
+}
+
+// executeFusedAddSigmoidFloat32 menjalankan fused_add_sigmoid float32 kontigu.
+func executeFusedAddSigmoidFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+	return executeFusedBinaryFloat32(ctx, spec, call, simdFusedAddSigmoidFloat32)
+}
+
+// executeFusedAddSigmoidFloat64 adalah pasangan float64 dari
+// executeFusedAddSigmoidFloat32.
+func executeFusedAddSigmoidFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+	return executeFusedBinaryFloat64(ctx, spec, call, simdFusedAddSigmoidFloat64)
 }
 
 // executeFusedArithFloat32 menjalankan pola fused aritmetika tiga input
