@@ -192,6 +192,9 @@
 | 64 | ~183.453 ns | ~361.206 ns | SIMD ~2,0× lebih lambat | ~170.394 ns | ~384.531 ns | SIMD ~2,3× lebih lambat |
 | 128 | ~1.185.016 ns | ~1.639.812 ns | SIMD ~1,4× lebih lambat | ~1.163.125 ns | ~1.916.802 ns | SIMD ~1,6× lebih lambat |
 | 256 | ~8.800.115 ns | ~8.386.975 ns | SIMD ~1,05× lebih cepat | ~8.850.893 ns | ~10.999.662 ns | SIMD ~1,24× lebih lambat |
+| 512 | ~66.399.820 ns | ~47.954.729 ns | SIMD ~1,38× lebih cepat | ~66.532.840 ns | ~67.278.120 ns | SIMD ~0,99× (seri-imbal) |
+
+Pada dimensi besar (512) SIMD mulai menang jelas untuk f32 dan seri-imbal untuk f64, konsisten dengan ambang selector 16,7M MAC (256³) sebagai lantai konservatif.
 
 Temuan: kernel matmul SIMD kontigu hanya seri-imbal pada f32 n=256 dan masih kalah di f64 n=256. Ini menegaskan perlunya ambang dispatch SIMD matmul berbasis pengukuran (butir 5) sebelum SIMD dipilih sebagai backend matmul; belum diterapkan karena perlu keputusan per-jalur (kontigu vs staging strided yang justru menang).
 
