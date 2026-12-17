@@ -303,6 +303,18 @@ dengan `rowSumA_i = Σ_k a_ik` dan `colSumB_j = Σ_k b_kj`. Semua suku integer e
 
 **Acceptance:** parity dengan jalur lama pada semua tes, speedup ≥10% terukur (atau revert), fallback skalar benar, tanpa perubahan API publik.
 
+**Hasil implementasi (2026-12-17):**
+
+| Tahap | median ns/op | MB/s | allocs/op | Verdict |
+|---|---:|---:|---:|---|
+| Baseline lama (float64 per elemen) | 484.138 | ~25,4 | 41 | baseline |
+| Reformulasi integer + dot skalar | 349.652 | ~37,6 | 44 | **~1,4× lebih cepat — dipertahankan** |
+| Dot SIMD int8 (Int16x16 pmaddwd) | ~553.000 | ~22 | 44 | **lebih lambat dari skalar — DITOLAK dan direvert** |
+
+- Reformulasi `Σ a·b − zpA·colSumB − zpB·rowSumA + K·zpA·zpB` dengan packing B transposed dipertahankan; dot SIMD int8 per panggilan tidak menguntungkan pada 64³ karena overhead per-dot (broadcast dan pemanggilan tak langsung) mendominasi K kecil.
+- Parity: `TestQuantizedMatMulIntegerParity` (per_tensor/per_channel, K ∈ {1,15,16,17,31,64,127,1024}, nilai ekstrem, zp di luar rentang int8) lulus vs algoritma float64 lama; `dotInt8Scalar` exact untuk nilai ekstrem.
+- Kernel SIMD int8 tidak dikirim; pelajaran: SIMD int8 baru layak bila dipakai untuk seluruh kernel (bukan per dot) dan diukur menang sebelum dipromosikan.
+
 ### matmul strided vs kontigu (`BenchmarkCPUMatMulReference`, n=64)
 
 | Kasus | median ns/op | MB/s | FLOP/s | Verdict |

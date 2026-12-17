@@ -90,18 +90,45 @@ func QuantizedMatMul(a, b *tensor.Tensor, paramsA, paramsB QuantParams) (*tensor
 	}
 	out := make([]float32, outCount)
 
+	// Reformulasi aljabar agar dot product bisa integer:
+	//   Σ (a−zpA)(b−zpB) = Σ a·b − zpA·colSumB − zpB·rowSumA + K·zpA·zpB
+	// B dipaket transposed [N,K] supaya baris Bt_j kontigu untuk dot vektor,
+	// sekaligus menghitung colSumB_j. rowSumA dihitung sekali.
+	bt := make([]int8, N*K)
+	colSumB := make([]int64, N)
+	for k := int64(0); k < K; k++ {
+		base := k * N
+		for j := int64(0); j < N; j++ {
+			v := valuesB[base+j]
+			bt[j*K+k] = v
+			colSumB[j] += int64(v)
+		}
+	}
+	rowSumA := make([]int64, M)
+	for i := int64(0); i < M; i++ {
+		var sum int64
+		row := valuesA[i*K : (i+1)*K]
+		for _, v := range row {
+			sum += int64(v)
+		}
+		rowSumA[i] = sum
+	}
+
 	for i := int64(0); i < M; i++ {
 		scaleA := scalesA[i]
 		zpA := zpsA[i]
+		aRow := valuesA[i*K : (i+1)*K]
 		for j := int64(0); j < N; j++ {
 			scaleB := scalesB[j]
 			zpB := zpsB[j]
-			var acc float64
-			for k := int64(0); k < K; k++ {
-				qa := float64(valuesA[i*K+k]) - float64(zpA)
-				qb := float64(valuesB[k*N+j]) - float64(zpB)
-				acc += qa * qb
-			}
+			// Dot int8 eksak (int64) lalu koreksi zero-point dalam float64
+			// dari komponen integer eksak; zp tidak dibatasi rentang oleh
+			// validasi, jadi koreksi float64 menghindari overflow int64.
+			sab := dotInt8Scalar(aRow, bt[j*K:(j+1)*K])
+			acc := float64(sab) -
+				float64(zpA)*float64(colSumB[j]) -
+				float64(zpB)*float64(rowSumA[i]) +
+				float64(K)*float64(zpA)*float64(zpB)
 			out[i*N+j] = scaledScaleProductFloat32(acc, scaleA, scaleB)
 		}
 	}
