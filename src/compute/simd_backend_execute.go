@@ -194,7 +194,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			outOverlapsInput := storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage)
 			if !outOverlapsInput {
 				if simdUnaryOp(spec.Operation) {
-					return backend.parallelFor(ctx, count, func(start, end int64) error {
+					return backend.runElementwise(ctx, count, func(start, end int64) error {
 						return simdUnaryFloat32(ctx, outView[start:end], a[start:end], spec.Operation)
 					})
 				}
@@ -203,7 +203,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 					return err
 				}
 				if !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
-					return backend.parallelFor(ctx, count, func(start, end int64) error {
+					return backend.runElementwise(ctx, count, func(start, end int64) error {
 						return simdBinaryFloat32(ctx, outView[start:end], a[start:end], bb[start:end], spec.Operation)
 					})
 				}
@@ -211,7 +211,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		}
 		dst := make([]float32, int(count))
 		if simdUnaryOp(spec.Operation) {
-			if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			if err := backend.runElementwise(ctx, count, func(start, end int64) error {
 				return simdUnaryFloat32(ctx, dst[start:end], a[start:end], spec.Operation)
 			}); err != nil {
 				return err
@@ -221,7 +221,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			if err != nil {
 				return err
 			}
-			if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			if err := backend.runElementwise(ctx, count, func(start, end int64) error {
 				return simdBinaryFloat32(ctx, dst[start:end], a[start:end], bb[start:end], spec.Operation)
 			}); err != nil {
 				return err
@@ -239,7 +239,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		outOverlapsInput := storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage)
 		if !outOverlapsInput {
 			if simdUnaryOp(spec.Operation) {
-				return backend.parallelFor(ctx, count, func(start, end int64) error {
+				return backend.runElementwise(ctx, count, func(start, end int64) error {
 					return simdUnaryFloat64(ctx, outView[start:end], a[start:end], spec.Operation)
 				})
 			}
@@ -248,7 +248,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 				return err
 			}
 			if !storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
-				return backend.parallelFor(ctx, count, func(start, end int64) error {
+				return backend.runElementwise(ctx, count, func(start, end int64) error {
 					return simdBinaryFloat64(ctx, outView[start:end], a[start:end], bb[start:end], spec.Operation)
 				})
 			}
@@ -256,7 +256,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 	}
 	dst := make([]float64, int(count))
 	if simdUnaryOp(spec.Operation) {
-		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+		if err := backend.runElementwise(ctx, count, func(start, end int64) error {
 			return simdUnaryFloat64(ctx, dst[start:end], a[start:end], spec.Operation)
 		}); err != nil {
 			return err
@@ -266,7 +266,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		if err != nil {
 			return err
 		}
-		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+		if err := backend.runElementwise(ctx, count, func(start, end int64) error {
 			return simdBinaryFloat64(ctx, dst[start:end], a[start:end], bb[start:end], spec.Operation)
 		}); err != nil {
 			return err

@@ -2,6 +2,8 @@
 
 package compute
 
+import "context"
+
 const simdMinElements = 32
 
 type simdCPUBackend struct {
@@ -48,6 +50,22 @@ func NewSIMDCPUBackendWithWorkers(workers int) Backend {
 // bila SIMD tidak di-kompilasi atau CPU tidak mendukung instruksi dasar.
 func SIMDAvailable() bool {
 	return NewSIMDCPUBackend() != nil
+}
+
+// runElementwise menjalankan kernel elemenwise SIMD secara serial berapa pun
+// workers backend. Profil T49.5 (add f32 n=65536) menunjukkan kernel ini
+// bandwidth-bound: workers=1 ~26.772 ns, workers=2 ~35.131 ns, workers=4
+// ~35.524 ns. Membagi kerja hanya menambah overhead sinkronisasi, jadi
+// oversubscription dicegah di sini; matmul/reduction/conv tetap memakai
+// parallelFor karena terukur berskala.
+func (b *simdCPUBackend) runElementwise(ctx context.Context, total int64, fn func(int64, int64) error) error {
+	if total <= 0 {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fn(0, total)
 }
 
 func simdBinaryOp(op string) bool {

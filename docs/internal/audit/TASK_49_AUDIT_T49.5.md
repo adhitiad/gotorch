@@ -31,6 +31,8 @@
 
 Temuan: kernel SIMD elementwise sudah bandwidth-bound; membagi kerja ke worker tambahan hanya menambah overhead sinkronisasi. Sebaliknya matmul dan Pure Go elementwise mendapat manfaat nyata.
 
+**Ditindaklanjuti:** `simdCPUBackend.runElementwise` menjalankan kernel elemenwise SIMD secara serial berapa pun `workers` backend (oversubscription dicegah), sementara matmul/reduction/conv tetap paralel. Pengukuran ulang `BenchmarkCPUWorkerScaling/elementwise-add/float32/archsimd-cpu` (count=3): sebelum w1 ~26.772 / w4 ~35.524 ns; sesudah w1 ~29.141 / w2 ~28.116 / w4 ~27.365 ns — selisih w4 hilang (dalam noise), allocs turun 15 → 13. Tes compute penuh lulus.
+
 ### 2.2 GOMAXPROCS 1T vs 12T pada packed GEMV
 
 | Workload | GOMAXPROCS=1 | GOMAXPROCS=12 | Speedup |
