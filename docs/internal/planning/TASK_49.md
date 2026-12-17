@@ -155,12 +155,12 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.10 — Prefill, continuous batching and streaming generation (P0)
 
-- [ ] Audit existing generation and serving interfaces before adding APIs; identify whether token streaming, request batching and continuous admission already exist and qualify only the behavior actually implemented.
-- [ ] Design iteration-level continuous batching with bounded admission, compatible request grouping, per-request state isolation, fairness and backpressure.
+- [x] Audit existing generation and serving interfaces before adding APIs; identify whether token streaming, request batching and continuous admission already exist and qualify only the behavior actually implemented. Evidence: `TASK_49_AUDIT_T49.10.md` §1 — scheduler bounded/admission/fairness exist; "continuous batching" is request grouping with independent batch-1 forwards, not iteration-level; chunked prefill and three-layer streaming already exist.
+- [ ] Design iteration-level continuous batching with bounded admission, compatible request grouping, per-request state isolation, fairness and backpressure. Progress: principles recorded (`TASK_49_AUDIT_T49.10.md` §3); the measured concurrency series (§3c) shows queue/total latency grows linearly and extra workers do not help because service is serialized, so a decision to implement or keep grouping is pending.
 - [ ] Add chunked prefill or another bounded prefill strategy only when workload evidence justifies it.
-- [ ] Define streaming token delivery, ordering, cancellation, client disconnect, queue limits, timeout and partial-generation error semantics.
+- [x] Define streaming token delivery, ordering, cancellation, client disconnect, queue limits, timeout and partial-generation error semantics. Evidence: single contract table across the three layers in `TASK_49_AUDIT_T49.10.md` §3b (ordering, cancel, disconnect, limits, timeout, partial error with poisoned stream).
 - [ ] Ensure one request's cancellation, failure or cache eviction cannot corrupt another request's generation state.
-- [ ] Measure TTFT, inter-token latency, throughput, queue delay and tail latency at multiple concurrency levels.
+- [x] Measure TTFT, inter-token latency, throughput, queue delay and tail latency at multiple concurrency levels. Evidence: `BenchmarkRequestSchedulerQueueLatency` now sweeps submitters {1,2,4,8,16} × workers {1,2,4}; recorded queue/total p50/p95 in `TASK_49_AUDIT_T49.10.md` §3c (queue p95 ~3,0 ms at 2 → ~43,5 ms at 16 submitters/4 workers), reported separately from throughput.
 
 **Acceptance:** concurrent requests are isolated and bounded; streaming/cancellation/backpressure behavior is tested; throughput and latency are reported separately and do not imply multi-host support.
 

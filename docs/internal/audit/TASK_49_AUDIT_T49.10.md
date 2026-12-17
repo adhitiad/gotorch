@@ -70,6 +70,34 @@ Prinsip yang tetap berlaku untuk desain apa pun di T49.10:
 
 Baru setelah B4 selesai keputusan "implementasikan B1" atau "pertahankan grouping sekarang + dokumentasikan batasnya" boleh diambil. Keduanya adalah hasil T49.10 yang sah; yang tidak sah adalah mengklaim B1 dari konfigurasi `ContinuousBatchConfig` yang sekarang.
 
+## 3b. Kontrak streaming tunggal (B3, ditetapkan 2026-12-18)
+
+| Aspek | `generation.Generator.GenerateStream` | `inference.TextGenerator.GenerateStream` | `app/serving` StreamInferencer |
+|---|---|---|---|
+| Urutan token | `emit` sinkron per token, urut | sama; diserialisasi mutex per generator (RNG + ForwardFn stateful) | event NDJSON urut sesuai emit |
+| Cancel | ctx diteruskan ke langkah; cancel menghentikan generasi | sama | ctx request; cancel menutup stream |
+| Client disconnect | n/a | n/a | header di-flush awal agar disconnect terdeteksi; ctx batal |
+| Queue/limit | n/a | n/a | `MaxResponseBytes`; event raksasa ditolak tanpa materialisasi JSON penuh |
+| Timeout | ctx pemanggil | ctx pemanggil | timeout request |
+| Error parsial | token yang sudah di-emit tetap terlihat klien; error dikembalikan setelahnya; stream GGUF yang gagal setelah maju di-*poison* sehingga langkah berikutnya gagal (tidak mengulang/mengonsumsi token dua kali) | sama | event error NDJSON setelah event token, lalu koneksi ditutup |
+
+Batas yang dinyatakan: `TextGenerator` sengaja serial per instance (B2) — konkurensi datang dari banyak generator/worker scheduler, bukan dari melepas kunci.
+
+## 3c. Seri pengukuran konkurensi terpin (B4/B5)
+
+**Metode:** `BenchmarkRequestSchedulerQueueLatency` diperluas menyapu submitters {1,2,4,8,16} × workers {1,2,4}; Windows AMD64 Ryzen 5 5600G, Go 1.27.4, `-benchtime=100ms -count=1` (satu sesi; persentil dari gelombang konkuren). Gen: 2 token baru, prompt 8 byte.
+
+| Submitters | Workers | queue p50/p95 (ns) | total p50/p95 (ns) |
+|---:|---:|---:|---:|
+| 1 | 1 | 0 / 0 | 2.004.500 / 2.998.700 |
+| 2 | 1 | 999.100 / 3.005.000 | 3.004.100 / 5.026.800 |
+| 4 | 1 | 3.000.900 / 6.509.600 | 5.021.000 / 8.523.400 |
+| 8 | 1 | 6.883.200 / 15.017.700 | 8.769.300 / 18.681.100 |
+| 16 | 1 | 14.541.500 / 33.583.300 | 18.071.000 / 35.589.800 |
+| 16 | 4 | 9.022.700 / 43.495.800 | 22.550.700 / 65.560.400 |
+
+Temuan: antrean dan total latency tumbuh linear terhadap konkurensi, dan menambah worker **tidak** menurunkan total latency material karena service diserialisasi `TextGenerator` (B2) — konsisten dengan klaim audit. Throughput dan latency tidak saling menyiratkan: tabel ini hanya latency/antrean. Angka satu sesi ini adalah baseline terpin, bukan klaim stabilitas lintas mesin.
+
 ## 4. Acceptance checklist (tetap terbuka)
 
 - [ ] Request konkuren terisolasi dan bounded — **sebagian besar terbukti** (§1.1, §1.5); isolasi di bawah iteration-level batching (B1) belum ada karena B1 belum ada.
@@ -78,4 +106,4 @@ Baru setelah B4 selesai keputusan "implementasikan B1" atau "pertahankan groupin
 - [ ] Tidak ada implikasi dukungan multi-host — **terjaga**: semua jalur di atas single-process.
 
 ---
-*T49.10 status: [x] Audit scheduler/batch/streaming yang ada · [x] Klarifikasi "continuous batching" saat ini ≠ iteration-level · [x] Gap analysis B1–B6 · [x] Desain sasaran berprinsip · [ ] Seri pengukuran multi-concurrency (B4/B5) · [ ] Keputusan B1 berbasis bukti · [ ] Tabel kontrak streaming (B3) · [ ] Acceptance terpenuhi*
+*T49.10 status: [x] Audit scheduler/batch/streaming yang ada · [x] Klarifikasi "continuous batching" saat ini ≠ iteration-level · [x] Gap analysis B1–B6 · [x] Desain sasaran berprinsip · [x] Seri pengukuran multi-concurrency (B4/B5, §3c) · [x] Tabel kontrak streaming (B3, §3b) · [ ] Keputusan B1 berbasis bukti · [ ] Acceptance terpenuhi*

@@ -281,79 +281,80 @@ func BenchmarkRequestSchedulerQueueLatency(b *testing.B) {
 		return res, err
 	}
 
-	const submitters = 8
-	for _, workers := range []int{1, 2, 4} {
-		b.Run(fmt.Sprintf("workers=%d/submitters=%d", workers, submitters), func(b *testing.B) {
-			scheduler, err := NewRequestScheduler(SchedulerConfig{Workers: workers, QueueSize: 256}, infer)
-			if err != nil {
-				b.Fatal(err)
-			}
-			if err := scheduler.Start(ctx); err != nil {
-				b.Fatal(err)
-			}
-			defer func() { _ = scheduler.Stop() }()
-
-			runWave := func(record bool) ([]time.Duration, []time.Duration) {
-				var totals, queues []time.Duration
-				var mu sync.Mutex
-				var wg sync.WaitGroup
-				release := make(chan struct{})
-				for s := 0; s < submitters; s++ {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						<-release
-						req := &benchSchedRequest{prompt: prompt}
-						submittedAt := time.Now()
-						resultCh, err := scheduler.Submit(ctx, req)
-						if err != nil {
-							b.Errorf("Submit: %v", err)
-							return
-						}
-						res := <-resultCh
-						if res.Err != nil {
-							b.Errorf("scheduler result: %v", res.Err)
-							return
-						}
-						if record {
-							total := time.Since(submittedAt)
-							queueWait := total - req.service
-							if queueWait < 0 {
-								queueWait = 0
-							}
-							mu.Lock()
-							totals = append(totals, total)
-							queues = append(queues, queueWait)
-							mu.Unlock()
-						}
-					}()
+	for _, submitters := range []int{1, 2, 4, 8, 16} {
+		for _, workers := range []int{1, 2, 4} {
+			b.Run(fmt.Sprintf("workers=%d/submitters=%d", workers, submitters), func(b *testing.B) {
+				scheduler, err := NewRequestScheduler(SchedulerConfig{Workers: workers, QueueSize: 256}, infer)
+				if err != nil {
+					b.Fatal(err)
 				}
-				close(release)
-				wg.Wait()
-				return totals, queues
-			}
-			// Satu gelombang tak-tertimed sebagai verifikasi jalur.
-			runWave(false)
+				if err := scheduler.Start(ctx); err != nil {
+					b.Fatal(err)
+				}
+				defer func() { _ = scheduler.Stop() }()
 
-			b.ReportAllocs()
-			samplePeak, reportPeak := benchPeakHeapBytes(b)
-			b.ResetTimer()
-			var totals, queues []time.Duration
-			for i := 0; i < b.N; i++ {
-				t, q := runWave(true)
-				totals = append(totals, t...)
-				queues = append(queues, q...)
-				samplePeak()
-			}
-			b.ReportMetric(benchPercentileNs(queues, 50), "queue-p50-ns")
-			b.ReportMetric(benchPercentileNs(queues, 95), "queue-p95-ns")
-			b.ReportMetric(benchPercentileNs(totals, 50), "total-p50-ns")
-			b.ReportMetric(benchPercentileNs(totals, 95), "total-p95-ns")
-			b.ReportMetric(float64(workers), "workers")
-			reportPeak()
-			if stats := scheduler.Stats(); stats.RequestsRejected > 0 {
-				b.Fatalf("scheduler rejected %d requests", stats.RequestsRejected)
-			}
-		})
+				runWave := func(record bool) ([]time.Duration, []time.Duration) {
+					var totals, queues []time.Duration
+					var mu sync.Mutex
+					var wg sync.WaitGroup
+					release := make(chan struct{})
+					for s := 0; s < submitters; s++ {
+						wg.Add(1)
+						go func() {
+							defer wg.Done()
+							<-release
+							req := &benchSchedRequest{prompt: prompt}
+							submittedAt := time.Now()
+							resultCh, err := scheduler.Submit(ctx, req)
+							if err != nil {
+								b.Errorf("Submit: %v", err)
+								return
+							}
+							res := <-resultCh
+							if res.Err != nil {
+								b.Errorf("scheduler result: %v", res.Err)
+								return
+							}
+							if record {
+								total := time.Since(submittedAt)
+								queueWait := total - req.service
+								if queueWait < 0 {
+									queueWait = 0
+								}
+								mu.Lock()
+								totals = append(totals, total)
+								queues = append(queues, queueWait)
+								mu.Unlock()
+							}
+						}()
+					}
+					close(release)
+					wg.Wait()
+					return totals, queues
+				}
+				// Satu gelombang tak-tertimed sebagai verifikasi jalur.
+				runWave(false)
+
+				b.ReportAllocs()
+				samplePeak, reportPeak := benchPeakHeapBytes(b)
+				b.ResetTimer()
+				var totals, queues []time.Duration
+				for i := 0; i < b.N; i++ {
+					t, q := runWave(true)
+					totals = append(totals, t...)
+					queues = append(queues, q...)
+					samplePeak()
+				}
+				b.ReportMetric(benchPercentileNs(queues, 50), "queue-p50-ns")
+				b.ReportMetric(benchPercentileNs(queues, 95), "queue-p95-ns")
+				b.ReportMetric(benchPercentileNs(totals, 50), "total-p50-ns")
+				b.ReportMetric(benchPercentileNs(totals, 95), "total-p95-ns")
+				b.ReportMetric(float64(workers), "workers")
+				reportPeak()
+				if stats := scheduler.Stats(); stats.RequestsRejected > 0 {
+					b.Fatalf("scheduler rejected %d requests", stats.RequestsRejected)
+				}
+			})
+		}
 	}
 }
