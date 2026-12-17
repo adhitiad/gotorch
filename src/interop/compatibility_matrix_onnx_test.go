@@ -1,6 +1,9 @@
 package interop
 
-import "testing"
+import (
+	"sort"
+	"testing"
+)
 
 // TestONNXCompatibilityMatrixMatchesRegistry membuktikan derivasi record ONNX
 // dari registry eksekusi tertutup: matriks valid, satu record per operator,
@@ -36,5 +39,32 @@ func TestONNXCompatibilityMatrixMatchesRegistry(t *testing.T) {
 	}
 	if len(pending) != 0 {
 		t.Fatalf("registry ops without records: %v", pending)
+	}
+}
+
+// TestCompatibilityMatricesCombinedValidate menjaga konsistensi saat semua
+// matriks deklaratif digabung: setiap record valid, tidak ada kunci kombinasi
+// duplikat antar matriks, dan hasil gabungan lolos Validate.
+func TestCompatibilityMatricesCombinedValidate(t *testing.T) {
+	var records []CompatibilityRecord
+	for name, matrix := range map[string]CompatibilityMatrix{
+		"task41": Task41CompatibilityMatrix(),
+		"corpus": CorpusCompatibilityMatrix(),
+		"onnx":   ONNXCompatibilityMatrix(),
+	} {
+		if err := matrix.Validate(); err != nil {
+			t.Fatalf("%s matrix invalid: %v", name, err)
+		}
+		records = append(records, matrix.Records...)
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].key() < records[j].key() })
+	for i := 1; i < len(records); i++ {
+		if records[i-1].key() == records[i].key() {
+			t.Fatalf("duplicate compatibility key across matrices: %q", records[i-1].key())
+		}
+	}
+	combined := CompatibilityMatrix{SchemaVersion: CompatibilityMatrixSchemaVersion, Records: records}
+	if err := combined.Validate(); err != nil {
+		t.Fatalf("combined matrix invalid: %v", err)
 	}
 }
