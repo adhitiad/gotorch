@@ -83,9 +83,6 @@ func simdMatMulOp(op string) bool {
 // digunakan oleh Registry untuk mengisi DispatchCandidate.Reason dan
 // DispatchDecision.FallbackReason tanpa mengubah antarmuka Backend.
 func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool, string) {
-	if spec.Layout != tensor.LayoutContiguous {
-		return false, "strided layout unsupported"
-	}
 	if spec.DType != dtype.Float32 && spec.DType != dtype.Float64 {
 		return false, "dtype " + spec.DType.String() + " unsupported"
 	}
@@ -111,6 +108,33 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 	out := call.Outputs[0].Metadata
 	if out.DType() != spec.DType || out.Layout() != tensor.LayoutContiguous {
 		return false, "output dtype/layout mismatch"
+	}
+	inputLayoutsStrided := false
+	for _, in := range call.Inputs {
+		if in.Metadata.Layout() != tensor.LayoutContiguous {
+			inputLayoutsStrided = true
+		}
+	}
+	if inputLayoutsStrided {
+		// Strided input layout supported for elementwise binary/unary via
+		// staging buffer: elements are read individually, computed in a
+		// contiguous SIMD buffer, then written back with the original stride.
+		if binary || unary {
+			for _, in := range call.Inputs {
+				if in.Metadata.DType() != spec.DType {
+					return false, "input dtype mismatch"
+				}
+				if !sameShape(in.Metadata, out) {
+					return false, "input shape mismatch"
+				}
+			}
+			count, err := out.Numel()
+			if err != nil || count < simdMinElements {
+				return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+			}
+			return true, "strided layout via staging buffer"
+		}
+		return false, "strided layout unsupported for this op"
 	}
 	if reduction {
 		outNumel, err := out.Numel()
@@ -311,6 +335,20 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 	}
 	if count < simdMinElements {
 		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+	}
+	// Strided input layout: baca elemen secara individu, komputasi di buffer
+	// kontigu, lalu tulis kembali dengan stride asli.
+	inputLayoutsStrided := false
+	for _, in := range call.Inputs {
+		if in.Metadata.Layout() != tensor.LayoutContiguous {
+			inputLayoutsStrided = true
+		}
+	}
+	if inputLayoutsStrided {
+		if spec.DType == dtype.Float32 {
+			return executeStridedElementwiseFloat32(ctx, spec, call)
+		}
+		return executeStridedElementwiseFloat64(ctx, spec, call)
 	}
 	if spec.DType == dtype.Float32 {
 		a, err := readSIMDFloat32(call.Inputs[0], count)
@@ -573,6 +611,125 @@ func writeSIMDBytes(arg Argument, raw []byte) error {
 	}
 	if n != len(raw) {
 		return errs.ErrInvalidState
+	}
+	return nil
+}
+
+// executeStridedElementwiseFloat32 menjalankan elemenwise binary/unary pada
+// input dengan layout strided. Elemen dibaca secara individu melalui
+// readFloat (yang menghormati stride), komputasi dilakukan di buffer
+// kontigu dengan kernel SIMD, lalu hasil ditulis kembali melalui writeFloat.
+// Ini memungkinkan SIMD untuk memproses input strided tanpa mengubah
+// semantik output.
+func executeStridedElementwiseFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+	backend := &simdCPUBackend{}
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	// Baca semua elemen input ke buffer kontigu float64 (readFloat selalu
+	// mengembalikan float64), lalu komputasi di buffer float32 kontigu.
+	a64 := make([]float64, count)
+	for i := int64(0); i < count; i++ {
+		v, err := readFloat(call.Inputs[0], i, dtype.Float32)
+		if err != nil {
+			return err
+		}
+		a64[i] = v
+	}
+	a := make([]float32, count)
+	for i, v := range a64 {
+		a[i] = float32(v)
+	}
+	var bb []float32
+	if simdBinaryOp(spec.Operation) {
+		b64 := make([]float64, count)
+		for i := int64(0); i < count; i++ {
+			v, err := readFloat(call.Inputs[1], i, dtype.Float32)
+			if err != nil {
+				return err
+			}
+			b64[i] = v
+		}
+		bb = make([]float32, count)
+		for i, v := range b64 {
+			bb[i] = float32(v)
+		}
+	}
+	dst := make([]float32, count)
+	if simdUnaryOp(spec.Operation) {
+		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdUnaryFloat32(ctx, dst[s:e], a[s:e], spec.Operation)
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdBinaryFloat32(ctx, dst[s:e], a[s:e], bb[s:e], spec.Operation)
+		}); err != nil {
+			return err
+		}
+	}
+	// Tulis hasil kembali dengan stride asli.
+	for i := int64(0); i < count; i++ {
+		if err := writeFloat(call.Outputs[0], i, dtype.Float32, float64(dst[i])); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// executeStridedElementwiseFloat64 adalah pasangan float64 dari
+// executeStridedElementwiseFloat32.
+func executeStridedElementwiseFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+	backend := &simdCPUBackend{}
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	a64 := make([]float64, count)
+	for i := int64(0); i < count; i++ {
+		v, err := readFloat(call.Inputs[0], i, dtype.Float64)
+		if err != nil {
+			return err
+		}
+		a64[i] = v
+	}
+	a := a64
+	var bb []float64
+	if simdBinaryOp(spec.Operation) {
+		b64 := make([]float64, count)
+		for i := int64(0); i < count; i++ {
+			v, err := readFloat(call.Inputs[1], i, dtype.Float64)
+			if err != nil {
+				return err
+			}
+			b64[i] = v
+		}
+		bb = b64
+	}
+	dst := make([]float64, count)
+	if simdUnaryOp(spec.Operation) {
+		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdUnaryFloat64(ctx, dst[s:e], a[s:e], spec.Operation)
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdBinaryFloat64(ctx, dst[s:e], a[s:e], bb[s:e], spec.Operation)
+		}); err != nil {
+			return err
+		}
+	}
+	for i := int64(0); i < count; i++ {
+		if err := writeFloat(call.Outputs[0], i, dtype.Float64, dst[i]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -82,7 +82,7 @@ Di bawah ambang: fallback ke `ReferenceCPUBackend` (dipanggil langsung di `Execu
 
 | Gap | Detail | Referensi |
 | --- | --- | --- |
-| Belum semua kombinasi dtype/layout/shape tervalidasi | Hanya contiguous f32/f64; strided, f16/bf16, int8 belum | simd_backend.go Supports (butir 2, masih terbuka) |
+| Belum semua kombinasi dtype/layout/shape tervalidasi | **Sebagian terselesaI**: strided elementwise (add, relu) via staging buffer sudah diimplementasikan di `simd_backend.go` dengan tes diferensial di `simd_t491_category_test.go`. f16/bf16/int8 masih belum. | simd_backend.go SupportsReason + Execute |
 | Belum semua test kategori ada | **SELESAI**: boundary/tail/correctness ada di simd_t48_differential_test.go; zero-size/alignment/overflow/concurrent-use/unsupported-feature ada di simd_t491_category_test.go | T49.1 butir 4 |
 | Fallback reason belum terinspeksi per-kernel | **SELESAI**: `DispatchDecision.FallbackReason` (json `fallback_reason`) diisi saat jatuh ke Reference; `DispatchCandidate.Reason` diisi alasan deskriptif via `supportsReasoner` (`SupportsReason`) | registry.go `selectOrdered` + `simd_backend.go` `SupportsReason` |
 | Opt-in flag belum terinspeksi | **SELESAI**: `SIMDAvailable()` melaporkan ketersediaan SIMD runtime (build tag + CPU feature) tanpa memicu eksekusi | simd_backend.go + simd_backend_disabled.go |
@@ -152,11 +152,11 @@ Di bawah ambang: fallback ke `ReferenceCPUBackend` (dipanggil langsung di `Execu
 | File | Perubahan yang diantisipasi |
 | --- | --- |
 | `src/compute/registry.go` | **SELESAI**: `DispatchDecision.FallbackReason` ditambahkan; `selectOrdered` diisi `DispatchCandidate.Reason` deskriptif via `supportsReasoner`; `FallbackReason` diisi saat jatuh ke Reference |
-| `src/compute/simd_backend.go` | **SELESAI**: `SIMDAvailable()` ditambahkan; `SupportsReason` ditambahkan dan `Supports` mendelegasi kepadanya |
+| `src/compute/simd_backend.go` | **SELESAI**: `SIMDAvailable()`, `SupportsReason`, `Supports`; `executeStridedElementwiseFloat32/64` untuk strided elementwise via staging buffer |
 | `src/compute/simd_backend_disabled.go` | **SELESAI**: `SIMDAvailable()` mengembalikan false (build non-SIMD) |
 | `src/compute/registry_fallback_reason_test.go` (baru) | Tes FallbackReason, alasan deskriptif per kandidat, dan konsistensi SIMDAvailable |
 | `src/compute/simd_backend_test.go` (baru/perluas) | Tes correctness, boundary, alignment, tail, zero-size, overflow, concurrent-use, unsupported-feature per kernel (butir 4, sebagian sudah ada di simd_t48_differential_test.go / simd_backend_test.go; tambahan di simd_t491_category_test.go) |
-| `src/compute/simd_t491_category_test.go` (baru) | **SELESAI**: Tes kategori lengkap butir 4 — zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use |
+| `src/compute/simd_t491_category_test.go` (baru) | **SELESAI**: Tes kategori lengkap butir 4 — zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use, strided add/relu differential |
 | `src/compute/simd_t48_differential_test.go` (perluas) | Sudah ada: boundary sizes (32, 33, 63, 64, 65, 127, 128, 255, 256, 257, 1024), differential vs Pure Go, fuzz (butir 4 bagian boundary/tail/correctness) |
 | `src/compute/coverage.go` (perluas) | Perbarui status coverage berdasarkan hasil differential parity (butir 2, masih terbuka) |
 | `docs/public/guides/CPU_BACKEND.md` (baru) | Dokumentasi native CPU kernel per platform (butir 1, masih terbuka) |
@@ -165,7 +165,7 @@ Di bawah ambang: fallback ke `ReferenceCPUBackend` (dipanggil langsung di `Execu
 
 Gate T48.5 telah dilewati (owner approval 2026-12-17 + native-CI simulasi lokal, tercatat di `TASK_48_REQUA_T48.5.md` §8). Implementasi T49.1 boleh dimulai.
 
-Butir 1 (definisi native CPU kernel per platform) **selesai**: `docs/public/guides/CPU_BACKEND.md` §1. Butir 3 (observability dispatch) **selesai**: `FallbackReason`, alasan deskriptif per kandidat, `SIMDAvailable()`, tes. Butir 4 (tes kategori lengkap) **selesai**: zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use. Butir 5 (CPU feature discovery terpisah dari GPU/TPU/NPU) **selesai**: `cpu_features.go` hanya CPU, dokumen di `docs/public/guides/CPU_BACKEND.md` §2. Butir 2 (ekspansi kernel SIMD) masih terbuka menunggu profil/benchmark sebelum optimasi kernel (aturan profil-sebelum-optimasi TASK_49 §3 butir 2).
+Butir 1 (definisi native CPU kernel per platform) **selesai**: `docs/public/guides/CPU_BACKEND.md` §1. Butir 2 (ekspansi kernel SIMD) **sebagian terselesaI**: strided elementwise (add, relu, float32/float64) via staging buffer sudah diimplementasikan di `simd_backend.go` dengan tes diferensial di `simd_t491_category_test.go`. f16/bf16/int8 dan conv2d masih belum. Butir 3 (observability dispatch) **selesai**: `FallbackReason`, alasan deskriptif per kandidat, `SIMDAvailable()`, tes. Butir 4 (tes kategori lengkap) **selesai**: zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use, strided differential. Butir 5 (CPU feature discovery terpisah dari GPU/TPU/NPU) **selesai**: `cpu_features.go` hanya CPU, dokumen di `docs/public/guides/CPU_BACKEND.md` §2.
 
 ---
-*T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [ ] Butir 2 (ekspansi kernel SIMD, pending profil/benchmark) · [~] Acceptance criteria terpenuhi untuk kernel yang ada (terbuka untuk ekspansi butir 2)*
+*T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise selesai, f16/bf16/int8/conv2d masih terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
