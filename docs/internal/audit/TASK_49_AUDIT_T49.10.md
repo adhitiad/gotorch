@@ -106,6 +106,20 @@ Temuan: antrean dan total latency tumbuh linear terhadap konkurensi, dan menamba
 
 **B6/isolation:** isolasi per-request pada level grouping sekarang terbukti (§1.5); isolasi di bawah B1 tidak berlaku karena B1 tidak diimplementasikan.
 
+## 3e. Desain implementasi B1 (permintaan owner 2026-12-18; prasyarat belum ada)
+
+Kesimpulan analisis: B1 **tidak dapat** diimplementasikan sebagai perubahan terbatas karena `generation.Generator` tidak memiliki API per-step (hanya `Generate`/`GenerateStream` yang memiliki seluruh loop). Implementasi setengah jadi akan membuat scheduler paralel kedua atau klaim batching palsu, yang dilarang aturan T49.10 dan AGENTS.md.
+
+Slice implementasi yang benar (berurutan, masing-masing dengan parity test):
+
+1. **Step API internal di `generation`** (refactor murni, tanpa perubahan perilaku): pecah `GenerateStream` menjadi state machine `start(prompt) -> prefillChunks -> step(token) -> done`, dengan state per-request (cache KV, posisi, RNG, stop condition, token keluar). Parity gate: hasil `GenerateStream` lama vs stepper bit-identik untuk prompt/stop yang sama (`TestKVForwardPrefillThenDecodeMatchesFullForward` diperluas).
+2. **Loop iteration-level di `scheduler`** yang memakai `FairQueue` + `AdmissionConfig` yang ada: satu iteration = satu step untuk setiap request aktif yang kompatibel (`CompatibilityKey` sama persis), admission hanya di batas iteration, tanpa preempt di tengah langkah. Tidak ada server/scheduler baru.
+3. **Isolasi state** per request memakai state stepper di atas (poison-on-error dipertahankan): error/cancel satu request tidak menyentuh request lain.
+4. **Chunked prefill** memakai `PrefillChunkSize`/`ChunkPrefillTokens` pada admission prefill agar request baru tidak mendominasi iteration decode.
+5. **Ukur ulang §3c** dengan B1 aktif (submitters × workers), laporkan throughput dan latency terpisah; pertahankan hanya bila material (≥10%) dan tanpa regresi latency kecil.
+
+Prasyarat slice 1 belum dikerjakan; B1 penuh menunggu slice 1 lulus parity.
+
 ## 4. Acceptance checklist (tetap terbuka)
 
 - [ ] Request konkuren terisolasi dan bounded — **sebagian besar terbukti** (§1.1, §1.5); isolasi di bawah iteration-level batching (B1) belum ada karena B1 belum ada.
