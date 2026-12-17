@@ -118,7 +118,7 @@ Slice implementasi yang benar (berurutan, masing-masing dengan parity test):
 4. **Chunked prefill** memakai `PrefillChunkSize`/`ChunkPrefillTokens` pada admission prefill agar request baru tidak mendominasi iteration decode.
 5. **Ukur ulang §3c** dengan B1 aktif (submitters × workers), laporkan throughput dan latency terpisah; pertahankan hanya bila material (≥10%) dan tanpa regresi latency kecil.
 
-Prasyarat slice 1 belum dikerjakan; B1 penuh menunggu slice 1 lulus parity.
+**Slice 1: SELESAI (2026-12-18).** `src/generation/stepper.go` menambahkan `stepState` internal (`newStepState`, `Step`, `Done`, `Results`, `Close`) yang memecah loop `GenerateStream` menjadi satu iteration per panggilan tanpa perubahan perilaku. `GenerateStream` kini ditulis di atas stepper. Parity gate: seluruh suite `generation` dan `inference` hijau, ditambah `TestStepperMatchesGenerateStream` yang membandingkan token/logprob stepper vs `GenerateStream` dan memastikan `Step` setelah selesai bersifat no-op. Slice 2 (loop iteration-level di scheduler) belum dikerjakan.
 
 ## 4. Acceptance checklist (tetap terbuka)
 

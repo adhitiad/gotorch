@@ -99,166 +99,23 @@ func (g *Generator) Generate(ctx context.Context, promptIDs []int64, stop StopCo
 // Stop condition wajib non-nil; gunakan StopOnMaxTokens atau
 // MaxNewTokens untuk membatasi jumlah token.
 func (g *Generator) GenerateStream(ctx context.Context, promptIDs []int64, stop StopCondition, emit func(GenerationResult) error) ([]GenerationResult, error) {
-	if g == nil || g.ForwardFn == nil {
-		return nil, fmt.Errorf("%w: generator atau forward function tidak diinisialisasi", errs.ErrInvalidArgument)
-	}
-	if ctx == nil {
-		return nil, fmt.Errorf("%w: nil context", errs.ErrInvalidArgument)
-	}
-	if stop == nil {
-		return nil, fmt.Errorf("%w: stop condition must not be nil", errs.ErrInvalidArgument)
-	}
-	if g.MaxNewTokens < 0 {
-		return nil, fmt.Errorf("%w: MaxNewTokens %d must not be negative", errs.ErrInvalidArgument, g.MaxNewTokens)
-	}
-	if g.NumCacheLayers < 0 {
-		return nil, fmt.Errorf("%w: NumCacheLayers %d must not be negative", errs.ErrInvalidArgument, g.NumCacheLayers)
-	}
-	if g.PrefillChunkSize < 0 {
-		return nil, fmt.Errorf("%w: PrefillChunkSize %d must not be negative", errs.ErrInvalidArgument, g.PrefillChunkSize)
-	}
-	if g.BlockAllocator != nil && g.CachePolicy.Budget != nil {
-		return nil, fmt.Errorf("%w: BlockAllocator cannot be combined with CachePolicy.Budget", errs.ErrInvalidArgument)
-	}
-	if err := g.Config.Validate(); err != nil {
-		return nil, err
-	}
-	if err := g.CachePolicy.Validate(); err != nil {
-		return nil, err
-	}
-	policy := g.CachePolicy.normalized()
-	if g.RNG == nil {
-		g.RNG = rand.New(rand.NewSource(42))
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	var cache *KVCache
-	var err error
-	if g.BlockAllocator != nil {
-		cache, err = NewKVCacheWithBlockAllocator(g.NumCacheLayers, policy, g.BlockAllocator)
-	} else {
-		cache, err = NewKVCacheWithPolicy(g.NumCacheLayers, policy)
-	}
+	state, err := newStepState(g, ctx, promptIDs, stop, emit)
 	if err != nil {
 		return nil, err
 	}
 	// Tutup cache yang aktif saat GenerateStream kembali; ForwardFn boleh
 	// mengganti cache, dan cache pengganti tetap menjadi milik generator.
-	defer func() { _ = cache.Close() }()
-	var results []GenerationResult
-	generated := make([]int64, 0)
-	inputIDs := make([]int64, len(promptIDs))
-	copy(inputIDs, promptIDs)
-	if g.PrefixCache != nil {
-		if seeded, n, ok := g.prefixCacheGetLongest(promptIDs); ok {
-			_ = cache.Close()
-			cache = seeded
-			cache.maxSeqLen = policy.Capacity
-			cache.policy = policy
-			inputIDs = append([]int64(nil), promptIDs[n:]...)
-		}
-	}
-
-	prefillChunked := false
+	defer func() { _ = state.Close() }()
 	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		// Chunked prefill: proses prompt panjang bertahap saat belum ada token output.
-		if !prefillChunked && len(generated) == 0 && g.PrefillChunkSize > 0 && len(inputIDs) > g.PrefillChunkSize {
-			for start := 0; start+g.PrefillChunkSize < len(inputIDs); start += g.PrefillChunkSize {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				end := start + g.PrefillChunkSize
-				chunk := inputIDs[start:end]
-				if err := prepareCache(cache, policy, len(chunk)); err != nil {
-					return nil, err
-				}
-				var l *tensor.Tensor
-				var nc *KVCache
-				var ferr error
-				ctx, l, nc, ferr = g.forwardTraced(ctx, observability.StagePrefill, chunk, cache)
-				err := ferr
-				if err != nil {
-					return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err)
-				}
-				if l != nil {
-					_ = l.Close()
-				}
-				if nc != nil && nc != cache {
-					cache.Close()
-					cache = nc
-				}
-				if end+g.PrefillChunkSize >= len(inputIDs) {
-					inputIDs = append([]int64(nil), inputIDs[end:]...)
-					break
-				}
-			}
-			if len(inputIDs) == 0 {
-				return nil, fmt.Errorf("%w: empty prefill chunk state", errs.ErrInvalidState)
-			}
-			prefillChunked = true
-		}
-		if err := prepareCache(cache, policy, len(inputIDs)); err != nil {
-			return nil, err
-		}
-		forwardStage := observability.StageDecode
-		if len(generated) == 0 {
-			forwardStage = observability.StagePrefill
-		}
-		var logits *tensor.Tensor
-		var newCache *KVCache
-		var ferr error
-		ctx, logits, newCache, ferr = g.forwardTraced(ctx, forwardStage, inputIDs, cache)
-		err := ferr
-		if err != nil {
-			return nil, fmt.Errorf("%w: forward gagal: %w", errs.ErrInvalidState, err)
-		}
-		if newCache != nil && newCache != cache {
-			cache.Close()
-			cache = newCache
-		}
-		if g.PrefixCache != nil && len(generated) == 0 {
-			g.prefixCachePut(promptIDs, cache)
-		}
-		lastLogits, err := sliceLastLogits(logits)
-		if logits != nil {
-			_ = logits.Close()
-		}
+		done, err := state.Step()
 		if err != nil {
 			return nil, err
 		}
-		if g.Config.RepetitionPenalty != 1.0 && len(generated) > 0 {
-			applyRepetitionPenalty(lastLogits, generated, g.Config.RepetitionPenalty)
-		}
-		tokenID, logProb, err := sampleLogits(lastLogits, g.Config, g.RNG)
-		if err != nil {
-			return nil, err
-		}
-		tokenStr := ""
-		if g.TokenToString != nil {
-			tokenStr = g.TokenToString(tokenID)
-		}
-		result := GenerationResult{TokenID: tokenID, Token: tokenStr, LogProb: logProb}
-		results = append(results, result)
-		generated = append(generated, tokenID)
-		if emit != nil {
-			if err := emit(result); err != nil {
-				return nil, fmt.Errorf("%w: emit token: %w", errs.ErrInvalidState, err)
-			}
-		}
-		if stop(tokenID, tokenStr, generated) {
+		if done {
 			break
 		}
-		if g.MaxNewTokens > 0 && len(generated) >= g.MaxNewTokens {
-			break
-		}
-		inputIDs = []int64{tokenID}
 	}
-	return results, nil
+	return state.Results(), nil
 }
 
 // prefixCacheGetLongest memilih jalur reuse berdasarkan kunci
