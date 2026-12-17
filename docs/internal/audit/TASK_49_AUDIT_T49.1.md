@@ -255,5 +255,19 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - Kernel fused SIMD (§9) tetap jauh lebih cepat (5.276 ns untuk n=16384) bila build `GOEXPERIMENT=simd` aktif; tanpa SIMD, fusion justru merugikan.
 - Tindak lanjut yang dibenarkan: optimasi `executeFusedElementwise` (fast path typed contiguous same-shape) sebelum mengklaim manfaat fusion di build non-SIMD; ini pekerjaan T49.4, bukan klaim baru T49.1.
 
+### int8 (`src/quantization`, benchmark yang ada)
+
+| Benchmark | median ns/op | MB/s | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| QuantizeInt8PerTensor | ~159.709 | ~250 | 123.341 | 27 |
+| QuantizeInt8PerChannel | ~267.097 | ~150 | 123.336 | 27 |
+| QuantizeInt8PerBlock | ~198.940 | ~206 | 123.336 | 27 |
+| DequantizeInt8PerTensor | ~249.503 | ~160 | 154.056 | 27 |
+| QuantizedMatMul | ~484.138 | ~25,4 | 76.536 | 41 |
+
+- Belum ada kernel SIMD int8: `SupportsReason` SIMD hanya menerima float32/float64, sehingga seluruh jalur int8 berjalan di reference.
+- `QuantizedMatMul` (~25 MB/s) adalah hotspot kandidat, tetapi implementasi SIMD int8 (konversi/packed dot product) berisiko dan belum terbukti material; wajib desain + pengukuran sebelum dipromosikan.
+- Hasil ini adalah baseline profiling, bukan klaim dukungan SIMD int8.
+
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
