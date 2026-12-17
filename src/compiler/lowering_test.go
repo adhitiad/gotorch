@@ -131,7 +131,10 @@ func TestKernelSelectorIsOpAware(t *testing.T) {
 		{"relu-f32-simd", OpRelu, dtype.Float32, compute.BackendSIMD, false},
 		{"add-i64-unsupported", OpAdd, dtype.Int64, compute.BackendInvalid, true},
 		{"output-marker", OpOutput, dtype.Float32, compute.BackendReference, false},
-		{"fused-op", OpType(FusedAddRelu), dtype.Float32, compute.BackendReference, false},
+		// T49.1 butir 2 mendeklarasikan coverage SIMD untuk fused_add_relu
+		// (kontigu float32/float64), sehingga selector SIMD-first sekarang
+		// memilih SIMD (sebelumnya fallback Reference).
+		{"fused-op", OpType(FusedAddRelu), dtype.Float32, compute.BackendSIMD, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

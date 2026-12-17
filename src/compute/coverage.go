@@ -216,6 +216,12 @@ func DefaultCPUCoverage() *CoverageMatrixCPU {
 		"rank-2 contiguous matmul via backend kernels; OpenBLAS takes precedence when configured; scalar fallback below 32 output elements")
 	declare(OpMatMul, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
 		"rank-2 contiguous matmul via backend kernels; OpenBLAS takes precedence when configured; scalar fallback below 32 output elements")
+	// Fused add+relu (T49.1 butir 2): single-pass relu(a+b) untuk input
+	// kontigu berbentuk sama; broadcast dan strided tetap pada reference.
+	declare(OpFusedAddRelu, dtype.Float32, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
+		"opt-in GOEXPERIMENT=simd; single-pass relu(a+b); contiguous same-shape inputs only; scalar fallback below 32 elements")
+	declare(OpFusedAddRelu, dtype.Float64, tensor.LayoutContiguous, BackendSIMD, CoverageCPUExperimental,
+		"opt-in GOEXPERIMENT=simd; single-pass relu(a+b); contiguous same-shape inputs only; scalar fallback below 32 elements")
 
 	// OpenBLAS: matmul only, contiguous, float32/float64, experimental.
 	declare(OpMatMul, dtype.Float32, tensor.LayoutContiguous, BackendBLAS, CoverageCPUExperimental,

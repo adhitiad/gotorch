@@ -1,8 +1,8 @@
 # TASK_49 T49.1 — SIMD/native CPU Kernel Path and Dispatch (Analysis & Plan)
 
-> **Status:** In Progress — gate T48.5 (veredik akhir + native-CI simulasi lokal) telah dilewati berdasarkan approval owner 2026-12-17. Butir 3 (observability dispatch: FallbackReason, alasan deskriptif per kandidat, SIMDAvailable()) sudah diimplementasikan dengan tes; butir 2 (ekspansi kernel SIMD) dan butir 4 (tes kategori lengkap) masih terbuka.
+> **Status:** In Progress — gate T48.5 (veredik akhir + native-CI simulasi lokal) telah dilewati berdasarkan approval owner 2026-12-17. Butir 3 (observability dispatch) dan butir 4 (tes kategori lengkap) selesai. Butir 2 (ekspansi kernel SIMD) sebagian selesai: strided elementwise/reduction dan fused add+relu (kontigu same-shape f32/f64, terukur ~298× vs reference); f16/bf16/int8, conv2d, matmul batched/strided, dan fused op lain masih terbuka.
 > **Prioritas:** P0
-> **Tanggal:** 2026-12-16 (gate dibuka: 2026-12-17; butir 3 diimplementasi: 2026-12-17)
+> **Tanggal:** 2026-12-16 (gate dibuka: 2026-12-17; butir 3, 4, dan fused add+relu: 2026-12-17)
 
 ## 1. Definisi "native CPU kernel" per platform (T49.1 butir 1)
 
@@ -82,7 +82,7 @@ Di bawah ambang: fallback ke `ReferenceCPUBackend` (dipanggil langsung di `Execu
 
 | Gap | Detail | Referensi |
 | --- | --- | --- |
-| Belum semua kombinasi dtype/layout/shape tervalidasi | **Sebagian terselesaI**: strided elementwise (add, relu) dan strided reduction (sum, mean) float32/float64 via staging buffer sudah diimplementasikan di `simd_backend.go` dengan tes diferensial di `simd_t491_category_test.go`. f16/bf16/int8 masih belum. | simd_backend.go SupportsReason + Execute |
+| Belum semua kombinasi dtype/layout/shape tervalidasi | **Sebagian selesai**: strided elementwise (add, relu), strided reduction (sum, mean), dan fused add+relu (kontigu same-shape) float32/float64 sudah diimplementasikan dengan tes diferensial vs Pure Go. f16/bf16/int8, conv2d, matmul batched/strided, fused op lain masih belum. | simd_backend.go SupportsReason + Execute |
 | Belum semua test kategori ada | **SELESAI**: boundary/tail/correctness ada di simd_t48_differential_test.go; zero-size/alignment/overflow/concurrent-use/unsupported-feature ada di simd_t491_category_test.go | T49.1 butir 4 |
 | Fallback reason belum terinspeksi per-kernel | **SELESAI**: `DispatchDecision.FallbackReason` (json `fallback_reason`) diisi saat jatuh ke Reference; `DispatchCandidate.Reason` diisi alasan deskriptif via `supportsReasoner` (`SupportsReason`) | registry.go `selectOrdered` + `simd_backend.go` `SupportsReason` |
 | Opt-in flag belum terinspeksi | **SELESAI**: `SIMDAvailable()` melaporkan ketersediaan SIMD runtime (build tag + CPU feature) tanpa memicu eksekusi | simd_backend.go + simd_backend_disabled.go |
@@ -158,14 +158,33 @@ Di bawah ambang: fallback ke `ReferenceCPUBackend` (dipanggil langsung di `Execu
 | `src/compute/simd_backend_test.go` (baru/perluas) | Tes correctness, boundary, alignment, tail, zero-size, overflow, concurrent-use, unsupported-feature per kernel (butir 4, sebagian sudah ada di simd_t48_differential_test.go / simd_backend_test.go; tambahan di simd_t491_category_test.go) |
 | `src/compute/simd_t491_category_test.go` (baru) | **SELESAI**: Tes kategori lengkap butir 4 — zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use, strided add/relu/elementwise differential, strided reduction (sum/mean) differential |
 | `src/compute/simd_t48_differential_test.go` (perluas) | Sudah ada: boundary sizes (32, 33, 63, 64, 65, 127, 128, 255, 256, 257, 1024), differential vs Pure Go, fuzz (butir 4 bagian boundary/tail/correctness) |
-| `src/compute/coverage.go` (perluas) | Perbarui status coverage berdasarkan hasil differential parity (butir 2, masih terbuka) |
+| `src/compute/coverage.go` (perluas) | **SELESAI (sebagian)**: coverage SIMD `fused_add_relu` f32/f64 kontigu dideklarasikan experimental (butir 2; kombinasi lain masih terbuka) |
+| `src/compute/simd_backend_amd64.go`, `simd_backend_arm64.go` | **SELESAI**: kernel `simdFusedAddReluFloat32/64` (satu lintasan relu(a+b), NaN dipertahankan) |
+| `src/compiler/lowering_test.go` | **SELESAI**: ekspektasi selector `fused-op` diperbarui ke SIMD (coverage baru) |
+| `docs/public/guides/COMPILER.md` | **SELESAI**: baris matriks `fused_add_relu` menyebut SIMD f32/f64 kontigu same-shape |
 | `docs/public/guides/CPU_BACKEND.md` (baru) | Dokumentasi native CPU kernel per platform (butir 1, masih terbuka) |
 
 ## 8. Status implementasi
 
 Gate T48.5 telah dilewati (owner approval 2026-12-17 + native-CI simulasi lokal, tercatat di `TASK_48_REQUA_T48.5.md` §8). Implementasi T49.1 boleh dimulai.
 
-Butir 1 (definisi native CPU kernel per platform) **selesai**: `docs/public/guides/CPU_BACKEND.md` §1. Butir 2 (ekspansi kernel SIMD) **sebagian terselesaI**: strided elementwise (add, relu) dan strided reduction (sum, mean) float32/float64 via staging buffer sudah diimplementasikan di `simd_backend.go` dengan tes diferensial di `simd_t491_category_test.go`. f16/bf16/int8 dan conv2d masih belum. Butir 3 (observability dispatch) **selesai**: `FallbackReason`, alasan deskriptif per kandidat, `SIMDAvailable()`, tes. Butir 4 (tes kategori lengkap) **selesai**: zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use, strided differential. Butir 5 (CPU feature discovery terpisah dari GPU/TPU/NPU) **selesai**: `cpu_features.go` hanya CPU, dokumen di `docs/public/guides/CPU_BACKEND.md` §2.
+Butir 1 (definisi native CPU kernel per platform) **selesai**: `docs/public/guides/CPU_BACKEND.md` §1. Butir 2 (ekspansi kernel SIMD) **sebagian selesai**: strided elementwise (add, relu), strided reduction (sum, mean), dan fused add+relu (kontigu same-shape) float32/float64 sudah diimplementasikan dengan tes diferensial vs Pure Go di `simd_t491_category_test.go`. f16/bf16/int8, conv2d, matmul batched/strided, dan fused op lain masih belum. Butir 3 (observability dispatch) **selesai**: `FallbackReason`, alasan deskriptif per kandidat, `SIMDAvailable()`, tes. Butir 4 (tes kategori lengkap) **selesai**: zero-size, offset/alignment, strided unsupported, dtype unsupported, below-threshold unsupported, overflow reduction, concurrent-use, strided differential, fused differential + narrow-scope. Butir 5 (CPU feature discovery terpisah dari GPU/TPU/NPU) **selesai**: `cpu_features.go` hanya CPU, dokumen di `docs/public/guides/CPU_BACKEND.md` §2.
+
+## 9. Before/after evidence — fused add+relu (T49.1 butir 2)
+
+Perubahan: coverage SIMD `fused_add_relu` (f32/f64, kontigu, same-shape) + kernel satu lintasan `simdFusedAddReluFloat32/64`.
+
+**Metode (TASK_12):** `BenchmarkSIMDFusedAddRelu`, n=16384 float32, `-benchtime=200ms -count=5 -benchmem`, host Windows AMD64 (AMD Ryzen 5 5600G), Go 1.27.4, `GOEXPERIMENT=simd`, GOMAXPROCS=12. Hasil diverifikasi sama dengan reference dalam toleransi sebelum timing (`TestSIMDFusedAddReluDifferential`).
+
+| Backend | median ns/op | CV (5 sampel) | B/op | allocs/op | Verdict |
+|---|---:|---:|---:|---:|---|
+| purego-reference (sebelum) | 1.573.672 | ~1,1% | 872 | 35 | baseline |
+| archsimd-cpu (sesudah) | 5.276 | ~0,8% | 600 | 23 | **~298× lebih cepat** |
+
+- Kedua sisi CV ≤20% (gate TASK_12 terpenuhi).
+- Materialitas ~298× jauh di atas ambang ≥10%.
+- Peningkatan besar sebagian berasal dari staging bertipe SIMD vs decode/encode per elemen di reference; angka ini mengukur jalur backend end-to-end, bukan klaim kernel ISA terisolasi.
+- Diferensial: `TestSIMDFusedAddReluDifferential` (n=32..1024, f32/f64, -0, ±Inf, NaN) dan `TestSIMDFusedAddReluNarrowScope` (broadcast, di bawah ambang, output alias ditolak).
 
 ---
-*T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise selesai, f16/bf16/int8/conv2d masih terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
+*T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*

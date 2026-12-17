@@ -169,7 +169,7 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 	expectedSIMD := map[string]bool{
 		OpAdd: true, OpSub: true, OpMul: true, OpDiv: true,
 		OpNeg: true, OpReLU: true, OpExp: true, OpLog: true,
-		OpSum: true, OpMean: true, OpMatMul: true,
+		OpSum: true, OpMean: true, OpMatMul: true, OpFusedAddRelu: true,
 	}
 	simdEntries := 0
 	for _, entry := range entries {

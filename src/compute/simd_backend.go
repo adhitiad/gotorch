@@ -77,6 +77,13 @@ func simdMatMulOp(op string) bool {
 	return op == OpMatMul
 }
 
+// simdFusedAddReluOp menandai satu-satunya pola fused yang didukung kernel
+// SIMD saat ini (T49.1 butir 2): relu(a+b) satu lintasan. Pola fused lain
+// tetap pada reference.
+func simdFusedAddReluOp(op string) bool {
+	return op == OpFusedAddRelu
+}
+
 // SupportsReason melaporkan apakah backend SIMD mendukung invokasi dan,
 // bila tidak, alasan deskriptifnya (mis. "below simdMinElements threshold (32)",
 // "strided layout unsupported", "dtype float16 unsupported"). Reason ini
@@ -93,8 +100,12 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 	unary := simdUnaryOp(spec.Operation)
 	reduction := simdReductionOp(spec.Operation)
 	matmul := simdMatMulOp(spec.Operation)
-	if !binary && !unary && !reduction && !matmul {
+	fusedAddRelu := simdFusedAddReluOp(spec.Operation)
+	if !binary && !unary && !reduction && !matmul && !fusedAddRelu {
 		return false, "op " + spec.Operation + " not supported by SIMD"
+	}
+	if fusedAddRelu && len(call.Inputs) != 2 {
+		return false, "fused_add_relu requires two inputs"
 	}
 	if binary && len(call.Inputs) != 2 {
 		return false, "binary op requires two inputs"
@@ -151,6 +162,32 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 			return true, "strided layout via staging buffer"
 		}
 		return false, "strided layout unsupported for this op"
+	}
+	if fusedAddRelu {
+		// Cakupan sempit T49.1 butir 2: hanya input kontigu berbentuk sama
+		// dengan output. Broadcast dan strided tetap pada reference secara
+		// eksplisit (ditolak di atas untuk strided, di sini untuk broadcast).
+		if spec.Layout != tensor.LayoutContiguous {
+			return false, "fused_add_relu requires contiguous layout"
+		}
+		// Reference fused menolak output yang alias input; SIMD menolak di
+		// Supports agar semantik yang teramati tidak berubah oleh backend
+		// terpilih (dispatch jatuh ke reference, yang kemudian error).
+		if outputAliasesAnyInput(call.Outputs[0], call.Inputs) {
+			return false, "aliased output unsupported; use separate output storage"
+		}
+		for _, in := range call.Inputs {
+			if in.Metadata.DType() != spec.DType ||
+				in.Metadata.Layout() != tensor.LayoutContiguous ||
+				!sameShape(in.Metadata, out) {
+				return false, "fused_add_relu requires contiguous same-shape inputs"
+			}
+		}
+		count, err := out.Numel()
+		if err != nil || count < simdMinElements {
+			return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+		}
+		return true, "supported"
 	}
 	if reduction {
 		outNumel, err := out.Numel()
@@ -353,6 +390,12 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			return err
 		}
 		return writeSIMDFloat64(call.Outputs[0], dst)
+	}
+	if simdFusedAddReluOp(spec.Operation) {
+		if spec.DType == dtype.Float32 {
+			return executeFusedAddReluFloat32(ctx, spec, call)
+		}
+		return executeFusedAddReluFloat64(ctx, spec, call)
 	}
 	count, err := call.Outputs[0].Metadata.Numel()
 	if err != nil {
@@ -793,6 +836,84 @@ func executeStridedReductionFloat32(ctx context.Context, spec KernelSpec, call I
 		return err
 	}
 	return nil
+}
+
+// executeFusedAddReluFloat32 menjalankan fused_add_relu float32 kontigu
+// dalam satu lintasan SIMD (relu(a+b) pada register, tanpa tensor
+// intermediate). Penulisan langsung ke view output hanya bila output tidak
+// overlap dengan kedua input; bila overlap, hasil dihitung ke buffer dst
+// lalu ditulis setelah semua pembacaan selesai (semantik yang sama dengan
+// jalur elementwise kontigu).
+func executeFusedAddReluFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	if count < simdMinElements {
+		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+	}
+	a, err := readSIMDFloat32(call.Inputs[0], count)
+	if err != nil {
+		return err
+	}
+	bb, err := readSIMDFloat32(call.Inputs[1], count)
+	if err != nil {
+		return err
+	}
+	backend := &simdCPUBackend{}
+	if outView, ok := float32DirectView(call.Outputs[0], count); ok &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+		return backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdFusedAddReluFloat32(ctx, outView[s:e], a[s:e], bb[s:e])
+		})
+	}
+	dst := make([]float32, int(count))
+	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+		s, e := int(start), int(end)
+		return simdFusedAddReluFloat32(ctx, dst[s:e], a[s:e], bb[s:e])
+	}); err != nil {
+		return err
+	}
+	return writeSIMDFloat32(call.Outputs[0], dst)
+}
+
+// executeFusedAddReluFloat64 adalah pasangan float64 dari
+// executeFusedAddReluFloat32.
+func executeFusedAddReluFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	if count < simdMinElements {
+		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+	}
+	a, err := readSIMDFloat64(call.Inputs[0], count)
+	if err != nil {
+		return err
+	}
+	bb, err := readSIMDFloat64(call.Inputs[1], count)
+	if err != nil {
+		return err
+	}
+	backend := &simdCPUBackend{}
+	if outView, ok := float64DirectView(call.Outputs[0], count); ok &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) {
+		return backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdFusedAddReluFloat64(ctx, outView[s:e], a[s:e], bb[s:e])
+		})
+	}
+	dst := make([]float64, int(count))
+	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+		s, e := int(start), int(end)
+		return simdFusedAddReluFloat64(ctx, dst[s:e], a[s:e], bb[s:e])
+	}); err != nil {
+		return err
+	}
+	return writeSIMDFloat64(call.Outputs[0], dst)
 }
 
 // executeStridedReductionFloat64 adalah pasangan float64 dari

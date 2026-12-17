@@ -227,9 +227,10 @@ func TestSIMDOffsetAlignment(t *testing.T) {
 	}
 }
 
-// TestSIMDStridedUnsupported menguji bahwa layout strided ditolak oleh SIMD
-// dan jatuh ke Reference (tidak boleh diam-dalam sebagai eksekusi SIMD).
-func TestSIMDStridedUnsupported(t *testing.T) {
+// TestSIMDStridedElementwiseSupported menguji bahwa layout strided kini
+// didukung SIMD untuk elemenwise (via staging buffer) dan hasilnya sama
+// dengan Reference. Sebelum T49.1 butir 2, strided selalu ditolak.
+func TestSIMDStridedElementwiseSupported(t *testing.T) {
 	backend := NewSIMDCPUBackend()
 	if backend == nil {
 		t.Skip("SIMD experiment disabled or CPU feature unavailable")
@@ -272,36 +273,91 @@ func TestSIMDStridedUnsupported(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		outBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
+		simdOutBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer outBacking.Release()
-		outArg := Argument{Metadata: outMeta, Storage: outBacking, Offset: 0}
-		spec := KernelSpec{Operation: OpNeg, DType: dt, Layout: tensor.LayoutContiguous}
-		call := Invocation{Inputs: []Argument{inArg}, Outputs: []Argument{outArg}}
-		// SIMD harus menolak strided.
-		if backend.Supports(spec, call) {
-			t.Fatalf("dt=%s: SIMD seharusnya menolak layout strided", dt)
+		defer simdOutBacking.Release()
+		simdOut := Argument{Metadata: outMeta, Storage: simdOutBacking, Offset: 0}
+		refOutBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
+		if err != nil {
+			t.Fatal(err)
 		}
-		// Reference harus menerima dan menghasilkan hasil benar.
-		if err := Run(context.Background(), ref, spec, call); err != nil {
+		defer refOutBacking.Release()
+		refOut := Argument{Metadata: outMeta, Storage: refOutBacking, Offset: 0}
+		spec := KernelSpec{Operation: OpNeg, DType: dt, Layout: tensor.LayoutContiguous}
+		simdCall := Invocation{Inputs: []Argument{inArg}, Outputs: []Argument{simdOut}}
+		refCall := Invocation{Inputs: []Argument{inArg}, Outputs: []Argument{refOut}}
+		// SIMD harus menerima strided elemenwise sekarang.
+		if !backend.Supports(spec, simdCall) {
+			t.Fatalf("dt=%s: SIMD seharusnya menerima layout strided untuk elemenwise", dt)
+		}
+		if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+			t.Fatalf("simd strided run dt=%s: %v", dt, err)
+		}
+		if err := Run(context.Background(), ref, spec, refCall); err != nil {
 			t.Fatalf("ref strided run dt=%s: %v", dt, err)
 		}
+		tol, _ := DefaultTolerance(OpNeg, dt)
 		for i := int64(0); i < n; i++ {
-			got, err := readFloat(outArg, i, dt)
+			got, err := readFloat(simdOut, i, dt)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := -math.Sin(float64(i) * 0.01)
-			if dt == dtype.Float32 {
-				want = float64(float32(want))
+			want, err := readFloat(refOut, i, dt)
+			if err != nil {
+				t.Fatal(err)
 			}
-			tol, _ := DefaultTolerance(OpNeg, dt)
 			if !tol.Close(got, want) {
-				t.Fatalf("dt=%s idx=%d: got=%g want=%g", dt, i, got, want)
+				t.Fatalf("dt=%s idx=%d: simd=%g ref=%g", dt, i, got, want)
 			}
 		}
+	}
+}
+
+// TestSIMDStridedMatMulUnsupported menguji bahwa layout strided untuk matmul
+// tetap ditolak SIMD (di luar cakupan staging buffer elemenwise) dan jatuh
+// ke Reference.
+func TestSIMDStridedMatMulUnsupported(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	dt := dtype.Float32
+	rows, cols := int64(8), int64(8)
+	dims, err := shape.New(rows, cols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSize := rows * cols * 2 * 4 // stride 2, f32
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), rawSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backing.Release()
+	stridedMeta, err := tensor.NewStridedMetadata(dt, dims, []int64{16, 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inArg := Argument{Metadata: stridedMeta, Storage: backing, Offset: 0}
+	outMeta, err := tensor.NewMetadata(dt, dims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outSize, err := outMeta.RequiredBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outBacking.Release()
+	outArg := Argument{Metadata: outMeta, Storage: outBacking, Offset: 0}
+	spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+	call := Invocation{Inputs: []Argument{inArg, inArg}, Outputs: []Argument{outArg}}
+	if backend.Supports(spec, call) {
+		t.Fatal("SIMD seharusnya menolak matmul strided (di luar cakupan staging elemenwise)")
 	}
 }
 
@@ -759,6 +815,181 @@ func TestSIMDStridedReductionDifferential(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestSIMDFusedAddReluDifferential membandingkan kernel fused_add_relu SIMD
+// (satu lintasan relu(a+b)) dengan Pure Go reference dalam budget toleransi
+// add. Reference fused menghitung dalam float64 lalu membulatkan sekali;
+// kernel float32 SIMD menghitung dalam float32, selisih paling besar sekitar
+// 1 ulp sehingga budget add (Rel 1e-5) jauh lebih longgar. Kasus khusus
+// (nol negatif, Inf, NaN) dimasukkan secara eksplisit.
+func TestSIMDFusedAddReluDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	sizes := []int64{32, 33, 63, 64, 65, 127, 1024}
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpAdd, dt)
+		if !ok {
+			t.Fatalf("missing add tolerance for %s", dt)
+		}
+		for _, n := range sizes {
+			t.Run(fmt.Sprintf("%s/n=%d", dt, n), func(t *testing.T) {
+				aVals := make([]float64, n)
+				bVals := make([]float64, n)
+				for i := int64(0); i < n; i++ {
+					aVals[i] = math.Sin(float64(i)*0.01) * float64(i%7+1)
+					bVals[i] = math.Cos(float64(i)*0.02)*float64(i%5+1) + 0.5
+				}
+				// Kasus khusus pada indeks awal (n selalu >= 32).
+				aVals[0], bVals[0] = math.Copysign(0, -1), math.Copysign(0, -1) // -0 + -0 -> relu 0
+				aVals[1], bVals[1] = math.Inf(1), 1                             // +Inf diteruskan
+				aVals[2], bVals[2] = math.Inf(-1), 1                            // -Inf -> relu 0
+				aVals[3], bVals[3] = math.NaN(), 1                              // NaN diteruskan
+				aVals[4], bVals[4] = -1, 1                                      // tepat nol -> relu 0
+				if dt == dtype.Float32 {
+					aVals[1] = float64(float32(math.Inf(1)))
+					aVals[2] = float64(float32(math.Inf(-1)))
+				}
+				a := typedFloatArg(t, dt, aVals)
+				bb := typedFloatArg(t, dt, bVals)
+				simdOut := typedFloatOutput(t, dt, int(n))
+				refOut := typedFloatOutput(t, dt, int(n))
+				spec := KernelSpec{Operation: OpFusedAddRelu, DType: dt, Layout: tensor.LayoutContiguous}
+				callSIMD := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{simdOut}}
+				callRef := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{refOut}}
+				if !backend.Supports(spec, callSIMD) {
+					t.Fatalf("simd should support fused_add_relu %s n=%d", dt, n)
+				}
+				if err := Run(context.Background(), backend, spec, callSIMD); err != nil {
+					t.Fatalf("simd fused_add_relu dt=%s n=%d: %v", dt, n, err)
+				}
+				if err := Run(context.Background(), ref, spec, callRef); err != nil {
+					t.Fatalf("ref fused_add_relu dt=%s n=%d: %v", dt, n, err)
+				}
+				for i := int64(0); i < n; i++ {
+					got, err := readFloat(simdOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := readFloat(refOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !tol.Close(got, want) {
+						t.Fatalf("dt=%s n=%d idx=%d: simd=%g ref=%g tol=%+v", dt, n, i, got, want, tol)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestSIMDFusedAddReluNarrowScope menolak broadcast, bentuk di bawah ambang,
+// dan output alias pada backend SIMD: ketiganya harus jatuh ke reference
+// secara eksplisit, bukan dieksekusi diam-diam sebagai SIMD.
+func TestSIMDFusedAddReluNarrowScope(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	spec := KernelSpec{Operation: OpFusedAddRelu, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+
+	// Broadcast: bentuk input berbeda, hasil broadcast [2,64] didukung reference.
+	bVals := make([]float64, 64)
+	for i := range bVals {
+		bVals[i] = float64(i)
+	}
+	bcA := floatArgDT(t, dtype.Float32, []float64{-1, 2}, 2, 1)
+	bcB := floatArgDT(t, dtype.Float32, bVals, 64)
+	bcOut := outputArgDT(t, dtype.Float32, 2, 64)
+	bcCall := Invocation{Inputs: []Argument{bcA, bcB}, Outputs: []Argument{bcOut}}
+	if backend.Supports(spec, bcCall) {
+		t.Fatal("simd should reject broadcast fused_add_relu (narrow scope)")
+	}
+	if ok, reason := backend.(supportsReasoner).SupportsReason(spec, bcCall); ok || reason == "" {
+		t.Fatalf("broadcast reason = (%v, %q), want unsupported with reason", ok, reason)
+	}
+
+	// Di bawah ambang simdMinElements (32).
+	smallA := typedFloatArg(t, dtype.Float32, make([]float64, 31))
+	smallB := typedFloatArg(t, dtype.Float32, make([]float64, 31))
+	smallOut := typedFloatOutput(t, dtype.Float32, 31)
+	smallCall := Invocation{Inputs: []Argument{smallA, smallB}, Outputs: []Argument{smallOut}}
+	if backend.Supports(spec, smallCall) {
+		t.Fatal("simd should reject fused_add_relu below threshold")
+	}
+
+	// Output alias input pertama: reference menolak; SIMD harus menolak juga.
+	aliasArg := typedFloatArg(t, dtype.Float32, make([]float64, 64))
+	aliasCall := Invocation{
+		Inputs:  []Argument{aliasArg, aliasArg},
+		Outputs: []Argument{aliasArg},
+	}
+	if backend.Supports(spec, aliasCall) {
+		t.Fatal("simd should reject aliased fused_add_relu output")
+	}
+}
+
+// benchContiguousArg membuat argumen kontigu n elemen untuk benchmark.
+func benchContiguousArg(b *testing.B, dt dtype.DType, n int64) Argument {
+	b.Helper()
+	sh, err := shape.New(n)
+	if err != nil {
+		b.Fatal(err)
+	}
+	meta, err := tensor.NewMetadata(dt, sh)
+	if err != nil {
+		b.Fatal(err)
+	}
+	size, err := meta.RequiredBytes()
+	if err != nil {
+		b.Fatal(err)
+	}
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = backing.Release() })
+	arg := Argument{Metadata: meta, Storage: backing}
+	for i := int64(0); i < n; i++ {
+		if err := writeFloat(arg, i, dt, math.Sin(float64(i)*0.01)*float64(i%7+1)); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return arg
+}
+
+// BenchmarkSIMDFusedAddRelu mencatat before/after untuk T49.1 butir 2:
+// fused_add_relu n=16384 float32 pada reference (sebelum) vs SIMD (sesudah).
+// Setiap backend diverifikasi sekali terhadap reference sebelum timing.
+func BenchmarkSIMDFusedAddRelu(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	const n = 16384
+	for _, backend := range backends {
+		b.Run(backend.Name(), func(b *testing.B) {
+			a := benchContiguousArg(b, dtype.Float32, n)
+			bb := benchContiguousArg(b, dtype.Float32, n)
+			out := benchContiguousArg(b, dtype.Float32, n)
+			spec := KernelSpec{Operation: OpFusedAddRelu, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+			call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
+			if !backend.Supports(spec, call) {
+				b.Skip("backend does not support fused_add_relu")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

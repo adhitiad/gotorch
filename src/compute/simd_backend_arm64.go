@@ -359,6 +359,75 @@ func simdUnaryFloat64(ctx context.Context, dst, a []float64, operation string) e
 	}
 	return ctx.Err()
 }
+
+// simdFusedAddReluFloat32 menjalankan relu(a+b) float32 dalam satu lintasan
+// (cerminan amd64): jumlah dan relu diterapkan pada register vektor yang
+// sama tanpa tensor intermediate. NaN dipertahankan seperti reference
+// (IfElse dengan NotEqual, pola yang sama dengan relu di simdUnaryFloat32).
+func simdFusedAddReluFloat32(ctx context.Context, dst, a, b []float32) error {
+	const lanes = 4
+	zero := archsimd.BroadcastFloat32x4(0)
+	i := 0
+	for ; i+lanes <= len(dst); i += lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		s := archsimd.LoadFloat32x4(a[i:]).Add(archsimd.LoadFloat32x4(b[i:]))
+		z := s.Max(zero)
+		z = s.IfElse(s.NotEqual(s), z)
+		z.Store(dst[i:])
+	}
+	for ; i < len(dst); i++ {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		v := a[i] + b[i]
+		if math.IsNaN(float64(v)) || v > 0 {
+			dst[i] = v
+		} else {
+			dst[i] = 0
+		}
+	}
+	return ctx.Err()
+}
+
+// simdFusedAddReluFloat64 adalah pasangan float64 dari
+// simdFusedAddReluFloat32.
+func simdFusedAddReluFloat64(ctx context.Context, dst, a, b []float64) error {
+	const lanes = 2
+	zero := archsimd.BroadcastFloat64x2(0)
+	i := 0
+	for ; i+lanes <= len(dst); i += lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		s := archsimd.LoadFloat64x2(a[i:]).Add(archsimd.LoadFloat64x2(b[i:]))
+		z := s.Max(zero)
+		z = s.IfElse(s.NotEqual(s), z)
+		z.Store(dst[i:])
+	}
+	for ; i < len(dst); i++ {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		v := a[i] + b[i]
+		if math.IsNaN(v) || v > 0 {
+			dst[i] = v
+		} else {
+			dst[i] = 0
+		}
+	}
+	return ctx.Err()
+}
+
 func simdReduceSumFloat32(ctx context.Context, a []float32) (float32, error) {
 	const lanes = 4
 	// Akumulator lane dilebarkan ke float64 (NEON: dua akumulator
