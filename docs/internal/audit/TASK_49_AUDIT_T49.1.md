@@ -281,7 +281,7 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 
 - Penyebab: matmul strided memakai jalur generik reference per elemen; backend SIMD hanya menerima input kontigu, sehingga tidak ada jalur cepat.
 - Ini bottleneck strided terbesar yang terukur sejauh ini. Kandidat penutup: staging input strided ke buffer kontigu (pola `simd_strided_stage.go` yang sudah dioptimasi) lalu menjalankan kernel matmul kontigu yang ada.
-- Belum diimplementasikan; menunggu keputusan prioritas.
+- **Ditindaklanjuti:** `executeMatMulStrided` (staging via `stageStridedFloat32/64` lalu kernel matmul SIMD kontigu) ditambahkan; `SupportsReason` menerima input strided non-transposed untuk matmul rank-2 dua input. Hasil `BenchmarkSIMDStridedMatMul` (64×64 f32, A dan B strided, count=3): reference ~8.093.000 ns/op → SIMD ~420.951 ns/op (**~19× lebih cepat**), kedua sisi CV rendah. Diferensial `TestSIMDStridedMatMulDifferential` (A strided, B strided, keduanya; f32/f64) lulus.
 
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*

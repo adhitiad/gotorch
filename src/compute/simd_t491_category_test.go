@@ -315,10 +315,10 @@ func TestSIMDStridedElementwiseSupported(t *testing.T) {
 	}
 }
 
-// TestSIMDStridedMatMulUnsupported menguji bahwa layout strided untuk matmul
-// tetap ditolak SIMD (di luar cakupan staging buffer elemenwise) dan jatuh
-// ke Reference.
-func TestSIMDStridedMatMulUnsupported(t *testing.T) {
+// TestSIMDStridedMatMulBiasUnsupported menguji batas cakupan staging matmul:
+// input strided dua-input kini didukung, tetapi bentuk tiga input (bias)
+// dengan input strided tetap ditolak SIMD dan jatuh ke Reference.
+func TestSIMDStridedMatMulBiasUnsupported(t *testing.T) {
 	backend := NewSIMDCPUBackend()
 	if backend == nil {
 		t.Skip("SIMD experiment disabled or CPU feature unavailable")
@@ -354,10 +354,11 @@ func TestSIMDStridedMatMulUnsupported(t *testing.T) {
 	}
 	defer outBacking.Release()
 	outArg := Argument{Metadata: outMeta, Storage: outBacking, Offset: 0}
+	bias := typedFloatArg(t, dt, make([]float64, cols))
 	spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
-	call := Invocation{Inputs: []Argument{inArg, inArg}, Outputs: []Argument{outArg}}
+	call := Invocation{Inputs: []Argument{inArg, inArg, bias}, Outputs: []Argument{outArg}}
 	if backend.Supports(spec, call) {
-		t.Fatal("SIMD seharusnya menolak matmul strided (di luar cakupan staging elemenwise)")
+		t.Fatal("SIMD seharusnya menolak matmul strided dengan bias (di luar cakupan staging)")
 	}
 }
 
@@ -1092,6 +1093,174 @@ func BenchmarkSIMDBatchedMatMul(b *testing.B) {
 			}
 		})
 	}
+}
+
+// strided2DArg membuat argumen 2D strided dengan nilai row-major diletakkan
+// pada posisi i*strides[0] + j*strides[1].
+func strided2DArg(t *testing.T, dt dtype.DType, rows, cols int64, strides []int64, values []float64) Argument {
+	t.Helper()
+	dims, err := shape.New(rows, cols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := tensor.NewStridedMetadata(dt, dims, strides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := meta.RequiredBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = backing.Release() })
+	for i := int64(0); i < rows; i++ {
+		for j := int64(0); j < cols; j++ {
+			off := i*strides[0] + j*strides[1]
+			if err := writeFloatAtArg(backing, off, dt, values[i*cols+j]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return Argument{Metadata: meta, Storage: backing}
+}
+
+// TestSIMDStridedMatMulDifferential membandingkan matmul SIMD dengan input
+// strided (staging ke kontigu) terhadap Pure Go reference: A strided,
+// B strided, dan keduanya strided.
+func TestSIMDStridedMatMulDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	const m, k, n = int64(16), int64(16), int64(16)
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpMatMul, dt)
+		if !ok {
+			t.Fatalf("missing matmul tolerance for %s", dt)
+		}
+		for _, tc := range []string{"A-strided", "B-strided", "both-strided"} {
+			t.Run(fmt.Sprintf("%s/%s", dt, tc), func(t *testing.T) {
+				aVals := make([]float64, m*k)
+				bVals := make([]float64, k*n)
+				for i := range aVals {
+					aVals[i] = math.Sin(float64(i)*0.01) * 0.1
+				}
+				for i := range bVals {
+					bVals[i] = math.Cos(float64(i)*0.02) * 0.1
+				}
+				aContig := floatArgDT(t, dt, aVals, m, k)
+				bContig := floatArgDT(t, dt, bVals, k, n)
+				aStrided := strided2DArg(t, dt, m, k, []int64{2 * k, 2}, aVals)
+				bStrided := strided2DArg(t, dt, k, n, []int64{2 * n, 2}, bVals)
+				a, b := aContig, bContig
+				switch tc {
+				case "A-strided":
+					a = aStrided
+				case "B-strided":
+					b = bStrided
+				case "both-strided":
+					a, b = aStrided, bStrided
+				}
+				simdOut := outputArgDT(t, dt, m, n)
+				refOut := outputArgDT(t, dt, m, n)
+				spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+				simdCall := Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{simdOut}}
+				refCall := Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{refOut}}
+				if !backend.Supports(spec, simdCall) {
+					t.Fatalf("simd should support %s matmul", tc)
+				}
+				if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+					t.Fatalf("simd %s matmul: %v", tc, err)
+				}
+				if err := Run(context.Background(), ref, spec, refCall); err != nil {
+					t.Fatalf("ref %s matmul: %v", tc, err)
+				}
+				for i := int64(0); i < m*n; i++ {
+					got, err := readFloat(simdOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := readFloat(refOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !tol.Close(got, want) {
+						t.Fatalf("%s dt=%s idx=%d: simd=%g ref=%g tol=%+v", tc, dt, i, got, want, tol)
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkSIMDStridedMatMul mencatat before/after matmul 64x64 f32 dengan A
+// strided: reference (sebelum) vs SIMD staging (sesudah).
+func BenchmarkSIMDStridedMatMul(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	const n = int64(64)
+	aVals := make([]float64, n*n)
+	bVals := make([]float64, n*n)
+	for i := range aVals {
+		aVals[i] = math.Sin(float64(i) * 0.01)
+		bVals[i] = math.Cos(float64(i) * 0.02)
+	}
+	aArg := strided2DArgB(b, dtype.Float32, n, n, []int64{2 * n, 2}, aVals)
+	bArg := strided2DArgB(b, dtype.Float32, n, n, []int64{2 * n, 2}, bVals)
+	out := benchNDArg(b, dtype.Float32, n, n)
+	spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+	call := Invocation{Inputs: []Argument{aArg, bArg}, Outputs: []Argument{out}}
+	for _, backend := range backends {
+		b.Run(backend.Name(), func(b *testing.B) {
+			if !backend.Supports(spec, call) {
+				b.Skip("backend does not support strided matmul")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// strided2DArgB adalah versi benchmark dari strided2DArg.
+func strided2DArgB(b *testing.B, dt dtype.DType, rows, cols int64, strides []int64, values []float64) Argument {
+	b.Helper()
+	dims, err := shape.New(rows, cols)
+	if err != nil {
+		b.Fatal(err)
+	}
+	meta, err := tensor.NewStridedMetadata(dt, dims, strides)
+	if err != nil {
+		b.Fatal(err)
+	}
+	size, err := meta.RequiredBytes()
+	if err != nil {
+		b.Fatal(err)
+	}
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = backing.Release() })
+	for i := int64(0); i < rows; i++ {
+		for j := int64(0); j < cols; j++ {
+			off := i*strides[0] + j*strides[1]
+			if err := writeFloatAtArg(backing, off, dt, values[i*cols+j]); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+	return Argument{Metadata: meta, Storage: backing}
 }
 
 // stridedFloatArg membuat argumen strided dengan nilai values diletakkan

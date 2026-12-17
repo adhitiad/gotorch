@@ -161,7 +161,10 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 			}
 			return true, "strided layout via staging buffer"
 		}
-		return false, "strided layout unsupported for this op"
+		// Matmul strided ditangani cabang matmul di bawah (staging).
+		if !matmul {
+			return false, "strided layout unsupported for this op"
+		}
 	}
 	if fusedAddRelu {
 		// Cakupan sempit T49.1 butir 2: hanya input kontigu berbentuk sama
@@ -272,8 +275,13 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 		if len(call.Inputs) != 2 {
 			return false, "contiguous matmul requires two inputs"
 		}
-		if a.DType() != spec.DType || b.DType() != spec.DType || a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
-			return false, "input dtype/layout mismatch"
+		if a.DType() != spec.DType || b.DType() != spec.DType {
+			return false, "input dtype mismatch"
+		}
+		// Input strided (non-transposed) didukung via staging buffer ke
+		// buffer kontigu sebelum kernel matmul kontigu dijalankan.
+		if a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
+			return true, "strided matmul via staging buffer"
 		}
 		return true, "supported"
 	}
@@ -368,6 +376,12 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			if _, _, _, transposed := transposedBDims(call.Inputs[0], call.Inputs[1], call.Outputs[0]); transposed {
 				return backend.executeMatMulTransposed(ctx, spec, call, m, k, n)
 			}
+		}
+		// Input strided non-transposed: staging ke buffer kontigu lalu kernel
+		// matmul kontigu (bukan jalur generik per elemen reference).
+		if call.Inputs[0].Metadata.Layout() != tensor.LayoutContiguous ||
+			call.Inputs[1].Metadata.Layout() != tensor.LayoutContiguous {
+			return executeMatMulStrided(ctx, spec, call, m, k, n)
 		}
 		if spec.DType == dtype.Float32 {
 			a, err := readSIMDFloat32(call.Inputs[0], m*k)
@@ -813,6 +827,45 @@ func executeStridedReductionFloat32(ctx context.Context, spec KernelSpec, call I
 		return err
 	}
 	return nil
+}
+
+// executeMatMulStrided menjalankan matmul rank-2 dengan input strided:
+// input di-stage ke buffer kontigu (tanpa alokasi per elemen) lalu kernel
+// matmul SIMD kontigu yang sama dipakai. Output tetap kontigu.
+func executeMatMulStrided(ctx context.Context, spec KernelSpec, call Invocation, m, k, n int64) error {
+	backend := &simdCPUBackend{}
+	if spec.DType == dtype.Float32 {
+		a := make([]float32, m*k)
+		if err := stageStridedFloat32(call.Inputs[0], m*k, a); err != nil {
+			return err
+		}
+		bb := make([]float32, k*n)
+		if err := stageStridedFloat32(call.Inputs[1], k*n, bb); err != nil {
+			return err
+		}
+		dst := make([]float32, int(m*n))
+		if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			return simdMatMulFloat32(ctx, dst, a, bb, rowStart, rowEnd, m, k, n)
+		}); err != nil {
+			return err
+		}
+		return writeSIMDFloat32(call.Outputs[0], dst)
+	}
+	a := make([]float64, m*k)
+	if err := stageStridedFloat64(call.Inputs[0], m*k, a); err != nil {
+		return err
+	}
+	bb := make([]float64, k*n)
+	if err := stageStridedFloat64(call.Inputs[1], k*n, bb); err != nil {
+		return err
+	}
+	dst := make([]float64, int(m*n))
+	if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+		return simdMatMulFloat64(ctx, dst, a, bb, rowStart, rowEnd, m, k, n)
+	}); err != nil {
+		return err
+	}
+	return writeSIMDFloat64(call.Outputs[0], dst)
 }
 
 // executeBatchedMatMul menjalankan matmul rank-3 sederhana per batch dengan
