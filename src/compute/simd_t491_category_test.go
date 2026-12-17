@@ -315,50 +315,71 @@ func TestSIMDStridedElementwiseSupported(t *testing.T) {
 	}
 }
 
-// TestSIMDStridedMatMulBiasUnsupported menguji batas cakupan staging matmul:
-// input strided dua-input kini didukung, tetapi bentuk tiga input (bias)
-// dengan input strided tetap ditolak SIMD dan jatuh ke Reference.
-func TestSIMDStridedMatMulBiasUnsupported(t *testing.T) {
+// TestSIMDMatMulBiasDifferential menguji matmul tiga input (bias rank-1)
+// terhadap Pure Go reference, untuk operand kontigu maupun strided.
+func TestSIMDMatMulBiasDifferential(t *testing.T) {
 	backend := NewSIMDCPUBackend()
 	if backend == nil {
 		t.Skip("SIMD experiment disabled or CPU feature unavailable")
 	}
-	dt := dtype.Float32
-	rows, cols := int64(8), int64(8)
-	dims, err := shape.New(rows, cols)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rawSize := rows * cols * 2 * 4 // stride 2, f32
-	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), rawSize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backing.Release()
-	stridedMeta, err := tensor.NewStridedMetadata(dt, dims, []int64{16, 2})
-	if err != nil {
-		t.Fatal(err)
-	}
-	inArg := Argument{Metadata: stridedMeta, Storage: backing, Offset: 0}
-	outMeta, err := tensor.NewMetadata(dt, dims)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outSize, err := outMeta.RequiredBytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	outBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer outBacking.Release()
-	outArg := Argument{Metadata: outMeta, Storage: outBacking, Offset: 0}
-	bias := typedFloatArg(t, dt, make([]float64, cols))
-	spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
-	call := Invocation{Inputs: []Argument{inArg, inArg, bias}, Outputs: []Argument{outArg}}
-	if backend.Supports(spec, call) {
-		t.Fatal("SIMD seharusnya menolak matmul strided dengan bias (di luar cakupan staging)")
+	ref := NewReferenceCPUBackend()
+	const m, k, n = int64(8), int64(16), int64(8)
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpMatMul, dt)
+		if !ok {
+			t.Fatalf("missing matmul tolerance for %s", dt)
+		}
+		for _, tc := range []string{"contiguous", "A-strided", "B-strided"} {
+			t.Run(fmt.Sprintf("%s/%s", dt, tc), func(t *testing.T) {
+				aVals := make([]float64, m*k)
+				bVals := make([]float64, k*n)
+				biasVals := make([]float64, n)
+				for i := range aVals {
+					aVals[i] = math.Sin(float64(i)*0.01) * 0.1
+				}
+				for i := range bVals {
+					bVals[i] = math.Cos(float64(i)*0.02) * 0.1
+				}
+				for j := range biasVals {
+					biasVals[j] = float64(j)*0.05 - 0.1
+				}
+				a, bb := floatArgDT(t, dt, aVals, m, k), floatArgDT(t, dt, bVals, k, n)
+				switch tc {
+				case "A-strided":
+					a = strided2DArg(t, dt, m, k, []int64{2 * k, 2}, aVals)
+				case "B-strided":
+					bb = strided2DArg(t, dt, k, n, []int64{2 * n, 2}, bVals)
+				}
+				bias := floatArgDT(t, dt, biasVals, n)
+				simdOut := outputArgDT(t, dt, m, n)
+				refOut := outputArgDT(t, dt, m, n)
+				spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+				simdCall := Invocation{Inputs: []Argument{a, bb, bias}, Outputs: []Argument{simdOut}}
+				refCall := Invocation{Inputs: []Argument{a, bb, bias}, Outputs: []Argument{refOut}}
+				if !backend.Supports(spec, simdCall) {
+					t.Fatalf("simd should support %s matmul with bias", tc)
+				}
+				if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+					t.Fatalf("simd %s matmul bias: %v", tc, err)
+				}
+				if err := Run(context.Background(), ref, spec, refCall); err != nil {
+					t.Fatalf("ref %s matmul bias: %v", tc, err)
+				}
+				for i := int64(0); i < m*n; i++ {
+					got, err := readFloat(simdOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := readFloat(refOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !tol.Close(got, want) {
+						t.Fatalf("%s dt=%s idx=%d: simd=%g ref=%g tol=%+v", tc, dt, i, got, want, tol)
+					}
+				}
+			})
+		}
 	}
 }
 
