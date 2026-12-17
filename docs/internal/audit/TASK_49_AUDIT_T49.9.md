@@ -33,6 +33,17 @@ Akibat terukur dari bentuk algoritmanya (bukan spekulasi):
 
 Inilah bottleneck struktural decode inkremental yang harus dibuktikan dengan profil (butir 1) sebelum diubah: prefill adalah satu `Forward` penuh, sedangkan decode membayar copying yang tumbuh linear per token. Benchmark yang sudah ada untuk membuktikannya: `BenchmarkDecoderOnlyPrefill`, `BenchmarkDecoderOnlyDecodeFullRecompute` (`model_bench_test.go`), `BenchmarkKVCacheAppendStep/AppendByLength` (`kv_cache_bench*_test.go`), `BenchmarkGGUFForwardWarm`, `BenchmarkChunkedPrefillGGUF`. **Belum ada** benchmark yang memisahkan: proyeksi vs concat vs attention vs copy, pada seq-length bertingkat — itulah pekerjaan pertama T49.9.
 
+### 2.0 Baseline terukur (2026-12-18, host Windows AMD64 Ryzen 5 5600G, Go 1.27.4, count=3)
+
+| Workload | median ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| `BenchmarkDecoderOnlyPrefill/Seq16` | ~88.318.150 | 207.418.888 | 21.049 |
+| `BenchmarkDecoderOnlyPrefill/Seq64` | ~188.392.900 | 329.711.400 | 21.357 |
+| `BenchmarkDecoderOnlyPrefill/Seq256` | ~706.332.300 | 851.936.856 | 21.348 |
+| `BenchmarkDecoderOnlyDecodeFullRecompute` (seq128) | ~338.349.400 | 497.891.288 | 21.481 |
+
+Angka ini menegaskan biaya tumbuh linear terhadap seq dan alokasi per langkah sangat besar; pemisahan per komponen (concat vs attention vs copy) tetap pekerjaan A1 berikutnya.
+
 ### 2.1 Block mode GGUF tidak mengubah biaya ini
 
 Mode blok (T30.2) menyimpan KV tercermin di blok `KVBlockAllocator`, tetapi `mirrorKVStateToCache` tetap mentranspos delta dan jalur attention tetap **mematerialisasi K/V contiguous** untuk `nn.Attention`. Komentar allocator sendiri: *"kernel attention paged per blok belum…"* (`kv_block_allocator.go:36`). `PagedKVBlockTable` (`kv_paged_block_table.go:9`) menyatakan eksplisit: *"metadata paged-block (bukan layout tensor kernel penuh)"* — map logis→fisik + refcount + fork-for-write, tanpa kernel yang membaca per blok.

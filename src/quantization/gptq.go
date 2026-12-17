@@ -54,15 +54,67 @@ type GPTQConfig struct {
 // tensor input adalah borrowed (tidak pernah ditutup fungsi ini dan
 // tidak boleh disimpan melewati masa pakai pemiliknya). Bila error,
 // tidak ada tensor yang dikembalikan dan tidak ada state yang ter-commit.
-func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQConfig) (*tensor.Tensor, error) {
+// gptqDecodeContext adalah hasil validasi bersama jalur dequantize dan packed:
+// konfigurasi ternormalisasi, kata qweight, zero point mentah, skala, dan g_idx.
+type gptqDecodeContext struct {
+	bits                    int
+	packFactor              int64
+	valueMask               uint32
+	inFeatures              int64
+	outFeatures             int64
+	groupSize               int64
+	groups                  int64
+	qValues                 []int32
+	zeroValues              []int32
+	scaleValues             []float32
+	groupIndex              []int32
+	qzerosPackedAlongOutput bool
+}
+
+// groupOf mengembalikan indeks grup untuk baris input (memakai g_idx bila ada).
+func (c *gptqDecodeContext) groupOf(row int64) int64 {
+	if c.groupIndex != nil {
+		return int64(c.groupIndex[row])
+	}
+	return row / c.groupSize
+}
+
+// code mengembalikan kode int tersimpan untuk (row,col).
+func (c *gptqDecodeContext) code(row, col int64) uint32 {
+	return (uint32(c.qValues[(row/c.packFactor)*c.outFeatures+col]) >> (uint(c.bits) * uint(row%c.packFactor))) & c.valueMask
+}
+
+// zeroPoint mengembalikan zero point final untuk (group,col); simetris bila
+// qzeros tidak diberikan (2^(bits-1)).
+func (c *gptqDecodeContext) zeroPoint(group, col int64) int32 {
+	if c.zeroValues == nil {
+		return int32(1) << uint(c.bits-1)
+	}
+	var stored uint32
+	if c.qzerosPackedAlongOutput {
+		stored = (uint32(c.zeroValues[group*(c.outFeatures/c.packFactor)+col/c.packFactor]) >> (uint(c.bits) * uint(col%c.packFactor))) & c.valueMask
+	} else {
+		stored = (uint32(c.zeroValues[(group/c.packFactor)*c.outFeatures+col]) >> (uint(c.bits) * uint(group%c.packFactor))) & c.valueMask
+	}
+	return int32(stored) + 1
+}
+
+// newGPTQDecodeContext memvalidasi seluruh input GPTQ dan menyiapkan data
+// decode. Semua penolakan varian di luar subset terjadi di sini sehingga
+// jalur dequantize dan packed tidak pernah lebih longgar satu sama lain.
+func newGPTQDecodeContext(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQConfig) (*gptqDecodeContext, error) {
 	if cfg.Sparse {
 		return nil, fmt.Errorf("%w: GPTQ sparse variant is unsupported; only the dense packed subset is implemented", errs.ErrUnsupportedOperation)
 	}
 	if cfg.Bits != 2 && cfg.Bits != 4 && cfg.Bits != 8 {
 		return nil, fmt.Errorf("%w: GPTQ bits %d is unsupported; only 2/4/8-bit subset is implemented", errs.ErrUnsupportedOperation, cfg.Bits)
 	}
-	packFactor := int64(32 / cfg.Bits)
-	valueMask := uint32(1<<uint(cfg.Bits) - 1)
+	c := &gptqDecodeContext{
+		bits:                    cfg.Bits,
+		packFactor:              int64(32 / cfg.Bits),
+		valueMask:               uint32(1<<uint(cfg.Bits) - 1),
+		qzerosPackedAlongOutput: cfg.QzerosPackedAlongOutput,
+	}
 	if qweight == nil || scales == nil {
 		return nil, fmt.Errorf("%w: GPTQ qweight and scales are required", errs.ErrInvalidArgument)
 	}
@@ -81,7 +133,7 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 		return nil, fmt.Errorf("%w: GPTQ qweight rank %d, want 2", errs.ErrInvalidArgument, len(qDims))
 	}
 	packedIn, outFeatures := qDims[0], qDims[1]
-	inFeatures := packedIn * packFactor
+	inFeatures := packedIn * c.packFactor
 	if packedIn <= 0 || outFeatures <= 0 {
 		return nil, fmt.Errorf("%w: GPTQ qweight shape [%d %d] is invalid", errs.ErrInvalidArgument, packedIn, outFeatures)
 	}
@@ -93,40 +145,36 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 		return nil, fmt.Errorf("%w: GPTQ group size %d does not divide input features %d", errs.ErrInvalidArgument, cfg.GroupSize, inFeatures)
 	}
 	groups := inFeatures / groupSize
+	c.inFeatures, c.outFeatures, c.groupSize, c.groups = inFeatures, outFeatures, groupSize, groups
 
-	scaleValues, err := gptqScaleValues("GPTQ", scales, groups, outFeatures)
-	if err != nil {
+	if c.scaleValues, err = gptqScaleValues("GPTQ", scales, groups, outFeatures); err != nil {
 		return nil, err
 	}
-	qValues, err := tensor.Read[int32](qweight)
-	if err != nil {
+	if c.qValues, err = tensor.Read[int32](qweight); err != nil {
 		return nil, fmt.Errorf("GPTQ qweight: %w", err)
 	}
-	var zeroValues []int32
 	if qzeros != nil {
 		zDims, err := gptqTensorDims("qzeros", qzeros)
 		if err != nil {
 			return nil, err
 		}
 		if cfg.QzerosPackedAlongOutput {
-			if outFeatures%packFactor != 0 {
-				return nil, fmt.Errorf("%w: GPTQ qzeros packed along output requires out features %d divisible by pack factor %d", errs.ErrInvalidArgument, outFeatures, packFactor)
+			if outFeatures%c.packFactor != 0 {
+				return nil, fmt.Errorf("%w: GPTQ qzeros packed along output requires out features %d divisible by pack factor %d", errs.ErrInvalidArgument, outFeatures, c.packFactor)
 			}
-			if len(zDims) != 2 || zDims[0] != groups || zDims[1] != outFeatures/packFactor {
-				return nil, fmt.Errorf("%w: GPTQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, groups, outFeatures/packFactor)
+			if len(zDims) != 2 || zDims[0] != groups || zDims[1] != outFeatures/c.packFactor {
+				return nil, fmt.Errorf("%w: GPTQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, groups, outFeatures/c.packFactor)
 			}
 		} else {
-			wantRows := (groups + packFactor - 1) / packFactor
+			wantRows := (groups + c.packFactor - 1) / c.packFactor
 			if len(zDims) != 2 || zDims[0] != wantRows || zDims[1] != outFeatures {
 				return nil, fmt.Errorf("%w: GPTQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, wantRows, outFeatures)
 			}
 		}
-		zeroValues, err = tensor.Read[int32](qzeros)
-		if err != nil {
+		if c.zeroValues, err = tensor.Read[int32](qzeros); err != nil {
 			return nil, fmt.Errorf("GPTQ qzeros: %w", err)
 		}
 	}
-	var groupIndex []int32
 	if gidx != nil {
 		gDims, err := gptqTensorDims("g_idx", gidx)
 		if err != nil {
@@ -135,45 +183,35 @@ func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQ
 		if len(gDims) != 1 || gDims[0] != inFeatures {
 			return nil, fmt.Errorf("%w: GPTQ g_idx shape %v, want [%d]", errs.ErrInvalidArgument, gDims, inFeatures)
 		}
-		groupIndex, err = tensor.Read[int32](gidx)
-		if err != nil {
+		if c.groupIndex, err = tensor.Read[int32](gidx); err != nil {
 			return nil, fmt.Errorf("GPTQ g_idx: %w", err)
 		}
-		for row, g := range groupIndex {
+		for row, g := range c.groupIndex {
 			if g < 0 || int64(g) >= groups {
 				return nil, fmt.Errorf("%w: GPTQ g_idx[%d]=%d is outside [0,%d)", errs.ErrInvalidArgument, row, g, groups)
 			}
 		}
 	}
+	return c, nil
+}
 
-	outCount, err := checkedFloat32Count(outFeatures, inFeatures, "GPTQ dequantize")
+func DequantizeGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQConfig) (*tensor.Tensor, error) {
+	c, err := newGPTQDecodeContext(qweight, qzeros, scales, gidx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	outCount, err := checkedFloat32Count(c.outFeatures, c.inFeatures, "GPTQ dequantize")
 	if err != nil {
 		return nil, err
 	}
 	out := make([]float32, outCount)
-	for col := int64(0); col < outFeatures; col++ {
-		for row := int64(0); row < inFeatures; row++ {
-			packedRow := row / packFactor
-			nibble := (uint32(qValues[packedRow*outFeatures+col]) >> (uint(cfg.Bits) * uint(row%packFactor))) & valueMask
-			group := row / groupSize
-			if groupIndex != nil {
-				group = int64(groupIndex[row])
-			}
-			zeroPoint := int32(1 << uint(cfg.Bits-1))
-			if zeroValues != nil {
-				var stored uint32
-				if cfg.QzerosPackedAlongOutput {
-					stored = (uint32(zeroValues[group*(outFeatures/packFactor)+col/packFactor]) >> (uint(cfg.Bits) * uint(col%packFactor))) & valueMask
-				} else {
-					stored = (uint32(zeroValues[(group/packFactor)*outFeatures+col]) >> (uint(cfg.Bits) * uint(group%packFactor))) & valueMask
-				}
-				zeroPoint = int32(stored) + 1
-			}
-			scale := scaleValues[group*outFeatures+col]
-			out[col*inFeatures+row] = float32(int32(nibble)-zeroPoint) * scale
+	for col := int64(0); col < c.outFeatures; col++ {
+		for row := int64(0); row < c.inFeatures; row++ {
+			group := c.groupOf(row)
+			out[col*c.inFeatures+row] = float32(int32(c.code(row, col))-c.zeroPoint(group, col)) * c.scaleValues[group*c.outFeatures+col]
 		}
 	}
-	result, err := tensor.From(out, outFeatures, inFeatures)
+	result, err := tensor.From(out, c.outFeatures, c.inFeatures)
 	if err != nil {
 		return nil, err
 	}

@@ -121,6 +121,19 @@ Kernel packed T49.8 hanya boleh untuk kombinasi di tabel ini. Di luar ini = tola
 
 Setiap langkah: varian di luar §2 ditolak dengan `ErrUnsupportedOperation`/`ErrInvalidArgument` yang sudah dipakai dequantizer, bukan error baru yang tidak stabil.
 
+## 5b. Implementasi & pengukuran (2026-12-17)
+
+| Langkah | Status | Bukti |
+|---|---|---|
+| Konteks decode bersama | Selesai | `newGPTQDecodeContext` di `gptq.go` dipakai `DequantizeGPTQWeight` dan `PackGPTQWeight` — validasi tidak mungkin lebih longgar di salah satu jalur; golden test lama tetap lulus |
+| Tipe packed GPTQ | Selesai | `GPTQPackedWeight` (`gptq_packed.go`): qweight asli, skala f32, zero point final [groups,out] (nil = simetris), g_idx; `PackedBytes`/`DenseBytes` |
+| Kernel GEMV packed | Selesai | `MatVec` inference-only, akumulasi float64, pembulatan bobot f32 per elemen sama dengan dequantizer |
+| Differential vs dequantized | Selesai | `TestGPTQPackedMatVecMatchesDequantized`: 36 varian (bits 2/4/8 × group 4/-1 × desc_act × kedua layout qzeros × simetris/asimetris), hasil **identik** dengan dequantize-lalu-matvec |
+| Penolakan varian | Selesai | `TestGPTQPackedRejectsOutsideSubset` (bits 3, group tidak membagi, sparse) |
+| Pengukuran packed vs dense | Selesai | `BenchmarkGPTQPackedMatVec` in=out=1024 bits=4 group=128 (count=3): packed GEMV ~3.716.000 ns/op vs dense f32 GEMV ~761.000 ns/op (**~4,9× lebih lambat per panggilan**, 0 allocs keduanya); memori packed ~557 KB vs dense ~4,19 MB (**~7,5× lebih kecil**) |
+
+**Kesimpulan terukur:** packed GPTQ GEMV adalah trade-off memori/load, **bukan** percepatan per token pada bentuk ini. Karena itu ia tidak dipromosikan sebagai jalur default assembly; dense F32 tetap fallback eksplisit. Optimasi packed (group-hoisting, intrinsik) hanya dibenarkan bila profil berikutnya menunjukkan manfaat.
+
 ## 6. Acceptance checklist (tetap terbuka)
 
 - [ ] Setiap kombinasi encoding/producer/shape: parity kernel packed **dan** bukti benchmark — belum ada.
