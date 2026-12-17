@@ -42,13 +42,14 @@ type DispatchCandidate struct {
 // DispatchDecision is a structured, data-safe summary of backend selection.
 // It contains only operation metadata and backend identities, never tensor values.
 type DispatchDecision struct {
-	Operation  string              `json:"operation"`
-	DType      dtype.DType         `json:"dtype"`
-	Layout     tensor.Layout       `json:"layout"`
-	Selected   string              `json:"selected,omitempty"`
-	Kind       BackendKind         `json:"kind,omitempty"`
-	Fallback   bool                `json:"fallback"`
-	Candidates []DispatchCandidate `json:"candidates,omitempty"`
+	Operation      string              `json:"operation"`
+	DType          dtype.DType         `json:"dtype"`
+	Layout         tensor.Layout       `json:"layout"`
+	Selected       string              `json:"selected,omitempty"`
+	Kind           BackendKind         `json:"kind,omitempty"`
+	Fallback       bool                `json:"fallback"`
+	FallbackReason string              `json:"fallback_reason,omitempty"`
+	Candidates     []DispatchCandidate `json:"candidates,omitempty"`
 }
 
 type registeredKernel struct {
@@ -249,6 +250,41 @@ func orderedByPreference(entries []registeredKernel, preferred BackendKind) []re
 	return out
 }
 
+// supportsReasoner is an optional interface backends may implement to report a
+// human-readable reason why an invocation is or is not supported. Backends that
+// do not implement it fall back to "supported"/"unsupported" from Supports().
+type supportsReasoner interface {
+	SupportsReason(KernelSpec, Invocation) (supported bool, reason string)
+}
+
+// backendSupportsReason reports whether backend supports the invocation and a
+// descriptive reason. It prefers SupportsReason when the backend implements it,
+// otherwise it delegates to Supports() with generic reason strings.
+func backendSupportsReason(backend Backend, spec KernelSpec, call Invocation) (bool, string) {
+	if sr, ok := backend.(supportsReasoner); ok {
+		return sr.SupportsReason(spec, call)
+	}
+	supported := backend.Supports(spec, call)
+	if supported {
+		return true, "supported"
+	}
+	return false, "unsupported"
+}
+
+// fallbackReason builds a human-readable fallback explanation from the
+// candidates that were considered before the selected (fallback) backend. The
+// last candidate is the selected backend; earlier candidates failed.
+func fallbackReason(candidates []DispatchCandidate) string {
+	if len(candidates) < 2 {
+		return "reference selected as only available backend"
+	}
+	reasons := make([]string, 0, len(candidates)-1)
+	for _, c := range candidates[:len(candidates)-1] {
+		reasons = append(reasons, c.Name+": "+c.Reason)
+	}
+	return strings.Join(reasons, "; ") + "; fell back to Reference"
+}
+
 func (r *Registry) Select(spec KernelSpec, call Invocation) (Backend, error) {
 	backend, _, err := r.selectWithDecision(spec, call)
 	return backend, err
@@ -301,17 +337,21 @@ func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference
 	for _, entry := range entries {
 		backend := entry.backend
 		candidate := DispatchCandidate{Name: backend.Name(), Kind: backend.Kind()}
-		if backend.Supports(spec, call) {
+		supported, reason := backendSupportsReason(backend, spec, call)
+		if supported {
 			candidate.Supported = true
-			candidate.Reason = "supported"
+			candidate.Reason = reason
 			decision.Candidates = append(decision.Candidates, candidate)
 			decision.Selected = backend.Name()
 			decision.Kind = backend.Kind()
 			decision.Fallback = backend.Kind() == BackendReference && len(decision.Candidates) > 1
+			if decision.Fallback {
+				decision.FallbackReason = fallbackReason(decision.Candidates)
+			}
 			return backend, decision, nil
 		}
 		candidate.Supported = false
-		candidate.Reason = "unsupported"
+		candidate.Reason = reason
 		decision.Candidates = append(decision.Candidates, candidate)
 	}
 	return nil, decision, fmt.Errorf("%w: no backend supports %q", errs.ErrUnsupportedBackend, spec.Operation)

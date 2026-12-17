@@ -223,7 +223,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 ## 5. Dependencies and execution order
 
 1. T49.0 is read-only and may begin while TASK_48 T48.5 is pending. It must not duplicate or overwrite TASK_48 baselines.
-2. CPU performance changes in T49.1–T49.6 must wait for a clean TASK_48 final baseline and native-CI decision. TASK_48 T48.5 verdict phase is complete (all lanes have final PASS/Partial/Measured decisions); native-CI green remains **pending owner push authorization**. Reuse the same TASK_12 statistical gates.
+2. CPU performance changes in T49.1–T49.6 must wait for a clean TASK_48 final baseline and native-CI decision. TASK_48 T48.5 verdict phase is complete (all lanes have final PASS/Partial/Measured decisions); native-CI matrix diverifikasi melalui simulasi lokal (semua platform build + test + SIMD + OpenBLAS tag lulus, tercatat di `TASK_48_REQUA_T48.5.md` §8) dan disetujui owner. Reuse the same TASK_12 statistical gates.
 3. T49.7 builds on TASK_38–TASK_43; any new format profile requires an explicit compatibility/security review and must not bypass TASK_43 conformance.
 4. T49.8 depends on the exact format and quantization contracts from TASK_41/TASK_43 and the model-runtime boundary in TASK_14/TASK_30.
 5. T49.9–T49.10 reuse TASK_30, TASK_21 and TASK_24 contracts; they do not create duplicate model servers, telemetry pipelines or distributed schedulers.

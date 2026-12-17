@@ -53,6 +53,14 @@ func NewSIMDCPUBackendWithWorkers(workers int) Backend {
 	return backend
 }
 
+// SIMDAvailable melaporkan apakah backend SIMD tersedia pada runtime ini
+// (build tag goexperiment.simd, arsitektur amd64/arm64, dan fitur CPU
+// AVX2/ASIMD terdeteksi) tanpa memicu eksekusi kernel. Mengembalikan false
+// bila SIMD tidak di-kompilasi atau CPU tidak mendukung instruksi dasar.
+func SIMDAvailable() bool {
+	return NewSIMDCPUBackend() != nil
+}
+
 func simdBinaryOp(op string) bool {
 	return op == OpAdd || op == OpSub || op == OpMul || op == OpDiv
 }
@@ -69,59 +77,68 @@ func simdMatMulOp(op string) bool {
 	return op == OpMatMul
 }
 
-func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
-	if spec.Layout != tensor.LayoutContiguous ||
-		(spec.DType != dtype.Float32 && spec.DType != dtype.Float64) ||
-		len(call.Outputs) != 1 {
-		return false
+// SupportsReason melaporkan apakah backend SIMD mendukung invokasi dan,
+// bila tidak, alasan deskriptifnya (mis. "below simdMinElements threshold (32)",
+// "strided layout unsupported", "dtype float16 unsupported"). Reason ini
+// digunakan oleh Registry untuk mengisi DispatchCandidate.Reason dan
+// DispatchDecision.FallbackReason tanpa mengubah antarmuka Backend.
+func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool, string) {
+	if spec.Layout != tensor.LayoutContiguous {
+		return false, "strided layout unsupported"
+	}
+	if spec.DType != dtype.Float32 && spec.DType != dtype.Float64 {
+		return false, "dtype " + spec.DType.String() + " unsupported"
+	}
+	if len(call.Outputs) != 1 {
+		return false, "exactly one output required"
 	}
 	binary := simdBinaryOp(spec.Operation)
 	unary := simdUnaryOp(spec.Operation)
 	reduction := simdReductionOp(spec.Operation)
 	matmul := simdMatMulOp(spec.Operation)
 	if !binary && !unary && !reduction && !matmul {
-		return false
+		return false, "op " + spec.Operation + " not supported by SIMD"
 	}
 	if binary && len(call.Inputs) != 2 {
-		return false
+		return false, "binary op requires two inputs"
 	}
 	if matmul && len(call.Inputs) != 2 && len(call.Inputs) != 3 {
-		return false
+		return false, "matmul requires two or three inputs"
 	}
 	if (unary || reduction) && len(call.Inputs) != 1 {
-		return false
+		return false, "unary/reduction op requires one input"
 	}
 	out := call.Outputs[0].Metadata
 	if out.DType() != spec.DType || out.Layout() != tensor.LayoutContiguous {
-		return false
+		return false, "output dtype/layout mismatch"
 	}
 	if reduction {
 		outNumel, err := out.Numel()
 		if err != nil || outNumel != 1 {
-			return false
+			return false, "reduction output must be scalar"
 		}
 		in := call.Inputs[0].Metadata
 		if in.DType() != spec.DType || in.Layout() != tensor.LayoutContiguous {
-			return false
+			return false, "input dtype/layout mismatch"
 		}
 		count, err := in.Numel()
 		if err != nil || count < simdMinElements {
-			return false
+			return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
 		}
-		return true
+		return true, "supported"
 	}
 	if matmul {
 		a, b := call.Inputs[0].Metadata, call.Inputs[1].Metadata
 		if a.Shape().Rank() != 2 || b.Shape().Rank() != 2 || out.Shape().Rank() != 2 {
-			return false
+			return false, "matmul requires rank-2 operands"
 		}
 		ad, bd, od := a.Shape().Dims(), b.Shape().Dims(), out.Shape().Dims()
 		if ad[1] != bd[0] || od[0] != ad[0] || od[1] != bd[1] {
-			return false
+			return false, "matmul dimension mismatch"
 		}
 		count, err := out.Numel()
 		if err != nil || count < simdMinElements {
-			return false
+			return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
 		}
 		// Pola transposed-B (T48.4 lanjutan): B berupa view
 		// tertranspos dari storage contiguous [n,k]; bentuk tiga
@@ -131,7 +148,7 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 		if simdTransposedMatMulAvailable {
 			if _, _, _, transposed := transposedBDims(call.Inputs[0], call.Inputs[1], call.Outputs[0]); transposed {
 				if a.DType() != spec.DType || b.DType() != spec.DType {
-					return false
+					return false, "dtype mismatch"
 				}
 				// Ambang kerja: overhead dispatch SIMD kalah pada
 				// dot-product pendek (terukur pada 64×64), menang
@@ -139,7 +156,7 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 				// Syarat gabungan MAC ≥262K dan k ≥128 mengembalikan
 				// bentuk kecil ke kernel referensi.
 				if float64(ad[0])*float64(ad[1])*float64(bd[1]) < 262144 || ad[1] < 128 {
-					return false
+					return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
 				}
 				if len(call.Inputs) == 3 {
 					bias := call.Inputs[2].Metadata
@@ -147,34 +164,41 @@ func (*simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 					if len(biasDims) != 1 || biasDims[0] != bd[1] ||
 						bias.DType() != spec.DType ||
 						bias.Layout() != tensor.LayoutContiguous {
-						return false
+						return false, "bias dimension/dtype/layout mismatch"
 					}
 				}
-				return true
+				return true, "supported"
 			}
 		}
 		// Jalur contiguous lama hanya untuk dua input (kernel
 		// matmul SIMD contiguous tidak memiliki epilog bias).
 		if len(call.Inputs) != 2 {
-			return false
+			return false, "contiguous matmul requires two inputs"
 		}
 		if a.DType() != spec.DType || b.DType() != spec.DType || a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
-			return false
+			return false, "input dtype/layout mismatch"
 		}
-		return true
+		return true, "supported"
 	}
 	for _, in := range call.Inputs {
 		if in.Metadata.DType() != spec.DType ||
 			in.Metadata.Layout() != tensor.LayoutContiguous ||
 			!sameShape(in.Metadata, out) {
-			return false
+			return false, "input dtype/layout/shape mismatch"
 		}
 	}
 	count, err := out.Numel()
 	if err != nil || count < simdMinElements {
-		return false
+		return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
 	}
-	return true
+	return true, "supported"
+}
+
+// Supports melaporkan apakah backend SIMD mendukung invokasi. Ini mendelegasi
+// ke SupportsReason sehingga keduanya tidak pernah menyimpang.
+func (b *simdCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
+	supported, _ := b.SupportsReason(spec, call)
+	return supported
 }
 
 func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, call Invocation) error {

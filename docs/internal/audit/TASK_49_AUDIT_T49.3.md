@@ -1,8 +1,8 @@
 # TASK_49 T49.3 — Reduction and Convolution Kernels (Analysis & Plan)
 
-> **Status:** Planned — GATED. TASK_49 §5 butir 2: CPU performance changes T49.1–T49.6 harus menunggu clean TASK_48 T48.5 decision. T48.5 saat ini Partial pada reduction-sum (~7.3× behind PyTorch). Dokumen ini adalah read-only analisis dan rencana; tidak ada perubahan kode.
+> **Status:** Planned — gate T48.5 (veredik akhir + native-CI simulasi lokal) telah dilewati berdasarkan approval owner 2026-12-17. Implementasi T49.3 boleh dimulai, tunduk pada aturan profil-sebelum-optimasi (TASK_49 §3 butir 2).
 > **Prioritas:** P0
-> **Tanggal:** 2026-12-16
+> **Tanggal:** 2026-12-16 (gate dibuka: 2026-12-17)
 
 ## 1. Definisi cakupan T49.3
 
