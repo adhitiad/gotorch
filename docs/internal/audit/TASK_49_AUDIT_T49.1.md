@@ -254,6 +254,7 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - **Temuan:** pada host ini fused reference ~6,5× *lebih lambat* dari dua kernel unfused, karena `executeFusedElementwise` memakai jalur generik per elemen (broadcast index + baca/tulis per elemen), sedangkan jalur unfused memakai kernel contiguous terstaging yang cepat.
 - Kernel fused SIMD (§9) tetap jauh lebih cepat (5.276 ns untuk n=16384) bila build `GOEXPERIMENT=simd` aktif; tanpa SIMD, fusion justru merugikan.
 - Tindak lanjut yang dibenarkan: optimasi `executeFusedElementwise` (fast path typed contiguous same-shape) sebelum mengklaim manfaat fusion di build non-SIMD; ini pekerjaan T49.4, bukan klaim baru T49.1.
+- **Ditindaklanjuti (T49.4):** `executeFusedElementwiseContiguous` ditambahkan (typed view langsung, aritmetika float64 sama via `fusedElementwiseValue` sehingga bit-identik). Hasil `BenchmarkFusedAddReluExecution`: median ~1.640.080 ns/op sebelum → ~265.087 ns/op sesudah (**~6,2× lebih cepat**), allocs 97 → 87; kini setara dengan dua kernel unfused. Tes parity fused (`fused_reference_test.go`) lulus.
 
 ### int8 (`src/quantization`, benchmark yang ada)
 
