@@ -186,6 +186,7 @@ Sebelum implementasi konvolusi teroptimasi, definisikan profil bounded:
 | Optimasi reduksi SIMD | Terukur | f32 sum n=1M: SIMD ~152 µs vs reference ~789 µs (~5,2×); f64 multi-akumulator diukur lebih lambat dan direvert (T48.2, tercatat) |
 | Reduksi strided | Selesai | staging tanpa alokasi per elemen (`simd_strided_stage.go`), ~5,5× pada elementwise; `TestSIMDStridedReductionDifferential` |
 | Konvolusi bounded | Selesai | `simdConv2D*` (NCHW kontigu, stride/dilation (1,1), padding/groups bebas), `TestSIMDConv2DDifferential`, ~1,76–1,85× |
+| Tes adversarial: tail non-kelipatan, axes kosong, overflow, non-contiguous, numerical error | Selesai | `src/compute/reduction_adversarial_test.go`: `TestReductionNonDivisibleTails` (n=1/7/31/33/127/1023), `TestReductionEmptyAxes` (sum=0; mean kosong tidak menghasilkan NaN senyap), `TestReductionOverflow` (float32 overflow = +Inf), `TestReductionStridedInput` (strided = kontigu), `TestReductionNumericalError` (vs big.Float exact dalam toleransi), `TestConvUnsupportedVariantsDoNotMasquerade` (stride/dilation ≠1 ditolak SIMD, tetap jalan di reference) |
 
 Tidak ada perluasan public surface baru: SIMD tetap hanya untuk op yang dideklarasikan; `sum_axes`/`mean_axes` tetap di reference dengan tes diferensial.
 
