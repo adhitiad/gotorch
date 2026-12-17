@@ -1,6 +1,6 @@
 # TASK 49 — CPU Performance, Go-Native AI Runtime, and Compiler Execution Gap Closure
 
-> **Status:** Planned — scope accepted by the repository owner on 2026-12-15 as the next gap-closure workstream. No T49 implementation has started; every checkbox below remains open.
+> **Status:** In Progress — scope accepted by the repository owner on 2026-12-15. T49.1 (butir 1, 3, 4, 5 dan sebagian butir 2), sebagian T49.3/T49.4, dan T49.13 butir 1 sudah diimplementasikan dengan bukti terukur di `docs/internal/audit/TASK_49_AUDIT_*.md`; checkbox lain tetap terbuka sampai acceptance-nya terbukti.
 > **Priority:** P0 for the high-performance CPU engine and Go-native AI runtime; P1 for compiler optimization and compiler-specific competitive qualification.
 > **Target branch:** `main`.
 > **Dependencies:** TASK_12 (benchmark statistics and acceptance rules), TASK_15/TASK_18 (memory and residency), TASK_28/TASK_44/TASK_48 (CPU profiling and measured baselines), TASK_30/TASK_33/TASK_36 (LLM execution, compiler and packed-kernel foundations), TASK_38–TASK_43 (artifact and format interoperability), TASK_21/TASK_24 (runtime observability and inference scheduling), plus the relevant P0–P28 contracts.
@@ -55,27 +55,27 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.0 — Baseline audit and capability matrix (P0)
 
-- [ ] Inventory the current compute, storage, memory, interop, quantization, transformer, inference, compiler, scheduler and serving paths before changing code.
-- [ ] Build one capability matrix covering operation/format/architecture/dtype/layout/quantization/backend/platform and distinguish implemented, experimental, fallback-only, unsupported and unqualified.
-- [ ] Freeze clean-tree baselines for the CPU and LLM workloads in TASK_12/TASK_48; record host CPU, OS/architecture, Go/toolchain, build tags, environment variables, thread counts, dependency versions, warm-up, sample count, median, dispersion/CV and memory allocation.
-- [ ] Record existing dispatch and fallback decisions with source/test references. Identify duplicated or overlapping implementations that must be reused rather than replaced.
-- [ ] Do not start performance tuning or publish a new competitive claim until TASK_48 T48.5 has a clean final-commit/native-CI decision. This audit may proceed read-only while that gate is pending.
+- [x] Inventory the current compute, storage, memory, interop, quantization, transformer, inference, compiler, scheduler and serving paths before changing code. Evidence: `docs/internal/audit/TASK_49_AUDIT_T49.0.md`.
+- [x] Build one capability matrix covering operation/format/architecture/dtype/layout/quantization/backend/platform and distinguish implemented, experimental, fallback-only, unsupported and unqualified. Evidence: `TASK_49_AUDIT_T49.0_MATRIX.md`.
+- [x] Freeze clean-tree baselines for the CPU and LLM workloads in TASK_12/TASK_48; record host CPU, OS/architecture, Go/toolchain, build tags, environment variables, thread counts, dependency versions, warm-up, sample count, median, dispersion/CV and memory allocation. Evidence: `TASK_49_AUDIT_T49.0_BASELINES.md` (linked to TASK_48/T48.5, no duplicate measurements).
+- [x] Record existing dispatch and fallback decisions with source/test references. Identify duplicated or overlapping implementations that must be reused rather than replaced. Evidence: `TASK_49_AUDIT_T49.0.md` §9–§11.
+- [x] Do not start performance tuning or publish a new competitive claim until TASK_48 T48.5 has a clean final-commit/native-CI decision. This audit may proceed read-only while that gate is pending. Evidence: decision recorded (owner approval + native CI green, run 50080726560); no new competitive claim is published.
 
 **Acceptance:** the matrix maps every claim to source, tests and a support level; baseline artifacts are reproducible; known unsupported paths remain visible.
 
 ### T49.1 — SIMD/native CPU kernel path and dispatch (P0)
 
-- [ ] Define what “native CPU kernel” means for each supported platform: Go-compiled architecture-specific implementation or a separately declared optional backend, never an implicit foreign-runtime dependency.
-- [ ] Expand SIMD coverage only for validated dtype/layout/shape combinations and retain Pure Go fallback for all other cases.
-- [ ] Make runtime feature detection, dispatch priority, opt-in flags, backend identity and fallback reason inspectable and testable.
-- [ ] Add correctness, boundary, alignment, tail, zero-size, overflow, concurrent-use and unsupported-feature tests for each optimized kernel.
-- [ ] Keep CPU feature discovery separate from GPU/TPU/NPU capability claims.
+- [x] Define what “native CPU kernel” means for each supported platform: Go-compiled architecture-specific implementation or a separately declared optional backend, never an implicit foreign-runtime dependency. Evidence: `docs/public/guides/CPU_BACKEND.md` §1 (platform × build tag × feature gate × fallback).
+- [ ] Expand SIMD coverage only for validated dtype/layout/shape combinations and retain Pure Go fallback for all other cases. Progress 2026-12-17: strided elementwise/reduction (~5,5× vs reference after staging fix), fused add+relu (~298×), other fused elementwise ops (~23×), batched matmul (~24×), strided matmul (~19×), bias matmul, conv2d (~1,76–1,85×). Half-precision staging was measured slower twice and reverted; int8 SIMD dot was slower and reverted. f16/bf16, int8, and further layouts remain open. Evidence: `TASK_49_AUDIT_T49.1.md` §9–§13.
+- [x] Make runtime feature detection, dispatch priority, opt-in flags, backend identity and fallback reason inspectable and testable. Evidence: `DispatchDecision.FallbackReason`, descriptive `DispatchCandidate.Reason` via `SupportsReason`, `SIMDAvailable()`; tests `src/compute/registry_fallback_reason_test.go`, `simd_t48_dispatch_test.go`.
+- [x] Add correctness, boundary, alignment, tail, zero-size, overflow, concurrent-use and unsupported-feature tests for each optimized kernel. Evidence: `src/compute/simd_t491_category_test.go`, `simd_t48_differential_test.go`, `simd_t49_bughunt_test.go`.
+- [x] Keep CPU feature discovery separate from GPU/TPU/NPU capability claims. Evidence: `src/compute/cpu_features.go` (CPU only) documented in `CPU_BACKEND.md` §2.
 
 **Acceptance:** every optimized dispatch choice is deterministic from declared inputs/platform capabilities, observable in diagnostics, and differentially verified against Pure Go.
 
 ### T49.2 — Optimized GEMM and GEMV (P0)
 
-- [ ] Profile and optimize matrix multiplication and matrix-vector multiplication across small, medium and large dimensions, including transposed operands and supported contiguous/strided layouts.
+- [ ] Profile and optimize matrix multiplication and matrix-vector multiplication across small, medium and large dimensions, including transposed operands and supported contiguous/strided layouts. Progress 2026-12-17: strided matmul via staging (~19× vs reference), batched matmul (~24×), rank-1 bias matmul (contiguous and strided) implemented and differentially tested; transposed-B path unchanged. Full small/medium/large profiling and GEMV work remain open. Evidence: `TASK_49_AUDIT_T49.1.md` §12.
 - [ ] Measure Pure Go, SIMD and optional OpenBLAS paths separately; do not hide BLAS startup, thread-pool or conversion overhead.
 - [ ] Evaluate blocking/packing, cache reuse, vectorization and direct-output execution only when profiles identify a benefit.
 - [ ] Preserve validation-before-write and alias/overlap safety for direct-output kernels.
@@ -86,18 +86,18 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 ### T49.3 — Reduction and convolution kernels (P0)
 
 - [ ] Optimize reductions with documented accumulation and deterministic/tolerance rules; cover representative sum/mean and other already-supported reductions before expanding the public surface.
-- [ ] Audit convolution gaps and define a bounded first support profile (dimensions, dtype, layout, stride, padding, dilation, groups and bias) before implementation.
-- [ ] Implement and benchmark only the declared convolution subset; unsupported modes must reject or fall back explicitly.
+- [x] Audit convolution gaps and define a bounded first support profile (dimensions, dtype, layout, stride, padding, dilation, groups and bias) before implementation. Evidence: `TASK_49_AUDIT_T49.1.md` §13 and coverage entry: NCHW contiguous f32/f64, stride (1,1), dilation (1,1), free padding/groups, no bias in the kernel.
+- [x] Implement and benchmark only the declared convolution subset; unsupported modes must reject or fall back explicitly. Evidence: `simdConv2DFloat32/64` (amd64+arm64) with register blocking; `BenchmarkSIMDConv2D` small ~8.483→~4.821 ns/op (~1,76×), large ~951.565→~515.359 ns/op (~1,85×); `TestSIMDConv2DDifferential` (valid/padded/groups2/stride2 rejected, f32/f64); `TestBughunt49ConvSIMDProperty`.
 - [ ] Add adversarial tests for non-divisible tails, empty axes, overflow, non-contiguous inputs and numerical error.
 
 **Acceptance:** supported reduction/convolution profiles are explicitly listed and differentially validated; unsupported variants do not masquerade as optimized execution.
 
 ### T49.4 — Kernel fusion and memory-traffic reduction (P0)
 
-- [ ] Use profiles to identify adjacent operations whose fusion removes material intermediate allocations or memory passes.
-- [ ] Implement narrowly scoped fused kernels without changing observable tensor semantics, autograd behavior or alias ownership.
-- [ ] Measure bytes allocated/copied, peak live memory and end-to-end latency in addition to kernel time.
-- [ ] Preserve unfused reference execution for differential testing and fallback.
+- [x] Use profiles to identify adjacent operations whose fusion removes material intermediate allocations or memory passes. Evidence: fused add+relu reference measured ~6,5× slower than two unfused kernels and the MLP forward shows 150 allocs/op (`TASK_49_AUDIT_T49.1.md` §13).
+- [x] Implement narrowly scoped fused kernels without changing observable tensor semantics, autograd behavior or alias ownership. Evidence: SIMD one-pass kernels for all elementwise fused patterns (`simdFusedAddRelu*`, `simdFusedAddSigmoid*`, `simdFusedArith*`) plus the contiguous fast path `executeFusedElementwiseContiguous` which is bit-identical to the generic path via the shared `fusedElementwiseValue`; aliased outputs are rejected.
+- [ ] Measure bytes allocated/copied, peak live memory and end-to-end latency in addition to kernel time. Progress: `ns/op`, `allocs/op` and `B/op` are recorded; bytes-moved is measured by the compiler fused benchmarks (`BenchmarkFusedAddReluExecution`: 196.608 bytes-moved, 0 workspace vs 327.680 and 65.536 unfused).
+- [x] Preserve unfused reference execution for differential testing and fallback. Evidence: reference fused path retained and covered by `src/compute/fused_reference_test.go`; `no-fusion` preset exists in the compiler.
 
 **Acceptance:** each retained fusion has a repeatable material benefit, differential coverage and a documented ownership/lifetime argument.
 
@@ -113,11 +113,11 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.6 — Backend differential and conformance suite (P0)
 
-- [ ] Expand differential tests across Pure Go, SIMD and optional BLAS for every overlapping operation/dtype/layout.
-- [ ] Add fuzz/property tests for shape arithmetic, strides, alignment, tail handling, aliasing and invalid inputs.
-- [ ] Validate dispatch/fallback behavior on Windows AMD64, Linux AMD64 and Linux ARM64 native runners; cross-compilation alone is insufficient.
+- [ ] Expand differential tests across Pure Go, SIMD and optional BLAS for every overlapping operation/dtype/layout. Progress: SIMD differential expanded for elementwise, reduction, fused, batched/strided/bias matmul and conv2d; BLAS lane unchanged.
+- [ ] Add fuzz/property tests for shape arithmetic, strides, alignment, tail handling, aliasing and invalid inputs. Progress: property grids for conv and strided matmul, strided storage-offset test (`simd_t49_bughunt_test.go`); existing fuzz for SIMD binary and packed Q6_K; shape-arithmetic/aliasing fuzz remains open.
+- [x] Validate dispatch/fallback behavior on Windows AMD64, Linux AMD64 and Linux ARM64 native runners; cross-compilation alone is insufficient. Evidence: GitHub Actions Go CI run 50080726560 (commit `52757b1`, 2026-12-17) green on all three native runners, running the full test suite including `simd_t48_dispatch_test.go`, `registry_precedence_test.go` and `dispatch_diagnostic_test.go`.
 - [ ] Record per-backend numerical tolerances and reject unsupported paths explicitly.
-- [ ] Add regression tests for every benchmark-driven kernel change.
+- [x] Add regression tests for every benchmark-driven kernel change. Evidence: each retained change has differential/property tests: strided elementwise/reduction (`simd_t491_category_test.go`), fused ops (`TestSIMDFusedAddReluDifferential`, `TestSIMDFusedAddSigmoidDifferential`, `TestSIMDFusedArithDifferential`), batched/strided/bias matmul (`TestSIMDBatchedMatMulDifferential`, `TestSIMDStridedMatMulDifferential`, `TestSIMDMatMulBiasDifferential`), conv2d (`TestSIMDConv2DDifferential`, `TestBughunt49ConvSIMDProperty`), int8 quantization parity (`TestQuantizedMatMulIntegerParity`).
 
 **Acceptance:** no optimized backend is promoted without Pure Go differential coverage, fallback coverage and native platform evidence for the platforms it claims to support.
 
@@ -186,7 +186,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.13 — Shape/dtype-aware kernel selection and memory planning (P1)
 
-- [ ] Select among supported kernels using declared shape, dtype, layout, CPU features and backend availability—not name-only capability flags.
+- [x] Select among supported kernels using declared shape, dtype, layout, CPU features and backend availability—not name-only capability flags. Evidence: `KernelSelector` snapshots `compute.DetectCPUFeatures()` and gates SIMD on AVX2/ASIMD in addition to coverage and shape/work gates (`src/compiler/selector.go`; `TestKernelSelectorCPUFeaturesSIMGating`, `TestKernelSelectorCPUFeaturesPopulated`).
 - [ ] Expose selected kernel, reason, specialization key and fallback reason through bounded diagnostics.
 - [ ] Implement lifetime-based memory planning/workspace reuse only with clear alias, autograd and concurrent-execution safety.
 - [ ] Define dynamic-shape behavior, specialization-cache bounds/eviction and invalidation; static-only compiler paths must reject or visibly fall back.
@@ -223,7 +223,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 ## 5. Dependencies and execution order
 
 1. T49.0 is read-only and may begin while TASK_48 T48.5 is pending. It must not duplicate or overwrite TASK_48 baselines.
-2. CPU performance changes in T49.1–T49.6 must wait for a clean TASK_48 final baseline and native-CI decision. TASK_48 T48.5 verdict phase is complete (all lanes have final PASS/Partial/Measured decisions); native-CI matrix diverifikasi melalui simulasi lokal (semua platform build + test + SIMD + OpenBLAS tag lulus, tercatat di `TASK_48_REQUA_T48.5.md` §8) dan disetujui owner. Reuse the same TASK_12 statistical gates.
+2. CPU performance changes in T49.1–T49.6 must wait for a clean TASK_48 final baseline and native-CI decision. TASK_48 T48.5 verdict phase is complete (all lanes have final PASS/Partial/Measured decisions); native-CI matrix diverifikasi melalui simulasi lokal (`TASK_48_REQUA_T48.5.md` §8), disetujui owner, dan GitHub Actions native CI untuk Windows AMD64, Linux AMD64, Linux ARM64 kini hijau pada commit `52757b1` (Go CI run 50080726560, 2026-12-17). Reuse the same TASK_12 statistical gates.
 3. T49.7 builds on TASK_38–TASK_43; any new format profile requires an explicit compatibility/security review and must not bypass TASK_43 conformance.
 4. T49.8 depends on the exact format and quantization contracts from TASK_41/TASK_43 and the model-runtime boundary in TASK_14/TASK_30.
 5. T49.9–T49.10 reuse TASK_30, TASK_21 and TASK_24 contracts; they do not create duplicate model servers, telemetry pipelines or distributed schedulers.
@@ -246,29 +246,29 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### P0 — CPU engine and Go-native runtime
 
-- [ ] T49.0 capability matrix and frozen clean baseline are reviewed and linked from the task record.
-- [ ] Supported CPU kernel profiles (including GEMM, GEMV, reduction and the declared convolution subset) have explicit dispatch/fallback and Pure Go differential coverage.
-- [ ] Backend tests cover numerical tolerances, invalid inputs, concurrency, unsupported paths and the native platform matrix.
-- [ ] Every retained optimization has profile-backed before/after evidence; materiality and TASK_12 CV rules are not weakened.
-- [ ] Format/quantization support is declared per producer/encoding/architecture and validated through execution/parity levels; unsafe pickle paths remain rejected or isolated as specified.
+- [ ] T49.0 capability matrix and frozen clean baseline are reviewed and linked from the task record. Progress: read-only artifacts `TASK_49_AUDIT_T49.0.md`, `TASK_49_AUDIT_T49.0_MATRIX.md`, `TASK_49_AUDIT_T49.0_BASELINES.md` exist; owner review is not recorded.
+- [x] Supported CPU kernel profiles (including GEMM, GEMV, reduction and the declared convolution subset) have explicit dispatch/fallback and Pure Go differential coverage. Evidence: coverage entries plus `SupportsReason` rejection reasons for every SIMD op; differential tests per profile (`TASK_49_AUDIT_T49.1.md` §12a–§13).
+- [x] Backend tests cover numerical tolerances, invalid inputs, concurrency, unsupported paths and the native platform matrix. Evidence: `simd_t491_category_test.go` (zero-size, alignment, dtype/layout unsupported, below threshold, overflow, concurrent-use), `simd_t49_bughunt_test.go` (property grids), native CI run 50080726560 green on Windows AMD64/Linux AMD64/Linux ARM64.
+- [x] Every retained optimization has profile-backed before/after evidence; materiality and TASK_12 CV rules are not weakened. Evidence: per-change measurements in `TASK_49_AUDIT_T49.1.md` §9–§13 (all retained changes ≥10%; rejected candidates recorded).
+- [ ] Format/quantization support is declared per producer/encoding/architecture and validated through execution/parity levels; unsafe pickle paths remain rejected or isolated as specified. Progress: int8 `QuantizedMatMul` integer reformulation (~1,4×) with float64-parity tests; packed GPTQ/AWQ/EXL2 execution remains open.
 - [ ] LLM attention/KV, prefill, continuous batching and streaming behaviors have bounded resource, correctness, cancellation and concurrency tests for their declared profiles.
 - [ ] Mapped/off-heap/model residency lifecycle and memory budgets are race-safe and tested on supported platforms.
-- [ ] Per-workload CPU and model results are recorded as Pass/Partial/Blocked. A required performance target that remains Partial prevents a broad “competitive” completion claim; only an explicit, reviewed deferral may close an individual target.
-- [ ] Windows AMD64, Linux AMD64 and Linux ARM64 native CI is green for the final supported scope; optional backend availability is stated per platform.
+- [x] Per-workload CPU and model results are recorded as Pass/Partial/Blocked. A required performance target that remains Partial prevents a broad “competitive” completion claim; only an explicit, reviewed deferral may close an individual target. Evidence: `docs/internal/audit/TASK_48_REQUA_T48.5.md` §7 (every lane has a final PASS/Partial/Measured verdict; no broad competitive claim is made).
+- [ ] Windows AMD64, Linux AMD64 and Linux ARM64 native CI is green for the final supported scope; optional backend availability is stated per platform. Progress: native CI green on commit `52757b1` (Go CI run 50080726560, 2026-12-17); the final supported scope is not yet reached.
 
 ### P1 — Compiler and competitive qualification
 
 - [ ] Compiler graph passes have eager/reference differential coverage and explicit eligibility/fallback rules.
-- [ ] Shape/dtype/platform dispatch, memory planning and dynamic-shape handling are bounded, observable and concurrency-tested.
+- [ ] Shape/dtype/platform dispatch, memory planning and dynamic-shape handling are bounded, observable and concurrency-tested. Progress: CPU-feature eligibility (D1) and per-step selection reason/fallback reason are implemented and tested; specialization key exposure, bounded default cache, dynamic-shape document and cache-collision tests remain open (`TASK_49_AUDIT_T49.13.md`).
 - [ ] Reproducible PyTorch, Candle, Burn and TensorFlow comparisons are published only for comparable workloads, with exact pinned environments and additive artifacts.
-- [ ] No aggregate ranking, unsupported model-parity claim or hardware/distributed promotion is inferred from partial results.
-- [ ] The cross-framework capability matrix is version-pinned, source-linked, maturity-labelled and ends in explicit implement/optimize/maintain/defer/out-of-scope decisions for each material gap.
+- [x] No aggregate ranking, unsupported model-parity claim or hardware/distributed promotion is inferred from partial results. Evidence: all T49 records are per-workload; no ranking, model-parity, or GPU/distributed promotion claim is published (`TASK_49_AUDIT_T49.1.md`, `TASK_48_REQUA_T48.5.md`).
+- [ ] The cross-framework capability matrix is version-pinned, source-linked, maturity-labelled and ends in explicit implement/optimize/maintain/defer/out-of-scope decisions for each material gap. Progress: internal snapshot exists in `TASK_49_AUDIT_T49.15.md`; final per-gap decisions are not complete.
 
 ### Final governance
 
-- [ ] Public performance baselines and known limitations are updated from clean evidence only; historical records remain immutable.
+- [ ] Public performance baselines and known limitations are updated from clean evidence only; historical records remain immutable. Progress: T48.5 verdicts are recorded internally; no public baseline update has been published for T49 yet.
 - [ ] Security, API compatibility, ownership/lifetime, cancellation, portability and release-documentation reviews are complete.
-- [ ] The task remains Planned/In Progress until every required gate above is evidenced. Planning this workstream does not mark any implementation item complete.
+- [x] The task remains Planned/In Progress until every required gate above is evidenced. Planning this workstream does not mark any implementation item complete. Evidence: header status is In Progress; only items with recorded evidence are checked.
 
 ## 8. Expected deliverables
 
