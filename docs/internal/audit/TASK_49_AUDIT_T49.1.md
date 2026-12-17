@@ -230,5 +230,30 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - Alokasi byte SIMD lebih tinggi karena staging input/output matmul (0,14 MB vs 1,7 KB), tetapi waktu jauh lebih rendah; angka ini mengukur jalur end-to-end.
 - Cakupan sempit: hanya rank-3 batch sama dan kontigu; broadcast batch dan bentuk lain tetap pada reference.
 
+## 13. Profiling tambahan (2026-12-17) — conv2d dan fused op
+
+**Metode:** host dan konfigurasi yang sama dengan §9; `-benchtime=100ms -count=3 -benchmem`.
+
+### conv2d (`BenchmarkCPUConv2DReference`)
+
+| Kasus | median ns/op | MB/s | B/op | allocs/op |
+|---|---:|---:|---:|---:|
+| f32 1x3x32x32 → 16x3x3x3 | ~1.514.151 | ~47 | 152.161 | 32 |
+| f32 padded 1x3x32x32 → 16x3x3x3 | ~1.801.498 | ~44 | 160.353 | 32 |
+
+- Belum ada jalur SIMD untuk conv2d; seluruh biaya ada di reference.
+- Kandidat ekspansi, tetapi belum ada bukti bahwa kernel SIMD akan material: perlu desain im2col/direct-conv dan pengukuran sebelum klaim.
+
+### Fused op (compiler, `Benchmark(Fused|Unfused)AddReluExecution`, n=16384 f32)
+
+| Jalur | median ns/op | bytes-moved | workspace | B/op | allocs/op |
+|---|---:|---:|---:|---:|---:|
+| fused add+relu (reference) | ~1.639.550 | 196.608 | 0 | 70.688 | 97 |
+| unfused add+relu (dua kernel) | ~0.295.269 | 327.680 | 65.536 | 138.865 | 147 |
+
+- **Temuan:** pada host ini fused reference ~6,5× *lebih lambat* dari dua kernel unfused, karena `executeFusedElementwise` memakai jalur generik per elemen (broadcast index + baca/tulis per elemen), sedangkan jalur unfused memakai kernel contiguous terstaging yang cepat.
+- Kernel fused SIMD (§9) tetap jauh lebih cepat (5.276 ns untuk n=16384) bila build `GOEXPERIMENT=simd` aktif; tanpa SIMD, fusion justru merugikan.
+- Tindak lanjut yang dibenarkan: optimasi `executeFusedElementwise` (fast path typed contiguous same-shape) sebelum mengklaim manfaat fusion di build non-SIMD; ini pekerjaan T49.4, bukan klaim baru T49.1.
+
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
