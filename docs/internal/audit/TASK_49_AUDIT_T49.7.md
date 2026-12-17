@@ -1,6 +1,6 @@
 # TASK_49 T49.7 — Model-Format and Checkpoint Interoperability Gap Closure (Audit)
 
-> **Status:** In Progress — audit read-only selesai; implementasi gap closure belum dimulai. T49.7 **tidak** menunggu gate TASK_48 T48.5 (gate hanya untuk T49.1–T49.6). Semua checkbox T49.7 di TASK_49.md tetap terbuka sampai bukti acceptance ada.
+> **Status:** In Progress — audit selesai; G4 (record ONNX dari registry tertutup) sudah diimplementasikan dengan tes; G6 (manifest native) ditunda dengan alasan kontrak; gap bukti platform/L5/token parity tetap terbuka. T49.7 **tidak** menunggu gate TASK_48 T48.5 (gate hanya untuk T49.1–T49.6). Semua checkbox T49.7 di TASK_49.md tetap terbuka sampai bukti acceptance ada.
 > **Prioritas:** P0
 > **Tanggal:** 2026-12-17
 > **Aturan keras:** jangan buat registry loader kedua; jangan tambahkan pickle reader umum ke core; tidak ada klaim "semua format checkpoint".
@@ -147,6 +147,13 @@ Acceptance: **setiap baris yang didukung** punya (1) pinned fixture, (2) metadat
 - Promosi status adapter ke Supported tanpa conformance per format/versi/platform.
 - Klaim L5/L6/L7 tanpa bukti paritas/optimasi/training per kombinasi.
 
+## 9b. Implementasi (2026-12-17)
+
+| Gap | Keputusan | Bukti |
+|---|---|---|
+| G4 (ONNX record mapping) | **SELESAI**: `ONNXCompatibilityMatrix()` menurunkan tepat satu record L4 per entri `onnxExecutableRegistry` (backend = kernel yang dieksekusi, dtype token input→output, quantization qdq/qoperator). Tidak menambah operator; L5 tidak diklaim. | `src/interop/compatibility_matrix_onnx.go`; `TestONNXCompatibilityMatrixMatchesRegistry` (matriks valid, 1 record/op, kunci unik, semua op terwakili) |
+| G6 (native canonical manifest) | **DITUNDA dengan alasan**: `CanonicalTensor` mewajibkan rentang byte yang dapat diaudit di dalam berkas, sedangkan payload native tidak mendeklarasikan offset tensor. Mengisi offset palsu akan menyesatkan dan melanggar aturan kontrak; manifest hanya dapat ditambahkan setelah format payload mendeklarasikan offset per tensor (perubahan format dengan review keamanan sendiri). | `artifact_native_adapter.go` (komentar kontrak); `artifact_tensor.go` (validasi rentang) |
+
 ## 10. Acceptance checklist (tetap terbuka)
 
 - [ ] Setiap baris: pinned fixture + metadata versi + mapping + limits + digest + negative tests + level maks — belum terpenuhi untuk mayoritas baris (platform & L5 adalah gap terbesar).
@@ -156,5 +163,5 @@ Acceptance: **setiap baris yang didukung** punya (1) pinned fixture, (2) metadat
 - [ ] Tidak ada klaim blanket "all checkpoint formats" — **terpenuhi**; pertahankan.
 
 ---
-*T49.7 status: [x] Audit adapter/registry/conformance · [x] Inventarisasi 7 format & level per tahap · [x] Audit batas pickle · [x] Gap analysis vs acceptance · [ ] Penutupan G1–G10 (baris baru + native manifest + bukti platform) · [ ] Acceptance terpenuhi*
+*T49.7 status: [x] Audit adapter/registry/conformance · [x] Inventarisasi 7 format & level per tahap · [x] Audit batas pickle · [x] Gap analysis vs acceptance · [x] G4 record ONNX dari registry tertutup · [-] G6 manifest native ditunda (payload tanpa offset auditable) · [ ] Penutupan G1–G3, G5, G8, G10 (bukti platform/L5/token parity/gguf per tipe) · [ ] Acceptance terpenuhi*
 

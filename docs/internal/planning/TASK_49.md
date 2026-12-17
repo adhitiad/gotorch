@@ -123,11 +123,11 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.7 — Model-format and checkpoint interoperability gap closure (P0)
 
-- [ ] Audit and extend the existing TASK_38–TASK_43 adapter/registry/conformance system; do not create a second loader registry.
-- [ ] Maintain per-format/per-version/per-producer/per-architecture compatibility rows for GGUF, SafeTensors, ONNX, the native artifact format and the already-declared NPY/NPZ/raw-tensor profiles.
+- [x] Audit and extend the existing TASK_38–TASK_43 adapter/registry/conformance system; do not create a second loader registry. Evidence: `TASK_49_AUDIT_T49.7.md` §1–§3; extension reuses `onnxExecutableRegistry` for `ONNXCompatibilityMatrix()` (`compatibility_matrix_onnx.go`), no second registry.
+- [ ] Maintain per-format/per-version/per-producer/per-architecture compatibility rows for GGUF, SafeTensors, ONNX, the native artifact format and the already-declared NPY/NPZ/raw-tensor profiles. Progress: ONNX rows are now derived per executable registry operator (`ONNXCompatibilityMatrix`, L4, no L5 claim); other formats keep their recorded rows.
 - [ ] Separate recognition, metadata parse, tensor decode, model assembly, forward execution, numerical parity and tokenizer/token parity in every support claim.
-- [ ] Add new safe formats only after a concrete consumer, format specification, security/resource limits and conformance fixture are identified.
-- [ ] For PyTorch and other pickle-based checkpoint exports, use an isolated converter boundary and safe, explicitly trusted conversion profile. Do not add a general pickle reader or treat arbitrary `.pt`, `.pth`, `.pkl`, `.ckpt` or `.bin` files as safe.
+- [x] Add new safe formats only after a concrete consumer, format specification, security/resource limits and conformance fixture are identified. Evidence: decision recorded in `TASK_49_AUDIT_T49.7.md` §9 (G9) and §9b: no new format is added because no candidate meets all four conditions; the native manifest gap is deferred for the same contract reason.
+- [x] For PyTorch and other pickle-based checkpoint exports, use an isolated converter boundary and safe, explicitly trusted conversion profile. Do not add a general pickle reader or treat arbitrary `.pt`, `.pth`, `.pkl`, `.ckpt` or `.bin` files as safe. Evidence: `TASK_49_AUDIT_T49.7.md` §5: core never deserializes pickle; `pytorch_boundary.go`/`pytorch_conversion.go` isolate an external converter with pinned identity and explicit trust acknowledgement; zip checkpoint detection is ambiguous/rejected.
 - [ ] Preserve dtype, tensor naming, tied-weight relationships, tokenizer/config metadata and provenance or report losses explicitly.
 
 **Acceptance:** every supported row has a pinned fixture, format/version metadata, source-to-target mapping, resource limits, digest verification, negative tests and a declared maximum parity level. No blanket “all checkpoint formats” claim.
