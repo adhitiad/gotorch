@@ -257,7 +257,7 @@ Pemeriksaan aturan AGENTS.md/.agent/rules di codebase:
 | Validasi dimensi/overflow sebelum alokasi | ✅ | `simdByteSize`, `checkedFloat32Count`, staging memakai `RequiredBytes` |
 | Differential vs Pure Go dengan toleransi per-op | ✅ | Semua kernel baru punya tes diferensial |
 | Benchmark menyatakan hardware/OS/Go/CPU/dtype/shape/thread | ✅ | Dicatat di §9–§13 |
-| Panjang file sumber <395 baris (bila praktis) | ⚠️ Sebagian | `kernels.go` 416→375 (dua helper dipindah ke `matmul_int8.go`). `simd_backend.go` tetap 1337 baris (sudah melewati batas sebelum T49; satu file backend SIMD memuat dispatch + eksekusi + helper staging). Pemecahan lebih lanjut direncanakan, bukan refactor tergesa-gesa. |
+| Panjang file sumber <395 baris (bila praktis) | ✅ | `kernels.go` 416→375 (helper dipindah ke `matmul_int8.go`). `simd_backend.go` 1407 baris dipecah per tanggung jawab menjadi 8 file: `simd_backend.go` (~83: tipe/konstruktor/helper op), `_supports.go` (~289), `_execute.go` (~274), `_matmul.go` (~240), `_staging.go` (~107), `_strided.go` (~129), `_fused.go` (~181), `_conv.go` (~60) — semuanya di bawah 395 baris. |
 | Tidak ada global mutable state baru | ✅ | Hook `dotInt8` yang sempat ada sudah dihapus |
 
 ## 13. Profiling tambahan (2026-12-17) — conv2d dan fused op
