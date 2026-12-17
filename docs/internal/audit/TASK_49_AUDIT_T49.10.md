@@ -98,6 +98,14 @@ Batas yang dinyatakan: `TextGenerator` sengaja serial per instance (B2) — konk
 
 Temuan: antrean dan total latency tumbuh linear terhadap konkurensi, dan menambah worker **tidak** menurunkan total latency material karena service diserialisasi `TextGenerator` (B2) — konsisten dengan klaim audit. Throughput dan latency tidak saling menyiratkan: tabel ini hanya latency/antrean. Angka satu sesi ini adalah baseline terpin, bukan klaim stabilitas lintas mesin.
 
+## 3d. Keputusan B1 dan status B5 (2026-12-18)
+
+**B1: dipertahankan (tidak implementasi iteration-level batching).** Bukti §3c: antrean/total latency tumbuh linear terhadap konkurensi dan worker tambahan tidak menurunkan latency material karena service diserialisasi per `TextGenerator`. Iteration-level batching tanpa kernel batched/padded tidak akan menaikkan throughput, dan kernel semacam itu belum ada (audit §1.2). Yang dijaga: `ContinuousBatchConfig` tidak boleh diklaim sebagai iteration-level; batasnya sekarang terdokumentasi di sini dan di §1.2.
+
+**B5: terblokir pengukuran.** Mekanisme chunked prefill ada (`PrefillChunkSize`, `ChunkPrefillTokens`), dan harness on/off ada (`BenchmarkChunkedPrefillGGUF`: `unchunked` vs `chunk8`). Namun benchmark gagal di tree saat ini: `GenerateIDs: sampling logit NaN is not finite` pada model fixture sintetis (kedua mode). Ini pengamatan nyata yang perlu diselidiki terpisah (benchmark tidak dijalankan CI default), sehingga belum ada rekomendasi on/off dari data. Tidak ada klaim bahwa chunking membantu atau merugikan.
+
+**B6/isolation:** isolasi per-request pada level grouping sekarang terbukti (§1.5); isolasi di bawah B1 tidak berlaku karena B1 tidak diimplementasikan.
+
 ## 4. Acceptance checklist (tetap terbuka)
 
 - [ ] Request konkuren terisolasi dan bounded — **sebagian besar terbukti** (§1.1, §1.5); isolasi di bawah iteration-level batching (B1) belum ada karena B1 belum ada.
@@ -106,4 +114,4 @@ Temuan: antrean dan total latency tumbuh linear terhadap konkurensi, dan menamba
 - [ ] Tidak ada implikasi dukungan multi-host — **terjaga**: semua jalur di atas single-process.
 
 ---
-*T49.10 status: [x] Audit scheduler/batch/streaming yang ada · [x] Klarifikasi "continuous batching" saat ini ≠ iteration-level · [x] Gap analysis B1–B6 · [x] Desain sasaran berprinsip · [x] Seri pengukuran multi-concurrency (B4/B5, §3c) · [x] Tabel kontrak streaming (B3, §3b) · [ ] Keputusan B1 berbasis bukti · [ ] Acceptance terpenuhi*
+*T49.10 status: [x] Audit scheduler/batch/streaming yang ada · [x] Klarifikasi "continuous batching" saat ini ≠ iteration-level · [x] Gap analysis B1–B6 · [x] Desain sasaran berprinsip · [x] Seri pengukuran multi-concurrency (B4, §3c) · [x] Tabel kontrak streaming (B3, §3b) · [x] Keputusan B1 berbasis bukti (pertahankan grouping, §3d) · [~] B5 chunked prefill on/off (terblokir: benchmark gagal NaN) · [ ] Acceptance terpenuhi*
