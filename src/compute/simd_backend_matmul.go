@@ -109,9 +109,9 @@ func executeMatMulStrided(ctx context.Context, spec KernelSpec, call Invocation,
 	return writeSIMDFloat64(call.Outputs[0], dst)
 }
 
-// readMatMulOperandFloat32 membaca operand matmul ke buffer float32 kontigu:
+// readStagedOperandFloat32 membaca operand matmul ke buffer float32 kontigu:
 // langsung dari storage kontigu, atau staging dari layout strided.
-func readMatMulOperandFloat32(arg Argument, count int64) ([]float32, error) {
+func readStagedOperandFloat32(arg Argument, count int64) ([]float32, error) {
 	if arg.Metadata.Layout() == tensor.LayoutContiguous {
 		return readSIMDFloat32(arg, count)
 	}
@@ -122,9 +122,9 @@ func readMatMulOperandFloat32(arg Argument, count int64) ([]float32, error) {
 	return buf, nil
 }
 
-// readMatMulOperandFloat64 adalah pasangan float64 dari
-// readMatMulOperandFloat32.
-func readMatMulOperandFloat64(arg Argument, count int64) ([]float64, error) {
+// readStagedOperandFloat64 adalah pasangan float64 dari
+// readStagedOperandFloat32.
+func readStagedOperandFloat64(arg Argument, count int64) ([]float64, error) {
 	if arg.Metadata.Layout() == tensor.LayoutContiguous {
 		return readSIMDFloat64(arg, count)
 	}
@@ -144,11 +144,11 @@ func readMatMulOperandFloat64(arg Argument, count int64) ([]float64, error) {
 func executeMatMulWithBias(ctx context.Context, spec KernelSpec, call Invocation, m, k, n int64) error {
 	backend := &simdCPUBackend{}
 	if spec.DType == dtype.Float32 {
-		a, err := readMatMulOperandFloat32(call.Inputs[0], m*k)
+		a, err := readStagedOperandFloat32(call.Inputs[0], m*k)
 		if err != nil {
 			return err
 		}
-		bb, err := readMatMulOperandFloat32(call.Inputs[1], k*n)
+		bb, err := readStagedOperandFloat32(call.Inputs[1], k*n)
 		if err != nil {
 			return err
 		}
@@ -170,11 +170,11 @@ func executeMatMulWithBias(ctx context.Context, spec KernelSpec, call Invocation
 		}
 		return writeSIMDFloat32(call.Outputs[0], dst)
 	}
-	a, err := readMatMulOperandFloat64(call.Inputs[0], m*k)
+	a, err := readStagedOperandFloat64(call.Inputs[0], m*k)
 	if err != nil {
 		return err
 	}
-	bb, err := readMatMulOperandFloat64(call.Inputs[1], k*n)
+	bb, err := readStagedOperandFloat64(call.Inputs[1], k*n)
 	if err != nil {
 		return err
 	}

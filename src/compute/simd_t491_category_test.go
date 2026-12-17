@@ -1277,6 +1277,122 @@ func strided2DArg(t *testing.T, dt dtype.DType, rows, cols int64, strides []int6
 	return Argument{Metadata: meta, Storage: backing}
 }
 
+// TestSIMDFusedStridedDifferential membandingkan fused biner (add+relu,
+// add+sigmoid) dengan input strided via staging terhadap Pure Go reference.
+func TestSIMDFusedStridedDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		for _, op := range []string{OpFusedAddRelu, OpFusedAddSigmoid} {
+			tol, ok := DefaultTolerance(op, dt)
+			if !ok {
+				t.Fatalf("missing tolerance for %s/%s", op, dt)
+			}
+			for _, stride := range []int64{2, 3} {
+				t.Run(fmt.Sprintf("%s/%s/stride=%d", dt, op, stride), func(t *testing.T) {
+					n := int64(64)
+					aVals := make([]float64, n)
+					bVals := make([]float64, n)
+					for i := int64(0); i < n; i++ {
+						aVals[i] = math.Sin(float64(i)*0.01) * float64(i%7+1)
+						bVals[i] = math.Cos(float64(i)*0.02) * float64(i%5+1)
+					}
+					a := stridedFloatArg(t, dt, aVals, stride)
+					bb := stridedFloatArg(t, dt, bVals, stride)
+					simdOut := typedFloatOutput(t, dt, int(n))
+					refOut := typedFloatOutput(t, dt, int(n))
+					spec := KernelSpec{Operation: op, DType: dt, Layout: tensor.LayoutContiguous}
+					simdCall := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{simdOut}}
+					refCall := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{refOut}}
+					if !backend.Supports(spec, simdCall) {
+						t.Fatalf("simd should support strided %s/%s", op, dt)
+					}
+					if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+						t.Fatalf("simd strided %s: %v", op, err)
+					}
+					if err := Run(context.Background(), ref, spec, refCall); err != nil {
+						t.Fatalf("ref strided %s: %v", op, err)
+					}
+					for i := int64(0); i < n; i++ {
+						got, err := readFloat(simdOut, i, dt)
+						if err != nil {
+							t.Fatal(err)
+						}
+						want, err := readFloat(refOut, i, dt)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if !tol.Close(got, want) {
+							t.Fatalf("op=%s dt=%s stride=%d idx=%d: simd=%g ref=%g tol=%+v", op, dt, stride, i, got, want, tol)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// BenchmarkSIMDFusedAddReluStrided mencatat before/after fused add+relu
+// n=16384 f32 dengan input strided: reference vs SIMD staging.
+func BenchmarkSIMDFusedAddReluStrided(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	const n = int64(16384)
+	const stride = int64(2)
+	a := strided1DArgB(b, dtype.Float32, n, stride)
+	bb := strided1DArgB(b, dtype.Float32, n, stride)
+	out := benchNDArg(b, dtype.Float32, n)
+	spec := KernelSpec{Operation: OpFusedAddRelu, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+	call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
+	for _, backend := range backends {
+		b.Run(backend.Name(), func(b *testing.B) {
+			if !backend.Supports(spec, call) {
+				b.Skip("backend does not support strided fused add+relu")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// strided1DArgB adalah versi benchmark dari stridedFloatArg.
+func strided1DArgB(b *testing.B, dt dtype.DType, n, stride int64) Argument {
+	b.Helper()
+	dims, err := shape.New(n)
+	if err != nil {
+		b.Fatal(err)
+	}
+	meta, err := tensor.NewStridedMetadata(dt, dims, []int64{stride})
+	if err != nil {
+		b.Fatal(err)
+	}
+	size, err := meta.RequiredBytes()
+	if err != nil {
+		b.Fatal(err)
+	}
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = backing.Release() })
+	for i := int64(0); i < n; i++ {
+		if err := writeFloatAtArg(backing, i*stride, dt, math.Sin(float64(i)*0.01)); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return Argument{Metadata: meta, Storage: backing}
+}
+
 // TestSIMDStridedMatMulDifferential membandingkan matmul SIMD dengan input
 // strided (staging ke kontigu) terhadap Pure Go reference: A strided,
 // B strided, dan keduanya strided.

@@ -14,11 +14,11 @@ func executeFusedBinaryFloat32(ctx context.Context, spec KernelSpec, call Invoca
 	if count < simdMinElements {
 		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
 	}
-	a, err := readSIMDFloat32(call.Inputs[0], count)
+	a, err := readStagedOperandFloat32(call.Inputs[0], count)
 	if err != nil {
 		return err
 	}
-	bb, err := readSIMDFloat32(call.Inputs[1], count)
+	bb, err := readStagedOperandFloat32(call.Inputs[1], count)
 	if err != nil {
 		return err
 	}
@@ -51,11 +51,11 @@ func executeFusedBinaryFloat64(ctx context.Context, spec KernelSpec, call Invoca
 	if count < simdMinElements {
 		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
 	}
-	a, err := readSIMDFloat64(call.Inputs[0], count)
+	a, err := readStagedOperandFloat64(call.Inputs[0], count)
 	if err != nil {
 		return err
 	}
-	bb, err := readSIMDFloat64(call.Inputs[1], count)
+	bb, err := readStagedOperandFloat64(call.Inputs[1], count)
 	if err != nil {
 		return err
 	}
@@ -112,11 +112,11 @@ func executeFusedArithFloat32(ctx context.Context, spec KernelSpec, call Invocat
 	if count < simdMinElements {
 		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
 	}
-	a, err := readSIMDFloat32(call.Inputs[0], count)
+	a, err := readStagedOperandFloat32(call.Inputs[0], count)
 	if err != nil {
 		return err
 	}
-	bb, err := readSIMDFloat32(call.Inputs[1], count)
+	bb, err := readStagedOperandFloat32(call.Inputs[1], count)
 	if err != nil {
 		return err
 	}
@@ -154,11 +154,11 @@ func executeFusedArithFloat64(ctx context.Context, spec KernelSpec, call Invocat
 	if count < simdMinElements {
 		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
 	}
-	a, err := readSIMDFloat64(call.Inputs[0], count)
+	a, err := readStagedOperandFloat64(call.Inputs[0], count)
 	if err != nil {
 		return err
 	}
-	bb, err := readSIMDFloat64(call.Inputs[1], count)
+	bb, err := readStagedOperandFloat64(call.Inputs[1], count)
 	if err != nil {
 		return err
 	}

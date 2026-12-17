@@ -88,6 +88,20 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 			}
 			return true, "strided layout via staging buffer"
 		}
+		if fusedBinary {
+			// Fused biner strided: input di-stage ke buffer kontigu lalu
+			// kernel fused SIMD dijalankan; output tetap kontigu.
+			for _, in := range call.Inputs {
+				if in.Metadata.DType() != spec.DType || !sameShape(in.Metadata, out) {
+					return false, "input dtype/shape mismatch"
+				}
+			}
+			count, err := out.Numel()
+			if err != nil || count < simdMinElements {
+				return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+			}
+			return true, "strided fused op via staging buffer"
+		}
 		// Matmul strided ditangani cabang matmul di bawah (staging).
 		if !matmul {
 			return false, "strided layout unsupported for this op"
