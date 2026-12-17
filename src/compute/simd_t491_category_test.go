@@ -889,6 +889,72 @@ func TestSIMDFusedAddReluDifferential(t *testing.T) {
 	}
 }
 
+// TestSIMDFusedArithDifferential membandingkan empat pola fused aritmetika
+// SIMD satu lintasan (add_add, mul_add, mul_mul, elementwise_chain) dengan
+// Pure Go reference pada ukuran batas/tail dan kasus khusus.
+func TestSIMDFusedArithDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	ops := []string{OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain}
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpMatMul, dt) // toleransi gabungan paling longgar
+		if !ok {
+			t.Fatalf("missing tolerance for %s", dt)
+		}
+		for _, op := range ops {
+			for _, n := range []int64{32, 33, 127} {
+				t.Run(fmt.Sprintf("%s/%s/n=%d", dt, op, n), func(t *testing.T) {
+					aVals := make([]float64, n)
+					bVals := make([]float64, n)
+					cVals := make([]float64, n)
+					for i := int64(0); i < n; i++ {
+						aVals[i] = math.Sin(float64(i)*0.01) * float64(i%7+1)
+						bVals[i] = math.Cos(float64(i)*0.02) * float64(i%5+1)
+						cVals[i] = math.Sin(float64(i)*0.03) + 1.5
+					}
+					aVals[0], bVals[0], cVals[0] = math.Copysign(0, -1), math.Copysign(0, -1), 0
+					aVals[1], bVals[1], cVals[1] = math.Inf(1), 0, 1
+					aVals[2], bVals[2], cVals[2] = math.Inf(-1), 0, 1
+					aVals[3], bVals[3], cVals[3] = math.NaN(), 1, 1
+					a := typedFloatArg(t, dt, aVals)
+					bb := typedFloatArg(t, dt, bVals)
+					cc := typedFloatArg(t, dt, cVals)
+					simdOut := typedFloatOutput(t, dt, int(n))
+					refOut := typedFloatOutput(t, dt, int(n))
+					spec := KernelSpec{Operation: op, DType: dt, Layout: tensor.LayoutContiguous}
+					simdCall := Invocation{Inputs: []Argument{a, bb, cc}, Outputs: []Argument{simdOut}}
+					refCall := Invocation{Inputs: []Argument{a, bb, cc}, Outputs: []Argument{refOut}}
+					if !backend.Supports(spec, simdCall) {
+						t.Fatalf("simd should support %s/%s", op, dt)
+					}
+					if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+						t.Fatalf("simd %s/%s: %v", op, dt, err)
+					}
+					if err := Run(context.Background(), ref, spec, refCall); err != nil {
+						t.Fatalf("ref %s/%s: %v", op, dt, err)
+					}
+					for i := int64(0); i < n; i++ {
+						got, err := readFloat(simdOut, i, dt)
+						if err != nil {
+							t.Fatal(err)
+						}
+						want, err := readFloat(refOut, i, dt)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if !tol.Close(got, want) {
+							t.Fatalf("op=%s dt=%s n=%d idx=%d: simd=%g ref=%g tol=%+v", op, dt, n, i, got, want, tol)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 // TestSIMDFusedAddReluNarrowScope menolak broadcast, bentuk di bawah ambang,
 // dan output alias pada backend SIMD: ketiganya harus jatuh ke reference
 // secara eksplisit, bukan dieksekusi diam-diam sebagai SIMD.
@@ -1382,6 +1448,36 @@ func BenchmarkSIMDFusedAddRelu(b *testing.B) {
 			call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
 			if !backend.Supports(spec, call) {
 				b.Skip("backend does not support fused_add_relu")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSIMDFusedArith mencatat before/after fused aritmetika tiga input
+// (mul_add) n=16384 float32: reference vs SIMD satu lintasan.
+func BenchmarkSIMDFusedArith(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	const n = 16384
+	for _, backend := range backends {
+		b.Run(backend.Name(), func(b *testing.B) {
+			a := benchContiguousArg(b, dtype.Float32, n)
+			bb := benchContiguousArg(b, dtype.Float32, n)
+			cc := benchContiguousArg(b, dtype.Float32, n)
+			out := benchContiguousArg(b, dtype.Float32, n)
+			spec := KernelSpec{Operation: OpFusedMulAdd, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+			call := Invocation{Inputs: []Argument{a, bb, cc}, Outputs: []Argument{out}}
+			if !backend.Supports(spec, call) {
+				b.Skip("backend does not support fused arithmetic")
 			}
 			b.ReportAllocs()
 			b.ResetTimer()

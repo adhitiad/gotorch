@@ -17,6 +17,7 @@ func t48DeclaredSIMDOps() map[string]bool {
 		OpAdd: true, OpSub: true, OpMul: true, OpDiv: true,
 		OpNeg: true, OpReLU: true, OpExp: true, OpLog: true,
 		OpSum: true, OpMean: true, OpMatMul: true, OpFusedAddRelu: true,
+		OpFusedAddAdd: true, OpFusedMulAdd: true, OpFusedMulMul: true, OpFusedElementwiseChain: true,
 	}
 }
 
@@ -51,6 +52,12 @@ func t48ConcreteCall(t *testing.T, op string, dt dtype.DType) (KernelSpec, Invoc
 		b := t442OffsetArg(t, dt, []int64{8, 8}, t442Pattern(64, 2), 0)
 		out := outputArgDT(t, dt, 8, 8)
 		return spec, Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{out}}
+	case OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+		a := t442OffsetArg(t, dt, dims, t442Pattern(64, 1), 0)
+		b := t442OffsetArg(t, dt, dims, t442Pattern(64, 2), 0)
+		c := t442OffsetArg(t, dt, dims, t442Pattern(64, 3), 0)
+		out := outputArgDT(t, dt, 64)
+		return spec, Invocation{Inputs: []Argument{a, b, c}, Outputs: []Argument{out}}
 	case OpAdd, OpSub, OpMul, OpDiv, OpMax, OpMin, OpFusedAddRelu:
 		a := t442OffsetArg(t, dt, dims, t442Pattern(64, 1), 0)
 		b := t442OffsetArg(t, dt, dims, t442Pattern(64, 2), 0)

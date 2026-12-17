@@ -396,6 +396,124 @@ func simdFusedAddReluFloat32(ctx context.Context, dst, a, b []float32) error {
 	return ctx.Err()
 }
 
+// simdFusedArithFloat32 menjalankan pola fused aritmetika tiga input
+// (add_add, mul_add, mul_mul, elementwise_chain) dalam satu lintasan. Kode
+// operasi diangkat keluar loop; semantik skalar sama dengan reference.
+func simdFusedArithFloat32(ctx context.Context, dst, a, b, c []float32, operation string) error {
+	const lanes = 8
+	code := -1
+	switch operation {
+	case OpFusedAddAdd:
+		code = 0
+	case OpFusedMulAdd:
+		code = 1
+	case OpFusedMulMul:
+		code = 2
+	case OpFusedElementwiseChain:
+		code = 3
+	}
+	n := len(dst)
+	i := 0
+	for ; i+lanes <= n; i += lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		x := archsimd.LoadFloat32x8(a[i:])
+		y := archsimd.LoadFloat32x8(b[i:])
+		w := archsimd.LoadFloat32x8(c[i:])
+		var z archsimd.Float32x8
+		switch code {
+		case 0:
+			z = x.Add(y).Add(w)
+		case 1:
+			z = x.Mul(y).Add(w)
+		case 2:
+			z = x.Mul(y).Mul(w)
+		case 3:
+			z = x.Add(y).Mul(w)
+		}
+		z.Store(dst[i:])
+	}
+	for ; i < n; i++ {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		switch code {
+		case 0:
+			dst[i] = a[i] + b[i] + c[i]
+		case 1:
+			dst[i] = a[i]*b[i] + c[i]
+		case 2:
+			dst[i] = a[i] * b[i] * c[i]
+		case 3:
+			dst[i] = (a[i] + b[i]) * c[i]
+		}
+	}
+	return ctx.Err()
+}
+
+// simdFusedArithFloat64 adalah pasangan float64 dari simdFusedArithFloat32.
+func simdFusedArithFloat64(ctx context.Context, dst, a, b, c []float64, operation string) error {
+	const lanes = 4
+	code := -1
+	switch operation {
+	case OpFusedAddAdd:
+		code = 0
+	case OpFusedMulAdd:
+		code = 1
+	case OpFusedMulMul:
+		code = 2
+	case OpFusedElementwiseChain:
+		code = 3
+	}
+	n := len(dst)
+	i := 0
+	for ; i+lanes <= n; i += lanes {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		x := archsimd.LoadFloat64x4(a[i:])
+		y := archsimd.LoadFloat64x4(b[i:])
+		w := archsimd.LoadFloat64x4(c[i:])
+		var z archsimd.Float64x4
+		switch code {
+		case 0:
+			z = x.Add(y).Add(w)
+		case 1:
+			z = x.Mul(y).Add(w)
+		case 2:
+			z = x.Mul(y).Mul(w)
+		case 3:
+			z = x.Add(y).Mul(w)
+		}
+		z.Store(dst[i:])
+	}
+	for ; i < n; i++ {
+		if i&4095 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		switch code {
+		case 0:
+			dst[i] = a[i] + b[i] + c[i]
+		case 1:
+			dst[i] = a[i]*b[i] + c[i]
+		case 2:
+			dst[i] = a[i] * b[i] * c[i]
+		case 3:
+			dst[i] = (a[i] + b[i]) * c[i]
+		}
+	}
+	return ctx.Err()
+}
+
 // simdFusedAddReluFloat64 adalah pasangan float64 dari
 // simdFusedAddReluFloat32.
 func simdFusedAddReluFloat64(ctx context.Context, dst, a, b []float64) error {

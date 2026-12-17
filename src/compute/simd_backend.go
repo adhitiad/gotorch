@@ -77,11 +77,22 @@ func simdMatMulOp(op string) bool {
 	return op == OpMatMul
 }
 
-// simdFusedAddReluOp menandai satu-satunya pola fused yang didukung kernel
-// SIMD saat ini (T49.1 butir 2): relu(a+b) satu lintasan. Pola fused lain
+// simdFusedAddReluOp menandai pola fused relu(a+b) yang punya kernel SIMD
+// satu lintasan (T49.1 butir 2). Pola fused lain yang belum punya kernel
 // tetap pada reference.
 func simdFusedAddReluOp(op string) bool {
 	return op == OpFusedAddRelu
+}
+
+// simdFusedArithOp menandai pola fused aritmetika tiga input yang punya
+// kernel SIMD satu lintasan (T49.1 butir 2).
+func simdFusedArithOp(op string) bool {
+	switch op {
+	case OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+		return true
+	default:
+		return false
+	}
 }
 
 // SupportsReason melaporkan apakah backend SIMD mendukung invokasi dan,
@@ -101,11 +112,15 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 	reduction := simdReductionOp(spec.Operation)
 	matmul := simdMatMulOp(spec.Operation)
 	fusedAddRelu := simdFusedAddReluOp(spec.Operation)
-	if !binary && !unary && !reduction && !matmul && !fusedAddRelu {
+	fusedArith := simdFusedArithOp(spec.Operation)
+	if !binary && !unary && !reduction && !matmul && !fusedAddRelu && !fusedArith {
 		return false, "op " + spec.Operation + " not supported by SIMD"
 	}
 	if fusedAddRelu && len(call.Inputs) != 2 {
 		return false, "fused_add_relu requires two inputs"
+	}
+	if fusedArith && len(call.Inputs) != 3 {
+		return false, "fused arithmetic requires three inputs"
 	}
 	if binary && len(call.Inputs) != 2 {
 		return false, "binary op requires two inputs"
@@ -184,6 +199,28 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 				in.Metadata.Layout() != tensor.LayoutContiguous ||
 				!sameShape(in.Metadata, out) {
 				return false, "fused_add_relu requires contiguous same-shape inputs"
+			}
+		}
+		count, err := out.Numel()
+		if err != nil || count < simdMinElements {
+			return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+		}
+		return true, "supported"
+	}
+	if fusedArith {
+		// Cakupan sempit yang sama dengan fused_add_relu: kontigu, same-shape,
+		// tanpa broadcast/strided, dan output tidak alias input.
+		if spec.Layout != tensor.LayoutContiguous {
+			return false, "fused arithmetic requires contiguous layout"
+		}
+		if outputAliasesAnyInput(call.Outputs[0], call.Inputs) {
+			return false, "aliased output unsupported; use separate output storage"
+		}
+		for _, in := range call.Inputs {
+			if in.Metadata.DType() != spec.DType ||
+				in.Metadata.Layout() != tensor.LayoutContiguous ||
+				!sameShape(in.Metadata, out) {
+				return false, "fused arithmetic requires contiguous same-shape inputs"
 			}
 		}
 		count, err := out.Numel()
@@ -433,6 +470,12 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 			return executeFusedAddReluFloat32(ctx, spec, call)
 		}
 		return executeFusedAddReluFloat64(ctx, spec, call)
+	}
+	if simdFusedArithOp(spec.Operation) {
+		if spec.DType == dtype.Float32 {
+			return executeFusedArithFloat32(ctx, spec, call)
+		}
+		return executeFusedArithFloat64(ctx, spec, call)
 	}
 	count, err := call.Outputs[0].Metadata.Numel()
 	if err != nil {
@@ -988,6 +1031,92 @@ func executeFusedAddReluFloat64(ctx context.Context, spec KernelSpec, call Invoc
 	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
 		s, e := int(start), int(end)
 		return simdFusedAddReluFloat64(ctx, dst[s:e], a[s:e], bb[s:e])
+	}); err != nil {
+		return err
+	}
+	return writeSIMDFloat64(call.Outputs[0], dst)
+}
+
+// executeFusedArithFloat32 menjalankan pola fused aritmetika tiga input
+// (add_add, mul_add, mul_mul, elementwise_chain) dalam satu lintasan SIMD.
+// Penulisan langsung ke view output hanya bila output tidak overlap dengan
+// ketiga input; bila overlap, hasil dihitung ke buffer dst lalu ditulis.
+func executeFusedArithFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	if count < simdMinElements {
+		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+	}
+	a, err := readSIMDFloat32(call.Inputs[0], count)
+	if err != nil {
+		return err
+	}
+	bb, err := readSIMDFloat32(call.Inputs[1], count)
+	if err != nil {
+		return err
+	}
+	cc, err := readSIMDFloat32(call.Inputs[2], count)
+	if err != nil {
+		return err
+	}
+	backend := &simdCPUBackend{}
+	if outView, ok := float32DirectView(call.Outputs[0], count); ok &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[2].Storage) {
+		return backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdFusedArithFloat32(ctx, outView[s:e], a[s:e], bb[s:e], cc[s:e], spec.Operation)
+		})
+	}
+	dst := make([]float32, int(count))
+	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+		s, e := int(start), int(end)
+		return simdFusedArithFloat32(ctx, dst[s:e], a[s:e], bb[s:e], cc[s:e], spec.Operation)
+	}); err != nil {
+		return err
+	}
+	return writeSIMDFloat32(call.Outputs[0], dst)
+}
+
+// executeFusedArithFloat64 adalah pasangan float64 dari
+// executeFusedArithFloat32.
+func executeFusedArithFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Outputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	if count < simdMinElements {
+		return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+	}
+	a, err := readSIMDFloat64(call.Inputs[0], count)
+	if err != nil {
+		return err
+	}
+	bb, err := readSIMDFloat64(call.Inputs[1], count)
+	if err != nil {
+		return err
+	}
+	cc, err := readSIMDFloat64(call.Inputs[2], count)
+	if err != nil {
+		return err
+	}
+	backend := &simdCPUBackend{}
+	if outView, ok := float64DirectView(call.Outputs[0], count); ok &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[0].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[1].Storage) &&
+		!storagesOverlap(call.Outputs[0].Storage, call.Inputs[2].Storage) {
+		return backend.parallelFor(ctx, count, func(start, end int64) error {
+			s, e := int(start), int(end)
+			return simdFusedArithFloat64(ctx, outView[s:e], a[s:e], bb[s:e], cc[s:e], spec.Operation)
+		})
+	}
+	dst := make([]float64, int(count))
+	if err := backend.parallelFor(ctx, count, func(start, end int64) error {
+		s, e := int(start), int(end)
+		return simdFusedArithFloat64(ctx, dst[s:e], a[s:e], bb[s:e], cc[s:e], spec.Operation)
 	}); err != nil {
 		return err
 	}

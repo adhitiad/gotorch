@@ -87,10 +87,10 @@ The table below is the supported compiler surface. `TestCompatibilityMatrixMatch
 | `fused_add_relu` | real numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes relu(a+b); broadcast shapes on reference, same-shape only on SIMD |
 | `fused_add_sigmoid` | float16/bfloat16/float32/float64, same input dtype | reference floats | same fused kernel | computes sigmoid(a+b); broadcast shapes |
 | `fused_matmul_relu` | real numeric, same input dtype | reference floats | same fused kernel | computes relu(a@b); matmul shape rules |
-| `fused_add_add` | numeric, same input dtype | reference floats | same fused kernel | computes (a+b)+c; broadcast shapes |
-| `fused_mul_add` | numeric, same input dtype | reference floats | same fused kernel | computes (a*b)+c; broadcast shapes |
-| `fused_mul_mul` | numeric, same input dtype | reference floats | same fused kernel | computes (a*b)*c; broadcast shapes |
-| `fused_elementwise_chain` | numeric, same input dtype | reference floats | same fused kernel | computes (a+b)*c; broadcast shapes |
+| `fused_add_add` | numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes (a+b)+c; broadcast shapes on reference, same-shape only on SIMD |
+| `fused_mul_add` | numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes (a*b)+c; broadcast shapes on reference, same-shape only on SIMD |
+| `fused_mul_mul` | numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes (a*b)*c; broadcast shapes on reference, same-shape only on SIMD |
+| `fused_elementwise_chain` | numeric, same input dtype | reference floats; SIMD float32/float64 (contiguous same-shape) | same fused kernel | computes (a+b)*c; broadcast shapes on reference, same-shape only on SIMD |
 
 Unsupported surface, stated explicitly:
 

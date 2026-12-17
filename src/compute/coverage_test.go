@@ -170,6 +170,7 @@ func TestCoverageMatrixCPUDefaults(t *testing.T) {
 		OpAdd: true, OpSub: true, OpMul: true, OpDiv: true,
 		OpNeg: true, OpReLU: true, OpExp: true, OpLog: true,
 		OpSum: true, OpMean: true, OpMatMul: true, OpFusedAddRelu: true,
+		OpFusedAddAdd: true, OpFusedMulAdd: true, OpFusedMulMul: true, OpFusedElementwiseChain: true,
 	}
 	simdEntries := 0
 	for _, entry := range entries {
