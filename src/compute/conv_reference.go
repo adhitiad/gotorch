@@ -150,44 +150,48 @@ func (b *ReferenceCPUBackend) executeConv2D(ctx context.Context, spec KernelSpec
 		if xVals, okX := readStageFloats(call.Inputs[0], spec.DType); okX {
 			if wVals, okW := readStageFloats(call.Inputs[1], spec.DType); okW {
 				outVals := make([]float64, count)
-				stagedErr := b.parallelFor(ctx, count, func(start, end int64) error {
-					var outCoords [4]int64
-					for idx := start; idx < end; idx++ {
-						if (idx-start)&255 == 0 {
+				// Partisi per baris output (n, oc, ho), bukan per elemen:
+				// dekomposisi koordinat dan icBase dihitung sekali per baris,
+				// lalu loop wo di dalam. Urutan akumulasi per elemen tetap
+				// (icg, kh, kw menaik) sehingga hasil bit-sama dengan jalur
+				// generik dan staging lama.
+				rows := outDims[0] * outDims[1] * outDims[2]
+				stagedErr := b.parallelFor(ctx, rows, func(start, end int64) error {
+					for row := start; row < end; row++ {
+						if (row-start)&63 == 0 {
 							if err := ctx.Err(); err != nil {
 								return err
 							}
 						}
-						rem := idx
-						outCoords[3] = rem % outDims[3]
-						rem /= outDims[3]
-						outCoords[2] = rem % outDims[2]
+						rem := row
+						ho := rem % outDims[2]
 						rem /= outDims[2]
-						outCoords[1] = rem % outDims[1]
-						rem /= outDims[1]
-						outCoords[0] = rem
-						n, oc, ho, wo := outCoords[0], outCoords[1], outCoords[2], outCoords[3]
+						oc := rem % outDims[1]
+						n := rem / outDims[1]
 						icBase := (oc / outPerGroup) * channelsPerGroup
-						acc := float64(0)
-						for icg := int64(0); icg < channelsPerGroup; icg++ {
-							ic := icBase + icg
-							for kh := int64(0); kh < wDims[2]; kh++ {
-								hi := ho*params.stride[0] - params.padding[0] + kh*params.dilation[0]
-								if hi < 0 || hi >= xDims[2] {
-									continue
-								}
-								for kw := int64(0); kw < wDims[3]; kw++ {
-									wi := wo*params.stride[1] - params.padding[1] + kw*params.dilation[1]
-									if wi < 0 || wi >= xDims[3] {
+						outBase := row * outDims[3]
+						for wo := int64(0); wo < outDims[3]; wo++ {
+							acc := float64(0)
+							for icg := int64(0); icg < channelsPerGroup; icg++ {
+								ic := icBase + icg
+								for kh := int64(0); kh < wDims[2]; kh++ {
+									hi := ho*params.stride[0] - params.padding[0] + kh*params.dilation[0]
+									if hi < 0 || hi >= xDims[2] {
 										continue
 									}
-									xIdx := ((n*xDims[1]+ic)*xDims[2]+hi)*xDims[3] + wi
-									wIdx := ((oc*wDims[1]+icg)*wDims[2]+kh)*wDims[3] + kw
-									acc += xVals[xIdx] * wVals[wIdx]
+									xRow := ((n*xDims[1]+ic)*xDims[2] + hi) * xDims[3]
+									wRow := ((oc*wDims[1]+icg)*wDims[2] + kh) * wDims[3]
+									for kw := int64(0); kw < wDims[3]; kw++ {
+										wi := wo*params.stride[1] - params.padding[1] + kw*params.dilation[1]
+										if wi < 0 || wi >= xDims[3] {
+											continue
+										}
+										acc += xVals[xRow+wi] * wVals[wRow+kw]
+									}
 								}
 							}
+							outVals[outBase+wo] = acc
 						}
-						outVals[idx] = acc
 					}
 					return nil
 				})

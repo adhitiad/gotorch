@@ -243,6 +243,7 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 
 - Belum ada jalur SIMD untuk conv2d; seluruh biaya ada di reference.
 - Kandidat ekspansi, tetapi belum ada bukti bahwa kernel SIMD akan material: perlu desain im2col/direct-conv dan pengukuran sebelum klaim.
+- **Ditindaklanjuti (optimasi reference, bukan SIMD):** loop staged contiguous dipartisi per baris output (n, oc, ho) sehingga dekomposisi koordinat dan `icBase` dihitung sekali per baris, bukan per elemen; urutan akumulasi per elemen tetap (icg, kh, kw menaik) sehingga hasil bit-identik dengan jalur generik. Pengukuran pada `benchtime` yang sama (300 ms, count=5, f32 1x3x32x32 → 16x3x3x3): baseline median ~1.444.289 ns/op → ~1.149.033 ns/op (**~1,26× lebih cepat**), di atas ambang material 10%. Tes conv diferensial lulus.
 
 ### Fused op (compiler, `Benchmark(Fused|Unfused)AddReluExecution`, n=16384 f32)
 
