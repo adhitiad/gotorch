@@ -24,6 +24,29 @@ func TestDefaultToleranceByOperationAndDType(t *testing.T) {
 	}
 }
 
+// TestToleranceCoversDeclaredSIMDOps memastikan setiap op SIMD terdeklarasi
+// (float32/float64) memiliki budget diferensial terdokumentasi: deklarasi
+// coverage baru tidak boleh lolos tanpa toleransi per-backend.
+func TestToleranceCoversDeclaredSIMDOps(t *testing.T) {
+	declared := 0
+	for _, entry := range DefaultCPUCoverage().Entries() {
+		if entry.Backend != BackendSIMD {
+			continue
+		}
+		if entry.DType != dtype.Float32 && entry.DType != dtype.Float64 {
+			continue
+		}
+		declared++
+		tol, ok := DefaultTolerance(entry.Operation, entry.DType)
+		if !ok || !tol.Valid() {
+			t.Fatalf("no valid tolerance for declared SIMD op %s/%s: %+v ok=%v", entry.Operation, entry.DType, tol, ok)
+		}
+	}
+	if declared == 0 {
+		t.Fatal("no declared SIMD coverage found; test would be vacuous")
+	}
+}
+
 func TestToleranceCloseSpecialValues(t *testing.T) {
 	tol := Tolerance{Abs: 1e-6, Rel: 1e-5}
 	cases := []struct {

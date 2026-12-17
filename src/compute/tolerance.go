@@ -8,6 +8,14 @@ import (
 
 // Tolerance defines the acceptance budget |got-want| <= Abs + Rel*max(|got|, |want|).
 // Both fields must be finite and non-negative.
+//
+// Per-backend accumulation order: the Pure Go reference accumulates in logical
+// row-major order with float64 intermediates; the SIMD backend processes
+// contiguous vector blocks and may reassociate reductions (multi-accumulator);
+// the optional OpenBLAS adapter uses the vendor summation order. Budgets below
+// are per operation and dtype and are shared across backends until differential
+// evidence requires a different epsilon for one backend; no unmeasured
+// per-backend epsilon is declared.
 type Tolerance struct {
 	Abs float64
 	Rel float64
@@ -56,11 +64,23 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			return Tolerance{Abs: 2e-5, Rel: 2e-5}, true
 		}
 		return Tolerance{Abs: 2e-11, Rel: 2e-10}, true
-	case OpMatMul, OpConv2D:
+	case OpMatMul, OpConv2D, OpFusedMatMulRelu:
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 5e-5, Rel: 5e-5}, true
 		}
 		return Tolerance{Abs: 1e-10, Rel: 1e-9}, true
+	case OpFusedAddRelu, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+		// Komposisi elemenwise add/mul/relu: budget sama dengan add.
+		if dt == dtype.Float32 {
+			return Tolerance{Abs: 1e-6, Rel: 1e-5}, true
+		}
+		return Tolerance{Abs: 1e-12, Rel: 1e-10}, true
+	case OpFusedAddSigmoid:
+		// Sigmoid saturasi: budget yang sama dengan sigmoid.
+		if dt == dtype.Float32 {
+			return Tolerance{Abs: 2e-6, Rel: 2e-5}, true
+		}
+		return Tolerance{Abs: 2e-12, Rel: 2e-10}, true
 	case OpConcat, OpStack, OpSplit, OpWhere, OpGather, OpScatter, OpTranspose, OpReshape:
 		return Tolerance{Abs: 0, Rel: 0}, true
 	default:
