@@ -103,11 +103,11 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.5 — Thread scheduling and cache-aware CPU execution (P0)
 
-- [ ] Audit intra-op parallelism, worker pools, GOMAXPROCS interaction, nested parallelism and optional BLAS thread settings.
-- [ ] Introduce or refine bounded scheduling only where evidence shows a benefit; prevent oversubscription and unbounded goroutine creation.
-- [ ] Evaluate cache-aware tiling, work partitioning, locality and small-workload serial thresholds for GEMM/GEMV/reduction/convolution.
-- [ ] Define cancellation, shutdown, panic/error propagation and concurrent invocation semantics.
-- [ ] Record single-thread and matched multi-thread results separately.
+- [x] Audit intra-op parallelism, worker pools, GOMAXPROCS interaction, nested parallelism and optional BLAS thread settings. Evidence: `docs/internal/audit/TASK_49_AUDIT_T49.5.md` §1 (duplicated `parallelFor`, duplicated worker/policy formulas, two worker pools, no production `GOMAXPROCS` mutation).
+- [ ] Introduce or refine bounded scheduling only where evidence shows a benefit; prevent oversubscription and unbounded goroutine creation. Progress: measured that extra workers *hurt* bandwidth-bound SIMD elementwise (w1 ~26.772 ns vs w4 ~35.524 ns) while matmul scales (2,3× at 4 workers); no scheduling change made yet.
+- [ ] Evaluate cache-aware tiling, work partitioning, locality and small-workload serial thresholds for GEMM/GEMV/reduction/convolution. Progress: profiling shows SIMD matmul loses at n≤128 but GEMV wins 2–2,8×, so thresholds must be per-shape/per-path; no tiling change yet.
+- [ ] Define cancellation, shutdown, panic/error propagation and concurrent invocation semantics. Progress: audit found the compute `parallelFor` panic contract is undocumented (no `recover`, unlike the scheduler); decision and tests remain open.
+- [x] Record single-thread and matched multi-thread results separately. Evidence: `TASK_49_AUDIT_T49.5.md` §2: worker scaling (elementwise Pure Go 1,56×, SIMD 0,75×, matmul 2,3× at 4 workers) and GOMAXPROCS 1 vs 12 packed GEMV (Q4_0 ~3,7×, Q6_K ~4,6×).
 
 **Acceptance:** scheduling is bounded and race-tested; thread policy is reproducible; multi-thread gains are measured without regressing small workloads or local-operation latency.
 
