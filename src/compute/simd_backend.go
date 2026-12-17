@@ -695,33 +695,17 @@ func executeStridedElementwiseFloat32(ctx context.Context, spec KernelSpec, call
 	if err != nil {
 		return err
 	}
-	// Baca semua elemen input ke buffer kontigu float64 (readFloat selalu
-	// mengembalikan float64), lalu komputasi di buffer float32 kontigu.
-	a64 := make([]float64, count)
-	for i := int64(0); i < count; i++ {
-		v, err := readFloat(call.Inputs[0], i, dtype.Float32)
-		if err != nil {
-			return err
-		}
-		a64[i] = v
-	}
+	// Baca semua elemen input strided ke buffer kontigu float32 dengan staging
+	// tanpa alokasi per elemen (metadata disalin sekali di dalam helper).
 	a := make([]float32, count)
-	for i, v := range a64 {
-		a[i] = float32(v)
+	if err := stageStridedFloat32(call.Inputs[0], count, a); err != nil {
+		return err
 	}
 	var bb []float32
 	if simdBinaryOp(spec.Operation) {
-		b64 := make([]float64, count)
-		for i := int64(0); i < count; i++ {
-			v, err := readFloat(call.Inputs[1], i, dtype.Float32)
-			if err != nil {
-				return err
-			}
-			b64[i] = v
-		}
 		bb = make([]float32, count)
-		for i, v := range b64 {
-			bb[i] = float32(v)
+		if err := stageStridedFloat32(call.Inputs[1], count, bb); err != nil {
+			return err
 		}
 	}
 	dst := make([]float32, count)
@@ -740,13 +724,8 @@ func executeStridedElementwiseFloat32(ctx context.Context, spec KernelSpec, call
 			return err
 		}
 	}
-	// Tulis hasil kembali dengan stride asli.
-	for i := int64(0); i < count; i++ {
-		if err := writeFloat(call.Outputs[0], i, dtype.Float32, float64(dst[i])); err != nil {
-			return err
-		}
-	}
-	return nil
+	// Tulis hasil kembali dengan stride asli (staging tanpa alokasi per elemen).
+	return storeStridedFloat32(call.Outputs[0], count, dst)
 }
 
 // executeStridedElementwiseFloat64 adalah pasangan float64 dari
@@ -757,26 +736,16 @@ func executeStridedElementwiseFloat64(ctx context.Context, spec KernelSpec, call
 	if err != nil {
 		return err
 	}
-	a64 := make([]float64, count)
-	for i := int64(0); i < count; i++ {
-		v, err := readFloat(call.Inputs[0], i, dtype.Float64)
-		if err != nil {
-			return err
-		}
-		a64[i] = v
+	a := make([]float64, count)
+	if err := stageStridedFloat64(call.Inputs[0], count, a); err != nil {
+		return err
 	}
-	a := a64
 	var bb []float64
 	if simdBinaryOp(spec.Operation) {
-		b64 := make([]float64, count)
-		for i := int64(0); i < count; i++ {
-			v, err := readFloat(call.Inputs[1], i, dtype.Float64)
-			if err != nil {
-				return err
-			}
-			b64[i] = v
+		bb = make([]float64, count)
+		if err := stageStridedFloat64(call.Inputs[1], count, bb); err != nil {
+			return err
 		}
-		bb = b64
 	}
 	dst := make([]float64, count)
 	if simdUnaryOp(spec.Operation) {
@@ -794,36 +763,21 @@ func executeStridedElementwiseFloat64(ctx context.Context, spec KernelSpec, call
 			return err
 		}
 	}
-	for i := int64(0); i < count; i++ {
-		if err := writeFloat(call.Outputs[0], i, dtype.Float64, dst[i]); err != nil {
-			return err
-		}
-	}
-	return nil
+	return storeStridedFloat64(call.Outputs[0], count, dst)
 }
 
 // executeStridedReductionFloat32 menjalankan reduksi sum/mean pada input
-// dengan layout strided. Elemen dibaca secara individu melalui readFloat
-// (yang menghormati stride), komputasi dilakukan di buffer kontigu float32
-// dengan kernel SIMD, lalu hasil skalar ditulis kembali melalui writeFloat.
+// dengan layout strided. Elemen dibaca via staging tanpa alokasi per elemen,
+// komputasi dilakukan di buffer kontigu float32 dengan kernel SIMD, lalu
+// hasil skalar ditulis kembali melalui writeFloat.
 func executeStridedReductionFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
 	count, err := call.Inputs[0].Metadata.Numel()
 	if err != nil {
 		return err
 	}
-	// Baca semua elemen input ke buffer kontigu float64 (readFloat selalu
-	// mengembalikan float64), lalu komputasi di buffer float32 kontigu.
-	a64 := make([]float64, count)
-	for i := int64(0); i < count; i++ {
-		v, err := readFloat(call.Inputs[0], i, dtype.Float32)
-		if err != nil {
-			return err
-		}
-		a64[i] = v
-	}
 	a := make([]float32, count)
-	for i, v := range a64 {
-		a[i] = float32(v)
+	if err := stageStridedFloat32(call.Inputs[0], count, a); err != nil {
+		return err
 	}
 	sum, err := simdReduceSumFloat32(ctx, a)
 	if err != nil {
@@ -924,12 +878,8 @@ func executeStridedReductionFloat64(ctx context.Context, spec KernelSpec, call I
 		return err
 	}
 	a := make([]float64, count)
-	for i := int64(0); i < count; i++ {
-		v, err := readFloat(call.Inputs[0], i, dtype.Float64)
-		if err != nil {
-			return err
-		}
-		a[i] = v
+	if err := stageStridedFloat64(call.Inputs[0], count, a); err != nil {
+		return err
 	}
 	sum, err := simdReduceSumFloat64(ctx, a)
 	if err != nil {

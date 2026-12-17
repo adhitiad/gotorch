@@ -201,5 +201,19 @@ Kandidat: elemenwise float16/bfloat16 (add/mul/relu) via staging float32 (decode
 - Sesuai aturan materialitas TASK_49 §3 butir 2 (revert di bawah ambang / tanpa perbaikan material), seluruh perubahan di-revert: tidak ada coverage SIMD half yang dikirim, tidak ada perubahan dispatch.
 - Pelajaran untuk percobaan berikutnya: staging half harus memakai decode blok (bukan per elemen) atau kernel half native, dan harus lolos benchmark sebelum dipromosikan.
 
+## 11. Before/after evidence — strided staging (T49.1 butir 2)
+
+Jalur strided elementwise/reduction diukur dengan `BenchmarkCPUElementwise`, add float32 n=65536, input strided, `-benchtime=200ms -count=5 -benchmem`, host dan konfigurasi yang sama dengan §9.
+
+| Tahap | Backend | median ns/op | allocs/op | Verdict |
+|---|---|---:|---:|---|
+| Baseline (sebelum SIMD strided) | purego-reference | 6.773.318 | 31 | baseline |
+| Staging awal (readFloat/writeFloat per elemen) | archsimd-cpu | 14.733.989 | 589.841 | **2,3× lebih lambat — ditolak sementara** |
+| Staging dioptimasi (`simd_strided_stage.go`: metadata disalin sekali, span pinjaman/ReadAt dengan buffer tetap) | archsimd-cpu | 1.231.448 | 27 | **~5,5× lebih cepat — dipertahankan** |
+
+- Staging awal gagal aturan materialitas (lebih lambat); akar masalahnya alokasi metadata per elemen, bukan aritmetika SIMD.
+- Setelah optimasi, kedua sisi CV ≤20% dan materialitas ~5,5× di atas ambang ≥10%.
+- Diferensial: `TestSIMDStridedElementwiseDifferentialMatrix` (96 kombinasi: 2 dtype × 6 op × stride 2/3 × n 32/33/64/127) dan `TestSIMDStridedReductionDifferential` (sum/mean f32/f64).
+
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
