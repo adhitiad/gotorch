@@ -215,5 +215,20 @@ Jalur strided elementwise/reduction diukur dengan `BenchmarkCPUElementwise`, add
 - Setelah optimasi, kedua sisi CV ≤20% dan materialitas ~5,5× di atas ambang ≥10%.
 - Diferensial: `TestSIMDStridedElementwiseDifferentialMatrix` (96 kombinasi: 2 dtype × 6 op × stride 2/3 × n 32/33/64/127) dan `TestSIMDStridedReductionDifferential` (sum/mean f32/f64).
 
+## 12. Before/after evidence — batched matmul SIMD (T49.1 butir 2)
+
+Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, sedangkan 8 matmul 64×64 individual hanya ~1,3 ms (≈56× lebih lambat). Implementasi: `executeBatchedMatMul` menjalankan kernel matmul SIMD per batch pada `[B,m,k]×[B,k,n]→[B,m,n]` kontigu, batch sama (tanpa broadcast).
+
+**Metode (TASK_12):** `BenchmarkSIMDBatchedMatMul`, batch=8 n=64 float32, `-benchtime=100ms -count=3 -benchmem`, host dan konfigurasi yang sama dengan §9. Diferensial: `TestSIMDBatchedMatMulDifferential` (6 kasus, f32/f64, termasuk penolakan broadcast batch).
+
+| Backend | median ns/op | B/op | allocs/op | Verdict |
+|---|---:|---:|---:|---|
+| purego-reference (sebelum) | 69.608.550 | 1.672 | 33 | baseline |
+| archsimd-cpu (sesudah) | 2.852.507 | 136.872 | 35 | **~24× lebih cepat** |
+
+- Kedua sisi CV ≤5% (gate TASK_12 terpenuhi); materialitas ~24× di atas ambang ≥10%.
+- Alokasi byte SIMD lebih tinggi karena staging input/output matmul (0,14 MB vs 1,7 KB), tetapi waktu jauh lebih rendah; angka ini mengukur jalur end-to-end.
+- Cakupan sempit: hanya rank-3 batch sama dan kontigu; broadcast batch dan bentuk lain tetap pada reference.
+
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*

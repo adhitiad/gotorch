@@ -206,6 +206,26 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 	}
 	if matmul {
 		a, b := call.Inputs[0].Metadata, call.Inputs[1].Metadata
+		if a.Shape().Rank() == 3 || b.Shape().Rank() == 3 || out.Shape().Rank() == 3 {
+			// Batched matmul sederhana [B,m,k] x [B,k,n] -> [B,m,n]:
+			// batch sama (tanpa broadcast), dua input, kontigu, dtype sama.
+			if a.Shape().Rank() != 3 || b.Shape().Rank() != 3 || out.Shape().Rank() != 3 || len(call.Inputs) != 2 {
+				return false, "batched matmul requires rank-3 operands and two inputs"
+			}
+			if a.DType() != spec.DType || b.DType() != spec.DType ||
+				a.Layout() != tensor.LayoutContiguous || b.Layout() != tensor.LayoutContiguous {
+				return false, "batched matmul requires matching contiguous dtype"
+			}
+			ad, bd, od := a.Shape().Dims(), b.Shape().Dims(), out.Shape().Dims()
+			if ad[0] != bd[0] || od[0] != ad[0] || ad[2] != bd[1] || od[1] != ad[1] || od[2] != bd[2] {
+				return false, "batched matmul dimension mismatch"
+			}
+			count, err := out.Numel()
+			if err != nil || count < simdMinElements {
+				return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+			}
+			return true, "supported"
+		}
 		if a.Shape().Rank() != 2 || b.Shape().Rank() != 2 || out.Shape().Rank() != 2 {
 			return false, "matmul requires rank-2 operands"
 		}
@@ -330,6 +350,9 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		return writeSIMDFloat64(call.Outputs[0], []float64{sum})
 	}
 	if simdMatMulOp(spec.Operation) {
+		if call.Inputs[0].Metadata.Shape().Rank() == 3 {
+			return executeBatchedMatMul(ctx, spec, call)
+		}
 		m, k, n := call.Inputs[0].Metadata.Shape().Dims()[0], call.Inputs[0].Metadata.Shape().Dims()[1], call.Inputs[1].Metadata.Shape().Dims()[1]
 		outCount, err := call.Outputs[0].Metadata.Numel()
 		if err != nil {
@@ -790,6 +813,54 @@ func executeStridedReductionFloat32(ctx context.Context, spec KernelSpec, call I
 		return err
 	}
 	return nil
+}
+
+// executeBatchedMatMul menjalankan matmul rank-3 sederhana per batch dengan
+// kernel matmul SIMD yang sama: [B,m,k] x [B,k,n] -> [B,m,n], batch sama
+// (tanpa broadcast), kontigu. Hasil dihitung ke buffer dst lalu ditulis sekali.
+func executeBatchedMatMul(ctx context.Context, spec KernelSpec, call Invocation) error {
+	ad := call.Inputs[0].Metadata.Shape().Dims()
+	bd := call.Inputs[1].Metadata.Shape().Dims()
+	batch, m, k, n := ad[0], ad[1], ad[2], bd[2]
+	backend := &simdCPUBackend{}
+	if spec.DType == dtype.Float32 {
+		a, err := readSIMDFloat32(call.Inputs[0], batch*m*k)
+		if err != nil {
+			return err
+		}
+		bb, err := readSIMDFloat32(call.Inputs[1], batch*k*n)
+		if err != nil {
+			return err
+		}
+		dst := make([]float32, int(batch*m*n))
+		for bi := int64(0); bi < batch; bi++ {
+			aOff, bOff, oOff := bi*m*k, bi*k*n, bi*m*n
+			if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+				return simdMatMulFloat32(ctx, dst[oOff:oOff+m*n], a[aOff:aOff+m*k], bb[bOff:bOff+k*n], rowStart, rowEnd, m, k, n)
+			}); err != nil {
+				return err
+			}
+		}
+		return writeSIMDFloat32(call.Outputs[0], dst)
+	}
+	a, err := readSIMDFloat64(call.Inputs[0], batch*m*k)
+	if err != nil {
+		return err
+	}
+	bb, err := readSIMDFloat64(call.Inputs[1], batch*k*n)
+	if err != nil {
+		return err
+	}
+	dst := make([]float64, int(batch*m*n))
+	for bi := int64(0); bi < batch; bi++ {
+		aOff, bOff, oOff := bi*m*k, bi*k*n, bi*m*n
+		if err := backend.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			return simdMatMulFloat64(ctx, dst[oOff:oOff+m*n], a[aOff:aOff+m*k], bb[bOff:bOff+k*n], rowStart, rowEnd, m, k, n)
+		}); err != nil {
+			return err
+		}
+	}
+	return writeSIMDFloat64(call.Outputs[0], dst)
 }
 
 // executeFusedAddReluFloat32 menjalankan fused_add_relu float32 kontigu

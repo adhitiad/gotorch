@@ -963,6 +963,137 @@ func benchContiguousArg(b *testing.B, dt dtype.DType, n int64) Argument {
 	return arg
 }
 
+// TestSIMDBatchedMatMulDifferential membandingkan batched matmul SIMD
+// ([B,m,k] x [B,k,n] -> [B,m,n]) dengan Pure Go reference.
+func TestSIMDBatchedMatMulDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	cases := [][4]int64{{2, 8, 8, 8}, {2, 16, 32, 5}, {3, 5, 7, 9}}
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		tol, ok := DefaultTolerance(OpMatMul, dt)
+		if !ok {
+			t.Fatalf("missing matmul tolerance for %s", dt)
+		}
+		for _, c := range cases {
+			batch, m, k, n := c[0], c[1], c[2], c[3]
+			t.Run(fmt.Sprintf("%s/%dx%dx%dx%d", dt, batch, m, k, n), func(t *testing.T) {
+				aVals := make([]float64, batch*m*k)
+				bVals := make([]float64, batch*k*n)
+				for i := range aVals {
+					aVals[i] = math.Sin(float64(i)*0.01) * float64(i%7+1) * 0.1
+				}
+				for i := range bVals {
+					bVals[i] = math.Cos(float64(i)*0.02) * float64(i%5+1) * 0.1
+				}
+				a := floatArgDT(t, dt, aVals, batch, m, k)
+				bb := floatArgDT(t, dt, bVals, batch, k, n)
+				simdOut := outputArgDT(t, dt, batch, m, n)
+				refOut := outputArgDT(t, dt, batch, m, n)
+				spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+				simdCall := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{simdOut}}
+				refCall := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{refOut}}
+				if !backend.Supports(spec, simdCall) {
+					t.Fatalf("simd should support batched matmul %s", dt)
+				}
+				if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+					t.Fatalf("simd batched matmul %s: %v", dt, err)
+				}
+				if err := Run(context.Background(), ref, spec, refCall); err != nil {
+					t.Fatalf("ref batched matmul %s: %v", dt, err)
+				}
+				total := batch * m * n
+				for i := int64(0); i < total; i++ {
+					got, err := readFloat(simdOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, err := readFloat(refOut, i, dt)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !tol.Close(got, want) {
+						t.Fatalf("dt=%s idx=%d: simd=%g ref=%g tol=%+v", dt, i, got, want, tol)
+					}
+				}
+			})
+		}
+	}
+	// Batch broadcast (batch input berbeda) tetap ditolak SIMD.
+	dt := dtype.Float32
+	a := floatArgDT(t, dt, make([]float64, 1*8*8), 1, 8, 8)
+	bb := floatArgDT(t, dt, make([]float64, 3*8*8), 3, 8, 8)
+	out := outputArgDT(t, dt, 3, 8, 8)
+	spec := KernelSpec{Operation: OpMatMul, DType: dt, Layout: tensor.LayoutContiguous}
+	if backend.Supports(spec, Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}) {
+		t.Fatal("simd should reject batch-broadcast matmul (narrow scope)")
+	}
+}
+
+// benchNDArg membuat argumen kontigu ND untuk benchmark.
+func benchNDArg(b *testing.B, dt dtype.DType, dims ...int64) Argument {
+	b.Helper()
+	sh, err := shape.New(dims...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	meta, err := tensor.NewMetadata(dt, sh)
+	if err != nil {
+		b.Fatal(err)
+	}
+	size, err := meta.RequiredBytes()
+	if err != nil {
+		b.Fatal(err)
+	}
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = backing.Release() })
+	arg := Argument{Metadata: meta, Storage: backing}
+	numel, err := meta.Numel()
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := int64(0); i < numel; i++ {
+		if err := writeFloat(arg, i, dt, math.Sin(float64(i)*0.01)); err != nil {
+			b.Fatal(err)
+		}
+	}
+	return arg
+}
+
+// BenchmarkSIMDBatchedMatMul mencatat before/after batched matmul:
+// reference (sebelum) vs SIMD (sesudah), batch=8 n=64 float32.
+func BenchmarkSIMDBatchedMatMul(b *testing.B) {
+	backends := []Backend{NewReferenceCPUBackend()}
+	if simd := NewSIMDCPUBackend(); simd != nil {
+		backends = append(backends, simd)
+	}
+	const batch, n = int64(8), int64(64)
+	for _, backend := range backends {
+		b.Run(backend.Name(), func(b *testing.B) {
+			a := benchNDArg(b, dtype.Float32, batch, n, n)
+			bb := benchNDArg(b, dtype.Float32, batch, n, n)
+			out := benchNDArg(b, dtype.Float32, batch, n, n)
+			spec := KernelSpec{Operation: OpMatMul, DType: dtype.Float32, Layout: tensor.LayoutContiguous}
+			call := Invocation{Inputs: []Argument{a, bb}, Outputs: []Argument{out}}
+			if !backend.Supports(spec, call) {
+				b.Skip("backend does not support batched matmul")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // stridedFloatArg membuat argumen strided dengan nilai values diletakkan
 // pada setiap kelipatan stride elemen.
 func stridedFloatArg(t *testing.T, dt dtype.DType, values []float64, stride int64) Argument {
