@@ -231,6 +231,21 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - Alokasi byte SIMD lebih tinggi karena staging input/output matmul (0,14 MB vs 1,7 KB), tetapi waktu jauh lebih rendah; angka ini mengukur jalur end-to-end.
 - Cakupan sempit: hanya rank-3 batch sama dan kontigu; broadcast batch dan bentuk lain tetap pada reference.
 
+## 12b. Kepatuhan aturan (2026-12-17)
+
+Pemeriksaan aturan AGENTS.md/.agent/rules di codebase:
+
+| Aturan | Status | Bukti |
+|---|---|---|
+| `gofmt`, `go vet`, `go test` | ✅ Lulus | Dijalankan di seluruh module |
+| Komentar kode dalam bahasa Indonesia | ✅ | Semua komentar baru pada file T49 berbahasa Indonesia |
+| Tidak panic untuk input invalid | ✅ | Kernel mengembalikan error/fallback eksplisit |
+| Validasi dimensi/overflow sebelum alokasi | ✅ | `simdByteSize`, `checkedFloat32Count`, staging memakai `RequiredBytes` |
+| Differential vs Pure Go dengan toleransi per-op | ✅ | Semua kernel baru punya tes diferensial |
+| Benchmark menyatakan hardware/OS/Go/CPU/dtype/shape/thread | ✅ | Dicatat di §9–§13 |
+| Panjang file sumber <395 baris (bila praktis) | ⚠️ Sebagian | `kernels.go` 416→375 (dua helper dipindah ke `matmul_int8.go`). `simd_backend.go` tetap 1337 baris (sudah melewati batas sebelum T49; satu file backend SIMD memuat dispatch + eksekusi + helper staging). Pemecahan lebih lanjut direncanakan, bukan refactor tergesa-gesa. |
+| Tidak ada global mutable state baru | ✅ | Hook `dotInt8` yang sempat ada sudah dihapus |
+
 ## 13. Profiling tambahan (2026-12-17) — conv2d dan fused op
 
 **Metode:** host dan konfigurasi yang sama dengan §9; `-benchtime=100ms -count=3 -benchmem`.
