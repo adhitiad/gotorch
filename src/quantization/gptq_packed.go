@@ -74,14 +74,30 @@ func (p *GPTQPackedWeight) MatVec(x []float32, out []float32) error {
 	symmetric := int32(1) << uint(c.bits-1)
 	for col := int64(0); col < c.outFeatures; col++ {
 		var acc float64
-		for row := int64(0); row < c.inFeatures; row++ {
-			g := c.groupOf(row)
-			zp := symmetric
-			if p.zeros != nil {
-				zp = p.zeros[g*c.outFeatures+col]
+		if c.groupIndex == nil {
+			// Grup monoton: hoist skala dan zero point per grup keluar dari
+			// loop baris (dua lookup slice per elemen sebelumnya).
+			for g := int64(0); g < c.groups; g++ {
+				zp := symmetric
+				if p.zeros != nil {
+					zp = p.zeros[g*c.outFeatures+col]
+				}
+				sc := c.scaleValues[g*c.outFeatures+col]
+				for row := g * c.groupSize; row < (g+1)*c.groupSize; row++ {
+					wf := float32(int32(c.code(row, col))-zp) * sc
+					acc += float64(wf) * float64(x[row])
+				}
 			}
-			wf := float32(int32(c.code(row, col))-zp) * c.scaleValues[g*c.outFeatures+col]
-			acc += float64(wf) * float64(x[row])
+		} else {
+			for row := int64(0); row < c.inFeatures; row++ {
+				g := c.groupOf(row)
+				zp := symmetric
+				if p.zeros != nil {
+					zp = p.zeros[g*c.outFeatures+col]
+				}
+				wf := float32(int32(c.code(row, col))-zp) * c.scaleValues[g*c.outFeatures+col]
+				acc += float64(wf) * float64(x[row])
+			}
 		}
 		out[col] = float32(acc)
 	}

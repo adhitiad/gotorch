@@ -134,6 +134,18 @@ Setiap langkah: varian di luar §2 ditolak dengan `ErrUnsupportedOperation`/`Err
 
 **Kesimpulan terukur:** packed GPTQ GEMV adalah trade-off memori/load, **bukan** percepatan per token pada bentuk ini. Karena itu ia tidak dipromosikan sebagai jalur default assembly; dense F32 tetap fallback eksplisit. Optimasi packed (group-hoisting, intrinsik) hanya dibenarkan bila profil berikutnya menunjukkan manfaat.
 
+### 5c. Optimasi packed GEMV (2026-12-18)
+
+Group-hoisting: untuk g_idx nil (grup monoton), skala dan zero point diambil sekali per grup di luar loop baris, bukan dua lookup slice per elemen. Varian g_idx tetap loop per baris.
+
+| Tahap | median ns/op | allocs/op | Verdict |
+|---|---:|---:|---|
+| Packed GEMV awal | ~3.716.000 | 0 | baseline |
+| Packed GEMV + group-hoisting | ~2.121.000 | 0 | **~1,75× lebih cepat — dipertahankan** |
+| Dense f32 GEMV (pembanding) | ~761.000 | 0 | masih lebih cepat |
+
+Parity 36 varian (`TestGPTQPackedMatVecMatchesDequantized`) tetap identik setelah optimasi. Gap vs dense menyempit dari ~4,9× ke ~2,8×; optimasi intrinsik lanjutan (unpack per kata) memerlukan penanganan batas grup di dalam kata dan belum dikerjakan.
+
 ## 6. Acceptance checklist (tetap terbuka)
 
 - [ ] Setiap kombinasi encoding/producer/shape: parity kernel packed **dan** bukti benchmark — belum ada.
