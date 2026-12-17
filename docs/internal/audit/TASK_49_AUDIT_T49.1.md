@@ -270,6 +270,39 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - `QuantizedMatMul` (~25 MB/s) adalah hotspot kandidat, tetapi implementasi SIMD int8 (konversi/packed dot product) berisiko dan belum terbukti material; wajib desain + pengukuran sebelum dipromosikan.
 - Hasil ini adalah baseline profiling, bukan klaim dukungan SIMD int8.
 
+#### Desain kernel int8 untuk `QuantizedMatMul` (draf, belum diimplementasikan)
+
+**Kontrak semantik (tidak berubah):** `QuantizedMatMul(a, b, paramsA, paramsB)` → tensor float32 `[M,N]`; A int8 `[M,K]`, B int8 `[K,N]`; skema per_tensor/per_channel (A: M saluran, B: N saluran); seluruh validasi dan error tetap sama (dtype non-int8, rank bukan 2, dimensi tidak cocok, skema none/per_block ditolak).
+
+**Reformulasi aljabar (kunci agar SIMD integer bisa dipakai):**
+
+```
+acc_ij = Σ_k (a_ik − zpA_i)(b_kj − zpB_j)
+       = Σ a_ik·b_kj  −  zpA_i·colSumB_j  −  zpB_j·rowSumA_i  +  K·zpA_i·zpB_j
+```
+
+dengan `rowSumA_i = Σ_k a_ik` dan `colSumB_j = Σ_k b_kj`. Semua suku integer eksak; koreksi dilakukan di int64. Ini menghapus konversi float per elemen yang saat ini mendominasi (~25 MB/s).
+
+**Primitif SIMD terverifikasi (Go 1.27 `simd/archsimd`):** `Int8x16.MulWidenLo/MulWidenHi → Int16x8`; `Int16x8.DotProductPairs → Int32x4` (pola pmaddwd); `Int32x8.Add`, `Int32x8.ConvertToFloat32`.
+
+**Dot 16 elemen:** `prodLo := a.MulWidenLo(b)`, `prodHi := a.MulWidenHi(b)`, lalu `prodLo.DotProductPairs(ones)` + `prodHi.DotProductPairs(ones)` diakumulasi ke `Int32x4`. Produk int16 maks 127·127 = 16129; jumlah pasangan maks 32258 → aman int32. Akumulasi int32 di-widen ke int64 setiap blok K (mis. 1024 elemen; batas aman ~66k per lane) agar K besar tidak overflow.
+
+**Packing:** B `[K,N]` ditranspose ke `Bt [N,K]` (workspace per panggilan) agar baris `Bt_j` kontigu dan bisa di-load vektor; sekaligus dihitung `colSumB_j`. `rowSumA_i` dihitung sekali O(M·K). A dibaca baris kontigu langsung. Packing O(K·N) sekali per panggilan → dispatch hanya di atas ambang K·N yang ditentukan benchmark (bukan tebakan).
+
+**Konversi akhir:** `scaledScaleProductFloat32(float64(accInt64), scaleA_i, scaleB_j)` — mempertahankan perilaku overflow-safe yang ada.
+
+**Dispatch/fallback:** file bertag `goexperiment.simd && amd64` (arm64 menyusul bila primitif setara tersedia), dengan implementasi skalar lama tetap sebagai fallback. Tanpa tag/eksperimen atau CPU tanpa AVX2 → jalur lama; perilaku default build tidak berubah. Tidak ada mutasi GOMAXPROCS; paralelisasi baris i hanya bila terukur.
+
+**Numerik/parity:** aritmetika integer eksak lalu pembulatan float32 sekali → diharapkan identik dengan jalur float64 lama untuk rentang tanpa overflow. Toleransi 0 ditargetkan; selisih apa pun harus didokumentasikan.
+
+**Tes yang diwajibkan:** diferensial vs jalur float64 lama (per_tensor/per_channel, K ∈ {1,15,16,17,31,64,127,1024}, nilai −128..127, zp nonzero, M/N=1); bounding K besar (overflow guard); konkurensi (workspace per panggilan); unsupported (dtype/rank/skema) harus error sama.
+
+**Benchmark/before-after:** `BenchmarkQuantizedMatMul` 64×64×64 baseline ~484 µs. Hanya dipertahankan bila ≥10% lebih cepat (aturan materialitas), CV ≤20%, ≥5 sampel.
+
+**Risiko & mitigasi:** overflow int32 → widening periodik + tes adversarial; overhead packing pada bentuk kecil → ambang dari pengukuran; API SIMD eksperimental → isolasi build tag + fallback skalar wajib.
+
+**Acceptance:** parity dengan jalur lama pada semua tes, speedup ≥10% terukur (atau revert), fallback skalar benar, tanpa perubahan API publik.
+
 ### matmul strided vs kontigu (`BenchmarkCPUMatMulReference`, n=64)
 
 | Kasus | median ns/op | MB/s | FLOP/s | Verdict |
