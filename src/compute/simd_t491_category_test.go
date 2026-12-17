@@ -671,6 +671,97 @@ func TestSIMDStridedElementwiseDifferential(t *testing.T) {
 	}
 }
 
+// TestSIMDStridedReductionDifferential membandingkan hasil reduksi SIMD dengan
+// Pure Go reference untuk input dengan layout strided. Strided dihandle melalui
+// staging buffer: elemen dibaca secara individu, komputasi di buffer kontigu,
+// lalu hasil skalar ditulis kembali.
+func TestSIMDStridedReductionDifferential(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		for _, op := range []string{OpSum, OpMean} {
+			t.Run(fmt.Sprintf("%s/%s", dt, op), func(t *testing.T) {
+				n := int64(64)
+				stride := int64(2) // setiap elemen dipisah 2 slot
+				dims, err := shape.New(n)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Input dengan stride 2 elemen
+				inMeta, err := tensor.NewStridedMetadata(dt, dims, []int64{stride})
+				if err != nil {
+					t.Fatal(err)
+				}
+				inSize, err := inMeta.RequiredBytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				inBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), inSize)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer inBacking.Release()
+				inArg := Argument{Metadata: inMeta, Storage: inBacking, Offset: 0}
+				// Isi nilai pada indeks genap (stride 2)
+				for i := int64(0); i < n; i++ {
+					v := math.Sin(float64(i)*0.01) * float64(i%7+1)
+					if err := writeFloatAtArg(inBacking, i*stride, dt, v); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// Output skalar kontigu
+				outMeta, err := tensor.NewMetadata(dt, shape.Shape{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				outSize, err := outMeta.RequiredBytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				simdOutBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer simdOutBacking.Release()
+				simdOutArg := Argument{Metadata: outMeta, Storage: simdOutBacking, Offset: 0}
+				refOutBacking, err := storage.NewHeapAllocator().Allocate(context.Background(), outSize)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer refOutBacking.Release()
+				refOutArg := Argument{Metadata: outMeta, Storage: refOutBacking, Offset: 0}
+				spec := KernelSpec{Operation: op, DType: dt, Layout: tensor.LayoutContiguous}
+				call := Invocation{Inputs: []Argument{inArg}, Outputs: []Argument{simdOutArg}}
+				refCall := Invocation{Inputs: []Argument{inArg}, Outputs: []Argument{refOutArg}}
+				if err := Run(context.Background(), backend, spec, call); err != nil {
+					t.Fatalf("simd strided reduction run op=%s dt=%s: %v", op, dt, err)
+				}
+				if err := Run(context.Background(), ref, spec, refCall); err != nil {
+					t.Fatalf("ref strided reduction run op=%s dt=%s: %v", op, dt, err)
+				}
+				tol, ok := DefaultTolerance(op, dt)
+				if !ok {
+					t.Fatalf("missing tolerance for %s/%s", op, dt)
+				}
+				got, err := readFloat(simdOutArg, 0, dt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := readFloat(refOutArg, 0, dt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !tol.Close(got, want) {
+					t.Fatalf("op=%s dt=%s strided reduction: got=%g want=%g tol=%+v", op, dt, got, want, tol)
+				}
+			})
+		}
+	}
+}
+
 // shape.MustNew adalah pembungkus shape.New yang panic pada error (digunakan
 // hanya dalam tes dengan dimensi valid).
 func mustShapeNew(dims ...int64) shape.Shape {

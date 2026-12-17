@@ -116,9 +116,10 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 		}
 	}
 	if inputLayoutsStrided {
-		// Strided input layout supported for elementwise binary/unary via
-		// staging buffer: elements are read individually, computed in a
-		// contiguous SIMD buffer, then written back with the original stride.
+		// Strided input layout supported for elementwise binary/unary and
+		// reduction via staging buffer: elements are read individually,
+		// computed in a contiguous SIMD buffer, then written back with the
+		// original stride (for elementwise) or as a scalar (for reduction).
 		if binary || unary {
 			for _, in := range call.Inputs {
 				if in.Metadata.DType() != spec.DType {
@@ -129,6 +130,21 @@ func (b *simdCPUBackend) SupportsReason(spec KernelSpec, call Invocation) (bool,
 				}
 			}
 			count, err := out.Numel()
+			if err != nil || count < simdMinElements {
+				return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
+			}
+			return true, "strided layout via staging buffer"
+		}
+		if reduction {
+			in := call.Inputs[0].Metadata
+			if in.DType() != spec.DType {
+				return false, "input dtype mismatch"
+			}
+			outNumel, err := out.Numel()
+			if err != nil || outNumel != 1 {
+				return false, "reduction output must be scalar"
+			}
+			count, err := in.Numel()
 			if err != nil || count < simdMinElements {
 				return false, fmt.Sprintf("below simdMinElements threshold (%d)", simdMinElements)
 			}
@@ -239,6 +255,15 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		}
 		if count < simdMinElements {
 			return (&ReferenceCPUBackend{}).Execute(ctx, spec, call)
+		}
+		// Strided input layout: read elements individually via readFloat
+		// (which honors stride), compute in contiguous SIMD buffer, write
+		// scalar result back with output stride.
+		if call.Inputs[0].Metadata.Layout() != tensor.LayoutContiguous {
+			if spec.DType == dtype.Float32 {
+				return executeStridedReductionFloat32(ctx, spec, call)
+			}
+			return executeStridedReductionFloat64(ctx, spec, call)
 		}
 		if spec.DType == dtype.Float32 {
 			a, err := readSIMDFloat32(call.Inputs[0], count)
@@ -730,6 +755,70 @@ func executeStridedElementwiseFloat64(ctx context.Context, spec KernelSpec, call
 		if err := writeFloat(call.Outputs[0], i, dtype.Float64, dst[i]); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// executeStridedReductionFloat32 menjalankan reduksi sum/mean pada input
+// dengan layout strided. Elemen dibaca secara individu melalui readFloat
+// (yang menghormati stride), komputasi dilakukan di buffer kontigu float32
+// dengan kernel SIMD, lalu hasil skalar ditulis kembali melalui writeFloat.
+func executeStridedReductionFloat32(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Inputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	// Baca semua elemen input ke buffer kontigu float64 (readFloat selalu
+	// mengembalikan float64), lalu komputasi di buffer float32 kontigu.
+	a64 := make([]float64, count)
+	for i := int64(0); i < count; i++ {
+		v, err := readFloat(call.Inputs[0], i, dtype.Float32)
+		if err != nil {
+			return err
+		}
+		a64[i] = v
+	}
+	a := make([]float32, count)
+	for i, v := range a64 {
+		a[i] = float32(v)
+	}
+	sum, err := simdReduceSumFloat32(ctx, a)
+	if err != nil {
+		return err
+	}
+	if spec.Operation == OpMean {
+		sum /= float32(len(a))
+	}
+	if err := writeFloat(call.Outputs[0], 0, dtype.Float32, float64(sum)); err != nil {
+		return err
+	}
+	return nil
+}
+
+// executeStridedReductionFloat64 adalah pasangan float64 dari
+// executeStridedReductionFloat32.
+func executeStridedReductionFloat64(ctx context.Context, spec KernelSpec, call Invocation) error {
+	count, err := call.Inputs[0].Metadata.Numel()
+	if err != nil {
+		return err
+	}
+	a := make([]float64, count)
+	for i := int64(0); i < count; i++ {
+		v, err := readFloat(call.Inputs[0], i, dtype.Float64)
+		if err != nil {
+			return err
+		}
+		a[i] = v
+	}
+	sum, err := simdReduceSumFloat64(ctx, a)
+	if err != nil {
+		return err
+	}
+	if spec.Operation == OpMean {
+		sum /= float64(len(a))
+	}
+	if err := writeFloat(call.Outputs[0], 0, dtype.Float64, sum); err != nil {
+		return err
 	}
 	return nil
 }
