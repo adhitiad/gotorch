@@ -249,6 +249,8 @@ Cacat nyata yang **ditemukan dan diperbaiki** selama T49 (ringkas): staging stri
 
 Tidak ada bug baru ditemukan pada area yang diperiksa dalam bughunt ini; tes properti tetap ditambahkan sebagai jaring regresi.
 
+Fuzz tambahan (T49.6): `FuzzMetadataArithmetic` (aritmetika shape/byte vs referensi int64, termasuk penolakan overflow) 956.937 eksekusi/10 detik dan `FuzzArgumentValidation` (rentang storage/offset acak: diterima tepat bila muat, tidak pernah panic) 946.679 eksekusi/10 detik, keduanya 0 kegagalan. Sebelumnya `FuzzSIMDStridedElementwise` 485.378 eksekusi/10 detik, 0 kegagalan.
+
 ## 12b. Kepatuhan aturan (2026-12-17)
 
 Pemeriksaan aturan AGENTS.md/.agent/rules di codebase:
