@@ -200,6 +200,7 @@ Kandidat: elemenwise float16/bfloat16 (add/mul/relu) via staging float32 (decode
 - Penyebab: decode/encode half per elemen (via `readFloat`/`writeFloat`) mendominasi; alokasi per elemen membuat jalur SIMD jauh lebih buruk daripada reference.
 - Sesuai aturan materialitas TASK_49 §3 butir 2 (revert di bawah ambang / tanpa perbaikan material), seluruh perubahan di-revert: tidak ada coverage SIMD half yang dikirim, tidak ada perubahan dispatch.
 - Pelajaran untuk percobaan berikutnya: staging half harus memakai decode blok (bukan per elemen) atau kernel half native, dan harus lolos benchmark sebelum dipromosikan.
+- **Percobaan kedua (2026-12-17) dengan staging blok** (`simd_half_stage.go`: span byte dibaca sekali, decode/encode f16/bf16 langsung dari buffer tetap, lalu kernel f32): `BenchmarkSIMDHalfElementwise` float16 add n=16384, count=5 → reference median ~374.922 ns/op (784 B/op, 29 allocs) vs SIMD median ~449.912 ns/op (229.850 B/op, 16 allocs). **~20% lebih lambat** (varians tinggi; kasus terbaik SIMD ~372.265 ≈ median reference) → tetap **DITOLAK dan direvert**. Buffer staging 229 KB/op dan biaya decode/encode per elemen half mengalahkan keuntungan kernel f32. Kesimpulan: jalur half baru layak bila ada kernel half native (bukan staging) atau decode/encode yang jauh lebih murah, dan wajib lolos benchmark sebelum dipromosikan.
 
 ## 11. Before/after evidence — strided staging (T49.1 butir 2)
 
