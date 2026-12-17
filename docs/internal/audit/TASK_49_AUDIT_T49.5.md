@@ -61,6 +61,17 @@ Packed GEMV diskalakan dengan baik oleh `parallelWorkers` (bounded).
 
 Kesimpulan evaluasi: tidak ada perubahan tiling cache-aware yang dibenarkan bukti saat ini. Keputusan per jalur sudah diterapkan di tempat yang terukur: ambang matmul di selector, elemenwise serial, GEMV/reduction/conv tetap paralel. Pola "bandwidth-bound → serial" berlaku untuk elementwise dan reduction; conv/matmul tetap paralel.
 
+### 3.2 Kontrak cancellation/shutdown/panic/concurrency (ditetapkan)
+
+Dokumentasi ada di `cpu_reference_ops_part3.go` dan `simd_backend_part2.go`; tes di `src/compute/parallel_contract_test.go`.
+
+| Aspek | Kontrak |
+|---|---|
+| Cancellation | Kooperatif: `ctx.Err()` diperiksa sebelum chunk diluncurkan dan di awal worker; error konteks dikembalikan; output parsial wajib dibuang. Tes: `TestParallelForCancellationContract` (ctx batal → fn tidak dijalankan, error `context.Canceled`). |
+| Shutdown/join | `parallelFor` menunggu semua worker (`wg.Wait()`) sebelum kembali; tidak ada goroutine yang hidup melewati panggilan. |
+| Panic | **Tidak di-recover.** workers==1 inline → panic merambat ke pemanggil (dapat dipulihkan). workers>1 → panic di goroutine worker menghentikan proses. Tes: `TestParallelForPanicContract` (recover inline + subprocess worker) . |
+| Konkurensi | Backend tanpa state mutable selain `workers` immutable; execute bersamaan aman bila tiap invokasi punya storage output sendiri (bukti: `TestSIMDConcurrentUse`, `TestT442SIMDConcurrentTypedViews`). |
+
 ## 4. Gap analysis
 
 | # | Gap | Bukti | Penutup |

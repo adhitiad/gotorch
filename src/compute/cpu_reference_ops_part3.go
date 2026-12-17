@@ -30,6 +30,22 @@ func byteOffset(base, element, width int64) (int64, error) {
 	return base + delta, nil
 }
 
+// parallelFor membagi [0,total) ke sejumlah worker berbatas (<= GOMAXPROCS)
+// dan menunggu semuanya selesai sebelum kembali; tidak ada goroutine yang
+// hidup melewati panggilan (shutdown = join).
+//
+// Kontrak:
+//   - Cancellation bersifat kooperatif: ctx.Err() diperiksa sebelum chunk
+//     diluncurkan dan di awal setiap worker. Panggilan yang dibatalkan
+//     mengembalikan error konteks; output bisa sebagian tertulis dan pemanggil
+//     wajib membuangnya.
+//   - Panic TIDAK di-recover. workers==1 berjalan inline sehingga panic
+//     merambat ke pemanggil; workers>1 membuat panic terjadi di goroutine
+//     worker dan menghentikan proses (tidak dapat dipulihkan pemanggil). Ini
+//     menandakan bug kernel, bukan input pengguna yang invalid.
+//   - Konkurensi: backend tidak memiliki state yang dapat berubah selain
+//     workers yang immutable; execute bersamaan aman bila setiap invokasi
+//     memakai storage output sendiri. State parallelFor bersifat per panggilan.
 func (b *ReferenceCPUBackend) parallelFor(ctx context.Context, total int64, fn func(int64, int64) error) error {
 	if total <= 0 {
 		return nil

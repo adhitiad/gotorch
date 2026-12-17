@@ -36,6 +36,11 @@ func writeSIMDFloat64(arg Argument, values []float64) error {
 	return writeSIMDBytes(arg, raw)
 }
 
+// parallelFor membagi [0,total) ke worker berbatas dan menunggu semuanya.
+// Kontraknya sama dengan ReferenceCPUBackend.parallelFor: cancellation
+// kooperatif (output parsial harus dibuang), panic tidak di-recover (workers>1
+// = proses berhenti), dan eksekusi bersamaan aman dengan storage output
+// terpisah per invokasi.
 func (b *simdCPUBackend) parallelFor(ctx context.Context, total int64, fn func(int64, int64) error) error {
 	if total <= 0 {
 		return nil
