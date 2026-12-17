@@ -9,7 +9,7 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 )
 
-func executeConv2DSIMD(ctx context.Context, spec KernelSpec, call Invocation) error {
+func executeConv2DSIMD(ctx context.Context, spec KernelSpec, call Invocation, workers int) error {
 	count, err := call.Outputs[0].Metadata.Numel()
 	if err != nil {
 		return err
@@ -43,7 +43,7 @@ func executeConv2DSIMD(ctx context.Context, spec KernelSpec, call Invocation) er
 			return err
 		}
 		out := make([]float32, count)
-		if err := simdConv2DFloat32(ctx, x, w, out, xDims, wDims, outDims, pad, params.groups); err != nil {
+		if err := simdConv2DFloat32(ctx, x, w, out, xDims, wDims, outDims, pad, params.groups, workers); err != nil {
 			return err
 		}
 		return writeSIMDFloat32(call.Outputs[0], out)
@@ -57,7 +57,7 @@ func executeConv2DSIMD(ctx context.Context, spec KernelSpec, call Invocation) er
 		return err
 	}
 	out := make([]float64, count)
-	if err := simdConv2DFloat64(ctx, x, w, out, xDims, wDims, outDims, pad, params.groups); err != nil {
+	if err := simdConv2DFloat64(ctx, x, w, out, xDims, wDims, outDims, pad, params.groups, workers); err != nil {
 		return err
 	}
 	return writeSIMDFloat64(call.Outputs[0], out)

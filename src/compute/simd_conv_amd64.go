@@ -13,14 +13,14 @@ import (
 // Akumulasi per elemen mengikuti urutan (icg, kh, kw) menaik seperti reference.
 // Akumulator vektor dipegang di register selama loop kw (register blocking)
 // dan hanya di-load/store sekali per blok per (icg, kh).
-func simdConv2DFloat32(ctx context.Context, x, w, out []float32, xDims, wDims, outDims []int64, pad [2]int64, groups int64) error {
+func simdConv2DFloat32(ctx context.Context, x, w, out []float32, xDims, wDims, outDims []int64, pad [2]int64, groups int64, workers int) error {
 	const lanes = 8
 	channelsPerGroup := wDims[1]
 	outPerGroup := outDims[1] / groups
 	rows := outDims[0] * outDims[1] * outDims[2]
 	nkw := wDims[3]
 	interiorLo, interiorHi := clampRange(pad[1], xDims[3]+pad[1]-(nkw-1), outDims[3])
-	backend := &simdCPUBackend{}
+	backend := &simdCPUBackend{workers: workers}
 	return backend.parallelFor(ctx, rows, func(start, end int64) error {
 		acc := make([]float32, outDims[3])
 		for row := start; row < end; row++ {
@@ -83,14 +83,14 @@ func simdConv2DFloat32(ctx context.Context, x, w, out []float32, xDims, wDims, o
 }
 
 // simdConv2DFloat64 adalah pasangan float64 dari simdConv2DFloat32.
-func simdConv2DFloat64(ctx context.Context, x, w, out []float64, xDims, wDims, outDims []int64, pad [2]int64, groups int64) error {
+func simdConv2DFloat64(ctx context.Context, x, w, out []float64, xDims, wDims, outDims []int64, pad [2]int64, groups int64, workers int) error {
 	const lanes = 4
 	channelsPerGroup := wDims[1]
 	outPerGroup := outDims[1] / groups
 	rows := outDims[0] * outDims[1] * outDims[2]
 	nkw := wDims[3]
 	interiorLo, interiorHi := clampRange(pad[1], xDims[3]+pad[1]-(nkw-1), outDims[3])
-	backend := &simdCPUBackend{}
+	backend := &simdCPUBackend{workers: workers}
 	return backend.parallelFor(ctx, rows, func(start, end int64) error {
 		acc := make([]float64, outDims[3])
 		for row := start; row < end; row++ {

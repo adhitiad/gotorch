@@ -51,6 +51,22 @@ func BenchmarkCPUWorkerScaling(b *testing.B) {
 			outDims: []int64{matmulN, matmulN},
 			bytes:   3 * matmulN * matmulN * 4,
 		},
+		{
+			// Reduction 1M elemen: memory-bound dengan akumulasi sekuensial.
+			name:    "reduction-sum",
+			spec:    KernelSpec{Operation: OpSum, DType: dt, Layout: tensor.LayoutContiguous},
+			dims:    [][]int64{{elementwiseN * 16}},
+			outDims: nil,
+			bytes:   elementwiseN * 16 * 4,
+		},
+		{
+			// Conv2d NCHW (stride 1, padding 0) pada bentuk benchmark T28.1.
+			name:    "conv2d",
+			spec:    KernelSpec{Operation: OpConv2D, DType: dt, Layout: tensor.LayoutContiguous},
+			dims:    [][]int64{{1, 3, 32, 32}, {16, 3, 3, 3}},
+			outDims: []int64{1, 16, 30, 30},
+			bytes:   (1*3*32*32 + 16*3*3*3 + 1*16*30*30) * 4,
+		},
 	}
 	for _, workload := range workloads {
 		for _, backendDef := range backends {

@@ -143,7 +143,7 @@ func (backend *simdCPUBackend) Execute(ctx context.Context, spec KernelSpec, cal
 		return executeFusedAddReluFloat64(ctx, spec, call)
 	}
 	if spec.Operation == OpConv2D {
-		return executeConv2DSIMD(ctx, spec, call)
+		return executeConv2DSIMD(ctx, spec, call, backend.workers)
 	}
 	if simdFusedAddSigmoidOp(spec.Operation) {
 		if spec.DType == dtype.Float32 {

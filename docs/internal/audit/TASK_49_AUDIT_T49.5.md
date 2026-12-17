@@ -44,9 +44,22 @@ Packed GEMV diskalakan dengan baik oleh `parallelWorkers` (bounded).
 
 ## 3. Analisis cache-aware dan ambang serial (butir 3)
 
-- Ambang serial tersebar: SIMD `simdMinElements=32`, matmul transposed-B MAC ≥262K && k≥128, packed `1<<18`, selector compiler `simdMinOutputElements=32`, `blasMinMatMulWork=32768`.
+- Ambang serial tersebar: SIMD `simdMinElements=32`, matmul transposed-B MAC ≥262K && k≥128, packed `1<<18`, selector compiler `simdMinOutputElements=32`, `blasMinMatMulWork=32768`, `simdMinMatMulMAC=16.777.216`.
 - Profil T49.2 menunjukkan SIMD matmul kontigu kalah di n≤128 dan hanya seri-imbal di f32 n=256; GEMV/decode justru menang 2–2,8×. Artinya ambang/partisi harus berbeda per bentuk, bukan satu angka.
 - Belum ada tiling L1/L2 eksplisit di kode Go murni; blok 32 baris matmul reference sudah ada.
+
+### 3.1 Evaluasi empat axis (worker scaling, count=3)
+
+| Axis | Pure Go w1 → w4 | SIMD w1 → w4 | Kesimpulan |
+|---|---|---|---|
+| GEMM f32 128 | ~1.227 µs → ~531 µs (2,3×) | lebih lambat dari reference s.d. n=128 | ambang selector 16,7M MAC diterapkan |
+| GEMV/decode | packed GEMV diskalakan GOMAXPROCS: Q4_0 ~3,7×, Q6_K ~4,6× | SIMD menang 1,5–2,8× | pertahankan |
+| Reduction-sum f32 1M | ~789 µs → ~781 µs (tidak berskala) | ~152 µs → ~156 µs (~5,2× vs reference; tidak berskala) | memory-bound; serial dapat diterima |
+| Conv2d | ~1.047 µs → ~382 µs (2,7×) | **sebelum fix:** ~516 µs datar (bug); **sesudah fix:** ~541 µs → ~252 µs (2,1×) | lihat di bawah |
+
+**Bug ditemukan dan diperbaiki:** `executeConv2DSIMD`/`simdConv2D*` membuat `&simdCPUBackend{}` baru sehingga `workers` yang dikonfigurasi diabaikan (SIMD conv datar di semua worker). Setelah workers diteruskan, SIMD conv berskala dan mengalahkan reference pada worker setara (~252 µs vs ~382 µs).
+
+Kesimpulan evaluasi: tidak ada perubahan tiling cache-aware yang dibenarkan bukti saat ini. Keputusan per jalur sudah diterapkan di tempat yang terukur: ambang matmul di selector, elemenwise serial, GEMV/reduction/conv tetap paralel. Pola "bandwidth-bound → serial" berlaku untuk elementwise dan reduction; conv/matmul tetap paralel.
 
 ## 4. Gap analysis
 
