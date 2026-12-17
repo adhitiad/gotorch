@@ -37,6 +37,15 @@ func PackGPTQWeight(qweight, qzeros, scales, gidx *tensor.Tensor, cfg GPTQConfig
 	return p, nil
 }
 
+// dotSlot menghitung kontribusi satu elemen (row,col) dengan skala dan zero
+// point yang sudah di-hoist.
+func (p *GPTQPackedWeight) dotSlot(row, col int64, zp int32, sc float32, x []float32) float64 {
+	c := p.ctx
+	code := (uint32(c.qValues[(row/c.packFactor)*c.outFeatures+col]) >> (uint(c.bits) * uint(row%c.packFactor))) & c.valueMask
+	wf := float32(int32(code)-zp) * sc
+	return float64(wf) * float64(x[row])
+}
+
 // InFeatures melaporkan dimensi input bobot.
 func (p *GPTQPackedWeight) InFeatures() int64 { return p.ctx.inFeatures }
 
@@ -75,17 +84,34 @@ func (p *GPTQPackedWeight) MatVec(x []float32, out []float32) error {
 	for col := int64(0); col < c.outFeatures; col++ {
 		var acc float64
 		if c.groupIndex == nil {
-			// Grup monoton: hoist skala dan zero point per grup keluar dari
-			// loop baris (dua lookup slice per elemen sebelumnya).
+			// Grup monoton: hoist skala dan zero point per grup, lalu unpack
+			// per kata. Batas grup di dalam kata ditangani dengan memproses
+			// slot tak-sejajar secara scalar, kata penuh sekali (satu load
+			// untuk packFactor baris), dan sisa slot scalar.
 			for g := int64(0); g < c.groups; g++ {
 				zp := symmetric
 				if p.zeros != nil {
 					zp = p.zeros[g*c.outFeatures+col]
 				}
 				sc := c.scaleValues[g*c.outFeatures+col]
-				for row := g * c.groupSize; row < (g+1)*c.groupSize; row++ {
-					wf := float32(int32(c.code(row, col))-zp) * sc
-					acc += float64(wf) * float64(x[row])
+				start, end := g*c.groupSize, (g+1)*c.groupSize
+				row := start
+				for row < end && row%c.packFactor != 0 {
+					acc += p.dotSlot(row, col, zp, sc, x)
+					row++
+				}
+				for row+c.packFactor <= end {
+					word := uint32(c.qValues[(row/c.packFactor)*c.outFeatures+col])
+					for k := int64(0); k < c.packFactor; k++ {
+						code := (word >> (uint(c.bits) * uint(k))) & c.valueMask
+						wf := float32(int32(code)-zp) * sc
+						acc += float64(wf) * float64(x[row+k])
+					}
+					row += c.packFactor
+				}
+				for row < end {
+					acc += p.dotSlot(row, col, zp, sc, x)
+					row++
 				}
 			}
 		} else {

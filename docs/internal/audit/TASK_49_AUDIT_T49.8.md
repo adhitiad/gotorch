@@ -142,9 +142,10 @@ Group-hoisting: untuk g_idx nil (grup monoton), skala dan zero point diambil sek
 |---|---:|---:|---|
 | Packed GEMV awal | ~3.716.000 | 0 | baseline |
 | Packed GEMV + group-hoisting | ~2.121.000 | 0 | **~1,75× lebih cepat — dipertahankan** |
+| Packed GEMV + unpack per kata (batas grup ditangani) | ~1.619.000 | 0 | **~1,31× lagi — dipertahankan** |
 | Dense f32 GEMV (pembanding) | ~761.000 | 0 | masih lebih cepat |
 
-Parity 36 varian (`TestGPTQPackedMatVecMatchesDequantized`) tetap identik setelah optimasi. Gap vs dense menyempit dari ~4,9× ke ~2,8×; optimasi intrinsik lanjutan (unpack per kata) memerlukan penanganan batas grup di dalam kata dan belum dikerjakan.
+Parity 36 varian (`TestGPTQPackedMatVecMatchesDequantized`) tetap identik setelah kedua optimasi. Unpack per kata: untuk tiap grup, slot tak-sejajar kata diproses scalar, kata penuh di-unpack sekali untuk `packFactor` baris, sisa slot scalar — benar untuk `groupSize` yang bukan kelipatan `packFactor` (bahkan grup lebih kecil dari satu kata). Gap vs dense menyempit dari ~4,9× ke ~2,1× (kumulatif ~2,3× lebih cepat dari baseline awal).
 
 ## 6. Acceptance checklist (tetap terbuka)
 
