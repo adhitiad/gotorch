@@ -963,6 +963,107 @@ func benchContiguousArg(b *testing.B, dt dtype.DType, n int64) Argument {
 	return arg
 }
 
+// stridedFloatArg membuat argumen strided dengan nilai values diletakkan
+// pada setiap kelipatan stride elemen.
+func stridedFloatArg(t *testing.T, dt dtype.DType, values []float64, stride int64) Argument {
+	t.Helper()
+	n := int64(len(values))
+	dims, err := shape.New(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := tensor.NewStridedMetadata(dt, dims, []int64{stride})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Layout() != tensor.LayoutStrided {
+		t.Fatalf("expected strided metadata for stride %d", stride)
+	}
+	size, err := meta.RequiredBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = backing.Release() })
+	for i, v := range values {
+		if err := writeFloatAtArg(backing, int64(i)*stride, dt, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return Argument{Metadata: meta, Storage: backing}
+}
+
+// TestSIMDStridedElementwiseDifferentialMatrix memperluas bukti diferensial
+// strided staging: semua op elemenwise yang didukung, kedua dtype, beberapa
+// stride (2, 3) dan ukuran (batas ambang, ganjil, pangkat dua), dibandingkan
+// dengan Pure Go reference memakai DefaultTolerance.
+func TestSIMDStridedElementwiseDifferentialMatrix(t *testing.T) {
+	backend := NewSIMDCPUBackend()
+	if backend == nil {
+		t.Skip("SIMD experiment disabled or CPU feature unavailable")
+	}
+	ref := NewReferenceCPUBackend()
+	unaryOps := map[string]bool{OpNeg: true, OpReLU: true}
+	for _, dt := range []dtype.DType{dtype.Float32, dtype.Float64} {
+		for _, op := range []string{OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpReLU} {
+			tol, ok := DefaultTolerance(op, dt)
+			if !ok {
+				t.Fatalf("missing tolerance for %s/%s", op, dt)
+			}
+			for _, stride := range []int64{2, 3} {
+				for _, n := range []int64{32, 33, 64, 127} {
+					t.Run(fmt.Sprintf("%s/%s/stride=%d/n=%d", dt, op, stride, n), func(t *testing.T) {
+						aVals := make([]float64, n)
+						bVals := make([]float64, n)
+						for i := int64(0); i < n; i++ {
+							aVals[i] = math.Sin(float64(i)*0.01) * float64(i%7+1)
+							bVals[i] = math.Cos(float64(i)*0.02)*float64(i%5+1) + 1.5 // aman untuk div
+						}
+						a := stridedFloatArg(t, dt, aVals, stride)
+						b := stridedFloatArg(t, dt, bVals, stride)
+						simdOut := typedFloatOutput(t, dt, int(n))
+						refOut := typedFloatOutput(t, dt, int(n))
+						spec := KernelSpec{Operation: op, DType: dt, Layout: tensor.LayoutContiguous}
+						var simdCall, refCall Invocation
+						if unaryOps[op] {
+							simdCall = Invocation{Inputs: []Argument{a}, Outputs: []Argument{simdOut}}
+							refCall = Invocation{Inputs: []Argument{a}, Outputs: []Argument{refOut}}
+						} else {
+							simdCall = Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{simdOut}}
+							refCall = Invocation{Inputs: []Argument{a, b}, Outputs: []Argument{refOut}}
+						}
+						if !backend.Supports(spec, simdCall) {
+							t.Fatalf("simd should support strided %s/%s", op, dt)
+						}
+						if err := Run(context.Background(), backend, spec, simdCall); err != nil {
+							t.Fatalf("simd strided %s/%s: %v", op, dt, err)
+						}
+						if err := Run(context.Background(), ref, spec, refCall); err != nil {
+							t.Fatalf("ref strided %s/%s: %v", op, dt, err)
+						}
+						for i := int64(0); i < n; i++ {
+							got, err := readFloat(simdOut, i, dt)
+							if err != nil {
+								t.Fatal(err)
+							}
+							want, err := readFloat(refOut, i, dt)
+							if err != nil {
+								t.Fatal(err)
+							}
+							if !tol.Close(got, want) {
+								t.Fatalf("op=%s dt=%s stride=%d n=%d idx=%d: simd=%g ref=%g tol=%+v", op, dt, stride, n, i, got, want, tol)
+							}
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
 // BenchmarkSIMDFusedAddRelu mencatat before/after untuk T49.1 butir 2:
 // fused_add_relu n=16384 float32 pada reference (sebelum) vs SIMD (sesudah).
 // Setiap backend diverifikasi sekali terhadap reference sebelum timing.
