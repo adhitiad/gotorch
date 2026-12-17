@@ -269,5 +269,18 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - `QuantizedMatMul` (~25 MB/s) adalah hotspot kandidat, tetapi implementasi SIMD int8 (konversi/packed dot product) berisiko dan belum terbukti material; wajib desain + pengukuran sebelum dipromosikan.
 - Hasil ini adalah baseline profiling, bukan klaim dukungan SIMD int8.
 
+### matmul strided vs kontigu (`BenchmarkCPUMatMulReference`, n=64)
+
+| Kasus | median ns/op | MB/s | FLOP/s | Verdict |
+|---|---:|---:|---:|---|
+| f32 kontigu | ~199.124 | ~246 | ~2,6 GFLOP/s | baseline |
+| f32 strided-input | ~9.153.308 | ~5,4 | ~57 MFLOP/s | **~46× lebih lambat** |
+| f64 kontigu | ~194.561 | ~505 | ~2,7 GFLOP/s | baseline |
+| f64 strided-input | ~9.251.700 | ~10,6 | ~56 MFLOP/s | **~48× lebih lambat** |
+
+- Penyebab: matmul strided memakai jalur generik reference per elemen; backend SIMD hanya menerima input kontigu, sehingga tidak ada jalur cepat.
+- Ini bottleneck strided terbesar yang terukur sejauh ini. Kandidat penutup: staging input strided ke buffer kontigu (pola `simd_strided_stage.go` yang sudah dioptimasi) lalu menjalankan kernel matmul kontigu yang ada.
+- Belum diimplementasikan; menunggu keputusan prioritas.
+
 ---
 *T49.1 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [x] Butir 1 (definisi native CPU kernel) ✓ · [x~] Butir 2 (ekspansi kernel SIMD: strided elementwise/reduction + fused add+relu selesai; f16/bf16/int8/conv2d/fused lain terbuka) ✓ · [x] Butir 3 (observability dispatch) ✓ · [x] Butir 4 (tes kategori lengkap + diferensial fused) ✓ · [x] Butir 5 (CPU feature separation) ✓ · [~] Acceptance criteria terpenuhi untuk kernel yang ada*
