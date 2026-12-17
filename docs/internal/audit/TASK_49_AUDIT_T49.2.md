@@ -207,7 +207,14 @@ Temuan: kernel matmul SIMD kontigu hanya seri-imbal pada f32 n=256 dan masih kal
 
 GEMV/decode-shape adalah tempat SIMD benar-benar menang; matmul persegi kecil justru kalah.
 
-### 10.3 OpenBLAS (lane terpisah)
+### 10.3 Ambang dispatch SIMD matmul (diterapkan)
+
+Berdasarkan §10.1, selector compiled kini menerapkan `simdMinMatMulMAC = 16 * 1024 * 1024` (16.777.216 MAC = 256³) khusus untuk matmul rank-2 berbasis SIMD (`src/compiler/selector.go`). Di bawah ambang itu SIMD tidak dipilih (fallback Reference); batched rank-3, strided staging, dan transposed-B tidak terkena gate ini karena masing-masing punya jalur/gerbang sendiri dan terukur lebih cepat.
+
+- Bukti: `src/compiler/selector_matmul_threshold_test.go` (`TestSIMDMatMulSelectionRequiresMeasuredWork`): 64×64 → Reference, 256×256 → SIMD, batched rank-3 → SIMD.
+- Catatan jujur: pada f64 n=256 SIMD masih ~1,24× lebih lambat; ambang yang sama dipakai karena belum ada pengukuran di atas 256. Angka ini harus diukur ulang sebelum ambang f64 dinaikkan.
+
+### 10.4 OpenBLAS (lane terpisah)
 
 **Tidak dapat diukur pada host ini:** `GOTORCH_OPENBLAS_LIBRARY` tidak diset dan tidak ada library OpenBLAS terpasang. Sesuai aturan "do not hide BLAS startup...", lane ini dicatat **Unavailable**, bukan diperkirakan. Pengukuran OpenBLAS hanya mungkin di runner Linux CI yang memasang `libopenblas-dev`.
 

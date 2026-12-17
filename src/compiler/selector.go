@@ -21,6 +21,15 @@ const simdMinOutputElements = 32
 // konservatif (64^3/8) yang dapat direvisi oleh benchmark OpenBLAS CI.
 const blasMinMatMulWork = 32768
 
+// simdMinMatMulMAC adalah pekerjaan matmul minimum (M*N*K FMA) sebelum
+// selector compiled mengklaim SIMD untuk matmul rank-2. Dari pengukuran
+// T49.2 §10 (Windows AMD64, Ryzen 5 5600G, GOEXPERIMENT=simd): kernel SIMD
+// kontigu lebih lambat dari Pure Go s.d. n=128 dan baru seri-imbal pada
+// f32 n=256 (= 16.777.216 MAC). Di bawah ambang ini SIMD tidak dipilih;
+// fallback Reference selalu tersedia. Transposed-B punya gerbang sendiri di
+// backend compute (MAC >=262K && k >=128).
+const simdMinMatMulMAC = 16 * 1024 * 1024
+
 // BackendPreference is the preferred backend kind for execution. Lower values
 // are preferred first. The default order is Reference -> SIMD -> BLAS.
 type BackendPreference []compute.BackendKind
@@ -149,7 +158,19 @@ func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpe
 			return false
 		}
 		if shapeKnown {
-			return outputNumelAtLeast(outShape, simdMinOutputElements)
+			if !outputNumelAtLeast(outShape, simdMinOutputElements) {
+				return false
+			}
+			// Ambang matmul rank-2 dari pengukuran (lihat simdMinMatMulMAC):
+			// di bawahnya SIMD terukur lebih lambat dari Pure Go.
+			if OpType(spec.Operation) == OpMatMul && len(outShape) == 2 &&
+				len(inShapes) > 0 && len(inShapes[0]) >= 1 {
+				workDims := []int64{outShape[0], outShape[1], inShapes[0][len(inShapes[0])-1]}
+				if !productAtLeast(workDims, simdMinMatMulMAC) {
+					return false
+				}
+			}
+			return true
 		}
 		return true
 	case compute.BackendBLAS:
