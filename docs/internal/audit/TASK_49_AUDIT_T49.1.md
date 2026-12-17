@@ -231,6 +231,10 @@ Bottleneck terukur: batched matmul reference batch=8 n=64 float32 ~72,8 ms, seda
 - Alokasi byte SIMD lebih tinggi karena staging input/output matmul (0,14 MB vs 1,7 KB), tetapi waktu jauh lebih rendah; angka ini mengukur jalur end-to-end.
 - Cakupan sempit: hanya rank-3 batch sama dan kontigu; broadcast batch dan bentuk lain tetap pada reference.
 
+### fused_matmul_relu (kandidat ditolak)
+
+Kandidat: matmul SIMD + epilog relu vektor untuk `fused_matmul_relu` rank-2 kontigu. `BenchmarkSIMDFusedMatMulRelu` 64×64 f32, count=5: reference median ~177.974 ns/op vs SIMD ~360.906 ns/op (**~2× lebih lambat**). Penyebab terukur: kernel matmul SIMD kontigu itu sendiri lebih lambat dari reference pada 64×64 (`BenchmarkCPUComparativeMatMul` n=64: reference ~174.787 vs SIMD ~367.433 ns/op), sehingga epilog relu tidak dapat menutupinya. Seluruh perubahan di-revert; tidak ada coverage SIMD untuk `fused_matmul_relu` yang dikirim. Menunggu ambang dispatch matmul berbasis pengukuran sebelum dicoba lagi.
+
 ## 12a. Bug hunt T49 (2026-12-17)
 
 Analisis, evaluasi, dan verifikasi terarah pada area yang diubah T49, dengan tes properti deterministik yang membandingkan SIMD terhadap Pure Go reference:
