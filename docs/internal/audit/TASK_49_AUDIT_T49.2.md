@@ -180,9 +180,40 @@
 | `src/compute/compute_benchmark_test.go` / `part2` | Benchmark GEMV, matmul large dimensi, transposed-B terpisah, BLAS overhead terpisah |
 | `src/compute/simd_t48_differential_test.go` (perluas) | Differential test GEMV vs reference |
 
-## 10. Read-only conclusion
+## 10. Profiling GEMM/GEMV small/medium/large (2026-12-17)
 
-T49.2 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Saat gate terbuka, pekerjaan utama adalah: (1) tambahkan operasi GEMV, (2) profil dan optimasi GEMM/GEMV per dimensi, (3) ukur setiap backend terpisah termasuk overhead BLAS, (4) shape-specific dispatch thresholds dari data, (5) validation-before-write dan alias safety.
+**Metode (TASK_12):** host Windows AMD64 (AMD Ryzen 5 5600G), Go 1.27.4, GOMAXPROCS=12, `GOEXPERIMENT=simd`, `-benchtime=200ms -count=5 -benchmem`; GEMV `-benchtime=100ms -count=3`. Medians.
+
+### 10.1 GEMM kontigu (`BenchmarkCPUComparativeMatMul`), Pure Go vs SIMD
+
+| n | f32 Pure Go | f32 SIMD | f32 verdict | f64 Pure Go | f64 SIMD | f64 verdict |
+|---:|---:|---:|---|---:|---:|---|
+| 32 | ~37.894 ns | ~89.266 ns | SIMD ~2,4× lebih lambat | ~30.014 ns | ~89.105 ns | SIMD ~3,0× lebih lambat |
+| 64 | ~183.453 ns | ~361.206 ns | SIMD ~2,0× lebih lambat | ~170.394 ns | ~384.531 ns | SIMD ~2,3× lebih lambat |
+| 128 | ~1.185.016 ns | ~1.639.812 ns | SIMD ~1,4× lebih lambat | ~1.163.125 ns | ~1.916.802 ns | SIMD ~1,6× lebih lambat |
+| 256 | ~8.800.115 ns | ~8.386.975 ns | SIMD ~1,05× lebih cepat | ~8.850.893 ns | ~10.999.662 ns | SIMD ~1,24× lebih lambat |
+
+Temuan: kernel matmul SIMD kontigu hanya seri-imbal pada f32 n=256 dan masih kalah di f64 n=256. Ini menegaskan perlunya ambang dispatch SIMD matmul berbasis pengukuran (butir 5) sebelum SIMD dipilih sebagai backend matmul; belum diterapkan karena perlu keputusan per-jalur (kontigu vs staging strided yang justru menang).
+
+### 10.2 GEMV/decode-shape f32 (m=1)
+
+| Workload | Pure Go | SIMD (registry default) | Verdict |
+|---|---:|---:|---|
+| k=576 n=1536 (decode shape) | ~744.422 ns | ~263.625 ns | SIMD ~2,8× lebih cepat |
+| k=576 n=49152 | ~17.450.600 ns | ~8.520.291 ns | SIMD ~2,0× lebih cepat |
+| k=1536 n=576 | ~474.860 ns | ~317.292 ns | SIMD ~1,5× lebih cepat |
+| k=64 n=64 (transposed) | ~10.319 ns | ~12.976 ns | SIMD ~0,8× (lebih lambat, kecil) |
+| k=576 n=1536 (transposed) | ~665.636 ns | ~291.420 ns | SIMD ~2,3× lebih cepat |
+
+GEMV/decode-shape adalah tempat SIMD benar-benar menang; matmul persegi kecil justru kalah.
+
+### 10.3 OpenBLAS (lane terpisah)
+
+**Tidak dapat diukur pada host ini:** `GOTORCH_OPENBLAS_LIBRARY` tidak diset dan tidak ada library OpenBLAS terpasang. Sesuai aturan "do not hide BLAS startup...", lane ini dicatat **Unavailable**, bukan diperkirakan. Pengukuran OpenBLAS hanya mungkin di runner Linux CI yang memasang `libopenblas-dev`.
+
+## 11. Read-only conclusion
+
+T49.2 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Saat gate terbuka, pekerjaan utama adalah: (1) tambahkan operasi GEMV, (2) profil dan optimasi GEMM/GEMV per dimensi, (3) ukur setiap backend terpisah termasuk overhead BLAS, (4) shape-specific dispatch thresholds dari data, (5) validation-before-write dan alias safety. Profiling 2026-12-17 (§10) sudah menutup bagian pengukuran GEMM/GEMV; OpenBLAS tetap Unavailable di host ini.
 
 ---
-*T49.2 subtasks status: [ ] Analisis state saat ini ✓ · [ ] Gap analysis ✓ · [ ] Rencana implementasi ✓ · [ ] Implementasi kode (GATED menunggu T48.5) · [ ] Tes diferensial dan benchmark · [ ] Acceptance criteria terpenuhi*
+*T49.2 subtasks status: [x] Analisis state saat ini ✓ · [x] Gap analysis ✓ · [x] Rencana implementasi ✓ · [ ] Implementasi kode (GATED menunggu T48.5) · [x] Profiling GEMM/GEMV small/medium/large ✓ · [ ] Pengukuran OpenBLAS terpisah (Unavailable di host ini) · [ ] Tes diferensial dan benchmark lengkap · [ ] Acceptance criteria terpenuhi*
