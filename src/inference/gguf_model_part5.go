@@ -104,17 +104,26 @@ func (m *ggufLoadedModel) AcquireSession() error {
 	return nil
 }
 
-// ReleaseSession melepas satu referensi sesi aktif.
+// ReleaseSession melepas satu referensi sesi aktif. Saat sesi terakhir
+// selesai, entry materialisasi idle dipangkas sehingga retensi cache
+// mengikuti lifecycle sesi/KV. Entry yang masih aktif (dipakai KV sesi yang
+// sedang berjalan) tidak pernah disentuh Trim; Trim dijalankan di luar
+// sessionMu agar tidak menahan lock sesi.
 func (m *ggufLoadedModel) ReleaseSession() error {
 	if m == nil {
 		return fmt.Errorf("%w: nil model", errs.ErrInvalidArgument)
 	}
 	m.sessionMu.Lock()
-	defer m.sessionMu.Unlock()
 	if m.activeSessions <= 0 {
+		m.sessionMu.Unlock()
 		return fmt.Errorf("%w: session reference underflow", errs.ErrInvalidState)
 	}
 	m.activeSessions--
+	last := m.activeSessions == 0
+	m.sessionMu.Unlock()
+	if last {
+		m.TrimIdleCache()
+	}
 	return nil
 }
 
