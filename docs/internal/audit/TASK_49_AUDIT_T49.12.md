@@ -81,6 +81,19 @@ Fakta yang menahan acceptance hari ini (KNOWN_LIMITATIONS, jalur `src/nncompile`
 
 Cache hit memberi ~2× pada compile, dan plan size kini terlihat (C6) tanpa menambah batas baru karena belum ada data yang menuntut batas.
 
+## 3c-a. Atribusi struktural per pass (C1, deterministik)
+
+`TestPassAttributionIsolatesEachPass` (`src/compiler/pass_attribution_test.go`) membangun satu graf terdeklarasi yang melatih kelima pass dan menjalankan pipeline default vs satu pass dinonaktifkan:
+
+| Pass | Bukti bila diaktifkan | Bukti bila dinonaktifkan |
+|---|---|---|
+| `constant_fold` | menambah nilai konstanta hasil lipat | tidak ada konstanta baru |
+| `common_subexpression_elimination` | graf akhir berbeda dari tanpa CSE | dump graf sama bila CSE dimatikan |
+| `dead_code_elimination` | tidak ada `mul` mati | `mul` mati bertahan |
+| `fusion` | ada node `fused_*` | tidak ada node fused |
+
+Catatan jujur: jumlah node akhir **tidak monoton** antar konfigurasi (CSE dapat mengubah pola fusion di hilir), sehingga atribusi memakai efek spesifik per pass, bukan asumsi "selalu lebih sedikit node".
+
 ## 3c. Atribusi fusion C1 (awal, tidak konklusif)
 
 `BenchmarkFusedAddReluExecution` vs `BenchmarkUnfusedAddReluExecution` (count=3, host ini) memberi median fused ~246.714 ns vs unfused ~166.735 ns pada run ini, sedangkan run sebelumnya (setelah fast path T49.4) menunjukkan keduanya seri (~265 vs ~273 µs). Variabilitas host terlalu besar untuk menyimpulkan manfaat material; tidak ada pass yang dinonaktifkan tanpa data yang lebih bersih. Bytes-moved tetap konsisten: fused 196.608 vs unfused 327.680 (fusion mengurangi lalu lintas memori ~40%) meskipun waktu belum konsisten lebih cepat.
