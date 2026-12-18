@@ -94,6 +94,19 @@ Cache hit memberi ~2× pada compile, dan plan size kini terlihat (C6) tanpa mena
 
 Catatan jujur: jumlah node akhir **tidak monoton** antar konfigurasi (CSE dapat mengubah pola fusion di hilir), sehingga atribusi memakai efek spesifik per pass, bukan asumsi "selalu lebih sedikit node".
 
+## 3b-b. Diagnosa C3 (compiled decoder lebih lambat) dan perbaikan terukur
+
+**Diagnosis via pprof** `BenchmarkCompiledEncoderBlockSteadyState` (sebelum perbaikan): 30,9% kumulatif di `executeBatchedMatMul` (jalur generik per elemen: `readFloatAt`/`directAt` 23,5%), `executeReshape` 10,3%, `executeTranspose` 5,9%, atomik 8,8%. Jadi penyebabnya adalah kernel per-elemen pada jalur eksekusi compiled, bukan overhead pass compiler.
+
+**Perbaikan 1 (batched matmul terstage, `cpu_reference_ops.go`):** A dan B per batch dibaca sekali ke buffer kontigu (sebelumnya B dibaca ulang untuk setiap baris×k), lalu loop akumulasi yang sama. Bit-identik (urutan k tidak berubah), divalidasi `batched_matmul_conformance_test.go`.
+- `BenchmarkCPUReferenceBatchedMatMul` batch=8 n=64: ~69,6 ms → ~4,50 ms (**~15,5×**).
+- Compiled encoder block: ~7,12 ms → ~5,19 ms (1,37×).
+
+**Perbaikan 2 (reshape kontigu = salinan byte, `shape_reference.go`):** reshape tidak mengubah elemen; bila input dan output kontigu, satu salinan byte mentah bit-identik untuk dtype sama, menggantikan decode/encode per elemen.
+- Compiled encoder block: ~5,19 ms → ~4,11 ms (1,26× lagi; **kumulatif 1,73×** dari 7,12 ms).
+
+**Status C3:** masih terbuka. Compiled ~4,11 ms vs eager ~2,50 ms (masih ~1,65× lebih lambat); tidak ada klaim compiler lebih cepat. Profil berikutnya menunjukkan sisa biaya di `directAt`, `writeFloatAt`, transpose, dan atomik.
+
 ## 3c. Atribusi fusion C1 (awal, tidak konklusif)
 
 `BenchmarkFusedAddReluExecution` vs `BenchmarkUnfusedAddReluExecution` (count=3, host ini) memberi median fused ~246.714 ns vs unfused ~166.735 ns pada run ini, sedangkan run sebelumnya (setelah fast path T49.4) menunjukkan keduanya seri (~265 vs ~273 µs). Variabilitas host terlalu besar untuk menyimpulkan manfaat material; tidak ada pass yang dinonaktifkan tanpa data yang lebih bersih. Bytes-moved tetap konsisten: fused 196.608 vs unfused 327.680 (fusion mengurangi lalu lintas memori ~40%) meskipun waktu belum konsisten lebih cepat.

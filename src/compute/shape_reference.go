@@ -3,8 +3,10 @@ package compute
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/tensor"
 )
 
 // transposeShapeOK memvalidasi permutasi Axes: panjang sama dengan rank,
@@ -89,6 +91,36 @@ func (b *ReferenceCPUBackend) executeReshape(ctx context.Context, spec KernelSpe
 		return err
 	}
 	width := dtBytes(spec.DType)
+	// Fast path: reshape tidak mengubah elemen, hanya bentuk. Bila kedua sisi
+	// kontigu, satu salinan byte mentah sudah benar dan bit-identik untuk dtype
+	// yang sama (lebih cepat dari decode/encode per elemen).
+	if call.Inputs[0].Metadata.Layout() == tensor.LayoutContiguous &&
+		out.Metadata.Layout() == tensor.LayoutContiguous && count > 0 {
+		if width <= 0 || count > math.MaxInt64/int64(width) {
+			return errs.ErrShapeOverflow
+		}
+		length := count * int64(width)
+		buf := make([]byte, length)
+		if span, ok := directSpan(call.Inputs[0], length); ok {
+			copy(buf, span)
+		} else if n, readErr := call.Inputs[0].Storage.ReadAt(buf, call.Inputs[0].Offset); readErr != nil || int64(n) != length {
+			if readErr != nil {
+				return readErr
+			}
+			return errs.ErrInvalidState
+		}
+		if span, ok := directSpan(out, length); ok {
+			copy(span, buf)
+			return nil
+		}
+		if n, writeErr := out.Storage.WriteAt(buf, out.Offset); writeErr != nil || int64(n) != length {
+			if writeErr != nil {
+				return writeErr
+			}
+			return errs.ErrInvalidState
+		}
+		return nil
+	}
 	return b.parallelFor(ctx, count, func(start, end int64) error {
 		var inStack, outStack [8]int64
 		inCoords, inHeap := scratchCoords(inStack[:], len(inDims))

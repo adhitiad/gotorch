@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
@@ -318,7 +319,120 @@ func (b *ReferenceCPUBackend) executeFusedMatMulRelu(ctx context.Context, spec K
 // executeBatchedMatMul menjalankan matmul rank>=3 per batch broadcast.
 // Urutan akumulasi dalam satu elemen output tetap serial per dimensi-k
 // yang sama seperti jalur rank-2, sehingga hasil batched identik per batch.
+//
+// Jalur terstage: bila ukuran batch satu matriks muat di batas staged, A dan
+// B per batch dibaca sekali ke buffer kontigu (sebelumnya B dibaca ulang untuk
+// setiap baris x k) lalu loop blok yang sama dipakai. Aritmetika dan urutan
+// akumulasi tidak berubah, jadi hasilnya bit-identik dengan jalur generik.
 func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
+	if outputAliasesAnyInput(out, call.Inputs) {
+		return fmt.Errorf("%w: in-place aliased batched matmul output is not supported; use a separate output storage", errs.ErrInvalidArgument)
+	}
+	aDims := call.Inputs[0].Metadata.Shape().Dims()
+	bDims := call.Inputs[1].Metadata.Shape().Dims()
+	outDims := out.Metadata.Shape().Dims()
+	rows := aDims[len(aDims)-2]
+	cols := bDims[len(bDims)-1]
+	inner := aDims[len(aDims)-1]
+	if rows <= 0 || cols <= 0 || inner <= 0 {
+		return b.executeBatchedMatMulGeneric(ctx, spec, call, out, applyRelu)
+	}
+	if rows > math.MaxInt64/inner || inner > math.MaxInt64/cols {
+		return b.executeBatchedMatMulGeneric(ctx, spec, call, out, applyRelu)
+	}
+	stagedElems := rows*inner + inner*cols
+	if stagedElems > stagedMaxElements {
+		return b.executeBatchedMatMulGeneric(ctx, spec, call, out, applyRelu)
+	}
+	aStrides := call.Inputs[0].Metadata.Strides()
+	bStrides := call.Inputs[1].Metadata.Strides()
+	outStrides := out.Metadata.Strides()
+	width := dtBytes(spec.DType)
+	batchDims := outDims[:len(outDims)-2]
+	batchCount := int64(1)
+	for _, d := range batchDims {
+		batchCount *= d
+	}
+	return b.parallelFor(ctx, batchCount, func(start, end int64) error {
+		aRaw := make([]byte, width)
+		bRaw := make([]byte, width)
+		outRaw := make([]byte, width)
+		aCoords := make([]int64, len(aDims))
+		bCoords := make([]int64, len(bDims))
+		outCoords := make([]int64, len(outDims))
+		aStage := make([]float64, rows*inner)
+		bStage := make([]float64, inner*cols)
+		acc := make([]float64, cols)
+		for batchIdx := start; batchIdx < end; batchIdx++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			rem := batchIdx
+			for d := len(batchDims) - 1; d >= 0; d-- {
+				outCoords[d] = rem % batchDims[d]
+				rem /= batchDims[d]
+			}
+			mapBatchCoords(outCoords[:len(batchDims)], batchDims, aDims[:len(aDims)-2], aCoords)
+			mapBatchCoords(outCoords[:len(batchDims)], batchDims, bDims[:len(bDims)-2], bCoords)
+			// Stage A [rows,inner] dan B [inner,cols] sekali per batch.
+			for row := int64(0); row < rows; row++ {
+				aCoords[len(aCoords)-2] = row
+				for kk := int64(0); kk < inner; kk++ {
+					aCoords[len(aCoords)-1] = kk
+					v, err := readFloatAt(call.Inputs[0], aStrides, aCoords, spec.DType, aRaw)
+					if err != nil {
+						return err
+					}
+					aStage[row*inner+kk] = v
+				}
+			}
+			for kk := int64(0); kk < inner; kk++ {
+				bCoords[len(bCoords)-2] = kk
+				for col := int64(0); col < cols; col++ {
+					bCoords[len(bCoords)-1] = col
+					v, err := readFloatAt(call.Inputs[1], bStrides, bCoords, spec.DType, bRaw)
+					if err != nil {
+						return err
+					}
+					bStage[kk*cols+col] = v
+				}
+			}
+			for row := int64(0); row < rows; row++ {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				for i := range acc {
+					acc[i] = 0
+				}
+				aRow := aStage[row*inner : (row+1)*inner]
+				for kk := int64(0); kk < inner; kk++ {
+					x := aRow[kk]
+					bRow := bStage[kk*cols : (kk+1)*cols]
+					for col := int64(0); col < cols; col++ {
+						acc[col] += x * bRow[col]
+					}
+				}
+				outCoords[len(outCoords)-2] = row
+				for col := int64(0); col < cols; col++ {
+					outCoords[len(outCoords)-1] = col
+					value := acc[col]
+					if applyRelu {
+						value = reluFloat64(value)
+					}
+					encodeFloat(spec.DType, value, outRaw)
+					if err := writeFloatAt(out, outStrides, outCoords, outRaw); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// executeBatchedMatMulGeneric adalah jalur lama per elemen; dipakai sebagai
+// fallback bila staging melebihi batas memori.
+func (b *ReferenceCPUBackend) executeBatchedMatMulGeneric(ctx context.Context, spec KernelSpec, call Invocation, out Argument, applyRelu bool) error {
 	// Penjaga aliasing seperti jalur generik rank-2: penulisan per-baris
 	// menyelang dengan pembacaan baris/batch berikutnya, sehingga output
 	// yang berbagi storage dengan input akan menimpa input yang belum
