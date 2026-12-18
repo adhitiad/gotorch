@@ -57,6 +57,34 @@ jobs:
       - name: Data benchmark smoke (Linux AMD64)
         if: runner.os == 'Linux' && matrix.goarch == 'amd64'
         run: go test -run=TestNoTests -bench='Benchmark(JSONLRecordsPerSec|DataLoaderWaitTime|DataLoaderWorkerScaling)$' -benchtime=1x -count=1 -benchmem ./src/data
+  fuzz-smoke:
+    # Fuzz smoke berbatas: sepuluh target parser input tak-terpercaya,
+    # 10 detik per target. Bukan pengganti fuzz lokal/periodik yang lebih
+    # panjang; kegagalan di sini berarti crash/temuan nyata pada target.
+    name: Fuzz smoke (Linux AMD64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Bounded fuzz smoke on untrusted-input parsers
+        run: |
+          set -eu
+          run_fuzz() { go test "$1" -run='^$' -fuzz="^$2$" -fuzztime=10s; }
+          run_fuzz ./src/interop FuzzParseSafetensors
+          run_fuzz ./src/interop FuzzParseONNX
+          run_fuzz ./src/interop FuzzReadModelBundlePlan
+          run_fuzz ./src/interop FuzzParseHuggingFaceConfig
+          run_fuzz ./src/distributed FuzzDecodeCollectivePayload
+          run_fuzz ./src/quantization FuzzDoubleQuantParamsUnmarshalBinary
+          run_fuzz ./src/quantization FuzzGPTQ
+          run_fuzz ./src/tensor FuzzTensorUnmarshalBinary
+          run_fuzz ./src/compute FuzzArgumentValidation
+          run_fuzz ./src/storage FuzzMmapReadOnlyRegion
+
   version-consistency:
     name: Version consistency
     runs-on: ubuntu-latest
