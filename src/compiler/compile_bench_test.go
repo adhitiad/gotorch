@@ -84,6 +84,14 @@ func BenchmarkNewExecutionPlan(b *testing.B) {
 		samplePeak()
 	}
 	reportPeak()
+	// Ukuran plan dilaporkan terpisah (C6 T49.12); setelah loop karena
+	// ResetTimer mengosongkan metrik yang didaftarkan sebelumnya.
+	plan, err := NewExecutionPlan(g, nil, 4)
+	if err != nil {
+		b.Fatalf("NewExecutionPlan for size: %v", err)
+	}
+	b.ReportMetric(float64(len(plan.Steps())), "plan-steps")
+	b.ReportMetric(float64(estimatePlanBytes(plan)), "plan-bytes-est")
 }
 
 // BenchmarkInferGraph measures the cost of dtype/shape inference only.

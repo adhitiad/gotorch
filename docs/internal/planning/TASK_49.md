@@ -180,7 +180,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 - [ ] Implement only justified graph passes such as dead-code elimination, constant folding, common-subexpression handling, layout propagation and operator fusion where supported by the current IR.
 - [ ] Preserve observable errors, shape/dtype semantics, alias rules, autograd boundaries and deterministic fallback behavior.
 - [ ] Add graph-level differential tests against eager execution and pass-level tests for transformed and rejected graphs.
-- [ ] Track compile time, cache behavior, generated plan size and steady-state execution separately.
+- [x] Track compile time, cache behavior, generated plan size and steady-state execution separately. Evidence: `TASK_49_AUDIT_T49.12.md` §3b records one series per metric: compile ~70,2 µs (full pipeline) / ~15,5 µs (CompileTime), plan lowering ~17,9 µs with **4 plan-steps / 256 plan-bytes-est** (new metrics in `BenchmarkNewExecutionPlan`, C6), cache miss vs hit ~2,15× (n=16) and ~2,02× (n=64), steady-state ~13,1 µs. No plan-size bound was added because no data demands one yet.
 
 **Acceptance:** every optimization pass has correctness tests, explicit eligibility rules and measured end-to-end benefit on at least one declared workload; unsupported graphs remain on an explicit fallback or fail clearly.
 

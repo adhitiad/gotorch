@@ -66,6 +66,25 @@ Fakta yang menahan acceptance hari ini (KNOWN_LIMITATIONS, jalur `src/nncompile`
 | C5 | Autograd boundary | Pass pipeline beroperasi pada graph inferensi; batas terhadap tape/autograd dinyatakan di fusion legality (side-effect) tetapi belum ada tes "graf dengan kebutuhan backward tidak difusi/dilipat secara senyap" sebagai satu kasus terdeklarasi | Tes boundary eksplisit: graf yang seharusnya tetap eager tidak berubah semantik observable-nya |
 | C6 | Plan size tidak bounded secara terlihat | `CompileCache` dibatasi byte/entry, tetapi ukuran plan hasil lowering per se tidak dilaporkan/dibatasi di record | Laporkan plan size (steps + bytes cache entry) di seri C2; batas hanya ditambahkan bila data menuntut |
 
+## 3b. Seri pengukuran C2/C6 (2026-12-18)
+
+**Metode:** `go test ./src/compiler -run='^$' -bench=... -benchtime=200ms -count=1 -benchmem`, Windows AMD64 Ryzen 5 5600G, Go 1.27.4. Empat angka dilaporkan terpisah, bukan satu skor:
+
+| Metrik | Nilai terukur |
+|---|---|
+| Compile time (`BenchmarkFullCompilePipeline`) | ~70.192 ns/op, 32.891 B/op, 588 allocs/op |
+| Compile time (`BenchmarkCompileTime`) | ~15.538 ns/op |
+| Plan lowering (`BenchmarkNewExecutionPlan`) | ~17.874–19.468 ns/op (median ~17,9 µs) |
+| Plan size (metrik baru, C6) | **4 plan-steps**, **256 plan-bytes-est** untuk graf benchmark |
+| Cache (`BenchmarkCompileCache`) | n=16: miss ~445.659 ns vs hit ~206.974 ns (**~2,15×**); n=64: miss ~1.319.954 ns vs hit ~652.872 ns (**~2,02×**) |
+| Steady-state (`BenchmarkFirstRunVsSteadyState`) | ~13.054 ns/op |
+
+Cache hit memberi ~2× pada compile, dan plan size kini terlihat (C6) tanpa menambah batas baru karena belum ada data yang menuntut batas.
+
+## 3c. Atribusi fusion C1 (awal, tidak konklusif)
+
+`BenchmarkFusedAddReluExecution` vs `BenchmarkUnfusedAddReluExecution` (count=3, host ini) memberi median fused ~246.714 ns vs unfused ~166.735 ns pada run ini, sedangkan run sebelumnya (setelah fast path T49.4) menunjukkan keduanya seri (~265 vs ~273 µs). Variabilitas host terlalu besar untuk menyimpulkan manfaat material; tidak ada pass yang dinonaktifkan tanpa data yang lebih bersih. Bytes-moved tetap konsisten: fused 196.608 vs unfused 327.680 (fusion mengurangi lalu lintas memori ~40%) meskipun waktu belum konsisten lebih cepat.
+
 ## 4. Yang TIDAK dikerjakan T49.12
 
 - Compiler/IR kedua, atau pass baru tanpa atribusi C1.
