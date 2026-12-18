@@ -130,6 +130,45 @@ one. When `Config.Logger` is set, one structured `slog` event named
 `http_request` is emitted per request with `request_id`, `method`, `path`,
 `status`, `bytes` and `duration_ms`.
 
+## SLO-like operational metrics
+
+This section maps the signals the server actually emits to SLO-like
+indicators. It defines no service-level objective and promises no
+guarantee: thresholds depend on the deployment and are chosen by the
+operator. The server computes no aggregates; all ratios and percentiles
+below are derived by the operator from the emitted records.
+
+Emitted signals:
+
+- one `http_request` `slog` event per request when `Config.Logger` is set,
+  with `request_id`, `method`, `path`, `status`, `bytes` and `duration_ms`;
+- `X-Request-ID` on every response (for correlation with logs);
+- `/healthz` (liveness, always `200`) and `/readyz` (`200` ready, `503`
+  not) for probe-based availability;
+- the status classes pinned by tests (see the Evidence note).
+
+Indicator mapping:
+
+| Indicator | Source | Notes |
+| --- | --- | --- |
+| Availability | `/readyz` probe result, or share of `http_request` statuses outside the server-failure class | Readiness is global for all models. |
+| Error rate | Share of `5xx` statuses: `500` (response-size/encoding), `501` (streaming not implemented by the inferencer), `502` (inference failure), `503` (not ready), `504` (timeout) | `4xx` statuses (`400`, `401`, `404`, `405`, `413`, `429`) are client- or configuration-caused and are not service failures. This pairing of success and error outcomes matches `observability.SLOKindErrorRate`. |
+| Latency | `duration_ms` per request | Average is direct; a p95 needs external aggregation because the server keeps no latency histogram. `Config.RequestTimeout` bounds each request (`504`). |
+| Saturation / backpressure | `429` count from the global `RateLimiter` | There is no request queue in this layer, so `queue_saturation` does not apply. In-flight work is bounded only by `RequestTimeout`. |
+| Payload | `bytes` per request; `413` for oversized bodies; `500` for oversized responses | Limits are `MaxBodyBytes` and `MaxResponseBytes`. |
+
+Kinds from `observability.ReferenceSLOs` that do not map to this layer:
+`queue_saturation` (no queue), `worker_availability` (no workers here),
+`memory_budget` (no memory profile is exposed by the server). If an
+application exports these records as metrics, `observability.EvaluateSLOs`
+can evaluate definitions against the snapshots it owns; see
+[Operability](OPERABILITY.md) §SLOs for the evaluation, alerting and export
+contract.
+
+Evidence note: status classes above are pinned by tests in `app/serving`
+(`200`, `400`, `401`, `404`, `405`, `413`, `429`, `500`, `501`, `502`,
+`503`, `504`); the target numbers are deliberately absent.
+
 ## Security notes
 
 - The server does not terminate TLS. Deploy it behind a TLS proxy or private
