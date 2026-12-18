@@ -68,7 +68,7 @@ Tes baru di `src/transformer/kv_state_coverage_test.go`, semuanya membandingkan 
 | Multi-head attention | `TestKVMHAHeadsParity` (KeyValueHeads == QueryHeads) lulus |
 | Panjang sekuens variabel | `TestKVVariableSequenceLengthsParity` (total 1..6, split 1/half/full) lulus |
 | Pertumbuhan cache | `TestKVCacheGrowthParity` (12 langkah token-per-token; `state.Len()` naik tepat 1) lulus |
-| Sesi konkuren | `TestKVConcurrentSessionsParity` (3 stream, state terpisah) lulus tanpa race detector; **`-race` tidak dapat dijalankan di host Windows ini** (linker zig tidak menemukan `libsynchronization`) — validasi race hanya di runner Linux CI |
+| Sesi konkuren | `TestKVConcurrentSessionsParity` (3 stream, state terpisah) lulus tanpa race detector; **`-race` tidak dapat dijalankan di host Windows ini** (linker zig tidak menemukan `libsynchronization`) tetapi dijalankan runner Linux CI: `verify-release.ps1` menjalankan `go test -race ./...` pada non-Windows (log Windows CI menyatakan "Race test dilewati pada target non-Linux; runner Linux menjalankannya") dan job Linux hijau pada `52757b1` (run 50080726560) |
 | Cancellation | **Tidak berlaku**: `ForwardWithKV` hanya menerima `*nn.Context`, tidak ada hook `context.Context`; state transaksional pada error sudah diuji (`TestKV...` error path) |
 
 Paged-attention kernel tetap **tidak ada**: block allocator/block table hanya metadata/penyimpanan (lihat §2.1). Tidak ada klaim paged-attention dari storage.
