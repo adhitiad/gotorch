@@ -224,3 +224,18 @@ pwsh -NoProfile -File .github/scripts/compare-benchmarks.ps1 `
 ## Optional accelerator paths
 
 The CPU baselines above are the release baseline. The optional GPU, TPU and NPU reference paths are measured separately, with their own host metadata, commands and medians. None of those figures are CPU baselines or hardware throughput claims. See [accelerator parity and benchmark evidence](ACCELERATOR_EVIDENCE.md).
+
+## Cross-framework qualification T49.14 (2026-12-18, additive series)
+
+New additive series; every section above is unchanged. Host Windows AMD64 (Ryzen 5 5600G), Go 1T (`GOMAXPROCS=1`) vs PyTorch eager 1T (torch 2.15.0+cpu, threads=1), 5 samples per workload, two clean sessions. Go ran the Pure Go backend (no OpenBLAS library on this host), so matmul is not the "best supported backend" here. Raw artifacts and environment manifest: `tools/gotorch-benchmark/inputs-t49.14-20261218/`; full table with p50/p95 and per-workload verdicts: `docs/internal/audit/TASK_49_AUDIT_T49.14.md` §5b.
+
+| Workload | Go 1T (2-session median) | PyTorch eager 1T (2-session median) | Verdict |
+|---|---:|---:|---|
+| mlp-forward batch=1 | ~15,7–17,1 µs | ~25,4–25,6 µs | **Pass** (Go faster in both sessions) |
+| elementwise-add n=65536 | ~115–117 µs | ~11,3–12,1 µs | Partial (~9,6–10,4× behind) |
+| elementwise-relu n=65536 | ~224–226 µs | ~8,0–8,5 µs | Partial (~26–28× behind) |
+| reduction-sum n=1048576 | ~759–785 µs | ~94,4–95,0 µs | Partial (~8,0–8,3× behind) |
+| matmul f32 64×64 | ~160–176 µs | ~8,3–8,4 µs | Partial (~19–21× behind) |
+| matmul f32 256×256 | ~8,56–8,79 ms | ~341–344 µs | Partial (~25–26× behind; OpenBLAS unavailable) |
+
+Per-workload verdicts only; no aggregate ranking or superiority claim. Memory/allocation metrics are reported for Go only and are never compared with PyTorch (which reports none). `decoder-forward-seq64` was not run for Go and is recorded as not run, not estimated.
