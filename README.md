@@ -14,6 +14,9 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/github/license/adhitiad/gotorch?color=blue" alt="MIT License" />
   </a>
+  <a href="https://gotorchs.netlify.app/">
+    <img src="https://img.shields.io/badge/Website-gotorchs.netlify.app-00C7B7?logo=netlify&logoColor=white" alt="GoTorch documentation website" />
+  </a>
 </p>
 
 [![shell-pet badge for adhitiad/gotorch](https://shell-pet.vercel.app/api/pet/adhitiad/gotorch.svg?layout=wide&theme=dark)](https://github.com/adhitiad/gotorch)
@@ -24,6 +27,8 @@
 ---
 
 GoTorch brings tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts to Go — all without requiring Python, CGo, CUDA, DirectML, or a vendor accelerator SDK in the core.
+
+**Documentation website:** [gotorchs.netlify.app](https://gotorchs.netlify.app/) — browse the API reference, guides, multilingual usage pages, and architecture decisions online.
 
 > **Status:** v0.2.7. The core is CPU-first. Accelerator packages (GPU, TPU, NPU) are optional and experimental; their presence does **not** mean physical device execution is supported.
 
@@ -39,6 +44,7 @@ GoTorch brings tensors, automatic differentiation, neural networks, training, in
 | **Interoperability**          | Quantization, model formats, extensions, externally produced Python artifacts, optional Rust compute worker |
 | **Platforms**                 | Windows AMD64 (primary), Linux AMD64 and Linux ARM64 (compatibility)                                        |
 | **Module**                    | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                             |
+| **Website**                   | [gotorchs.netlify.app](https://gotorchs.netlify.app/) — online documentation portal                         |
 
 ## Compute and accelerator status
 
@@ -154,6 +160,7 @@ See the [platform support policy](docs/public/guides/PLATFORMS.md) for validatio
 
 | Document                                                                     | Description                         |
 | ---------------------------------------------------------------------------- | ----------------------------------- |
+| [GoTorch Docs (website)](https://gotorchs.netlify.app/)                      | Online documentation portal         |
 | [Documentation index](docs/public/README.md)                                 | Public documentation index          |
 | [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md)         | Progressive tutorials               |
 | [Architecture](docs/public/guides/ARCHITECTURE.md)                           | System architecture                 |

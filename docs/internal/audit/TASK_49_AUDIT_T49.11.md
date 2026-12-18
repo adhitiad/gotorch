@@ -67,7 +67,7 @@ Yang **belum** terdefinisi sebagai satu kontrak: transisi `publish` untuk loader
 | R3 | **Pemicu eviction dari lifecycle KV belum ter-wire** | Eviction materialisasi sadar sesi+budget sudah terpasang di loader GGUF; pemicu langsung dari generation/KV lifecycle belum (KNOWN_LIMITATIONS T15 parsial). `TrimIdleCache` dipanggil dari `model_artifact_part2.go:169` pada jalur tertentu saja | Wire pemicu pada satu titik lifecycle yang terdefinisi (§2) dengan tes: evict tidak pernah menyentuh entry aktif/KV sesi yang sedang jalan |
 | R4 | **Budget per-model vs proses belum seragam** | `memory.Budget` per kategori sudah ada (`BudgetAllocator` reservasi-sebelum-alokasi; kategori Cache/KVCache/Workspace/dll.). Jalur yang tidak opt-in budget tetap heap tak terbudget — dinyatakan jujur di KNOWN_LIMITATIONS (salinan internal autograd/gradien tidak terbudget) | Penegakan sebelum materialisasi wajib untuk jalur yang menerima Budget; jalur tanpa Budget tetap dibatasi ukuran file + limits parser — jangan klaim penegakan proses menyeluruh |
 | R5 | Platform: `ResidentBytes` windows best-effort, other error | Linux `/proc/self/statm` terukur; windows via API proses (best-effort); selain itu `ErrUnsupportedBackend` | Matrix platform dicatat apa adanya; "measured" di windows tidak boleh disajikan setara Linux tanpa catatan |
-| R6 | Race/cancel pada jalur close konkuren | Fondasi kuat (lock discipline residency, close-in-progress ditolak, load-failure cleanup, budget residue tests). Belum ada satu tes yang menjalankan Close konkuren dengan Forward sesi lain pada model yang sama secara deterministik | Tes race deterministik: N sesi forward + Close bersamaan ⇒ Close ditolak selama sesi aktif, sukses setelah nol, tidak ada handle bocor (`storage.Stats()` kembali ke baseline) |
+| R6 | Race/cancel pada jalur close konkuren | **SELESAI (2026-12-18):** `TestSessionCloseConcurrentNoLeak` menjalankan 4 sesi aktif bersamaan, memanggil Close di tengah ⇒ ditolak `ErrInvalidState`, lalu setelah semua sesi dilepas Close sukses dan `storage.Stats()` kembali persis ke baseline. Lulus deterministik 3×. | Tes race deterministik: N sesi forward + Close bersamaan ⇒ Close ditolak selama sesi aktif, sukses setelah nol, tidak ada handle bocor (`storage.Stats()` kembali ke baseline) |
 
 ## 4. Benchmark yang dibutuhkan (butir 2) — belum satu seri
 
@@ -75,9 +75,9 @@ Ukuran wajib per jalur load (GGUF mmap vs file fallback vs lazy vs eager): **sta
 
 ## 5. Acceptance checklist (tetap terbuka)
 
-- [ ] Lifecycle + accounting bounded, cross-platform tested, race-safe — fondasi dan tes lifecycle/budget ada (§1.4); tes race Close-konkuren (R6) dan bukti platform per jalur belum lengkap.
+- [ ] Lifecycle + accounting bounded, cross-platform tested, race-safe — fondasi dan tes lifecycle/budget ada (§1.4); tes race Close-konkuren (R6) kini ada dan lulus, tetapi bukti platform per jalur (R5) belum lengkap.
 - [ ] Tidak ada jalur mapped/off-heap disebut zero-copy tanpa pengukuran per operasi — **terjaga** sebagai aturan; bukti per operasi adalah pekerjaan R1/R4-benchmark.
 - [ ] Measured vs estimated residency terekspos terpisah — data tersedia terpisah (§R2); laporan tunggalnya belum ada.
 
 ---
-*T49.11 status: [x] Audit mmap/residency/lazy/materialization cache/lifecycle · [x] Peta lifecycle saat ini · [x] Gap analysis R1–R6 · [ ] Laporan measured-vs-estimated (R2) · [ ] Wire pemicu eviction KV (R3) · [ ] Tes race Close konkuren (R6) · [ ] Seri benchmark residency · [ ] Acceptance terpenuhi*
+*T49.11 status: [x] Audit mmap/residency/lazy/materialization cache/lifecycle · [x] Peta lifecycle saat ini · [x] Gap analysis R1–R6 · [x] Tes race Close konkuren (R6) · [ ] Laporan measured-vs-estimated (R2) · [ ] Wire pemicu eviction KV (R3) · [ ] Seri benchmark residency · [ ] Acceptance terpenuhi*

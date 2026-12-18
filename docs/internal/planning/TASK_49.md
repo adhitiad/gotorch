@@ -168,8 +168,8 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 - [ ] Reuse TASK_15/TASK_18 mapped storage, bounded readers, materialization cache and memory-budget APIs; do not add a parallel mmap or allocator subsystem.
 - [ ] Reduce duplicate checkpoint/tensor copies where ownership and platform APIs permit; benchmark startup peak memory, resident memory, mapped bytes and steady-state footprint.
-- [ ] Define model load, publish, active-use, unload, eviction and shutdown lifecycle with reference safety for concurrent inference sessions.
-- [ ] Ensure mmap handles, file descriptors, page references, off-heap buffers and residency cache entries are released on all success/error/cancel paths.
+- [ ] Define model load, publish, active-use, unload, eviction and shutdown lifecycle with reference safety for concurrent inference sessions. Progress: lifecycle map recorded (`TASK_49_AUDIT_T49.11.md` §2) and concurrent-session reference safety is now proven by `TestSessionCloseConcurrentNoLeak` (4 active sessions + Close ⇒ rejected; Close after zero sessions succeeds). Non-GGUF publish transition and KV-driven eviction remain open.
+- [ ] Ensure mmap handles, file descriptors, page references, off-heap buffers and residency cache entries are released on all success/error/cancel paths. Progress: `TestSessionCloseConcurrentNoLeak` proves `storage.Stats()` returns exactly to baseline after session-acquire/close; existing tests cover load-failure, OOM-simulation, and cancelled-context cleanup. Cross-platform and all-path coverage remains open.
 - [ ] Enforce per-model and process budgets before allocation/materialization; expose measured versus estimated residency separately.
 
 **Acceptance:** lifecycle and resource accounting are bounded, cross-platform tested and race-safe; no mapped/off-heap path is described as zero-copy unless measured and proven for that operation.

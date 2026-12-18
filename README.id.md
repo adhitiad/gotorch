@@ -14,11 +14,21 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/github/license/adhitiad/gotorch?color=blue" alt="MIT License" />
   </a>
+  <a href="https://gotorchs.netlify.app/">
+    <img src="https://img.shields.io/badge/Website-gotorchs.netlify.app-00C7B7?logo=netlify&logoColor=white" alt="Situs dokumentasi GoTorch" />
+  </a>
 </p>
+
+[![shell-pet badge for adhitiad/gotorch](https://shell-pet.vercel.app/api/pet/adhitiad/gotorch.svg?layout=wide&theme=dark)](https://github.com/adhitiad/gotorch)
+
+![GitHub Repo stars](https://img.shields.io/github/stars/adhitiad/gotorch?style=social) ![GitHub forks](https://img.shields.io/github/forks/adhitiad/gotorch?style=social) ![GitHub watchers](https://img.shields.io/github/watchers/adhitiad/gotorch?style=social)
+<img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/:user/:repo/total">
 
 ---
 
 GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan, inferensi, kompilasi, kuantisasi, interoperabilitas model, dan kontrak komputasi terdistributed ke dalam Go — semua tanpa memerlukan Python, CGo, CUDA, DirectML, atau vendor accelerator SDK di inti.
+
+**Situs dokumentasi:** [gotorchs.netlify.app](https://gotorchs.netlify.app/) — baca API reference, panduan, halaman penggunaan multibahasa, dan keputusan arsitektur secara daring.
 
 > **Status:** v0.2.7. Inti adalah CPU-first. Paket accelerator (GPU, TPU, NPU) bersifat opsional dan eksperimental; kehadirannya **tidak** berarti eksekusi perangkat fisik didukung.
 
@@ -34,6 +44,7 @@ GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan
 | **Interoperabilitas**       | Kuantisasi, format model, ekstensi, artefak Python hasil eksternal, worker komputasi Rust opsional |
 | **Platform**                | Windows AMD64 (utama), Linux AMD64 dan Linux ARM64 (kompatibilitas)                                |
 | **Module**                  | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                    |
+| **Situs web**               | [gotorchs.netlify.app](https://gotorchs.netlify.app/) — portal dokumentasi daring                 |
 
 ## Status backend komputasi dan akselerator
 
@@ -50,7 +61,7 @@ Operasi tensor lokal biasa di GoTorch **tidak memerlukan akses jaringan**. API t
 
 ## Status sistem terkini dan keterbatasan yang diketahui
 
-> **Pemeriksaan terakhir:** 9 Desember 2026. Versi modul saat ini `v0.2.7`. Sebelum sinkronisasi roadmap ini, [Go CI run #322](https://github.com/adhitiad/gotorch/actions/runs/48256229577) dan [Documentation validation #208](https://github.com/adhitiad/gotorch/actions/runs/48256229513) lulus pada commit `444e542`. API compatibility gate dilewati pada push; verifikasi ulang commit sinkronisasi dicatat di [TASK_25.md](docs/internal/planning/TASK_25.md).
+> **Pemeriksaan terakhir:** 12 Desember 2026. Versi modul saat ini `v0.2.7`. [Go CI run 48741479604](https://github.com/adhitiad/gotorch/actions/runs/48741479604) dan [Documentation validation 48741479750](https://github.com/adhitiad/gotorch/actions/runs/48741479750) lulus pada commit `c58eaf0` (matriks uji native Windows/Linux AMD64/Linux ARM64). API compatibility gate dilewati pada push (hanya PR); kualifikasi end-to-end, validasi kompetitif, dan status platform untuk subset kemampuan TASK_32–TASK_36 tercatat di [TASK_37.md](docs/internal/planning/TASK_37.md) dan catatan auditnya.
 
 ### Status verifikasi
 
@@ -62,7 +73,7 @@ Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/plan
 
 - [ ] **GPU:** backend opsional saat ini merupakan implementasi referensi berbasis host memory. Kernel belum dieksekusi pada GPU fisik; akselerasi CUDA, ROCm, Metal, dan DirectML belum disediakan oleh core.
 - [ ] **TPU / NPU:** adapter hanya menyediakan kontrak referensi/placement. Belum ada eksekusi kernel pada perangkat TPU atau NPU fisik.
-- [ ] **SIMD:** masih eksperimental dan opt-in melalui `GOEXPERIMENT=simd`. Jalur terdokumentasi terbatas pada operasi add, subtract, dan multiply untuk data contiguous `float32`/`float64`; operasi atau layout lain memakai jalur scalar reference.
+- [ ] **SIMD:** masih eksperimental dan opt-in melalui `GOEXPERIMENT=simd`. Jalur terdokumentasi terbatas pada operasi biner add/subtract/multiply/divide untuk data contiguous `float32`/`float64`, operasi unary neg/relu/exp/log, reduksi sum/mean, dan matmul rank-2; operasi atau layout lain memakai jalur scalar reference.
 - [ ] **OpenBLAS:** opsional dan membutuhkan library native yang dikonfigurasi. Akselerasi CBLAS terbatas pada matrix multiplication rank-2; cakupan LAPACK terbatas pada operasi dense solve, Cholesky, dan least-squares yang didokumentasikan. OpenBLAS bukan akselerator umum untuk semua operasi tensor.
 
 **Model dan interoperabilitas framework**
@@ -70,9 +81,9 @@ Stabilisasi rilis dilacak pada checklist kanonis [TASK_25.md](docs/internal/plan
 - [ ] **ONNX:** hanya subset IR/opset dan operator yang dinyatakan dalam matriks dukungan yang tersedia. Graph control-flow, custom domain, dynamic-shape, string tensor, dan operator kuantisasi yang tidak terdaftar akan ditolak.
 - [ ] **GGUF:** dukungan dibatasi pada versi, tipe tensor, serta subset `llama`, `mistral`, dan `qwen2` yang didokumentasikan. Di antara tipe K-quant hanya Q6_K yang dapat didekode (decoder referensi Pure Go plus eksekusi packed langsung opt-in, TASK_36); tensor BF16 terdekode ke float32 pada jalur referensi (TASK_39, hanya dekode penyimpanan — bukan target packed/compute); keluarga K-quant dan IQ lain hanya terdaftar untuk keperluan ukuran blok dan belum dapat didekode. Generation memakai incremental KV-state forward dengan fallback full-recompute eksplisit untuk model kustom, dan belum ada kernel paged-attention; batch dijalankan berurutan secara default; parity menyeluruh dengan framework eksternal belum diklaim.
 - [ ] **Checkpoint terkuantisasi:** GPTQ, AWQ, dan EXL2 memiliki komponen dequantization terbatas, tetapi belum ada klaim bahwa seluruh jalur eksekusi quantized checkpoint sudah lengkap.
-- [ ] **Hugging Face config:** parsing metadata, resolusi plan, dan perakitan decoder-only dari Safetensors dibatasi pada layout `llama`/`mistral`/`qwen2` yang dinyatakan; satu checkpoint SmolLM2 ter-pin dikualifikasi secara lokal (env-gated), dan tidak ada klaim dukungan checkpoint, tokenizer, atau generation di luar itu. Parsing config saja tetap tidak membuktikan eksekusi.
+- [ ] **Hugging Face config:** parsing metadata, resolusi plan, dan perakitan decoder-only dari Safetensors dibatasi pada layout `llama`/`mistral`/`qwen2` yang dinyatakan; satu checkpoint SmolLM2 ter-pin dikualifikasi secara lokal (env-gated), termasuk tier SFT dan LoRA terbatas untuk checkpoint tersebut, dan tidak ada klaim dukungan checkpoint, tokenizer, atau generation di luar subset terdokumentasi. Parsing config saja tetap tidak membuktikan eksekusi.
 - [ ] **Kontrak artefak:** manifest artefak/tensor bersama dan adapter registry tersedia dengan tujuh adapter bawaan — SafeTensors (berkas tunggal dan shard terindeks), GGUF, native, dan ONNX (adapter tipis TASK_38 di atas parser yang sudah ada), ditambah adapter penyimpanan NPY, NPZ, dan raw-manifest (TASK_39) — semuanya experimental; registrasi saja bukan klaim dukungan di luar subset terdokumentasi masing-masing adapter, dan ONNX tetap hanya embedded-graph pada lapisan adapter.
-- [ ] **PyTorch:** GoTorch bukan pengganti drop-in API Python `torch.*`. Core tidak menyertakan embedded Python atau runtime LibTorch; `.pt`, `.ckpt`, dan `pytorch_model.bin` tidak didukung oleh jalur impor yang didokumentasikan. Python adalah toolchain eksternal opsional untuk authoring/training/export, bukan dependency runtime.
+- [ ] **PyTorch dan format checkpoint lain:** GoTorch bukan pengganti drop-in API Python `torch.*`. Core tidak menyertakan embedded Python atau runtime LibTorch, dan berkas `.pt`, `.pth`, `.bin`, serta `.ckpt` tidak pernah dimuat langsung — sufiks tidak pernah mengidentifikasi format. Checkpoint terpercaya dimigrasikan melalui konverter eksternal ter-pin yang dipanggil operator di `tools/*-checkpoint-converter/` (PyTorch, TensorFlow, JAX/Flax-Orbax, dan MLX), yang menghasilkan satu artefak SafeTensors plus catatan konversi ketat yang divalidasi Go tanpa framework sumber; lihat matriks dukungan per-produsen, perintah persis, dan peringatan kepercayaan di [MODEL_INTEROP.md](docs/public/guides/MODEL_INTEROP.md). Runtime framework adalah toolchain eksternal opsional, bukan dependency runtime, dan parity forward model setelah konversi tetap menjadi gerbang TASK_43.
 - [ ] **Rust:** worker merupakan adapter proses opsional untuk subset operasi yang dinyatakan, bukan rewrite framework dalam Rust dan bukan dependency wajib. Verifikasi native worker dan conformance end-to-end `float64` tercakup oleh TASK_25 T25.7 dan CI job-nya; baseline CPU Pure Go tidak bergantung pada worker.
 
 **Runtime, distributed execution, dan memory**
@@ -149,6 +160,7 @@ Lihat [platform support policy](docs/public/guides/PLATFORMS.md) untuk detail va
 
 | Dokumen                                                                      | Deskripsi                          |
 | ---------------------------------------------------------------------------- | ---------------------------------- |
+| [GoTorch Docs (situs web)](https://gotorchs.netlify.app/)                    | Portal dokumentasi daring          |
 | [Documentation index](docs/public/README.md)                                 | Indeks dokumentasi publik          |
 | [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md)         | Tutorial bertahap                  |
 | [Architecture](docs/public/guides/ARCHITECTURE.md)                           | Arsitektur sistem                  |
@@ -173,6 +185,7 @@ GoTorch adalah proyek open source. Kontribusi membantu mengembangkan, memelihara
 </p>
 
 - [Lihat papan pendukung Saweria](https://saweria.co/widgets/leaderboard?streamKey=bccc29dd250a2a87b07f092a1eb90e4e)
+- [Dukung maintainer di BagiBagi](https://bagibagi.co/adhitiad)
 
 Dukung GoTorch melalui Trakteer:
 

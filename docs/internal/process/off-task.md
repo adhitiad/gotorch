@@ -342,3 +342,11 @@ This file records completed work that does **not** map to a task ID in [`docs/in
 - Files: `src/inference/gguf_compat_test.go`, `docs/internal/process/off-task.md`.
 - Verification: `gofmt -w src/inference/gguf_compat_test.go` bersih; `go test ./src/inference -run '^TestGGUFLoadGenerateMetrics$' -count=3` PASS (generate_elapsed 1,53–2,07 ms lokal); `go vet ./src/inference` bersih; `go test ./src/inference -count=1` PASS. Native CI run 49443184384 pada commit `49a82df`: Windows AMD64, Linux ARM64, SIMD, accelerator, Rust worker, dan OpenBLAS semua hijau; job Linux AMD64 sempat gagal exit 143 (SIGTERM eksternal) di `go test -race ./...`, lalu lulus pada rerun job yang sama tanpa perubahan kode — flake infrastruktur, bukan regresi. Documentation validation hijau.
 - Status: completed
+
+### OFF-20261218-001 — Tautan situs dokumentasi di README dan sinkronisasi README Indonesia
+- Date: 2026-12-18
+- Reason off-task: permintaan pemilik untuk memperbarui README dan menambahkan situs web https://gotorchs.netlify.app/; tidak ada task ID di TASK.md atau item TASK_**.md yang mencakup pembaruan tautan situs dokumentasi di README.
+- Scope: menambahkan badge situs web, paragraf pengantar, baris tabel "At a glance", dan baris tabel Dokumentasi untuk https://gotorchs.netlify.app/ di README.md dan README.id.md; menyinkronkan README.id.md dengan README.md terkini (badge komunitas, tanggal tinjauan dan bukti CI terbaru, cakupan SIMD, Hugging Face config, format checkpoint PyTorch dan konverter eksternal, tautan BagiBagi).
+- Files: README.md, README.id.md, docs/internal/process/off-task.md.
+- Verification: `git diff --check` bersih; `powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/validate-docs.ps1` hanya melaporkan 78 trailing whitespace pada `tools/**/.venv` yang git-ignored dan sudah ada sebelumnya, tanpa temuan pada README.md atau README.id.md; situs https://gotorchs.netlify.app/ dijangkau dan mengembalikan halaman GoTorch Docs. Perubahan hanya dokumentasi; go test/vet/race tidak dijalankan.
+- Status: completed
