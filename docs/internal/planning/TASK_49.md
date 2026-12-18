@@ -5,6 +5,7 @@
 > **Target branch:** `main`.
 > **Dependencies:** TASK_12 (benchmark statistics and acceptance rules), TASK_15/TASK_18 (memory and residency), TASK_28/TASK_44/TASK_48 (CPU profiling and measured baselines), TASK_30/TASK_33/TASK_36 (LLM execution, compiler and packed-kernel foundations), TASK_38–TASK_43 (artifact and format interoperability), TASK_21/TASK_24 (runtime observability and inference scheduling), plus the relevant P0–P28 contracts.
 > **Baseline references:** [TASK_48](TASK_48.md), [T48.5 requalification](../audit/TASK_48_REQUA_T48.5.md), [performance baselines](../../public/guides/PERFORMANCE_BASELINES.md), [known limitations](../../public/guides/KNOWN_LIMITATIONS.md), [model interoperability](../../public/guides/MODEL_INTEROP.md), and [release checkpoints](RELEASE_CHECKPOINTS.md).
+> **T49.0 audit artifacts (read-only):** [audit](../audit/TASK_49_AUDIT_T49.0.md), [capability matrix](../audit/TASK_49_AUDIT_T49.0_MATRIX.md), [clean baselines](../audit/TASK_49_AUDIT_T49.0_BASELINES.md).
 
 ---
 
@@ -246,7 +247,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### P0 — CPU engine and Go-native runtime
 
-- [ ] T49.0 capability matrix and frozen clean baseline are reviewed and linked from the task record. Progress: read-only artifacts `TASK_49_AUDIT_T49.0.md`, `TASK_49_AUDIT_T49.0_MATRIX.md`, `TASK_49_AUDIT_T49.0_BASELINES.md` exist; owner review is not recorded.
+- [x] T49.0 capability matrix and frozen clean baseline are reviewed and linked from the task record. Evidence: read-only artifacts `TASK_49_AUDIT_T49.0.md`, `TASK_49_AUDIT_T49.0_MATRIX.md`, `TASK_49_AUDIT_T49.0_BASELINES.md` are linked from the baseline references; owner review approved on 2026-12-18.
 - [x] Supported CPU kernel profiles (including GEMM, GEMV, reduction and the declared convolution subset) have explicit dispatch/fallback and Pure Go differential coverage. Evidence: coverage entries plus `SupportsReason` rejection reasons for every SIMD op; differential tests per profile (`TASK_49_AUDIT_T49.1.md` §12a–§13).
 - [x] Backend tests cover numerical tolerances, invalid inputs, concurrency, unsupported paths and the native platform matrix. Evidence: `simd_t491_category_test.go` (zero-size, alignment, dtype/layout unsupported, below threshold, overflow, concurrent-use), `simd_t49_bughunt_test.go` (property grids), native CI run 50080726560 green on Windows AMD64/Linux AMD64/Linux ARM64.
 - [x] Every retained optimization has profile-backed before/after evidence; materiality and TASK_12 CV rules are not weakened. Evidence: per-change measurements in `TASK_49_AUDIT_T49.1.md` §9–§13 (all retained changes ≥10%; rejected candidates recorded).
