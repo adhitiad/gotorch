@@ -90,7 +90,7 @@ Temuan: lazy lebih cepat dan lebih hemat memori daripada eager di kedua jalur; m
 
 ## 5. Acceptance checklist (tetap terbuka)
 
-- [ ] Lifecycle + accounting bounded, cross-platform tested, race-safe — fondasi dan tes lifecycle/budget ada (§1.4); tes race Close-konkuren (R6) kini ada dan lulus, tetapi bukti platform per jalur (R5) belum lengkap.
+- [ ] Lifecycle + accounting bounded, cross-platform tested, race-safe — fondasi dan tes lifecycle/budget ada (§1.4); tes race Close-konkuren (R6) kini ada dan lulus. Bukti platform per jalur berasal dari native CI (Windows AMD64, Linux AMD64, Linux ARM64 menjalankan seluruh suite termasuk storage/inference lifecycle): pada commit D6 satu job ARM64 berhenti dengan exit 143 (SIGTERM eksternal, bukan kegagalan asersi) dan pada commit berikutnya job ARM64 yang sama **hijau dalam 4m4s**. Matriks resident/mmap juga dipin `TestResidentBytesPlatformContract` (R5).
 - [ ] Tidak ada jalur mapped/off-heap disebut zero-copy tanpa pengukuran per operasi — **terjaga** sebagai aturan; bukti per operasi adalah pekerjaan R1/R4-benchmark.
 - [x] Measured vs estimated residency terekspos terpisah — `storage.SnapshotResidency()` + `ResidencyReportSnapshot` (§4), diuji dan dipakai benchmark residency.
 
