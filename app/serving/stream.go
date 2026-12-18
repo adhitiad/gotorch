@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // StreamInferencer adalah kontrak opsional untuk respons streaming. Implementasi
@@ -36,7 +38,17 @@ func (s *Server) handleInferStream(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "streaming is not supported by this inferencer", "request_id": reqID})
 		return
 	}
-	req, err := decodeInferRequest(w, r, s.cfg.MaxBodyBytes)
+	var req inferRequest
+	var err error
+	if s.cfg.Tracer != nil {
+		// Transfer payload masuk melintasi batas layanan, sama seperti
+		// route /v1/infer dan /v1/chat/completions.
+		ctx, span := s.cfg.Tracer.Start(r.Context(), observability.StageTransfer)
+		req, err = decodeInferRequest(w, r.WithContext(ctx), s.cfg.MaxBodyBytes)
+		span.End(err)
+	} else {
+		req, err = decodeInferRequest(w, r, s.cfg.MaxBodyBytes)
+	}
 	if err != nil {
 		writeJSON(w, decodeErrorStatus(err), map[string]any{"error": "invalid request: " + err.Error(), "request_id": reqID})
 		return

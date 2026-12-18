@@ -2,10 +2,12 @@ package serving
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/adhitiad/gotorch/src/observability"
 )
@@ -67,6 +69,53 @@ func TestServerTracedResponseAndTransferSpans(t *testing.T) {
 	}
 	if strings.Contains(string(data), "SECRET-INPUT") {
 		t.Fatalf("span record membocorkan payload request: %s", data)
+	}
+}
+
+// TestServerTracedStreamTransferSpan membuktikan route streaming NDJSON juga
+// merekam span transfer (baca body) sebagai anak span response.
+func TestServerTracedStreamTransferSpan(t *testing.T) {
+	recorder, err := observability.NewMemoryRecorder(16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Config{
+		MaxBodyBytes: 1024,
+		Tracer:       observability.NewTracer(recorder),
+	}, ModelInfo{ModelID: "m", Version: "v1", Ready: true}, fakeStreamInfer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Post(ts.URL+"/v1/infer/stream", "application/json", strings.NewReader(`{"input":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	// Header stream di-flush lebih dulu, jadi span response berakhir setelah
+	// semua event ditulis; tunggu berbatas sampai handler selesai.
+	var records []observability.SpanRecord
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		records = recorder.Snapshot()
+		if len(records) == 2 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if len(records) != 2 {
+		t.Fatalf("records=%d want transfer+response: %+v", len(records), records)
+	}
+	transfer, response := records[0], records[1]
+	if transfer.Stage != observability.StageTransfer || response.Stage != observability.StageResponse {
+		t.Fatalf("stages=%v,%v want transfer,response", transfer.Stage, response.Stage)
+	}
+	if transfer.Trace.TraceID != response.Trace.TraceID || transfer.Trace.ParentSpanID != response.Trace.SpanID {
+		t.Fatalf("transfer bukan anak response: transfer=%+v response=%+v", transfer.Trace, response.Trace)
 	}
 }
 
