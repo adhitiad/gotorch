@@ -172,6 +172,17 @@ Pre-unpack zero point dicoba lalu **direvert**: tidak ada manfaat material (~2,9
 | Decode latency | median ~1,71 ms/op |
 | Dense f32 GEMV pembanding | median ~0,78 ms/op |
 
+### 5f. Penolakan varian tak didukung (2026-12-18)
+
+Tidak ada penebakan dari nama file/ekstensi: `PackGPTQWeight`/`PackAWQWeight` hanya menerima tensor dan `GPTQConfig`/`AWQConfig` eksplisit. Bukti penolakan:
+
+| Jalur | Ditolak eksplisit |
+|---|---|
+| GPTQ (`TestGPTQPackedRejectsOutsideSubset`, `TestGPTQPackedRejectsMalformedVariants`) | bits 3; group tidak membagi input; sparse; desc_act tanpa g_idx; g_idx tanpa desc_act; bentuk qzeros/skala salah; rank qweight salah |
+| AWQ (`TestAWQPackedRejectsOutsideSubset`) | packing gemv/gemv-fast/marlin; bits 3; group tidak membagi; bentuk qzeros/skala salah |
+
+Kombinasi arsitektur belum ada untuk ditolak: binding packed ke model (assembly) belum diimplementasikan, sehingga tidak ada jalur yang bisa menebak arsitektur dari nama file. EXL2 packed juga belum ada — tidak ada aproksimasi senyap karena tidak ada jalur packed EXL2 yang diekspos.
+
 **Masih Blocked (tidak diukur, tidak diperkirakan):** model-level tokens/s, per-token latency dan peak/resident memory untuk checkpoint GPTQ/AWQ/EXL2 terpin — checkpoint terpin tidak tersedia di host ini (hanya jalur env-gated di CI/pengguna). Perbandingan terhadap serving reference terpin juga Blocked untuk alasan yang sama; perbandingan terhadap dequantized reference sudah ada (§5b–§5d). Unpack per kata: untuk tiap grup, slot tak-sejajar kata diproses scalar, kata penuh di-unpack sekali untuk `packFactor` baris, sisa slot scalar — benar untuk `groupSize` yang bukan kelipatan `packFactor` (bahkan grup lebih kecil dari satu kata). Gap vs dense menyempit dari ~4,9× ke ~2,1× (kumulatif ~2,3× lebih cepat dari baseline awal).
 
 ## 6. Acceptance checklist (tetap terbuka)

@@ -96,6 +96,19 @@ func TestAWQPackedRejectsOutsideSubset(t *testing.T) {
 	if _, err := PackAWQWeight(qweight, qzeros, scales, AWQConfig{Bits: 3, GroupSize: 4}); err == nil {
 		t.Fatal("bits=3 should be rejected")
 	}
+	if _, err := PackAWQWeight(qweight, qzeros, scales, AWQConfig{Bits: 4, GroupSize: 3}); err == nil {
+		t.Fatal("group size not dividing input should be rejected")
+	}
+	badZeros := gptqTestTensor(t, make([]int32, 1), 1, 1)
+	defer badZeros.Close()
+	if _, err := PackAWQWeight(qweight, badZeros, scales, AWQConfig{Bits: 4, GroupSize: 4}); err == nil {
+		t.Fatal("wrong qzeros shape should be rejected")
+	}
+	badScales := gptqTestTensor(t, make([]float32, 4), 2, 2)
+	defer badScales.Close()
+	if _, err := PackAWQWeight(qweight, qzeros, badScales, AWQConfig{Bits: 4, GroupSize: 4}); err == nil {
+		t.Fatal("wrong scales shape should be rejected")
+	}
 }
 
 // BenchmarkAWQPackedMatVec membandingkan GEMV packed AWQ dengan GEMV dense

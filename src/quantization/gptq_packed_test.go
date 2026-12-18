@@ -169,6 +169,43 @@ func TestGPTQPackedRejectsOutsideSubset(t *testing.T) {
 	}
 }
 
+// TestGPTQPackedRejectsMalformedVariants memastikan jalur packed menolak
+// kombinasi metadata yang salah (bukan menebak): g_idx tanpa desc_act,
+// desc_act tanpa g_idx, bentuk qzeros/skala salah, dan rank qweight salah.
+// Penolakan ditentukan dari tensor dan config eksplisit; tidak ada nama file
+// atau ekstensi yang dibaca API ini.
+func TestGPTQPackedRejectsMalformedVariants(t *testing.T) {
+	qweight, qzeros, scales, gidx, cfg, _, _ := gptqPackedFixture(t, 4, 4, true, false, false)
+	defer qweight.Close()
+	defer qzeros.Close()
+	defer scales.Close()
+	defer gidx.Close()
+
+	if _, err := PackGPTQWeight(qweight, qzeros, scales, nil, cfg); err == nil {
+		t.Fatal("desc_act=true without g_idx should be rejected")
+	}
+	noDesc := cfg
+	noDesc.DescAct = false
+	if _, err := PackGPTQWeight(qweight, qzeros, scales, gidx, noDesc); err == nil {
+		t.Fatal("g_idx present with desc_act=false should be rejected")
+	}
+	badZeros := gptqTestTensor(t, []int32{0, 1}, 1, 2)
+	defer badZeros.Close()
+	if _, err := PackGPTQWeight(qweight, badZeros, scales, gidx, cfg); err == nil {
+		t.Fatal("wrong qzeros shape should be rejected")
+	}
+	badScales := gptqTestTensor(t, []float32{1, 2}, 1, 2)
+	defer badScales.Close()
+	if _, err := PackGPTQWeight(qweight, qzeros, badScales, gidx, cfg); err == nil {
+		t.Fatal("wrong scales shape should be rejected")
+	}
+	badRank := gptqTestTensor(t, []int32{1, 2, 3, 4}, 4)
+	defer badRank.Close()
+	if _, err := PackGPTQWeight(badRank, qzeros, scales, gidx, cfg); err == nil {
+		t.Fatal("rank-1 qweight should be rejected")
+	}
+}
+
 // BenchmarkGPTQPackedMatVec membandingkan GEMV packed dengan GEMV dense
 // (setelah dequantize) pada bentuk yang sama, plus metrik memori.
 func BenchmarkGPTQPackedMatVec(b *testing.B) {
