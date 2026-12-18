@@ -2,7 +2,9 @@ package inference
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,9 +43,13 @@ func buildBenchGGUF(t testing.TB) []byte {
 	builder.addMetadata("tokenizer.ggml.model", interop.GGUFValueString, func() { builder.writeString("llama") })
 
 	fill := func(elems int, pattern byte) []byte {
+		// Nilai float32 yang wajar di [0,5, 2,0]. Pola byte mentah (mis.
+		// 0x21212121) adalah bilangan sangat kecil (~1e-19) yang underflow ke
+		// nol sepanjang forward sintetis dan membuat logits menjadi NaN.
+		bits := math.Float32bits(float32(pattern%4)*0.5 + 0.5)
 		data := make([]byte, elems*4)
-		for i := range data {
-			data[i] = pattern
+		for i := 0; i < elems; i++ {
+			binary.LittleEndian.PutUint32(data[i*4:], bits)
 		}
 		return data
 	}

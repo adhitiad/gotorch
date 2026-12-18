@@ -16,6 +16,11 @@
   </a>
 </p>
 
+[![shell-pet badge for adhitiad/gotorch](https://shell-pet.vercel.app/api/pet/adhitiad/gotorch.svg?layout=wide&theme=dark)](https://github.com/adhitiad/gotorch)
+
+![GitHub Repo stars](https://img.shields.io/github/stars/adhitiad/gotorch?style=social) ![GitHub forks](https://img.shields.io/github/forks/adhitiad/gotorch?style=social) ![GitHub watchers](https://img.shields.io/github/watchers/adhitiad/gotorch?style=social)
+<img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/:user/:repo/total">
+
 ---
 
 GoTorch brings tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts to Go — all without requiring Python, CGo, CUDA, DirectML, or a vendor accelerator SDK in the core.
