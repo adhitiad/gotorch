@@ -43,7 +43,34 @@ type EXL2Config struct {
 // tensor input adalah borrowed (tidak pernah ditutup fungsi ini dan
 // tidak boleh disimpan melewati masa pakai pemiliknya). Bila error,
 // tidak ada tensor yang dikembalikan dan tidak ada state yang ter-commit.
-func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.Tensor, cfg EXL2Config) (*tensor.Tensor, error) {
+// exl2Group adalah satu grup tervalidasi dari bitstream EXL2.
+type exl2Group struct {
+	size          int64
+	bits          int64
+	startRow      int64
+	packedRows    int64
+	permutedStart int64
+	zeroPoint     int32
+	scaleMax      float32
+	mask          uint32
+}
+
+// exl2DecodeContext adalah hasil validasi bersama jalur dequantize dan packed.
+type exl2DecodeContext struct {
+	outFeatures        int64
+	inFeatures         int64
+	paddedOut          int64
+	wantScaleCols      int64
+	qwValues           []int32
+	originalOfPermuted []int64
+	scaleValues        []int32
+	groups             []exl2Group
+}
+
+// exl2Context memvalidasi seluruh input EXL2 dan menyiapkan data decode;
+// penolakan varian terjadi di sini sehingga dequantize dan packed tidak
+// pernah berbeda kontrak.
+func exl2Context(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.Tensor, cfg EXL2Config) (*exl2DecodeContext, error) {
 	if cfg.Sparse {
 		return nil, fmt.Errorf("%w: EXL2 sparse variant is unsupported; only the dense subset is implemented", errs.ErrUnsupportedOperation)
 	}
@@ -63,17 +90,20 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 		}
 		inFeatures += size
 	}
-	paddedOut := (cfg.OutFeatures + 31) / 32 * 32
-
+	c := &exl2DecodeContext{
+		outFeatures:   cfg.OutFeatures,
+		inFeatures:    inFeatures,
+		paddedOut:     (cfg.OutFeatures + 31) / 32 * 32,
+		wantScaleCols: ((cfg.OutFeatures + 31) / 32 * 32) / 8,
+	}
 	qwDims, err := exl2Dims("q_weight", qweight)
 	if err != nil {
 		return nil, err
 	}
-	if len(qwDims) != 2 || qwDims[1] != paddedOut {
-		return nil, fmt.Errorf("%w: EXL2 q_weight shape %v, want [packedRows %d]", errs.ErrInvalidArgument, qwDims, paddedOut)
+	if len(qwDims) != 2 || qwDims[1] != c.paddedOut {
+		return nil, fmt.Errorf("%w: EXL2 q_weight shape %v, want [packedRows %d]", errs.ErrInvalidArgument, qwDims, c.paddedOut)
 	}
-	qwValues, err := tensor.Read[int32](qweight)
-	if err != nil {
+	if c.qwValues, err = tensor.Read[int32](qweight); err != nil {
 		return nil, fmt.Errorf("EXL2 q_weight: %w", err)
 	}
 
@@ -88,7 +118,7 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 	if err != nil {
 		return nil, fmt.Errorf("EXL2 q_invperm: %w", err)
 	}
-	originalOfPermuted := make([]int64, inFeatures)
+	c.originalOfPermuted = make([]int64, inFeatures)
 	seenPermuted := make([]bool, inFeatures)
 	for original, permutedPos := range invpermValues {
 		if permutedPos < 0 || int64(permutedPos) >= inFeatures {
@@ -98,7 +128,7 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 			return nil, fmt.Errorf("%w: EXL2 q_invperm repeats permuted row %d", errs.ErrInvalidArgument, permutedPos)
 		}
 		seenPermuted[permutedPos] = true
-		originalOfPermuted[permutedPos] = int64(original)
+		c.originalOfPermuted[permutedPos] = int64(original)
 	}
 
 	groupsDims, err := exl2Dims("q_groups", qgroups)
@@ -127,29 +157,21 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 	if err != nil {
 		return nil, err
 	}
-	wantScaleCols := paddedOut / 8
-	if len(qsDims) != 2 || qsDims[0] != int64(len(cfg.GroupSizes)) || qsDims[1] != wantScaleCols {
-		return nil, fmt.Errorf("%w: EXL2 q_scale shape %v, want [%d %d]", errs.ErrInvalidArgument, qsDims, len(cfg.GroupSizes), wantScaleCols)
+	if len(qsDims) != 2 || qsDims[0] != int64(len(cfg.GroupSizes)) || qsDims[1] != c.wantScaleCols {
+		return nil, fmt.Errorf("%w: EXL2 q_scale shape %v, want [%d %d]", errs.ErrInvalidArgument, qsDims, len(cfg.GroupSizes), c.wantScaleCols)
 	}
-	scaleValues, err := tensor.Read[int32](qscale)
-	if err != nil {
+	if c.scaleValues, err = tensor.Read[int32](qscale); err != nil {
 		return nil, fmt.Errorf("EXL2 q_scale: %w", err)
 	}
 
-	outCount, err := checkedFloat32Count(cfg.OutFeatures, inFeatures, "EXL2 dequantize")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]float32, outCount)
-	var permutedRow int64
-	packedRowCursor := int64(0)
+	c.groups = make([]exl2Group, len(cfg.GroupSizes))
+	var packedRowCursor, permutedRow int64
 	for groupIndex, groupSize := range cfg.GroupSizes {
 		bits := int64(groupValues[2*groupIndex])
 		if bits != 2 && bits != 3 && bits != 4 && bits != 5 && bits != 6 && bits != 8 {
 			return nil, fmt.Errorf("%w: EXL2 group %d bits %d is unsupported", errs.ErrUnsupportedOperation, groupIndex, bits)
 		}
 		startRow := int64(groupValues[2*groupIndex+1])
-		bitsMask := uint32(1<<uint(bits) - 1)
 		packedRows := (groupSize*bits + 31) / 32
 		if startRow != packedRowCursor {
 			return nil, fmt.Errorf("%w: EXL2 group %d starts at packed row %d, want %d", errs.ErrInvalidArgument, groupIndex, startRow, packedRowCursor)
@@ -157,25 +179,11 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 		if startRow+packedRows > qwDims[0] {
 			return nil, fmt.Errorf("%w: EXL2 q_weight has %d packed rows but group %d requires %d more", errs.ErrInvalidArgument, qwDims[0], groupIndex, packedRows)
 		}
-		zeroPoint := int32(1 << uint(bits-1))
-		scaleMax := Float16ToFloat32(maxBits[groupIndex])
-		for col := int64(0); col < cfg.OutFeatures; col++ {
-			qscale := exl2UnpackScale(scaleValues, int64(groupIndex), col, wantScaleCols)
-			if qscale < 1 || qscale > 16 {
-				return nil, fmt.Errorf("%w: EXL2 q_scale group %d column %d is %d, want [1,16]", errs.ErrInvalidArgument, groupIndex, col, qscale)
-			}
-			scale := exl2Scale(qscale, scaleMax)
-			for localRow := int64(0); localRow < groupSize; localRow++ {
-				bitPos := localRow * bits
-				wordIndex := startRow + bitPos/32
-				shift := uint(bitPos % 32)
-				value := (uint32(qwValues[wordIndex*paddedOut+col]) >> shift) & bitsMask
-				if shift+uint(bits) > 32 && wordIndex+1 < startRow+packedRows {
-					value |= (uint32(qwValues[(wordIndex+1)*paddedOut+col]) << (32 - shift)) & bitsMask
-				}
-				original := originalOfPermuted[permutedRow+localRow]
-				out[col*inFeatures+original] = float32(int32(value)-zeroPoint) * scale
-			}
+		c.groups[groupIndex] = exl2Group{
+			size: groupSize, bits: bits, startRow: startRow, packedRows: packedRows,
+			permutedStart: permutedRow, zeroPoint: int32(1 << uint(bits-1)),
+			scaleMax: Float16ToFloat32(maxBits[groupIndex]),
+			mask:     uint32(1<<uint(bits) - 1),
 		}
 		permutedRow += groupSize
 		packedRowCursor += packedRows
@@ -183,7 +191,55 @@ func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.
 	if packedRowCursor != qwDims[0] {
 		return nil, fmt.Errorf("%w: EXL2 q_weight has %d packed rows but groups require %d", errs.ErrInvalidArgument, qwDims[0], packedRowCursor)
 	}
-	return tensor.From(out, cfg.OutFeatures, inFeatures)
+	return c, nil
+}
+
+// groupScale menghitung skala efektif (grup, kolom) dengan aturan pembulatan
+// half yang sama seperti dequantizer.
+func (c *exl2DecodeContext) groupScale(groupIndex int, col int64) (float32, error) {
+	qscale := exl2UnpackScale(c.scaleValues, int64(groupIndex), col, c.wantScaleCols)
+	if qscale < 1 || qscale > 16 {
+		return 0, fmt.Errorf("%w: EXL2 q_scale group %d column %d is %d, want [1,16]", errs.ErrInvalidArgument, groupIndex, col, qscale)
+	}
+	return exl2Scale(qscale, c.groups[groupIndex].scaleMax), nil
+}
+
+// groupValue mengekstrak nilai bitstream untuk (grup, kolom, baris lokal).
+func (c *exl2DecodeContext) groupValue(group exl2Group, col, localRow int64) uint32 {
+	bitPos := localRow * group.bits
+	wordIndex := group.startRow + bitPos/32
+	shift := uint(bitPos % 32)
+	value := (uint32(c.qwValues[wordIndex*c.paddedOut+col]) >> shift) & group.mask
+	if shift+uint(group.bits) > 32 && wordIndex+1 < group.startRow+group.packedRows {
+		value |= (uint32(c.qwValues[(wordIndex+1)*c.paddedOut+col]) << (32 - shift)) & group.mask
+	}
+	return value
+}
+
+func DequantizeEXL2Weight(qweight, qscale, qscaleMax, qgroups, qinvperm *tensor.Tensor, cfg EXL2Config) (*tensor.Tensor, error) {
+	c, err := exl2Context(qweight, qscale, qscaleMax, qgroups, qinvperm, cfg)
+	if err != nil {
+		return nil, err
+	}
+	outCount, err := checkedFloat32Count(c.outFeatures, c.inFeatures, "EXL2 dequantize")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]float32, outCount)
+	for groupIndex, group := range c.groups {
+		for col := int64(0); col < c.outFeatures; col++ {
+			scale, err := c.groupScale(groupIndex, col)
+			if err != nil {
+				return nil, err
+			}
+			for localRow := int64(0); localRow < group.size; localRow++ {
+				value := c.groupValue(group, col, localRow)
+				original := c.originalOfPermuted[group.permutedStart+localRow]
+				out[col*c.inFeatures+original] = float32(int32(value)-group.zeroPoint) * scale
+			}
+		}
+	}
+	return tensor.From(out, c.outFeatures, c.inFeatures)
 }
 
 func exl2Dims(name string, value *tensor.Tensor) ([]int64, error) {

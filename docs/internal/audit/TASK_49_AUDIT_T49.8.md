@@ -172,6 +172,18 @@ Pre-unpack zero point dicoba lalu **direvert**: tidak ada manfaat material (~2,9
 | Decode latency | median ~1,71 ms/op |
 | Dense f32 GEMV pembanding | median ~0,78 ms/op |
 
+### 5g. EXL2 packed GEMV (2026-12-18)
+
+`EXL2PackedWeight` (`exl2_packed.go`) dibangun dari `exl2Context` bersama dengan `DequantizeEXL2Weight` (golden EXL2 lama tetap lulus). `MatVec` inference-only: skala efektif [groups,out] dihitung sekali saat pack (termasuk pembulatan half), bitstream dibaca berurutan per baris terpermutasi, akumulasi float64, pembulatan bobot f32 per elemen seperti dequantizer.
+
+| Bukti | Hasil |
+|---|---|
+| Parity vs dequantized (`TestEXL2PackedMatVecMatchesDequantized`) | Dalam toleransi 1e-5 untuk bits 3/4/6 (urutan penjumlahan packed berbeda, bukan bitwise) |
+| Benchmark in=256 out=64 bits=4 group=32 | packed awal ~88 µs/op → setelah precompute skala + akses berurutan **~31 µs/op (2,8×)**, 1 alloc; dense f32 ~11,5 µs → packed ~2,7× lebih lambat |
+| Memori | packed ~9 KB vs dense ~64 KB (~7× lebih kecil) |
+
+Sama seperti GPTQ/AWQ: trade-off memori/load, bukan percepatan per token. Binding packed ke model dan benchmark model-level pada checkpoint terpin tetap belum/terblokir.
+
 ### 5f. Penolakan varian tak didukung (2026-12-18)
 
 Tidak ada penebakan dari nama file/ekstensi: `PackGPTQWeight`/`PackAWQWeight` hanya menerima tensor dan `GPTQConfig`/`AWQConfig` eksplisit. Bukti penolakan:
