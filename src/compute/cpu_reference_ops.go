@@ -353,6 +353,24 @@ func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec Ker
 	for _, d := range batchDims {
 		batchCount *= d
 	}
+	// Span storage diambil sekali per operand (bila tersedia); loop kemudian
+	// mengindeks offset relatif tanpa antarmuka per elemen. Bila storage tidak
+	// mendukung akses langsung, jalur ReadAt/WriteAt per elemen tetap dipakai.
+	aSpanLen, err := call.Inputs[0].Metadata.RequiredBytes()
+	if err != nil {
+		return err
+	}
+	bSpanLen, err := call.Inputs[1].Metadata.RequiredBytes()
+	if err != nil {
+		return err
+	}
+	outSpanLen, err := out.Metadata.RequiredBytes()
+	if err != nil {
+		return err
+	}
+	aSpan, aDirect := directSpan(call.Inputs[0], aSpanLen)
+	bSpan, bDirect := directSpan(call.Inputs[1], bSpanLen)
+	outSpan, outDirect := directSpan(out, outSpanLen)
 	return b.parallelFor(ctx, batchCount, func(start, end int64) error {
 		aRaw := make([]byte, width)
 		bRaw := make([]byte, width)
@@ -379,6 +397,15 @@ func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec Ker
 				aCoords[len(aCoords)-2] = row
 				for kk := int64(0); kk < inner; kk++ {
 					aCoords[len(aCoords)-1] = kk
+					off := elementOffset(aStrides, aCoords) * int64(width)
+					if aDirect {
+						v, err := decodeFloat(spec.DType, aSpan[off:off+int64(width)])
+						if err != nil {
+							return err
+						}
+						aStage[row*inner+kk] = v
+						continue
+					}
 					v, err := readFloatAt(call.Inputs[0], aStrides, aCoords, spec.DType, aRaw)
 					if err != nil {
 						return err
@@ -390,6 +417,15 @@ func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec Ker
 				bCoords[len(bCoords)-2] = kk
 				for col := int64(0); col < cols; col++ {
 					bCoords[len(bCoords)-1] = col
+					off := elementOffset(bStrides, bCoords) * int64(width)
+					if bDirect {
+						v, err := decodeFloat(spec.DType, bSpan[off:off+int64(width)])
+						if err != nil {
+							return err
+						}
+						bStage[kk*cols+col] = v
+						continue
+					}
 					v, err := readFloatAt(call.Inputs[1], bStrides, bCoords, spec.DType, bRaw)
 					if err != nil {
 						return err
@@ -418,6 +454,11 @@ func (b *ReferenceCPUBackend) executeBatchedMatMul(ctx context.Context, spec Ker
 					value := acc[col]
 					if applyRelu {
 						value = reluFloat64(value)
+					}
+					if outDirect {
+						off := elementOffset(outStrides, outCoords) * int64(width)
+						encodeFloat(spec.DType, value, outSpan[off:off+int64(width)])
+						continue
 					}
 					encodeFloat(spec.DType, value, outRaw)
 					if err := writeFloatAt(out, outStrides, outCoords, outRaw); err != nil {

@@ -105,7 +105,11 @@ Catatan jujur: jumlah node akhir **tidak monoton** antar konfigurasi (CSE dapat 
 **Perbaikan 2 (reshape kontigu = salinan byte, `shape_reference.go`):** reshape tidak mengubah elemen; bila input dan output kontigu, satu salinan byte mentah bit-identik untuk dtype sama, menggantikan decode/encode per elemen.
 - Compiled encoder block: ~5,19 ms → ~4,11 ms (1,26× lagi; **kumulatif 1,73×** dari 7,12 ms).
 
-**Status C3:** masih terbuka. Compiled ~4,11 ms vs eager ~2,50 ms (masih ~1,65× lebih lambat); tidak ada klaim compiler lebih cepat. Profil berikutnya menunjukkan sisa biaya di `directAt`, `writeFloatAt`, transpose, dan atomik.
+**Perbaikan 3 (span storage sekali per operand di staging batched):** `directAt`/`writeFloatAt` per elemen digantikan indeks span relatif yang diambil sekali per operand; jalur `ReadAt`/`WriteAt` tetap sebagai fallback bila storage tidak mendukung akses langsung.
+- `BenchmarkCPUReferenceBatchedMatMul` batch=8 n=64: ~4,50 ms → ~1,32 ms (kumulatif **~53×** dari 69,6 ms).
+- Compiled encoder block (count=5): median ~3,68 ms vs eager ~2,50 ms.
+
+**Status C3:** masih terbuka tetapi membaik: compiled 7,12 ms → ~3,68 ms (**~1,94× lebih cepat**), masih ~1,47× lebih lambat dari eager. Tidak ada klaim compiler lebih cepat. Sisa biaya terlihat di kernel transposed-B (komputasi nyata), atomik sinkronisasi, dan GC.
 
 ## 3c. Atribusi fusion C1 (awal, tidak konklusif)
 
