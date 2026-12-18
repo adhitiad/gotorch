@@ -194,7 +194,9 @@ Sama seperti GPTQ/AWQ: trade-off memori/load, bukan percepatan per token.
 
 **Masih terbuka:** wiring `PackedLinearFromWeight` ke `BuildAndLoadQuantizedDecoderOnlyModel` (assembly memilih modul packed sebagai opt-in), dan benchmark model-level pada checkpoint GPTQ/AWQ/EXL2 terpin (checkpoint tidak tersedia di host ini).
 
-**Rencana binding assembly (silce berikut, belum dikerjakan):**
+**Bukti binding (2026-12-18):** mekanismenya terverifikasi dengan komponen nyata di `src/interop/packed_lm_head_test.go` (`TestPackedLMHeadBindingParity`): bobot GPTQ packed → `nn.NewPackedLinearFromWeight` → `transformer.LMHead.ReplaceLinear` → forward sama dengan perhitungan dense dari bobot dequantized. `LMHead` sudah memakai interface `Projector`, jadi tidak ada perubahan transformer yang dibutuhkan.
+
+**Rencana binding assembly (slice berikut):**
 1. `transformer.DecoderOnlyModel` menyimpan proyeksi sebagai modul konkret dari StateDict dense; perlu abstraksi modul linear (interface `Forward`/dims) agar `nn.PackedLinearFromWeight` dapat menggantikannya per proyeksi.
 2. `interop.BuildAndLoadQuantizedDecoderOnlyModel` menerima opsi opt-in (`PackedQuantizedWeights bool`); default tetap dense fallback eksplisit. Bila aktif, tiap proyeksi GPTQ/AWQ/EXL2 dibangun dari `{GPTQ,AWQ,EXL2}PackedWeight` dan dilaporkan di `ModelLoadReport` (mode packed vs dense).
 3. Varian di luar subset tetap ditolak (sudah), bukan fallback diam.
