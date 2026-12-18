@@ -19,10 +19,18 @@
   </a>
 </p>
 
-[![shell-pet badge for adhitiad/gotorch](https://shell-pet.vercel.app/api/pet/adhitiad/gotorch.svg?layout=wide&theme=dark)](https://github.com/adhitiad/gotorch)
+<p align="center">
+  <a href="https://github.com/adhitiad/gotorch">
+    <img src="https://shell-pet.vercel.app/api/pet/adhitiad/gotorch.svg?layout=wide&theme=dark" alt="shell-pet badge for adhitiad/gotorch" />
+  </a>
+</p>
 
-![GitHub Repo stars](https://img.shields.io/github/stars/adhitiad/gotorch?style=social) ![GitHub forks](https://img.shields.io/github/forks/adhitiad/gotorch?style=social) ![GitHub watchers](https://img.shields.io/github/watchers/adhitiad/gotorch?style=social)
-<img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/:user/:repo/total">
+<p align="center">
+  <img src="https://img.shields.io/github/stars/adhitiad/gotorch?style=social" alt="GitHub Repo stars" />
+  <img src="https://img.shields.io/github/forks/adhitiad/gotorch?style=social" alt="GitHub forks" />
+  <img src="https://img.shields.io/github/watchers/adhitiad/gotorch?style=social" alt="GitHub watchers" />
+  <img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/adhitiad/gotorch/total" />
+</p>
 
 ---
 
