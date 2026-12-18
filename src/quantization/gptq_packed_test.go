@@ -213,13 +213,25 @@ func BenchmarkGPTQPackedMatVec(b *testing.B) {
 	}
 	y := make([]float32, out)
 
+	b.Run("load-pack", func(b *testing.B) {
+		// Waktu load/pack terpisah dari decode (tensor dibaca ulang per iterasi).
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if _, err := PackGPTQWeight(qw, nil, sc, nil, cfg); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 	b.Run("packed-gemv", func(b *testing.B) {
 		b.ReportAllocs()
+		// Bytes dibaca per panggilan = ukuran data packed yang disentuh.
+		b.SetBytes(packed.PackedBytes())
 		for i := 0; i < b.N; i++ {
 			if err := packed.MatVec(x, y); err != nil {
 				b.Fatal(err)
 			}
 		}
+		b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "matvec/s")
 	})
 	b.Run("dense-f32-gemv", func(b *testing.B) {
 		b.ReportAllocs()

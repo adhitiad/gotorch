@@ -158,7 +158,21 @@ Parity 36 varian (`TestGPTQPackedMatVecMatchesDequantized`) tetap identik setela
 | Benchmark in=out=1024 bits=4 group=128 | packed ~2,92 ms/op (1 alloc) vs dense f32 ~0,80 ms/op → ~3,6× lebih lambat |
 | Memori | packed ~1,09 MB vs dense ~4,19 MB → ~3,8× lebih kecil |
 
-Pre-unpack zero point dicoba lalu **direvert**: tidak ada manfaat material (~2,96 vs ~2,92 ms). Sama seperti GPTQ, AWQ packed adalah trade-off memori/load, bukan percepatan per token, dan tidak dipromosikan sebagai jalur default. Unpack per kata: untuk tiap grup, slot tak-sejajar kata diproses scalar, kata penuh di-unpack sekali untuk `packFactor` baris, sisa slot scalar — benar untuk `groupSize` yang bukan kelipatan `packFactor` (bahkan grup lebih kecil dari satu kata). Gap vs dense menyempit dari ~4,9× ke ~2,1× (kumulatif ~2,3× lebih cepat dari baseline awal).
+Pre-unpack zero point dicoba lalu **direvert**: tidak ada manfaat material (~2,96 vs ~2,92 ms). Sama seperti GPTQ, AWQ packed adalah trade-off memori/load, bukan percepatan per token, dan tidak dipromosikan sebagai jalur default.
+
+### 5e. Metrik level-linear (2026-12-18)
+
+`BenchmarkGPTQPackedMatVec` diperluas dengan sub-benchmark load dan `SetBytes` (in=out=1024 bits=4 group=128, count=3, host sama):
+
+| Metrik | Nilai |
+|---|---|
+| Load/pack (`PackGPTQWeight`) | median ~1,49 ms/op, ~1,64 MB/op, 16 allocs/op |
+| Bytes dibaca per decode (packed) | `PackedBytes()` → ~328 MB/s throughput |
+| Decode throughput | ~586 matvec/s (0 allocs/op) |
+| Decode latency | median ~1,71 ms/op |
+| Dense f32 GEMV pembanding | median ~0,78 ms/op |
+
+**Masih Blocked (tidak diukur, tidak diperkirakan):** model-level tokens/s, per-token latency dan peak/resident memory untuk checkpoint GPTQ/AWQ/EXL2 terpin — checkpoint terpin tidak tersedia di host ini (hanya jalur env-gated di CI/pengguna). Perbandingan terhadap serving reference terpin juga Blocked untuk alasan yang sama; perbandingan terhadap dequantized reference sudah ada (§5b–§5d). Unpack per kata: untuk tiap grup, slot tak-sejajar kata diproses scalar, kata penuh di-unpack sekali untuk `packFactor` baris, sisa slot scalar — benar untuk `groupSize` yang bukan kelipatan `packFactor` (bahkan grup lebih kecil dari satu kata). Gap vs dense menyempit dari ~4,9× ke ~2,1× (kumulatif ~2,3× lebih cepat dari baseline awal).
 
 ## 6. Acceptance checklist (tetap terbuka)
 
