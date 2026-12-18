@@ -270,3 +270,29 @@ func TestPagedAttentionCancellation(t *testing.T) {
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 }
+
+// TestPagedAttentionBounds membuktikan batas subset ditegakkan tanpa overflow
+// untuk angka ekstrem (tanpa alokasi tensor raksasa).
+func TestPagedAttentionBounds(t *testing.T) {
+	if err := validatePagedAttentionBounds(1, 1, 1, 1, 1, 1); err != nil {
+		t.Fatalf("subset minimal ditolak: %v", err)
+	}
+	cases := []struct {
+		name                     string
+		batch, qLen              int64
+		qHeads, kvHeads, headDim int
+		seq                      int64
+	}{
+		{"score-limit", 1, 1, 1, 1, 1, PagedAttentionMaxScoreElements + 1},
+		{"score-limit-maxint", 1, 1, 1, 1, 1, math.MaxInt64},
+		{"kv-limit", 1, 1, 1, 1, 1, PagedAttentionMaxKVElements + 1},
+		{"output-limit", 1, PagedAttentionMaxOutputElements, 2, 1, 1, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validatePagedAttentionBounds(tc.batch, tc.qLen, tc.qHeads, tc.kvHeads, tc.headDim, tc.seq); !errors.Is(err, errs.ErrResourceExhausted) {
+				t.Fatalf("error = %v, want ErrResourceExhausted", err)
+			}
+		})
+	}
+}

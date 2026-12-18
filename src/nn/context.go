@@ -193,18 +193,18 @@ func (c *Context) Allocator() storage.Allocator {
 // SetAllocator memasang allocator aktivasi langsung tanpa budget, misalnya
 // memory.Pool untuk mendaur ulang buffer antar langkah inferensi. Allocator
 // harus hidup lebih lama dari seluruh tensor yang dialokasikan darinya dan
-// tidak boleh ditutup selama masih ada handle aktif. Menolak pemasangan bila
-// budget sudah memegang allocator context (gunakan SetBudget); nil melepas
-// pemasangan dan kembali ke heap default. Allocator yang sama juga dipasang
-// pada Tape untuk snapshot output op.
+// tidak boleh ditutup selama masih ada handle aktif. Ditolak bila budget
+// terpasang (budget memegang allocator context; lepas budget lewat SetBudget
+// terlebih dahulu). Nil melepas pemasangan dan kembali ke heap default.
+// Allocator yang sama juga dipasang pada Tape untuk snapshot output op.
 func (c *Context) SetAllocator(allocator storage.Allocator) error {
 	if c == nil {
 		return errs.ErrInvalidArgument
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.budget != nil && allocator != nil {
-		return fmt.Errorf("%w: activation budget already owns the context allocator", errs.ErrInvalidState)
+	if c.budget != nil {
+		return fmt.Errorf("%w: activation budget owns the context allocator; call SetBudget first", errs.ErrInvalidState)
 	}
 	c.allocator = allocator
 	if c.Tape != nil {

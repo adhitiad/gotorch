@@ -25,10 +25,13 @@ const (
 	PagedAttentionMaxScoreElements = int64(1) << 28
 	// PagedAttentionMaxKVElements membatasi total elemen K/V yang didekode
 	// (batch * sequenceLength * KVHead * HeadDim) agar memori referensi
-	// bounded.
-	PagedAttentionMaxKVElements = int64(1) << 24
+	// bounded; nilai juga membatasi buffer skor per invokasi.
+	PagedAttentionMaxKVElements = int64(1) << 22
 	// PagedAttentionMaxBlockTokens membatasi token per blok fisik.
 	PagedAttentionMaxBlockTokens = int64(4096)
+	// PagedAttentionMaxOutputElements membatasi elemen output
+	// (batch * queryHeads * queryLen * headDim) sekaligus buffer decode query.
+	PagedAttentionMaxOutputElements = int64(1) << 24
 )
 
 // PagedAttentionConfig mendeklarasikan bentuk dan dtype satu invokasi
@@ -83,6 +86,25 @@ type PagedAttentionRequest struct {
 	QueryStart     int64
 }
 
+// validatePagedAttentionBounds menegakkan batas pekerjaan/memori subset
+// dengan pembagian agar tidak overflow. Dipisah agar dapat diuji dengan angka
+// ekstrem tanpa mengalokasikan tensor raksasa.
+func validatePagedAttentionBounds(batch, queryLen int64, queryHeads, kvHeads, headDim int, seqLen int64) error {
+	scoreBase := batch * int64(queryHeads) * queryLen
+	if scoreBase <= 0 || seqLen > PagedAttentionMaxScoreElements/scoreBase {
+		return fmt.Errorf("%w: paged attention score elements exceed limit %d", errs.ErrResourceExhausted, PagedAttentionMaxScoreElements)
+	}
+	kvBase := batch * int64(kvHeads) * int64(headDim)
+	if kvBase <= 0 || seqLen > PagedAttentionMaxKVElements/kvBase {
+		return fmt.Errorf("%w: paged attention KV elements exceed limit %d", errs.ErrResourceExhausted, PagedAttentionMaxKVElements)
+	}
+	outBase := batch * queryLen * int64(queryHeads)
+	if outBase <= 0 || int64(headDim) > PagedAttentionMaxOutputElements/outBase {
+		return fmt.Errorf("%w: paged attention output elements exceed limit %d", errs.ErrResourceExhausted, PagedAttentionMaxOutputElements)
+	}
+	return nil
+}
+
 // pagedAttentionShape adalah bentuk tervalidasi satu invokasi.
 type pagedAttentionShape struct {
 	batch     int64
@@ -133,13 +155,8 @@ func validatePagedAttention(cfg PagedAttentionConfig, req PagedAttentionRequest)
 	}
 	// Batas pekerjaan dan memori diperiksa dengan pembagian (bukan perkalian)
 	// agar sequence length ekstrem tidak membungkus int64.
-	scoreBase := batch * int64(cfg.QueryHeads) * queryLen
-	if req.SequenceLength > PagedAttentionMaxScoreElements/scoreBase {
-		return out, fmt.Errorf("%w: paged attention score elements exceed limit %d", errs.ErrResourceExhausted, PagedAttentionMaxScoreElements)
-	}
-	kvBase := batch * int64(cfg.KVHead) * int64(cfg.HeadDim)
-	if req.SequenceLength > PagedAttentionMaxKVElements/kvBase {
-		return out, fmt.Errorf("%w: paged attention KV elements exceed limit %d", errs.ErrResourceExhausted, PagedAttentionMaxKVElements)
+	if err := validatePagedAttentionBounds(batch, queryLen, cfg.QueryHeads, cfg.KVHead, cfg.HeadDim, req.SequenceLength); err != nil {
+		return out, err
 	}
 	blocksNeeded := (req.SequenceLength + cfg.BlockTokens - 1) / cfg.BlockTokens
 	if int64(len(req.BlockTable)) < blocksNeeded {

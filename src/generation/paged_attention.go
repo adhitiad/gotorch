@@ -24,10 +24,14 @@ import (
 //
 // Kepemilikan: tensor queries dan blok cache adalah pinjaman; hasil milik
 // pemanggil dan wajib ditutup. Tidak ada lease blok baru atau perubahan isi
-// cache selama panggilan.
+// cache selama panggilan; pemanggil tidak boleh memutasi cache secara
+// konkuren selama kernel berjalan.
 func (c *KVCache) BlockAttention(ctx context.Context, layer int, cfg compute.PagedAttentionConfig, queries *tensor.Tensor) (*tensor.Tensor, error) {
 	if c == nil || c.blockAlloc == nil {
 		return nil, fmt.Errorf("%w: BlockAttention requires a block-mode KV cache", errs.ErrInvalidState)
+	}
+	if cfg.BlockTokens != c.blockAlloc.cfg.BlockTokens {
+		return nil, fmt.Errorf("%w: attention block tokens %d differ from cache block tokens %d", errs.ErrInvalidShape, cfg.BlockTokens, c.blockAlloc.cfg.BlockTokens)
 	}
 	if layer < 0 || layer >= len(c.blockLayers) {
 		return nil, fmt.Errorf("%w: cache layer %d out of range [0,%d)", errs.ErrInvalidArgument, layer, len(c.blockLayers))

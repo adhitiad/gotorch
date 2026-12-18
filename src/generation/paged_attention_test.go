@@ -54,6 +54,8 @@ func pagedTestTensor(t *testing.T, values []float64, dims ...int64) *tensor.Tens
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Close idempoten: aman walau cache/Range juga menutup handle ini.
+	t.Cleanup(func() { _ = value.Close() })
 	return value
 }
 
@@ -216,6 +218,11 @@ func TestBlockAttentionRejectsInvalidUse(t *testing.T) {
 	}
 	if _, err := cache.BlockAttention(context.Background(), 1, cfg, queries); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("layer di luar rentang error = %v, want ErrInvalidArgument", err)
+	}
+	wrongTokens := cfg
+	wrongTokens.BlockTokens = 8
+	if _, err := cache.BlockAttention(context.Background(), 0, wrongTokens, queries); !errors.Is(err, errs.ErrInvalidShape) {
+		t.Fatalf("block tokens tidak cocok error = %v, want ErrInvalidShape", err)
 	}
 	longQueries := pagedTestTensor(t, make([]float64, 3*4), 1, 2, 3, 2)
 	if _, err := cache.BlockAttention(context.Background(), 0, cfg, longQueries); !errors.Is(err, errs.ErrInvalidShape) {
