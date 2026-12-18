@@ -51,6 +51,7 @@ func TestCompatibilityMatricesCombinedValidate(t *testing.T) {
 		"task41": Task41CompatibilityMatrix(),
 		"corpus": CorpusCompatibilityMatrix(),
 		"onnx":   ONNXCompatibilityMatrix(),
+		"gguf":   GGUFCompatibilityMatrix(),
 	} {
 		if err := matrix.Validate(); err != nil {
 			t.Fatalf("%s matrix invalid: %v", name, err)

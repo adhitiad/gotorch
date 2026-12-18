@@ -53,15 +53,19 @@ type scheduledRequest struct {
 
 // RequestScheduler adalah scheduler bounded dengan admission control dan fair queue.
 type RequestScheduler struct {
-	mu          sync.Mutex
-	cond        *sync.Cond
-	cfg         SchedulerConfig
-	admission   AdmissionConfig
-	fairCfg     FairnessConfig
-	batchCfg    ContinuousBatchConfig
-	batchKeyFn  func(RequestMeta) CompatibilityKey
-	adm         admissionState
-	infer       InferFunc
+	mu         sync.Mutex
+	cond       *sync.Cond
+	cfg        SchedulerConfig
+	admission  AdmissionConfig
+	fairCfg    FairnessConfig
+	batchCfg   ContinuousBatchConfig
+	batchKeyFn func(RequestMeta) CompatibilityKey
+	adm        admissionState
+	infer      InferFunc
+	// stepInfer, bila diisi, mengaktifkan eksekusi iteration-level
+	// (satu step per request aktif per iteration) menggantikan eksekusi
+	// whole-request. Lihat EnableIterationSteps.
+	stepInfer   StepInferFunc
 	fair        *FairQueue
 	status      SessionStatus
 	wg          sync.WaitGroup
@@ -143,6 +147,10 @@ func (s *RequestScheduler) Start(ctx context.Context) error {
 
 func (s *RequestScheduler) worker() {
 	defer s.wg.Done()
+	if s.stepInfer != nil {
+		s.iterationLoop()
+		return
+	}
 	for {
 		s.mu.Lock()
 		for s.fair.Len() == 0 && s.status == SessionStatusRunning {

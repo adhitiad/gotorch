@@ -118,7 +118,13 @@ Slice implementasi yang benar (berurutan, masing-masing dengan parity test):
 4. **Chunked prefill** memakai `PrefillChunkSize`/`ChunkPrefillTokens` pada admission prefill agar request baru tidak mendominasi iteration decode.
 5. **Ukur ulang §3c** dengan B1 aktif (submitters × workers), laporkan throughput dan latency terpisah; pertahankan hanya bila material (≥10%) dan tanpa regresi latency kecil.
 
-**Slice 1: SELESAI (2026-12-18).** `src/generation/stepper.go` menambahkan `stepState` internal (`newStepState`, `Step`, `Done`, `Results`, `Close`) yang memecah loop `GenerateStream` menjadi satu iteration per panggilan tanpa perubahan perilaku. `GenerateStream` kini ditulis di atas stepper. Parity gate: seluruh suite `generation` dan `inference` hijau, ditambah `TestStepperMatchesGenerateStream` yang membandingkan token/logprob stepper vs `GenerateStream` dan memastikan `Step` setelah selesai bersifat no-op. Slice 2 (loop iteration-level di scheduler) belum dikerjakan.
+**Slice 1: SELESAI (2026-12-18).** `src/generation/stepper.go` menambahkan `stepState` internal (`newStepState`, `Step`, `Done`, `Results`, `Close`) yang memecah loop `GenerateStream` menjadi satu iteration per panggilan tanpa perubahan perilaku. `GenerateStream` kini ditulis di atas stepper. Parity gate: seluruh suite `generation` dan `inference` hijau, ditambah `TestStepperMatchesGenerateStream` yang membandingkan token/logprob stepper vs `GenerateStream` dan memastikan `Step` setelah selesai bersifat no-op.
+
+**Slice 2: SELESAI (2026-12-18).** `RequestScheduler` (scheduler yang sama, bukan scheduler baru) mendapat mode iteration-level: `StepInferFunc` + `EnableIterationSteps` (`src/inference/scheduler_iteration.go`). Loop: admission hanya di batas iteration dari `FairQueue` yang ada dengan batas `AdmissionConfig` (`MaxActiveRequests`, `MaxActiveTokens`), satu step per request aktif per iteration, penyelesaian per request via `finishRequest` yang dipakai bersama jalur worker biasa. `Stop` menyelesaikan request aktif dengan error agar shutdown berbatas. Syarat aktivasi: fungsi non-nil, `Workers == 1`, tidak digabung continuous batching. Tes: `TestIterationStepsAdmitsAtBoundaries` (admission hanya saat slot bebas, urutan step 0..2), `TestIterationStepsIsolatesFailures` (error satu request tidak menyentuh yang lain), `TestIterationStepsStopFinishesActive`, `TestEnableIterationStepsValidation`.
+
+Bug ditemukan suite penuh dan diperbaiki: cabang Stop memanggil `finishRequest` (yang mengunci `s.mu`) saat lock masih dipegang → deadlock. Perbaikan: request aktif dilepas dari himpunan, lock dilepas, lalu diselesaikan. Tes iteration dijalankan 5× berturut lulus dan suite inference penuh hijau (3,8 s).
+
+**Belum:** slice 5 (ukur ulang seri konkurensi dengan mode iteration aktif) dan penyambungan `generation.stepState` (masih internal) ke `StepInferFunc`.
 
 ## 4. Acceptance checklist (tetap terbuka)
 

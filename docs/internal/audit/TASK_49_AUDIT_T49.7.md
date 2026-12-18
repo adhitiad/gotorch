@@ -152,6 +152,7 @@ Acceptance: **setiap baris yang didukung** punya (1) pinned fixture, (2) metadat
 | Gap | Keputusan | Bukti |
 |---|---|---|
 | G4 (ONNX record mapping) | **SELESAI**: `ONNXCompatibilityMatrix()` menurunkan tepat satu record L4 per entri `onnxExecutableRegistry` (backend = kernel yang dieksekusi, dtype token input→output, quantization qdq/qoperator). Tidak menambah operator; L5 tidak diklaim. | `src/interop/compatibility_matrix_onnx.go`; `TestONNXCompatibilityMatrixMatchesRegistry` (matriks valid, 1 record/op, kunci unik, semua op terwakili) |
+| G2/G5 (GGUF rows) | **SEBAGIAN**: `GGUFCompatibilityMatrix()` menambahkan baris L4 untuk Qwen2.5-0.5B-Instruct GGUF Q4_0 yang terpin (repo @ commit `9217f5db…`, SHA-256 di `TestGGUFRealCheckpointQualification`) dan baris L1 untuk tipe K-quant/IQ di luar registry (metadata-only, decode ditolak). Tidak ada klaim L5. | `src/interop/compatibility_matrix_gguf.go`; `TestCompatibilityMatricesCombinedValidate` mencakup GGUF |
 | G6 (native canonical manifest) | **DITUNDA dengan alasan**: `CanonicalTensor` mewajibkan rentang byte yang dapat diaudit di dalam berkas, sedangkan payload native tidak mendeklarasikan offset tensor. Mengisi offset palsu akan menyesatkan dan melanggar aturan kontrak; manifest hanya dapat ditambahkan setelah format payload mendeklarasikan offset per tensor (perubahan format dengan review keamanan sendiri). | `artifact_native_adapter.go` (komentar kontrak); `artifact_tensor.go` (validasi rentang) |
 
 ## 10. Acceptance checklist (tetap terbuka)
