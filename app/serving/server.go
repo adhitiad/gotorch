@@ -217,6 +217,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("/v1/model", s.handleModel)
 	mux.HandleFunc("/v1/infer", s.handleInfer)
 	mux.HandleFunc("/v1/infer/stream", s.handleInferStream)
+	mux.HandleFunc("/v1/chat/completions", s.handleChatCompletions)
 	return mux
 }
 

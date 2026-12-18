@@ -25,6 +25,7 @@ inferencer.
 | `GET` | `/v1/models/{model_id}` | Metadata for a specific model. |
 | `POST` | `/v1/infer` | One inference request. |
 | `POST` | `/v1/infer/stream` | Streaming inference over NDJSON. |
+| `POST` | `/v1/chat/completions` | OpenAI-shaped chat subset (see Compatibility scope). |
 
 `/healthz` and `/readyz` are public. Authentication and rate limiting apply only
 to paths under `/v1/`.
@@ -67,6 +68,33 @@ writes a final `{"request_id":"...","error":"..."}` event. The request context i
 canceled when the client disconnects or when `Config.RequestTimeout` expires;
 implementations must stop when the context is done or when `emit` returns an
 error.
+
+## Chat completions
+
+`POST /v1/chat/completions` accepts an OpenAI-shaped subset: `model`
+(optional; unknown IDs are rejected with `404`), `messages` (1–128 entries
+with `role` `system|user|assistant` and string `content`), `max_tokens`,
+`stream`, `temperature`, `top_p`, `n` (only `1`), `stop` (string or string
+array), `presence_penalty`, `frequency_penalty`, `seed` and `user`. Unknown
+fields are rejected. Sampling parameters are type-validated and then
+ignored: sampling is construction-time configuration of the inferencer.
+
+The handler assembles a prompt of `role: content` lines (plus a trailing
+`assistant:` line when the last message is not from the assistant) and calls
+the inferencer with input `{"prompt": ..., "messages": [...], "max_tokens":
+...}` (`max_tokens` omitted when unset). Assistant text is extracted from
+the inferencer output: a string, `[]byte`, a map with a string `text`
+field, or (fallback) the JSON encoding of the output.
+
+Without `stream`, the response is a `chat.completion` object whose usage is
+reported only when the inferencer returns `generated_tokens`
+(`completion_tokens`/`total_tokens` mirror it; `prompt_tokens` is not
+measured by this layer and is `0`). With `"stream": true`, the inferencer
+must implement `StreamInferencer` (otherwise `501`) and the response is SSE
+`chat.completion.chunk` events ending with a `finish_reason` chunk and
+`data: [DONE]`. Errors on this route use the OpenAI error envelope
+`{"error": {"message": ..., "type": ..., "code": ...}}` instead of the
+`error`/`request_id` shape below.
 
 ## Limits
 
@@ -118,11 +146,18 @@ one. When `Config.Logger` is set, one structured `slog` event named
 
 ## Compatibility scope
 
-This is a GoTorch-specific API. It is **not** an OpenAI-compatible
-`/v1/chat/completions` implementation. Chat templates, OpenAI request/response
-schemas and compatibility tests are intentionally out of scope until generation
-semantics and tokenizer behavior are stable enough to publish an exact
-compatibility subset.
+The core API in this document (`/v1/infer`, `/v1/infer/stream`, model
+metadata) is GoTorch-specific. `/v1/chat/completions` is an OpenAI-shaped
+**subset**, published exactly as described in Chat completions above: same
+field names and response objects for the listed fields, but not full OpenAI
+compatibility. Out of scope on every route: chat templates (messages are
+joined as `role: content` lines, not rendered through a model template),
+non-string message content, `tools`/`response_format`/logprobs and other
+unlisted fields (rejected by strict decoding), measured `usage` beyond an
+inferencer-reported `generated_tokens`, and per-model backends. The gateway
+package (`src/gateway`, TASK_17) publishes the same subset shape on its own
+surface; this package's route does not claim broader compatibility than the
+subset above.
 
 ## Known limitations
 
