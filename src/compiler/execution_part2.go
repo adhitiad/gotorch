@@ -138,25 +138,32 @@ func (e *ExecutionEngine) Outputs() map[ValueID]any {
 
 // StepExplanation is a data-safe explanation of one execution step.
 type StepExplanation struct {
-	StepID         NodeID              `json:"step_id"`
-	Op             OpType              `json:"op"`
-	Backend        compute.BackendKind `json:"backend"`
-	Inputs         []ValueID           `json:"inputs"`
-	Outputs        []ValueID           `json:"outputs"`
-	Dependencies   []NodeID            `json:"dependencies,omitempty"`
-	Dependents     []NodeID            `json:"dependents,omitempty"`
-	Queue          string              `json:"queue,omitempty"`
-	SideEffects    bool                `json:"side_effects,omitempty"`
-	WorkspaceBytes int64               `json:"workspace_bytes,omitempty"`
-	FallbackReason string              `json:"fallback_reason,omitempty"`
+	StepID  NodeID              `json:"step_id"`
+	Op      OpType              `json:"op"`
+	Backend compute.BackendKind `json:"backend"`
+	// SelectionReason adalah kode alasan terstruktur mengapa Backend dipilih
+	// saat planning (coverage-match/shape-gate/work-gate/graph-marker/gpu-device).
+	SelectionReason SelectionReason `json:"selection_reason,omitempty"`
+	Inputs          []ValueID       `json:"inputs"`
+	Outputs         []ValueID       `json:"outputs"`
+	Dependencies    []NodeID        `json:"dependencies,omitempty"`
+	Dependents      []NodeID        `json:"dependents,omitempty"`
+	Queue           string          `json:"queue,omitempty"`
+	SideEffects     bool            `json:"side_effects,omitempty"`
+	WorkspaceBytes  int64           `json:"workspace_bytes,omitempty"`
+	FallbackReason  string          `json:"fallback_reason,omitempty"`
 }
 
 // PlanExplanation is a data-safe execution plan explanation.
 type PlanExplanation struct {
-	GraphID      GraphID           `json:"graph_id"`
-	MaxWorkers   int               `json:"max_workers"`
-	CriticalPath []NodeID          `json:"critical_path,omitempty"`
-	Steps        []StepExplanation `json:"steps"`
+	GraphID    GraphID `json:"graph_id"`
+	MaxWorkers int     `json:"max_workers"`
+	// SpecializationKey adalah identitas semantik data-safe plan (fingerprint
+	// graf, versi compiler/IR/pass, preferensi backend, batas worker). Kosong
+	// bila fingerprint graf tidak tersedia.
+	SpecializationKey string            `json:"specialization_key,omitempty"`
+	CriticalPath      []NodeID          `json:"critical_path,omitempty"`
+	Steps             []StepExplanation `json:"steps"`
 }
 
 // Explain returns a data-safe explanation of the execution plan, including
@@ -167,24 +174,26 @@ func (p *ExecutionPlan) Explain() PlanExplanation {
 		return PlanExplanation{}
 	}
 	out := PlanExplanation{
-		GraphID:      p.graphID,
-		MaxWorkers:   p.maxWorkers,
-		CriticalPath: p.CriticalPath(),
-		Steps:        make([]StepExplanation, 0, len(p.steps)),
+		GraphID:           p.graphID,
+		MaxWorkers:        p.maxWorkers,
+		SpecializationKey: p.specializationKey,
+		CriticalPath:      p.CriticalPath(),
+		Steps:             make([]StepExplanation, 0, len(p.steps)),
 	}
 	for _, s := range p.steps {
 		out.Steps = append(out.Steps, StepExplanation{
-			StepID:         s.ID,
-			Op:             s.Op,
-			Backend:        s.Backend,
-			Inputs:         append([]ValueID(nil), s.Inputs...),
-			Outputs:        append([]ValueID(nil), s.Outputs...),
-			Dependencies:   append([]NodeID(nil), s.Dependencies...),
-			Dependents:     append([]NodeID(nil), s.Dependents...),
-			Queue:          s.Queue,
-			SideEffects:    s.SideEffects,
-			WorkspaceBytes: s.Metadata.WorkspaceBytes,
-			FallbackReason: p.fallbackReason(s),
+			StepID:          s.ID,
+			Op:              s.Op,
+			Backend:         s.Backend,
+			SelectionReason: s.SelectionReason,
+			Inputs:          append([]ValueID(nil), s.Inputs...),
+			Outputs:         append([]ValueID(nil), s.Outputs...),
+			Dependencies:    append([]NodeID(nil), s.Dependencies...),
+			Dependents:      append([]NodeID(nil), s.Dependents...),
+			Queue:           s.Queue,
+			SideEffects:     s.SideEffects,
+			WorkspaceBytes:  s.Metadata.WorkspaceBytes,
+			FallbackReason:  p.fallbackReason(s),
 		})
 	}
 	return out

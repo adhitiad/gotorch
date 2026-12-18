@@ -92,23 +92,53 @@ func (s *KernelSelector) Select(spec compute.KernelSpec, device accelerator.Devi
 // the planned step, so shape-gated backends (SIMD minimum elements, BLAS
 // minimum matmul work) are only claimed when the concrete invocation can
 // actually run on them profitably.
+// SelectionReason adalah kode alasan tertutup yang menjelaskan gate mana yang
+// membuat backend terpilih memenuhi syarat untuk sebuah step plan. Data-safe:
+// tidak memuat data tensor atau teks bebas.
+type SelectionReason string
+
+const (
+	// SelectionReasonCoverageMatch: dipilih dari coverage statik saja.
+	SelectionReasonCoverageMatch SelectionReason = "coverage-match"
+	// SelectionReasonShapeGate: dipilih setelah gate shape/ukuran konkret.
+	SelectionReasonShapeGate SelectionReason = "shape-gate"
+	// SelectionReasonWorkGate: dipilih setelah gate biaya kerja matmul.
+	SelectionReasonWorkGate SelectionReason = "work-gate"
+	// SelectionReasonGraphMarker: marker graf (placeholder/constant/output).
+	SelectionReasonGraphMarker SelectionReason = "graph-marker"
+	// SelectionReasonGPUDevice: backend GPU untuk device non-CPU.
+	SelectionReasonGPUDevice SelectionReason = "gpu-device"
+)
+
 func (s *KernelSelector) selectForInvocation(spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64) (compute.BackendKind, error) {
-	return s.selectBackend(spec, device, outShape, inShapes, true)
+	backend, _, err := s.selectForInvocationWithReason(spec, device, outShape, inShapes)
+	return backend, err
+}
+
+// selectForInvocationWithReason seperti selectForInvocation, sekaligus
+// mengembalikan kode alasan terstruktur gate pemenangnya.
+func (s *KernelSelector) selectForInvocationWithReason(spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64) (compute.BackendKind, SelectionReason, error) {
+	return s.selectBackendWithReason(spec, device, outShape, inShapes, true)
 }
 
 func (s *KernelSelector) selectBackend(spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64, shapeKnown bool) (compute.BackendKind, error) {
+	backend, _, err := s.selectBackendWithReason(spec, device, outShape, inShapes, shapeKnown)
+	return backend, err
+}
+
+func (s *KernelSelector) selectBackendWithReason(spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64, shapeKnown bool) (compute.BackendKind, SelectionReason, error) {
 	if err := spec.Validate(); err != nil {
-		return compute.BackendInvalid, err
+		return compute.BackendInvalid, "", err
 	}
 	for _, bk := range s.preference {
 		if !bk.Valid() {
 			continue
 		}
-		if s.supports(bk, spec, device, outShape, inShapes, shapeKnown) {
-			return bk, nil
+		if ok, reason := s.supportsWithReason(bk, spec, device, outShape, inShapes, shapeKnown); ok {
+			return bk, reason, nil
 		}
 	}
-	return compute.BackendInvalid, fmt.Errorf("%w: no backend supports op=%q dtype=%v layout=%v on device=%v", errs.ErrUnsupportedBackend, spec.Operation, spec.DType, spec.Layout, device)
+	return compute.BackendInvalid, "", fmt.Errorf("%w: no backend supports op=%q dtype=%v layout=%v on device=%v", errs.ErrUnsupportedBackend, spec.Operation, spec.DType, spec.Layout, device)
 }
 
 // supports reports whether backend bk can execute invocations of the given
@@ -127,39 +157,54 @@ func (s *KernelSelector) selectBackend(spec compute.KernelSpec, device accelerat
 //
 // Actual kernel dispatch still revalidates concrete shapes and storage.
 func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64, shapeKnown bool) bool {
+	ok, _ := s.supportsWithReason(bk, spec, device, outShape, inShapes, shapeKnown)
+	return ok
+}
+
+// supportsWithReason melaporkan kelayakan backend dan, bila layak, kode alasan
+// gate yang membuatnya layak.
+func (s *KernelSelector) supportsWithReason(bk compute.BackendKind, spec compute.KernelSpec, device accelerator.Device, outShape []int64, inShapes [][]int64, shapeKnown bool) (bool, SelectionReason) {
 	// GPU backend only available for non-CPU devices with gotorch_gpu build tag
 	if bk == gpuBackendKind() {
-		return device.Kind != accelerator.DeviceKindCPU &&
-			(spec.DType == dtype.Float32 || spec.DType == dtype.Float64)
+		if device.Kind != accelerator.DeviceKindCPU &&
+			(spec.DType == dtype.Float32 || spec.DType == dtype.Float64) {
+			return true, SelectionReasonGPUDevice
+		}
+		return false, ""
 	}
 	// Zero device (invalid) defaults to CPU for backward compatibility
 	isCPU := device.Kind == accelerator.DeviceKindCPU || !device.Kind.Valid()
 	if !isCPU {
-		return false
+		return false, ""
 	}
 	op := OpType(spec.Operation)
 	entry, declared := kernelCoverageMatrix.Lookup(spec.Operation, spec.DType, spec.Layout, bk)
 	switch bk {
 	case compute.BackendReference:
 		if isGraphMarkerOp(op) {
-			_, ok := LookupOpSchema(op)
-			return ok
+			if _, ok := LookupOpSchema(op); ok {
+				return true, SelectionReasonGraphMarker
+			}
+			return false, ""
 		}
-		return declared && entry.Status == compute.CoverageCPUReference
+		if declared && entry.Status == compute.CoverageCPUReference {
+			return true, SelectionReasonCoverageMatch
+		}
+		return false, ""
 	case compute.BackendSIMD:
 		if !declared || entry.Status < compute.CoverageCPUExperimental {
-			return false
+			return false, ""
 		}
 		// Gerbang fitur CPU: SIMD hanya layak bila proses host memiliki
 		// instruksi dasar yang dibutuhkan (amd64: AVX2; arm64: ASIMD).
 		// Ini memastikan selector tidak pernah menamai SIMD pada platform
 		// yang tidak mendukungnya, meski coverage statik menyatakan dukungannya.
 		if !s.simdFeaturesAvailable() {
-			return false
+			return false, ""
 		}
 		if shapeKnown {
 			if !outputNumelAtLeast(outShape, simdMinOutputElements) {
-				return false
+				return false, ""
 			}
 			// Ambang matmul rank-2 dari pengukuran (lihat simdMinMatMulMAC):
 			// di bawahnya SIMD terukur lebih lambat dari Pure Go.
@@ -167,32 +212,36 @@ func (s *KernelSelector) supports(bk compute.BackendKind, spec compute.KernelSpe
 				len(inShapes) > 0 && len(inShapes[0]) >= 1 {
 				workDims := []int64{outShape[0], outShape[1], inShapes[0][len(inShapes[0])-1]}
 				if !productAtLeast(workDims, simdMinMatMulMAC) {
-					return false
+					return false, ""
 				}
 			}
-			return true
+			return true, SelectionReasonShapeGate
 		}
-		return true
+		return true, SelectionReasonCoverageMatch
 	case compute.BackendBLAS:
 		if !declared || entry.Status < compute.CoverageCPUExperimental {
-			return false
+			return false, ""
 		}
 		// Backend BLAS saat ini hanya mengimplementasikan matmul rank-2;
 		// matmul batched jatuh ke reference pada dispatch.
-		if shapeKnown && len(outShape) != 2 {
-			return false
+		if !shapeKnown {
+			return true, SelectionReasonCoverageMatch
+		}
+		if len(outShape) != 2 {
+			return false, ""
 		}
 		// Gerbang biaya end-to-end: staging + panggilan hanya terbayar di
 		// atas pekerjaan matmul minimum.
-		if shapeKnown && len(inShapes) > 0 && len(inShapes[0]) >= 1 && len(outShape) == 2 {
+		if len(inShapes) > 0 && len(inShapes[0]) >= 1 {
 			workDims := []int64{outShape[0], outShape[1], inShapes[0][len(inShapes[0])-1]}
 			if !productAtLeast(workDims, blasMinMatMulWork) {
-				return false
+				return false, ""
 			}
+			return true, SelectionReasonWorkGate
 		}
-		return true
+		return true, SelectionReasonShapeGate
 	default:
-		return false
+		return false, ""
 	}
 }
 

@@ -187,7 +187,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 ### T49.13 — Shape/dtype-aware kernel selection and memory planning (P1)
 
 - [x] Select among supported kernels using declared shape, dtype, layout, CPU features and backend availability—not name-only capability flags. Evidence: `KernelSelector` snapshots `compute.DetectCPUFeatures()` and gates SIMD on AVX2/ASIMD in addition to coverage and shape/work gates (`src/compiler/selector.go`; `TestKernelSelectorCPUFeaturesSIMGating`, `TestKernelSelectorCPUFeaturesPopulated`).
-- [ ] Expose selected kernel, reason, specialization key and fallback reason through bounded diagnostics.
+- [x] Expose selected kernel, reason, specialization key and fallback reason through bounded diagnostics. Evidence: `ExecutionPlan.Explain()` now reports `SpecializationKey` (semantic cache identity, no GraphID/tensor data) and per-step `SelectionReason` (closed codes coverage-match/shape-gate/work-gate/graph-marker/gpu-device) alongside the existing selected backend and `FallbackReason`; `TestPlanExplainSelectionReason`, `TestPlanExplainSpecializationKey` and `TestSpecializationKeySurvivesCacheRemap` pin it, and `docs/public/guides/COMPILER.md` documents the fields.
 - [ ] Implement lifetime-based memory planning/workspace reuse only with clear alias, autograd and concurrent-execution safety.
 - [ ] Define dynamic-shape behavior, specialization-cache bounds/eviction and invalidation; static-only compiler paths must reject or visibly fall back.
 - [ ] Add tests for cache collisions, changing dimensions, unsupported dtype/layout and concurrent plan execution.

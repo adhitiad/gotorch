@@ -107,11 +107,15 @@ func remapPlanToGraph(entry *compileCacheEntry, g *Graph) (*ExecutionPlan, error
 		}
 		newValues[targetID] = &cp
 	}
+	// Specialization key tidak memuat GraphID dan hanya bergantung pada
+	// fingerprint graf, versi, preferensi backend, dan batas worker — semuanya
+	// identik untuk entri cache yang di-remap — sehingga nilainya disalin apa adanya.
 	return &ExecutionPlan{
 		graphID:           g.GraphID(),
 		steps:             newSteps,
 		values:            newValues,
 		maxWorkers:        entry.plan.maxWorkers,
 		backendPreference: append([]compute.BackendKind(nil), entry.plan.backendPreference...),
+		specializationKey: entry.plan.specializationKey,
 	}, nil
 }

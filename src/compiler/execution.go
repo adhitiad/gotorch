@@ -22,13 +22,16 @@ import (
 // determinism, capability) derived during planning; Steps() returns it
 // deep-copied so callers cannot mutate the immutable plan.
 type ExecutionStep struct {
-	ID       NodeID
-	Op       OpType
-	Inputs   []ValueID
-	Outputs  []ValueID
-	Kernel   compute.KernelSpec
-	Backend  compute.BackendKind
-	Metadata KernelMetadata
+	ID      NodeID
+	Op      OpType
+	Inputs  []ValueID
+	Outputs []ValueID
+	Kernel  compute.KernelSpec
+	Backend compute.BackendKind
+	// SelectionReason adalah kode alasan terstruktur mengapa Backend dipilih
+	// saat planning (lihat SelectionReason di selector.go).
+	SelectionReason SelectionReason
+	Metadata        KernelMetadata
 	// Dependencies adalah step producer dari input step ini (urutan input,
 	// tanpa duplikat). Dependents adalah kebalikannya dari sudut step ini.
 	Dependencies []NodeID
@@ -50,6 +53,10 @@ type ExecutionPlan struct {
 	values            map[ValueID]*ValueInfo
 	maxWorkers        int
 	backendPreference []compute.BackendKind
+	// specializationKey adalah identitas semantik data-safe untuk
+	// spesialisasi plan ini (fingerprint graf, versi compiler/IR/pass,
+	// preferensi backend, batas worker). Kosong bila fingerprint gagal.
+	specializationKey string
 }
 
 // ValueInfo tracks runtime metadata for a value: producer/consumer nodes and
@@ -108,19 +115,20 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 		for i, in := range n.Inputs {
 			inShapes[i] = in.Shape
 		}
-		backend, err := selector.selectForInvocation(spec, out.Device, out.Shape, inShapes)
+		backend, reason, err := selector.selectForInvocationWithReason(spec, out.Device, out.Shape, inShapes)
 		if err != nil {
 			return nil, fmt.Errorf("%w: node %d (%s): %w", errs.ErrInvalidArgument, n.ID, n.Op, err)
 		}
 
 		step := ExecutionStep{
-			ID:       n.ID,
-			Op:       n.Op,
-			Inputs:   make([]ValueID, 0, len(n.Inputs)),
-			Outputs:  make([]ValueID, 0, len(n.Outputs)),
-			Kernel:   spec,
-			Backend:  backend,
-			Metadata: buildKernelMetadata(n, spec, backend, out),
+			ID:              n.ID,
+			Op:              n.Op,
+			Inputs:          make([]ValueID, 0, len(n.Inputs)),
+			Outputs:         make([]ValueID, 0, len(n.Outputs)),
+			Kernel:          spec,
+			Backend:         backend,
+			SelectionReason: reason,
+			Metadata:        buildKernelMetadata(n, spec, backend, out),
 		}
 		for _, in := range n.Inputs {
 			step.Inputs = append(step.Inputs, in.ID)
@@ -198,12 +206,21 @@ func NewExecutionPlan(g *Graph, selector *KernelSelector, maxWorkers int) (*Exec
 		}
 	}
 
+	preference := append([]compute.BackendKind(nil), selector.preference...)
+	// Identitas spesialisasi memakai builder identitas cache semantik yang
+	// sama (registry nil: identitas kernel dari preferensi) sehingga tidak ada
+	// format identitas kedua yang bisa menyimpang.
+	specializationKey := ""
+	if key, keyErr := buildSemanticCacheKey(g, CompileCacheOptions{BackendPreference: preference, MaxWorkers: maxWorkers}, nil, preference, maxWorkers); keyErr == nil {
+		specializationKey = key.CompileCacheKeyString()
+	}
 	return &ExecutionPlan{
 		graphID:           g.GraphID(),
 		steps:             steps,
 		values:            values,
 		maxWorkers:        maxWorkers,
-		backendPreference: append([]compute.BackendKind(nil), selector.preference...),
+		backendPreference: preference,
+		specializationKey: specializationKey,
 	}, nil
 }
 

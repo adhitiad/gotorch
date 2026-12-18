@@ -159,7 +159,7 @@ Producer/consumer and graph-output invariants are checked by `Validate()`: each 
 
 Compiler pass diagnostics (`PassDiagnostic`) are data-safe: pass name, applied/changed/fallback, node counts, and reason string. They must not include tensor values or model parameters.
 
-`ExecutionPlan.Explain()` returns a data-safe `PlanExplanation` (graph ID, max workers, critical path, and per-step op/backend/input/output IDs with dependencies, dependents, queue, side-effect flag, workspace bytes, and backend fallback reason). `ExecutionEngine.RunProfiled()` returns an `ExecutionProfile` with per-step and total execution duration.
+`ExecutionPlan.Explain()` returns a data-safe `PlanExplanation` (graph ID, max workers, specialization key, critical path, and per-step op/backend/input/output IDs with dependencies, dependents, queue, side-effect flag, workspace bytes, structured selection reason, and backend fallback reason). `SpecializationKey` is the semantic cache identity (graph fingerprint, IR/compiler/pass versions, backend preference, worker limit) with no graph instance ID and no tensor data. `StepExplanation.SelectionReason` is a closed code: `coverage-match`, `shape-gate`, `work-gate`, `graph-marker`, or `gpu-device`. `ExecutionEngine.RunProfiled()` returns an `ExecutionProfile` with per-step and total execution duration.
 
 ## Compiler passes and optimization pipeline
 
