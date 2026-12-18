@@ -292,6 +292,30 @@ func TestCheckpointRepeatedAndConcurrentLoads(t *testing.T) {
 	}
 }
 
+// TestCheckpointBoundedWithoutBudget membuktikan R4 (T49.11): jalur tanpa
+// MemoryBudget tetap TERBATAS oleh batas materialisasi eksplisit
+// (MaxMaterializedBytes) atau limit loader - bukan tak terbatas. Penolakan
+// terjadi sebelum model diterbitkan.
+func TestCheckpointBoundedWithoutBudget(t *testing.T) {
+	dir := t.TempDir()
+	entries := hfEntries(t, true, false)
+	defer closeEntries(entries)
+	writeCheckpointShardFile(t, dir, ModelBundleWeightsFile, entries)
+
+	model, _, resolution, err := BuildAndLoadDecoderOnlyModelFromDirectory(context.Background(), tinyLlamaPlan(t, nil), dir, ModelBuildOptions{MaxMaterializedBytes: 1})
+	if model != nil {
+		_ = model.Close()
+		t.Fatal("materialization-over-limit build must not publish a model")
+	}
+	var limitErr *ResourceLimitError
+	if !errors.As(err, &limitErr) || limitErr.Limit != "checkpoint_materialized_bytes" {
+		t.Fatalf("error = %v, want ResourceLimitError checkpoint_materialized_bytes", err)
+	}
+	if resolution == nil {
+		t.Fatal("limit rejection after resolution must still return the resolution")
+	}
+}
+
 // TestCheckpointLoadReleasesStorageHandles menutup transisi publish non-GGUF:
 // pada sukses maupun gagal, handle storage (file shard) tidak tertinggal.
 // Baseline storage dikembalikan tepat setelah Close atau setelah error.
