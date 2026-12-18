@@ -136,10 +136,32 @@ type compileCacheEntry struct {
 	nodeOrder       []NodeID
 }
 
-// NewCompileCache creates a cache with the given maximum byte size. Zero means
-// no byte limit (entry count is also unlimited).
+// DefaultCompileCacheMaxBytes dan DefaultCompileCacheMaxEntries adalah batas
+// default untuk cache yang dibuat tanpa batas eksplisit (0 atau negatif).
+const (
+	DefaultCompileCacheMaxBytes   int64 = 64 << 20
+	DefaultCompileCacheMaxEntries       = 1024
+)
+
+// NewCompileCache creates a bounded cache with the given maximum byte size.
+// A non-positive value uses the documented defaults
+// (DefaultCompileCacheMaxBytes, DefaultCompileCacheMaxEntries) so a zero value
+// never means accidental unbounded retention. Use NewUnboundedCompileCache for
+// an explicit unbounded cache (tests/opt-in only).
+//
+// Migrasi: sebelumnya 0 berarti tanpa batas. Pemanggil yang memang membutuhkan
+// tak terbatas harus memakai NewUnboundedCompileCache secara eksplisit.
 func NewCompileCache(maxBytes int64) *CompileCache {
+	if maxBytes <= 0 {
+		return NewCompileCacheWithLimits(DefaultCompileCacheMaxBytes, DefaultCompileCacheMaxEntries)
+	}
 	return NewCompileCacheWithLimits(maxBytes, 0)
+}
+
+// NewUnboundedCompileCache adalah opt-in eksplisit untuk cache tanpa batas.
+// Jalur produksi harus memakai NewCompileCache berbatas.
+func NewUnboundedCompileCache() *CompileCache {
+	return NewCompileCacheWithLimits(0, 0)
 }
 
 // NewCompileCacheWithLimits creates a cache bounded by both estimated bytes

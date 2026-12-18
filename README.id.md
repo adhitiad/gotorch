@@ -14,8 +14,8 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/github/license/adhitiad/gotorch?color=blue" alt="MIT License" />
   </a>
-  <a href="https://gotorchs.netlify.app/">
-    <img src="https://img.shields.io/badge/Website-gotorchs.netlify.app-00C7B7?logo=netlify&logoColor=white" alt="Situs dokumentasi GoTorch" />
+  <a href="https://gotorch.adhitiad.my.id/">
+    <img src="https://img.shields.io/badge/Website-gotorch.adhitiad.my.id-00C7B7?logo=netlify&logoColor=white" alt="Situs dokumentasi GoTorch" />
   </a>
 </p>
 
@@ -36,7 +36,7 @@
 
 GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan, inferensi, kompilasi, kuantisasi, interoperabilitas model, dan kontrak komputasi terdistributed ke dalam Go — semua tanpa memerlukan Python, CGo, CUDA, DirectML, atau vendor accelerator SDK di inti.
 
-**Situs dokumentasi:** [gotorchs.netlify.app](https://gotorchs.netlify.app/) — baca API reference, panduan, halaman penggunaan multibahasa, dan keputusan arsitektur secara daring.
+**Situs dokumentasi:** [gotorch.adhitiad.my.id](https://gotorch.adhitiad.my.id/) — baca API reference, panduan, halaman penggunaan multibahasa, dan keputusan arsitektur secara daring.
 
 > **Status:** v0.2.7. Inti adalah CPU-first. Paket accelerator (GPU, TPU, NPU) bersifat opsional dan eksperimental; kehadirannya **tidak** berarti eksekusi perangkat fisik didukung.
 
@@ -52,7 +52,7 @@ GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan
 | **Interoperabilitas**       | Kuantisasi, format model, ekstensi, artefak Python hasil eksternal, worker komputasi Rust opsional |
 | **Platform**                | Windows AMD64 (utama), Linux AMD64 dan Linux ARM64 (kompatibilitas)                                |
 | **Module**                  | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                    |
-| **Situs web**               | [gotorchs.netlify.app](https://gotorchs.netlify.app/) — portal dokumentasi daring                 |
+| **Situs web**               | [gotorch.adhitiad.my.id](https://gotorch.adhitiad.my.id/) — portal dokumentasi daring                 |
 
 ## Status backend komputasi dan akselerator
 
@@ -168,7 +168,7 @@ Lihat [platform support policy](docs/public/guides/PLATFORMS.md) untuk detail va
 
 | Dokumen                                                                      | Deskripsi                          |
 | ---------------------------------------------------------------------------- | ---------------------------------- |
-| [GoTorch Docs (situs web)](https://gotorchs.netlify.app/)                    | Portal dokumentasi daring          |
+| [GoTorch Docs (situs web)](https://gotorch.adhitiad.my.id/)                    | Portal dokumentasi daring          |
 | [Documentation index](docs/public/README.md)                                 | Indeks dokumentasi publik          |
 | [Progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md)         | Tutorial bertahap                  |
 | [Architecture](docs/public/guides/ARCHITECTURE.md)                           | Arsitektur sistem                  |

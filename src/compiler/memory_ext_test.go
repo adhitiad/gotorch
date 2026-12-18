@@ -94,7 +94,7 @@ func TestMemoryPlanAliasViolationNone(t *testing.T) {
 }
 
 func TestCompileCacheGetPut(t *testing.T) {
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	key := CompileCacheKey{
 		GraphID:    1,
 		IRVersion:  1,
@@ -120,7 +120,7 @@ func TestCompileCacheGetPut(t *testing.T) {
 }
 
 func TestCompileCacheInvalidate(t *testing.T) {
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	key := CompileCacheKey{
 		GraphID:    1,
 		IRVersion:  1,

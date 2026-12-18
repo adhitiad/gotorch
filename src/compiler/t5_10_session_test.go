@@ -312,7 +312,7 @@ func TestSessionDiagnosticsExcludeTensorData(t *testing.T) {
 // semantik dan mencatat hit pada kompilasi kedua.
 func TestSessionCompiledCacheHit(t *testing.T) {
 	g, _, _ := buildT59AddMulGraph(t, false)
-	session := NewSession(SessionConfig{Cache: NewCompileCache(0)})
+	session := NewSession(SessionConfig{Cache: NewUnboundedCompileCache()})
 	if err := session.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}

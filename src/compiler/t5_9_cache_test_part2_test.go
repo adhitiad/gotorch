@@ -45,7 +45,7 @@ func TestCompileCacheBoundsAndStats(t *testing.T) {
 	}
 
 	// InvalidateFingerprint membuang entri berdasarkan fingerprint semantik.
-	byFP := NewCompileCache(0)
+	byFP := NewUnboundedCompileCache()
 	g2, _, _ := buildT59AddMulGraph(t, false)
 	plan2 := lowerT59Plan(t, g2, 1)
 	if _, stored, err := byFP.PutForGraph(g2, plan2, CompileCacheOptions{}, nil); !stored || err != nil {
@@ -115,7 +115,7 @@ func TestCompileCacheConcurrentAccess(t *testing.T) {
 func TestLowerGraphCachedSemantics(t *testing.T) {
 	g1, x1, y1 := buildT59AddMulGraph(t, false)
 	g2, x2, y2 := buildT59AddMulGraph(t, true)
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 
 	plan1, err := LowerGraphCached(g1, nil, 1, cache, nil, CompileCacheOptions{})
 	if err != nil {

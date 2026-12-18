@@ -291,7 +291,7 @@ func TestCachedPlanUsableAfterCacheEviction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LowerGraph: %v", err)
 	}
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	key := CompileCacheKey{GraphID: plan.GraphID(), IRVersion: IRVersion, NodeCount: g.Len(), ValueCount: g.ValueLen()}
 	if !cache.Put(key, plan) {
 		t.Fatal("cache Put failed")

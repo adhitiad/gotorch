@@ -44,7 +44,7 @@ func addStepBackend(t *testing.T, plan *ExecutionPlan) compute.BackendKind {
 // opsi yang konflik. Sebelum fix, plan SIMD tersimpan di bawah
 // kunci Reference dan disajikan sebagai hit ke selector Reference.
 func TestLowerGraphCachedIdentityFollowsSelector(t *testing.T) {
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	opts := CompileCacheOptions{BackendPreference: []compute.BackendKind{compute.BackendReference}}
 
 	simdFirst := NewKernelSelector(BackendPreference{compute.BackendSIMD, compute.BackendReference})

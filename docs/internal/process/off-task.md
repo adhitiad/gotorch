@@ -350,3 +350,11 @@ This file records completed work that does **not** map to a task ID in [`docs/in
 - Files: README.md, README.id.md, docs/internal/process/off-task.md.
 - Verification: `git diff --check` bersih; `powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/validate-docs.ps1` hanya melaporkan 78 trailing whitespace pada `tools/**/.venv` yang git-ignored dan sudah ada sebelumnya, tanpa temuan pada README.md atau README.id.md; situs https://gotorchs.netlify.app/ dijangkau dan mengembalikan halaman GoTorch Docs. Perubahan hanya dokumentasi; go test/vet/race tidak dijalankan.
 - Status: completed
+
+### OFF-20261218-002 — Domain kustom situs dokumentasi dan perataan badge README
+- Date: 2026-12-18
+- Reason off-task: pemilik menetapkan https://gotorch.adhitiad.my.id/ sebagai alamat situs dokumentasi dan meminta posisi badge shell-pet serta badge sosial/downloads disesuaikan; tidak ada task ID di TASK.md atau item TASK_**.md yang mencakup perubahan tautan situs dan tata letak badge README.
+- Scope: mengganti seluruh tautan situs dokumentasi di README.md dan README.id.md dari https://gotorchs.netlify.app/ ke domain kustom https://gotorch.adhitiad.my.id/ (badge, paragraf pengantar, tabel "At a glance", dan tabel Dokumentasi); memusatkan badge shell-pet serta badge stars/forks/watchers/downloads dalam blok `<p align="center">`; memperbaiki URL badge downloads dari placeholder `:user/:repo` menjadi `adhitiad/gotorch`.
+- Files: README.md, README.id.md, docs/internal/process/off-task.md.
+- Verification: kedua URL situs (domain kustom dan netlify) dijangkau dan mengembalikan halaman GoTorch Docs yang sama; `git diff --check` bersih; `powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/validate-docs.ps1` hanya melaporkan 78 trailing whitespace pada `tools/**/.venv` yang git-ignored dan sudah ada sebelumnya, tanpa temuan pada README.md atau README.id.md. Perubahan hanya dokumentasi; go test/vet/race tidak dijalankan.
+- Status: completed

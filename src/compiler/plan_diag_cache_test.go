@@ -105,7 +105,7 @@ func TestCompileCacheInvalidateGraph(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LowerGraph: %v", err)
 	}
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	key := CompileCacheKey{GraphID: g.GraphID(), IRVersion: g.IRVersion(), MaxWorkers: 1}
 	cache.Put(key, plan)
 	cache.InvalidateGraph(g.GraphID())

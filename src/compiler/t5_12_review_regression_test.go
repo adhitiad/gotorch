@@ -16,7 +16,7 @@ import (
 // memory plan yang valid (sebelumnya gagal karena output graf target masih
 // bertipe Invalid saat NewMemoryPlan membaca metadata graf).
 func TestSessionCacheAcrossShuffledGraphsRegression(t *testing.T) {
-	session := NewSession(SessionConfig{Cache: NewCompileCache(0)})
+	session := NewSession(SessionConfig{Cache: NewUnboundedCompileCache()})
 	if err := session.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestSessionCacheAcrossShuffledGraphsRegression(t *testing.T) {
 func TestPutForGraphRejectsUnremappablePlanRegression(t *testing.T) {
 	g, _, _ := buildT59AddMulGraph(t, false)
 	plan := lowerT59Plan(t, g, 1)
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 
 	steps := plan.Steps()
 	for i, j := 0, len(steps)-1; i < j; i, j = i+1, j-1 {

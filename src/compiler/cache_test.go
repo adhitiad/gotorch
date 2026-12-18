@@ -46,7 +46,7 @@ func TestCompileCacheKeySeparatesIRVersions(t *testing.T) {
 		t.Fatal("cache key must differ when IRVersion changes")
 	}
 
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	first := &ExecutionPlan{graphID: base.GraphID, maxWorkers: base.MaxWorkers}
 	second := &ExecutionPlan{graphID: next.GraphID, maxWorkers: next.MaxWorkers}
 	if !cache.Put(base, first) {
@@ -66,8 +66,21 @@ func TestCompileCacheKeySeparatesIRVersions(t *testing.T) {
 	}
 }
 
-func TestCompileCacheZeroMaxBytesMeansUnlimited(t *testing.T) {
-	cache := NewCompileCache(0)
+// TestNewCompileCacheNonPositiveUsesDocumentedDefaults memastikan 0/negatif
+// tidak lagi berarti retensi tak terbatas (migrasi T49.13 D4).
+func TestNewCompileCacheNonPositiveUsesDocumentedDefaults(t *testing.T) {
+	for _, limit := range []int64{0, -5} {
+		cache := NewCompileCache(limit)
+		stats := cache.Stats()
+		if stats.MaxBytes != DefaultCompileCacheMaxBytes || stats.MaxEntries != DefaultCompileCacheMaxEntries {
+			t.Fatalf("NewCompileCache(%d) limits = %d bytes/%d entries, want %d/%d",
+				limit, stats.MaxBytes, stats.MaxEntries, DefaultCompileCacheMaxBytes, DefaultCompileCacheMaxEntries)
+		}
+	}
+}
+
+func TestCompileCacheUnboundedExplicitRetainsAll(t *testing.T) {
+	cache := NewUnboundedCompileCache()
 	for id := GraphID(1); id <= 3; id++ {
 		if !cache.Put(cacheTestKey(id), cacheTestPlan(id)) {
 			t.Fatalf("Put(graph %d) returned false", id)
@@ -132,7 +145,7 @@ func TestCompileCacheEvictsSizedEntries(t *testing.T) {
 }
 
 func TestCompileCacheConcurrentPutGetInvalidate(t *testing.T) {
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	const workers = 8
 	const iterations = 100
 	var wg sync.WaitGroup

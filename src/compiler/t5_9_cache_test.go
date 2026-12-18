@@ -140,7 +140,7 @@ func TestSemanticCacheSharesAcrossShuffledIDs(t *testing.T) {
 		t.Fatalf("shuffled graph must assign different raw IDs: x %d/%d y %d/%d", x1.ID, x2.ID, y1.ID, y2.ID)
 	}
 
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	plan1 := lowerT59Plan(t, g1, 1)
 	key1, stored, err := cache.PutForGraph(g1, plan1, CompileCacheOptions{}, nil)
 	if !stored || err != nil {
@@ -233,7 +233,7 @@ func TestSemanticCacheKeySeparatesVersions(t *testing.T) {
 	}
 
 	// Opsi yang berbeda pada jalur Get menghasilkan miss, bukan reuse.
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	if _, stored, err := cache.PutForGraph(g, plan, CompileCacheOptions{}, nil); !stored || err != nil {
 		t.Fatalf("PutForGraph: %v %v", stored, err)
 	}
@@ -312,7 +312,7 @@ func TestSemanticCacheExcludesDynamicData(t *testing.T) {
 	// Default: plan graf pertama boleh dipakai ulang untuk graf kedua
 	// (payload konstanta bukan bagian identitas; nilai konstanta tetap
 	// dibaca dari graf target saat eksekusi).
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	if _, stored, err := cache.PutForGraph(g1, plan1, CompileCacheOptions{}, nil); !stored || err != nil {
 		t.Fatalf("PutForGraph: %v %v", stored, err)
 	}

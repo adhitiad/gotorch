@@ -120,7 +120,7 @@ func TestPlanExplainSpecializationKey(t *testing.T) {
 // TestSpecializationKeySurvivesCacheRemap: plan hasil cache hit mempertahankan
 // specialization key dan selection reason.
 func TestSpecializationKeySurvivesCacheRemap(t *testing.T) {
-	cache := NewCompileCache(0)
+	cache := NewUnboundedCompileCache()
 	selector := NewKernelSelector(nil)
 	first, err := LowerGraphCached(buildFlatAddGraph(t, []int64{8, 8}), selector, 1, cache, nil, CompileCacheOptions{MaxWorkers: 1})
 	if err != nil {
