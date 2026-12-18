@@ -78,7 +78,28 @@ Semua sel di atas sudah berada pada status 4 tingkat (comparable / partially com
 | mlp-forward batch=1 | 15.716 ns | 25.555 ns | **0,62× (Go lebih cepat)** | ya | **Pass candidate** (butuh sesi bersih kedua) |
 | decoder-forward seq64 | tidak dijalankan sesi ini | 6.839.720 ns | — | — | **not run** |
 
-Temuan konsisten dengan T48.5: Go menang di MLP, tertinggal di kernel elementwise/reduksi/matmul Pure Go. Tidak ada klaim Pass sebelum sesi kedua.
+**Sesi bersih 2 (2026-12-18):** perintah identik, artefak `pytorch-eager-1t-s2.json` dan `go-1t-s2.txt`. Median, CV, p50 (=median, n=5), dan p95 (nearest-rank) kedua sesi:
+
+| Workload | Sesi | Go median / p95 / CV | PyTorch median / p95 / CV | Rasio | Verdict |
+|---|---|---:|---:|---:|---|
+| add | 1 | 115.101 / 115.565 / 0,2% | 12.052 / 12.103 / 0,4% | 9,55× | Partial |
+| add | 2 | 117.372 / 119.762 / 1,2% | 11.328 / 15.257 / 12,8% | 10,36× | Partial |
+| relu | 1 | 225.546 / 238.218 / 2,6% | 8.049 / 8.306 / 1,7% | 28,02× | Partial |
+| relu | 2 | 223.651 / 224.279 / 0,5% | 8.529 / 9.936 / 8,3% | 26,22× | Partial |
+| sum | 1 | 758.916 / 767.756 / 0,5% | 94.437 / 99.150 / 2,1% | 8,04× | Partial |
+| sum | 2 | 785.075 / 811.506 / 2,4% | 94.950 / 96.024 / 0,8% | 8,27× | Partial |
+| matmul-64 | 1 | 159.984 / 160.976 / 0,4% | 8.310 / 8.377 / 0,5% | 19,25× | Partial |
+| matmul-64 | 2 | 175.968 / 215.934 / 11,2% | 8.445 / 8.630 / 1,0% | 20,84× | Partial |
+| matmul-256 (Pure Go) | 1 | 8.556.193 / 8.569.137 / 0,1% | 344.337 / 348.888 / 1,3% | 24,85× | Partial |
+| matmul-256 (Pure Go) | 2 | 8.787.452 / 8.909.989 / 1,2% | 340.597 / 347.848 / 1,2% | 25,80× | Partial |
+| **mlp-forward batch=1** | 1 | 15.716 / 17.204 / 3,9% | 25.555 / 25.586 / 0,1% | **0,61×** | **PASS** |
+| **mlp-forward batch=1** | 2 | 17.096 / 17.351 / 0,9% | 25.410 / 26.481 / 1,7% | **0,67×** | **PASS** |
+
+- Warm-up: PyTorch harness 10 iterasi warm-up untimed; Go benchmark harness melakukan pemanasan implisit sebelum penjadwalan sampel.
+- Throughput/latency: Go melaporkan elem/s dan mlp-iterations/s; harness PyTorch tidak punya field throughput, jadi tidak diturunkan diam-diam (latency ns/op adalah angka primer).
+- Memori/alokasi: Go melaporkan B/op, allocs/op, peak-heap-bytes; PyTorch tidak melaporkan metrik alokasi → **tidak dibandingkan**.
+- Verdict: **mlp-forward Pass** (Go ≤ PyTorch di dua sesi bersih, CV ≤20% kedua sisi). Workload lain Partial dengan faktor terukur; matmul-256 tetap Partial karena backend Pure Go (OpenBLAS tidak tersedia di host) meski T48.5 dengan OpenBLAS pernah Pass.
+- decoder-forward-seq64: Go not run (lihat `comparability.json`); tidak diisi estimasi.
 
 ## 6. Acceptance checklist (tetap terbuka)
 
