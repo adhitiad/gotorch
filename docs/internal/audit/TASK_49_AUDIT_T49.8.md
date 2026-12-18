@@ -194,6 +194,13 @@ Sama seperti GPTQ/AWQ: trade-off memori/load, bukan percepatan per token.
 
 **Masih terbuka:** wiring `PackedLinearFromWeight` ke `BuildAndLoadQuantizedDecoderOnlyModel` (assembly memilih modul packed sebagai opt-in), dan benchmark model-level pada checkpoint GPTQ/AWQ/EXL2 terpin (checkpoint tidak tersedia di host ini).
 
+**Rencana binding assembly (silce berikut, belum dikerjakan):**
+1. `transformer.DecoderOnlyModel` menyimpan proyeksi sebagai modul konkret dari StateDict dense; perlu abstraksi modul linear (interface `Forward`/dims) agar `nn.PackedLinearFromWeight` dapat menggantikannya per proyeksi.
+2. `interop.BuildAndLoadQuantizedDecoderOnlyModel` menerima opsi opt-in (`PackedQuantizedWeights bool`); default tetap dense fallback eksplisit. Bila aktif, tiap proyeksi GPTQ/AWQ/EXL2 dibangun dari `{GPTQ,AWQ,EXL2}PackedWeight` dan dilaporkan di `ModelLoadReport` (mode packed vs dense).
+3. Varian di luar subset tetap ditolak (sudah), bukan fallback diam.
+4. Parity gate: logits/token packed vs dense pada fixture sintetik (checkpoint terpin tidak tersedia di host), lalu benchmark model-level pada checkpoint terpin bila tersedia.
+5. GEMM packed hanya bila GEMV terbukti material (aturan G2).
+
 ### 5f. Penolakan varian tak didukung (2026-12-18)
 
 Tidak ada penebakan dari nama file/ekstensi: `PackGPTQWeight`/`PackAWQWeight` hanya menerima tensor dan `GPTQConfig`/`AWQConfig` eksplisit. Bukti penolakan:
