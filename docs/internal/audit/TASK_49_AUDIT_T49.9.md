@@ -55,6 +55,22 @@ Angka ini menegaskan biaya tumbuh linear terhadap seq dan alokasi per langkah sa
 
 Kesimpulan A1 sejauh terukur: prefill = matmul-bound; decode cache-update = allocation/GC-bound. Langkah berikutnya (di luar sesi ini) adalah profil satu langkah decode penuh (concat+attention+copy) dan perubahan layout preallocated dengan parity gate sebelum/sesudah.
 
+### 2.0b Cakupan perilaku KV (2026-12-18)
+
+Tes baru di `src/transformer/kv_state_coverage_test.go`, semuanya membandingkan jalur KV dengan full forward (toleransi 1e-5):
+
+| Perilaku | Status |
+|---|---|
+| Causal mask | Tercakup tes lama (`TestDecoderOnlyModelForwardDeterministicAndCausal`, `TestDecoderBlockContractAndCausality`, `TestMultiHeadAttentionMasksNumerically`) |
+| Grouped-query attention | Config tes default adalah GQA (QueryHeads=2, KeyValueHeads=1); parity prefill+decode lulus |
+| Multi-head attention | `TestKVMHAHeadsParity` (KeyValueHeads == QueryHeads) lulus |
+| Panjang sekuens variabel | `TestKVVariableSequenceLengthsParity` (total 1..6, split 1/half/full) lulus |
+| Pertumbuhan cache | `TestKVCacheGrowthParity` (12 langkah token-per-token; `state.Len()` naik tepat 1) lulus |
+| Sesi konkuren | `TestKVConcurrentSessionsParity` (3 stream, state terpisah) lulus tanpa race detector; **`-race` tidak dapat dijalankan di host Windows ini** (linker zig tidak menemukan `libsynchronization`) — validasi race hanya di runner Linux CI |
+| Cancellation | **Tidak berlaku**: `ForwardWithKV` hanya menerima `*nn.Context`, tidak ada hook `context.Context`; state transaksional pada error sudah diuji (`TestKV...` error path) |
+
+Paged-attention kernel tetap **tidak ada**: block allocator/block table hanya metadata/penyimpanan (lihat §2.1). Tidak ada klaim paged-attention dari storage.
+
 ### 2.1 Block mode GGUF tidak mengubah biaya ini
 
 Mode blok (T30.2) menyimpan KV tercermin di blok `KVBlockAllocator`, tetapi `mirrorKVStateToCache` tetap mentranspos delta dan jalur attention tetap **mematerialisasi K/V contiguous** untuk `nn.Attention`. Komentar allocator sendiri: *"kernel attention paged per blok belum…"* (`kv_block_allocator.go:36`). `PagedKVBlockTable` (`kv_paged_block_table.go:9`) menyatakan eksplisit: *"metadata paged-block (bukan layout tensor kernel penuh)"* — map logis→fisik + refcount + fork-for-write, tanpa kernel yang membaca per blok.
