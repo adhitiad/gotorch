@@ -50,7 +50,7 @@ GoTorch brings tensors, automatic differentiation, neural networks, training, in
 | **Framework**                 | Tensor, autograd, neural networks, optimizers, data, training, inference                                    |
 | **Execution**                 | Graph compiler, runtime, scheduler, memory management, profiler                                             |
 | **Interoperability**          | Quantization, model formats, extensions, externally produced Python artifacts, optional Rust compute worker |
-| **Platforms**                 | Windows AMD64 (primary), Linux AMD64 and Linux ARM64 (compatibility)                                        |
+| **Platforms**                 | Windows AMD64 and Linux AMD64 (primary), Linux ARM64 (compatibility)                                        |
 | **Module**                    | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                             |
 | **Website**                   | [gotorch.adhitiad.my.id](https://gotorch.adhitiad.my.id/) — online documentation portal                         |
 
@@ -159,7 +159,7 @@ Gotcha observed on Windows: if `go env CC` shows `zig cc -target x86_64-windows-
 | Platform      | Role          |
 | ------------- | ------------- |
 | Windows AMD64 | Primary       |
-| Linux AMD64   | Compatibility |
+| Linux AMD64   | Primary       |
 | Linux ARM64   | Compatibility |
 
 See the [platform support policy](docs/public/guides/PLATFORMS.md) for validation details.

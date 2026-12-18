@@ -50,7 +50,7 @@ GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan
 | **Framework**               | Tensor, autograd, neural network, optimizer, data, training, inferensi                             |
 | **Eksekusi**                | Graph compiler, runtime, scheduler, manajemen memori, profiler                                     |
 | **Interoperabilitas**       | Kuantisasi, format model, ekstensi, artefak Python hasil eksternal, worker komputasi Rust opsional |
-| **Platform**                | Windows AMD64 (utama), Linux AMD64 dan Linux ARM64 (kompatibilitas)                                |
+| **Platform**                | Windows AMD64 dan Linux AMD64 (utama), Linux ARM64 (kompatibilitas)                                |
 | **Module**                  | [`github.com/adhitiad/gotorch`](https://pkg.go.dev/github.com/adhitiad/gotorch)                    |
 | **Situs web**               | [gotorch.adhitiad.my.id](https://gotorch.adhitiad.my.id/) — portal dokumentasi daring                 |
 
@@ -159,7 +159,7 @@ Catatan Windows: jika `go env CC` menunjukkan `zig cc -target x86_64-windows-gnu
 | Platform      | Peran                      |
 | ------------- | -------------------------- |
 | Windows AMD64 | Utama (production primary) |
-| Linux AMD64   | Kompatibilitas             |
+| Linux AMD64   | Utama (production primary) |
 | Linux ARM64   | Kompatibilitas             |
 
 Lihat [platform support policy](docs/public/guides/PLATFORMS.md) untuk detail validasi.
