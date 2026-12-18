@@ -21,6 +21,15 @@ type PackedLinearConfig struct {
 	DType  dtype.DType // dtype output; kosong berarti Float32
 }
 
+// PackedMatVecWeight adalah kontrak bobot packed inference-only yang dapat
+// menghitung y = W x dengan W [out,in] tanpa materialisasi dense.
+// Implementasi konkret ada di paket kuantisasi (GPTQ/AWQ/EXL2).
+type PackedMatVecWeight interface {
+	InFeatures() int64
+	OutFeatures() int64
+	MatVec(x []float32, out []float32) error
+}
+
 // PackedLinear adalah transformasi affine y = xWᵀ (+ b) dengan W dalam
 // format packed GGML. Forward menghitung per baris langsung dari packed
 // bytes via kernel compute.PackedMatVec tanpa pernah membangun salinan
@@ -37,8 +46,11 @@ type PackedLinear struct {
 	Bias       *Parameter
 	packedType compute.PackedGGMLType
 	packed     []byte
-	outDType   dtype.DType
-	useBias    bool
+	// weight adalah bobot packed generik (GPTQ/AWQ/EXL2). Bila diisi,
+	// packedType/packed GGML tidak dipakai.
+	weight   PackedMatVecWeight
+	outDType dtype.DType
+	useBias  bool
 }
 
 // NewPackedLinear membuat layer packed linear dari byte packed terformat
@@ -95,6 +107,52 @@ func NewPackedLinear(name string, config PackedLinearConfig) (*PackedLinear, err
 			return nil, err
 		}
 		layer.Bias = bias
+	}
+	return layer, nil
+}
+
+// NewPackedLinearFromWeight membangun layer packed generik dari bobot
+// MatVec inference-only (mis. GPTQ/AWQ/EXL2). Bobot tidak disalin ke dense;
+// layer ini inference-only seperti varian GGML.
+func NewPackedLinearFromWeight(name string, weight PackedMatVecWeight, bias bool, outDType dtype.DType) (*PackedLinear, error) {
+	if err := validateName(name); err != nil {
+		return nil, err
+	}
+	if weight == nil || weight.InFeatures() <= 0 || weight.OutFeatures() <= 0 {
+		return nil, fmt.Errorf("%w: packed linear %q needs a positive-size weight", errs.ErrInvalidShape, name)
+	}
+	if outDType == dtype.Invalid {
+		outDType = dtype.Float32
+	}
+	if outDType != dtype.Float32 && outDType != dtype.Float64 {
+		return nil, fmt.Errorf("%w: packed linear %q output dtype %s unsupported", errs.ErrUnsupportedDType, name, outDType)
+	}
+	base, err := NewModule(name)
+	if err != nil {
+		return nil, err
+	}
+	layer := &PackedLinear{
+		ModuleBase: base,
+		In:         weight.InFeatures(),
+		Out:        weight.OutFeatures(),
+		weight:     weight,
+		outDType:   outDType,
+		useBias:    bias,
+	}
+	if bias {
+		biasParam, err := createParameter("bias", outDType, []int64{layer.Out}, rand.New(rand.NewSource(1)), func(_ *rand.Rand, value *tensor.Tensor) error {
+			return Zeros(value)
+		})
+		if err != nil {
+			_ = base.Close()
+			return nil, err
+		}
+		if err := base.RegisterParameter("bias", biasParam); err != nil {
+			_ = biasParam.Close()
+			_ = base.Close()
+			return nil, err
+		}
+		layer.Bias = biasParam
 	}
 	return layer, nil
 }
@@ -165,14 +223,24 @@ func (l *PackedLinear) Forward(ctx *Context, input *autograd.Variable) (*autogra
 	batch := inputData.dims[0]
 	outValues := make([]float64, 0, int(batch*l.Out))
 	rowF32 := make([]float32, int(l.In))
+	rowOut := make([]float32, int(l.Out))
 	for row := int64(0); row < batch; row++ {
 		base := row * l.In
 		for i := int64(0); i < l.In; i++ {
 			rowF32[i] = float32(inputData.values[base+i])
 		}
-		outRow, err := compute.PackedMatVec(rowF32, l.packed, l.packedType, int(l.In), int(l.Out))
-		if err != nil {
-			return nil, fmt.Errorf("packed linear %q: %w", l.Name(), err)
+		var outRow []float32
+		if l.weight != nil {
+			if err := l.weight.MatVec(rowF32, rowOut); err != nil {
+				return nil, fmt.Errorf("packed linear %q: %w", l.Name(), err)
+			}
+			outRow = rowOut
+		} else {
+			var err error
+			outRow, err = compute.PackedMatVec(rowF32, l.packed, l.packedType, int(l.In), int(l.Out))
+			if err != nil {
+				return nil, fmt.Errorf("packed linear %q: %w", l.Name(), err)
+			}
 		}
 		for j, value := range outRow {
 			sum := float64(value)

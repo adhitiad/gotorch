@@ -182,7 +182,17 @@ Pre-unpack zero point dicoba lalu **direvert**: tidak ada manfaat material (~2,9
 | Benchmark in=256 out=64 bits=4 group=32 | packed awal ~88 µs/op → setelah precompute skala + akses berurutan **~31 µs/op (2,8×)**, 1 alloc; dense f32 ~11,5 µs → packed ~2,7× lebih lambat |
 | Memori | packed ~9 KB vs dense ~64 KB (~7× lebih kecil) |
 
-Sama seperti GPTQ/AWQ: trade-off memori/load, bukan percepatan per token. Binding packed ke model dan benchmark model-level pada checkpoint terpin tetap belum/terblokir.
+Sama seperti GPTQ/AWQ: trade-off memori/load, bukan percepatan per token.
+
+### 5h. Binding packed ke modul model (2026-12-18)
+
+`nn.PackedLinearFromWeight` (`NewPackedLinearFromWeight`) ditambahkan di atas `nn.PackedLinear` yang ada (bukan modul baru): kontrak `PackedMatVecWeight` (`InFeatures`/`OutFeatures`/`MatVec`) dipenuhi struktural oleh `GPTQPackedWeight`, `AWQPackedWeight`, dan `EXL2PackedWeight`. `Forward` berbagi loop baris yang sama dengan varian GGML, inference-only, dengan bias opsional.
+
+| Bukti | Hasil |
+|---|---|
+| Tes binding (`src/nn/packed_generic_test.go`) | `y = W x` packed identik dengan perhitungan dense (termasuk bias nol), dimensi tervalidasi, weight nil ditolak |
+
+**Masih terbuka:** wiring `PackedLinearFromWeight` ke `BuildAndLoadQuantizedDecoderOnlyModel` (assembly memilih modul packed sebagai opt-in), dan benchmark model-level pada checkpoint GPTQ/AWQ/EXL2 terpin (checkpoint tidak tersedia di host ini).
 
 ### 5f. Penolakan varian tak didukung (2026-12-18)
 
