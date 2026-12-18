@@ -64,6 +64,22 @@ Semua sel di atas sudah berada pada status 4 tingkat (comparable / partially com
 2. **Tahap 2 — seri baru aditif (hanya pada tree bersih + host idle):** dua sesi bersih Go 1T (+4T) vs PyTorch eager 1T/4T dengan perintah README yang ada; lanjut lane sekunder Candle/Burn/TF pada strata yang sama; tulis manifes lingkungan lengkap (Q5); semua output ke namespace seri baru (Q9).
 3. **Tahap 3 — publikasi aditif:** verdict Pass/Partial/Blocked per workload/strata di dokumen audit + bagian baru `PERFORMANCE_BASELINES.md`; kasus not run/not comparable tetap tercantum; tanpa leaderboard agregat.
 
+## 5b. Sesi bersih 1 (2026-12-18) — Go 1T vs PyTorch eager 1T
+
+**Artefak:** `tools/gotorch-benchmark/inputs-t49.14-20261218/` (`pytorch-eager-1t.json`, `go-1t.txt`, `environment.json`). Host: Ryzen 5 5600G, Windows AMD64, GOMAXPROCS=1, torch 2.15.0+cpu threads=1, 5 sampel. Go dijalankan **Pure Go** (OpenBLAS tidak tersedia) sehingga bukan "best supported backend" untuk matmul. Tree: hanya direktori artefak yang untracked (tanpa perubahan source).
+
+| Workload | Go median (1T) | PyTorch eager median (1T) | Rasio | CV kedua sisi ≤20% | Verdict |
+|---|---:|---:|---:|---|---|
+| elementwise-add n=65536 | 115.101 ns | 12.052 ns | ~9,55× di belakang | ya | **Partial** |
+| elementwise-relu n=65536 | 225.546 ns | 8.049 ns | ~28,0× di belakang | ya | **Partial** |
+| reduction-sum n=1048576 | 758.916 ns | 94.437 ns | ~8,04× di belakang | ya | **Partial** |
+| matmul-64 | 159.984 ns | 8.311 ns | ~19,3× di belakang | ya | **Partial** |
+| matmul-256 (Pure Go) | 8.556.193 ns | 344.337 ns | ~24,9× di belakang | ya | **Partial** (OpenBLAS tidak tersedia; T48.5 dengan OpenBLAS Pass) |
+| mlp-forward batch=1 | 15.716 ns | 25.555 ns | **0,62× (Go lebih cepat)** | ya | **Pass candidate** (butuh sesi bersih kedua) |
+| decoder-forward seq64 | tidak dijalankan sesi ini | 6.839.720 ns | — | — | **not run** |
+
+Temuan konsisten dengan T48.5: Go menang di MLP, tertinggal di kernel elementwise/reduksi/matmul Pure Go. Tidak ada klaim Pass sebelum sesi kedua.
+
 ## 6. Acceptance checklist (tetap terbuka)
 
 - [ ] Setiap perbandingan yang dipublikasikan memuat environment persis + perintah/artefak reproducible — belum lengkap (Q5/Q9).

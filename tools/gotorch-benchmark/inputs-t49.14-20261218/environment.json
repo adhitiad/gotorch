@@ -1,0 +1,29 @@
+{
+  "schema": "t49.14-environment/1",
+  "collected_utc": "2026-12-18",
+  "git_head": "c27d6cd",
+  "git_dirty": true,
+  "git_dirty_reason": "untracked T49.14 artifact directory only (no source changes)",
+  "git_status_porcelain": "?? tools/gotorch-benchmark/inputs-t49.14-20261218/",
+  "cpu": "AMD Ryzen 5 5600G with Radeon Graphics",
+  "os": "Windows AMD64",
+  "go": "go1.27.4",
+  "gomaxprocs_go": 1,
+  "threads_external": 1,
+  "torch": "2.15.0+cpu",
+  "python": "3.14.5",
+  "power_scheme": "not recorded",
+  "commands": {
+    "pytorch_eager_1t": "tools/pytorch-benchmark/.venv/Scripts/python.exe tools/pytorch-benchmark/pytorch_benchmark.py --output tools/gotorch-benchmark/inputs-t49.14-20261218/pytorch-eager-1t.json --modes eager --threads 1 --samples 5 --target-seconds 0.2",
+    "go_1t": "GOMAXPROCS=1 go test ./src/compute -run='^$' -bench='BenchmarkCPUElementwise$|BenchmarkCPUElementwiseUnary$|BenchmarkCPUReduction$|BenchmarkCPUNeuralNetwork$|BenchmarkCPUMatMulReference$' -benchtime=200ms -count=5 -benchmem"
+  },
+  "artifacts": {
+    "pytorch": "pytorch-eager-1t.json",
+    "go": "go-1t.txt"
+  },
+  "notes": [
+    "Satu sesi bersih; Pass menuntut >=2 sesi bersih.",
+    "Go dijalankan Pure Go (OpenBLAS tidak tersedia di host ini), bukan 'best supported backend' untuk matmul.",
+    "Memori: Go peak-heap-bytes vs PyTorch tidak dibandingkan langsung (metrik berbeda)."
+  ]
+}
