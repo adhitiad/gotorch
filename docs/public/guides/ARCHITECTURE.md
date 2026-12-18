@@ -19,7 +19,7 @@ GoTorch owns tensor semantics, automatic differentiation, neural-network modules
 1. **Full framework scope:** the framework includes training and numerical-computing foundations as well as inference and orchestration.
 2. **Hybrid CPU compute:** Pure Go is the portable correctness reference. SIMD and BLAS/LAPACK are optional optimized paths.
 3. **Distributed by design:** identity, placement, membership, transport, cancellation, failure, and recovery semantics are explicit. Ordinary local tensor operations do not incur network overhead.
-4. **Platform commitments:** Windows AMD64 is the primary target; Linux AMD64 and Linux ARM64 are compatibility targets for the Go core.
+4. **Platform commitments:** Windows AMD64 and Linux AMD64 are the primary targets; Linux ARM64 is a compatibility target for the Go core.
 5. **Optional accelerators:** GPU, TPU, and NPU packages do not imply physical-device execution. The current GPU path is host-memory reference code; TPU/NPU paths are adapter and placement contracts.
 6. **Language boundaries:** Go owns the required runtime. Python is an optional external artifact-authoring and export toolchain. Rust is an optional process-isolated compute worker for a narrowly measured operation subset.
 7. **Evidence-driven support:** a package, interface, capability declaration, reference kernel, successful parser, or generated diagram is not by itself proof of executable or production support.

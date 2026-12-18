@@ -19,7 +19,7 @@ core CPU path.
 | Platform | Role | Native CPU kernel definition | Build tag | Runtime feature gate | Fallback |
 |----------|------|------------------------------|-----------|----------------------|----------|
 | Windows AMD64 | Primary production | Go-compiled AMD64 SIMD using `golang.org/x/sys/cpu` + `simd/archsimd` | `goexperiment.simd && amd64` | `cpu.Initialized && cpu.X86.HasAVX2` | Pure Go scalar reference |
-| Linux AMD64 | Compatibility | Go-compiled AMD64 SIMD using `golang.org/x/sys/cpu` + `simd/archsimd` | `goexperiment.simd && amd64` | `cpu.Initialized && cpu.X86.HasAVX2` | Pure Go scalar reference |
+| Linux AMD64 | Primary production | Go-compiled AMD64 SIMD using `golang.org/x/sys/cpu` + `simd/archsimd` | `goexperiment.simd && amd64` | `cpu.Initialized && cpu.X86.HasAVX2` | Pure Go scalar reference |
 | Linux ARM64 | Compatibility | Go-compiled ARM64 SIMD using `golang.org/x/sys/cpu` + `simd/archsimd` | `goexperiment.simd && arm64` | `cpu.ARM64.HasASIMD` (ASIMD = ARM64 baseline) | Pure Go scalar reference |
 | Unsupported / other | — | None declared | `!goexperiment.simd \|\| (!amd64 \&\& !arm64)` | — | Pure Go scalar reference only |
 

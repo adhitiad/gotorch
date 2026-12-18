@@ -3,7 +3,7 @@
 | Platform | Role | Required validation |
 |---|---|---|
 | Windows AMD64 | Primary production | Native build and tests on `windows-latest` |
-| Linux AMD64 | Compatibility | Native build and tests on `ubuntu-latest` |
+| Linux AMD64 | Primary production | Native build and tests on `ubuntu-latest` |
 | Linux ARM64 | Compatibility | Native build and tests on `ubuntu-24.04-arm` |
 
 Release verification runs this matrix on native runners and builds checksummed command binaries for each target; see [release engineering](RELEASE_ENGINEERING.md).
@@ -16,7 +16,7 @@ They do not require a GPU/TPU/NPU on any supported platform; core builds are unc
 | Platform | GPU backend status | TPU backend status | NPU backend status |
 |----------|-------------------|-------------------|-------------------|
 | Windows AMD64 | Opt-in reference backend declared; native build and tests on the primary target. | Opt-in reference backend declared; native build and tests on the primary target. | Opt-in reference backend declared; native build and tests on the primary target. |
-| Linux AMD64 | Opt-in reference backend declared; native build and tests on the compatibility target. | Opt-in reference backend declared; native build and tests on the compatibility target. | Opt-in reference backend declared; native build and tests on the compatibility target. |
+| Linux AMD64 | Opt-in reference backend declared; native build and tests on the primary target. | Opt-in reference backend declared; native build and tests on the compatibility target. | Opt-in reference backend declared; native build and tests on the compatibility target. |
 | Linux ARM64 | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. | Opt-in reference backend declared; cross build checked, native ARM64 tests when a runner exists. |
 
 The framework does not require an accelerator on any supported platform; see [optional GPU backend](GPU_BACKEND.md), [TPU adapter](TPU_ADAPTER.md) and [NPU adapter](NPU_ADAPTER.md).

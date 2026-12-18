@@ -21,7 +21,7 @@ GoTorch is a Go-native, full deep-learning and numerical-computing framework. It
 
 - **CPU-first, hybrid implementation:** Pure Go provides the portable correctness reference. SIMD and optional BLAS/LAPACK are optimized implementations, never mandatory dependencies.
 - **Distributed by design:** distributed identity, placement, membership, serialization boundaries, cancellation, and failure semantics are considered early. Local execution must not pay network overhead.
-- **Platform commitments:** Windows AMD64 is the primary production target. Linux AMD64 and Linux ARM64 are compatibility targets.
+- **Platform commitments:** Windows AMD64 and Linux AMD64 are the primary production targets. Linux ARM64 is a compatibility target.
 - **Accelerators:** GPU, TPU and NPU backends are optional 1.0.0 work tracked in P14–P17. Core must still build without CUDA, DirectML, CGo, or vendor SDKs, and the Pure Go CPU path remains the mandatory reference.
 - **Numerical correctness:** optimizations must be compared against the reference path using documented tolerances. Performance claims require reproducible benchmarks.
 - **Security:** model files, checkpoints, datasets, graph definitions, and messages received from remote workers are untrusted input.

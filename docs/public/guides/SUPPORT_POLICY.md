@@ -21,7 +21,7 @@ A supported patch release is backward compatible within its line unless a docume
 | Platform | Role | Support rule |
 |---|---|---|
 | Windows AMD64 | Primary | Native build, tests, vet, examples and release verification are required before a tag. |
-| Linux AMD64 | Compatibility | Native build, tests, race tests, vet, examples and release verification are required before a tag. |
+| Linux AMD64 | Primary production | Native build, tests, race tests, vet, examples and release verification are required before a tag. |
 | Linux ARM64 | Compatibility | Native build, tests, race tests, vet, examples and release verification on an ARM64 runner are required before a tag. |
 
 Other operating systems and architectures are not covered by the release matrix. A contribution for an unlisted target is welcome, but a local cross-build does not change the supported-platform list. Optional native libraries such as OpenBLAS are supplied by the deployment and are not part of the Go module or its release artifacts.

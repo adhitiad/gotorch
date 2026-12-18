@@ -45,7 +45,7 @@
 
 ## 5. Portability
 
-- Windows AMD64 primer; Linux AMD64 dan Linux ARM64 lewat native CI (race hanya Linux).
+- Windows AMD64 dan Linux AMD64 primer; Linux ARM64 compatibility. Ketiganya lewat native CI (race hanya Linux).
 - Jalur SIMD diisolasi build tag dengan fallback scalar wajib; matriks platform
   resident/mmap dipin (`TestResidentBytesPlatformContract`).
 

@@ -38,7 +38,7 @@ The detailed published contracts and compatibility matrices take precedence over
 4. **Ownership:** views, aliases, Retain/Close, temporary buffers, and asynchronous use must have defined lifetimes.
 5. **No silent coercion:** mixed dtype, layout conversion, quantization, and lossy casts require explicit policy or explicit APIs.
 6. **No premature breadth:** implement an operator only when its forward semantics, backward semantics where relevant, tests, and documentation are complete.
-7. **Main-branch authority:** preserve the current Go module, public API stability policy, Pure Go core, and Windows AMD64 primary target.
+7. **Main-branch authority:** preserve the current Go module, public API stability policy, Pure Go core, and Windows AMD64 + Linux AMD64 primary targets.
 
 ## 4. Work breakdown
 

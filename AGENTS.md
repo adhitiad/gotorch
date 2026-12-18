@@ -8,7 +8,7 @@ Repository-wide contract for humans and coding agents. Read this first, then the
 - Module: `github.com/adhitiad/gotorch`; Go version is in `go.mod` (`go 1.27.4`). Root `gotorch.go`/`gotorch_test.go` are a small compatibility facade for `github.com/adhitiad/gotorch`; do not put framework internals there.
 - **Hybrid CPU:** Pure Go is the correctness/portability reference. SIMD and BLAS/LAPACK are optional optimized paths; optimized kernels must be differentially tested against Pure Go.
 - **Distributed by design:** distributed contracts are first-class; ordinary local operations must not incur network overhead.
-- Platforms: **Windows AMD64 primary**; Linux AMD64 and Linux ARM64 compatibility.
+- Platforms: **Windows AMD64 and Linux AMD64 primary**; Linux ARM64 compatibility.
 - No mandatory GPU/CUDA/DirectML/CGo/vendor SDK in core. Do not claim a capability is implemented because an interface, package, config, mock, reference kernel, or doc exists. Status comes from `docs/internal/planning/TASK.md`, `TASK_14.md`–`TASK_24.md`, `TASK_25.md`, and the post-T25 gap-closure workstreams `TASK_26.md`–`TASK_49.md`, backed by code/tests/evidence.
 
 ## 2. Canonical sources (read in order)

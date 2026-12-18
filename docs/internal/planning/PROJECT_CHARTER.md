@@ -19,7 +19,7 @@ Go is not automatically faster than Python or C++; numerical performance depends
 2. Pure Go reference kernels define portable semantics.
 3. SIMD and optional BLAS/LAPACK are optimization paths, never correctness prerequisites.
 4. Distributed execution is designed in early, but local workloads must not pay unnecessary network overhead.
-5. Windows AMD64 is the primary production target; Linux AMD64 and Linux ARM64 are compatibility targets.
+5. Windows AMD64 and Linux AMD64 are the primary production targets; Linux ARM64 is a compatibility target.
 6. GPU, TPU and NPU are optional 1.0.0 extensions tracked in P14–P17, not early or mandatory dependencies.
 7. Public claims require tests, reproducible benchmarks, and documented platform evidence.
 

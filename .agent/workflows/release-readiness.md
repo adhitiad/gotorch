@@ -3,7 +3,7 @@
 - Confirm all relevant task/item checklists and phase exit gates in `TASK.md` and the mapped `TASK_**.md` workstream(s) are satisfied.
 - Review public API and compatibility notes/ADRs.
 - Run full tests, race tests, vet, fuzz smoke tests and benchmarks as applicable.
-- Validate Windows AMD64 primary build and Linux AMD64/Linux ARM64 compatibility tests.
+- Validate Windows AMD64 and Linux AMD64 primary builds and Linux ARM64 compatibility tests.
 - Audit dependencies and model/parser/distributed security boundaries.
 - Verify documentation, changelog, examples and license status.
 - Confirm no secrets, generated artifacts or temporary files are committed.

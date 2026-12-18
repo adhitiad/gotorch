@@ -46,7 +46,7 @@ This page records limits that apply to the current module and its verification m
 
 ## Platform and tooling
 
-- Windows AMD64 is the primary target. Linux AMD64 and Linux ARM64 are compatibility targets verified on native runners. Other platforms are not covered by the release matrix.
+- Windows AMD64 and Linux AMD64 are the primary targets. Linux ARM64 is a compatibility target verified on native runners. Other platforms are not covered by the release matrix.
 - Local cross-compilation is a build check, not a substitute for native tests.
 - Race tests require cgo and run on Linux runners; the Windows verification job records an explicit skip.
 - The CLI and extension contracts are versioned, but global flags, error codes and descriptor fields may change with the version rules in [API stability](API_STABILITY.md). An extension capability declaration is not permission to bypass core validation.
