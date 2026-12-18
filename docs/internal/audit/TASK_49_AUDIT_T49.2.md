@@ -221,6 +221,8 @@ Berdasarkan §10.1, selector compiled kini menerapkan `simdMinMatMulMAC = 16 * 1
 
 **Tidak dapat diukur pada host ini:** `GOTORCH_OPENBLAS_LIBRARY` tidak diset dan tidak ada library OpenBLAS terpasang. Sesuai aturan "do not hide BLAS startup...", lane ini dicatat **Unavailable**, bukan diperkirakan. Pengukuran OpenBLAS hanya mungkin di runner Linux CI yang memasang `libopenblas-dev`.
 
+**Investigasi 2026-12-18:** satu-satunya OpenBLAS di host adalah yang dibundel numpy/scipy di venv (`libscipy_openblas64_-*.dll`). Tabel export PE (`objdump -p`) menunjukkan build **ILP64** dengan simbol ber-prefix (`scipy_cblas_sgemm64_`, `scipy_cblas_dgemm64_`, `scipy_openblas_get_num_threads64_`), sedangkan adapter GoTorch mensyaratkan simbol **LP64** standar (`cblas_sgemm`, `cblas_dgemm`, `openblas_get_num_threads`, `openblas_set_num_threads`). DLL itu **ditolak** sebagai sumber lane OpenBLAS: memakainya akan melanggar kontrak ABI (bukan bukti yang jujur). Lane OpenBLAS tetap Unavailable sampai ada library LP64 di host atau melalui runner CI Linux.
+
 ## 11. Read-only conclusion
 
 T49.2 analisis lengkap. Implementasi kode **tidak boleh dimulai** sampai TASK_48 T48.5 clean-tree/native-CI decision diterima. Saat gate terbuka, pekerjaan utama adalah: (1) tambahkan operasi GEMV, (2) profil dan optimasi GEMM/GEMV per dimensi, (3) ukur setiap backend terpisah termasuk overhead BLAS, (4) shape-specific dispatch thresholds dari data, (5) validation-before-write dan alias safety. Profiling 2026-12-17 (§10) sudah menutup bagian pengukuran GEMM/GEMV; OpenBLAS tetap Unavailable di host ini.
