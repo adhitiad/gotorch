@@ -116,7 +116,7 @@ func TestSafetensorsRoundTripAllSupportedDtypes(t *testing.T) {
 	}
 }
 
-func mustTensor[T tensor.Element](t *testing.T, values []T, dims ...int64) *tensor.Tensor {
+func mustTensor[T tensor.Element](t testing.TB, values []T, dims ...int64) *tensor.Tensor {
 	t.Helper()
 	result, err := tensor.From(values, dims...)
 	if err != nil {

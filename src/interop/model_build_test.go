@@ -136,7 +136,7 @@ func writeTwoShards(t *testing.T, dir string, entries []SafetensorsWriteEntry) *
 	return index
 }
 
-func forwardDecoderOnly(t *testing.T, model *transformer.DecoderOnlyModel, tokens []int64) []float32 {
+func forwardDecoderOnly(t testing.TB, model *transformer.DecoderOnlyModel, tokens []int64) []float32 {
 	t.Helper()
 	tape, err := nn.NewTape()
 	if err != nil {

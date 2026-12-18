@@ -2,6 +2,7 @@ package interop
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,10 +14,9 @@ import (
 // writeSyntheticGPTQCheckpoint menulis checkpoint GPTQ sintetis (qwen2) dengan
 // lm_head terkuantisasi. tied=true berarti tie_word_embeddings dan lm_head
 // tidak ditulis (dipakai untuk kasus penolakan).
-func writeSyntheticGPTQCheckpoint(t *testing.T, dir string, tied bool) {
+func writeSyntheticGPTQCheckpoint(t testing.TB, dir string, tied bool, vocab int) {
 	t.Helper()
 	const (
-		vocab        = 32
 		hidden       = 32
 		intermediate = 64
 		layers       = 1
@@ -50,7 +50,7 @@ func writeSyntheticGPTQCheckpoint(t *testing.T, dir string, tied bool) {
 		}
 		return out
 	}
-	add("model.embed_tokens.weight", mustTensor(t, seq(vocab*hidden, 1), vocab, hidden))
+	add("model.embed_tokens.weight", mustTensor(t, seq(vocab*hidden, 1), int64(vocab), hidden))
 	add("model.norm.weight", mustTensor(t, seq(hidden, 2), hidden))
 	code := func(row, col int) int { return 8 + ((row + col) % 3) - 1 }
 	packedWord := func(codes []int) int32 {
@@ -112,11 +112,44 @@ func writeSyntheticGPTQCheckpoint(t *testing.T, dir string, tied bool) {
 	}
 }
 
+// BenchmarkPackedLMHeadModelLevel mengukur level model (bukan pinned): forward
+// penuh pada checkpoint GPTQ sintetis dengan LM head dense vs packed.
+// Melaporkan ns/op, B/op, allocs/op; checkpoint terpin tetap dibutuhkan untuk
+// verdict G2.
+func BenchmarkPackedLMHeadModelLevel(b *testing.B) {
+	// Sensitivitas ukuran head: vocab kecil vs lebih besar. Bila keunggulan
+	// packed hilang saat head membesar, hasil vocab kecil tidak boleh
+	// digeneralisasi.
+	for _, vocab := range []int{32, 512} {
+		dir := b.TempDir()
+		writeSyntheticGPTQCheckpoint(b, dir, false, vocab)
+		tokens := []int64{1, 7, 13}
+		for _, packed := range []bool{false, true} {
+			name := "dense-lm-head"
+			if packed {
+				name = "packed-lm-head"
+			}
+			b.Run(fmt.Sprintf("vocab=%d/%s", vocab, name), func(b *testing.B) {
+				model, _, err := BuildAndLoadQuantizedDecoderOnlyModel(context.Background(), dir, ModelBuildOptions{PackedQuantizedWeights: packed})
+				if err != nil {
+					b.Fatal(err)
+				}
+				defer model.Close()
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					_ = forwardDecoderOnly(b, model, tokens)
+				}
+			})
+		}
+	}
+}
+
 // TestBuildQuantizedPackedLMHeadParity: dengan opt-in, LM head memakai modul
 // packed dan logits sama dengan jalur dense; tanpa opt-in perilaku lama tetap.
 func TestBuildQuantizedPackedLMHeadParity(t *testing.T) {
 	dir := t.TempDir()
-	writeSyntheticGPTQCheckpoint(t, dir, false)
+	writeSyntheticGPTQCheckpoint(t, dir, false, 32)
 	tokens := []int64{1, 7, 13}
 
 	denseModel, _, err := BuildAndLoadQuantizedDecoderOnlyModel(context.Background(), dir, ModelBuildOptions{})
@@ -148,7 +181,7 @@ func TestBuildQuantizedPackedLMHeadParity(t *testing.T) {
 // terpisah, jadi opt-in ditolak eksplisit (bukan diam-diam diabaikan).
 func TestBuildQuantizedPackedLMHeadRejectsTied(t *testing.T) {
 	dir := t.TempDir()
-	writeSyntheticGPTQCheckpoint(t, dir, true)
+	writeSyntheticGPTQCheckpoint(t, dir, true, 32)
 	model, _, err := BuildAndLoadQuantizedDecoderOnlyModel(context.Background(), dir, ModelBuildOptions{PackedQuantizedWeights: true})
 	if model != nil {
 		_ = model.Close()
