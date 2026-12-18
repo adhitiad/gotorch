@@ -3,6 +3,7 @@ package interop
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/memory"
+	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -287,6 +289,46 @@ func TestCheckpointRepeatedAndConcurrentLoads(t *testing.T) {
 	}
 	if count != len(plans) {
 		t.Fatalf("concurrent results = %d, want %d", count, len(plans))
+	}
+}
+
+// TestCheckpointLoadReleasesStorageHandles menutup transisi publish non-GGUF:
+// pada sukses maupun gagal, handle storage (file shard) tidak tertinggal.
+// Baseline storage dikembalikan tepat setelah Close atau setelah error.
+func TestCheckpointLoadReleasesStorageHandles(t *testing.T) {
+	dir := t.TempDir()
+	entries := hfEntries(t, true, false)
+	defer closeEntries(entries)
+	writeCheckpointShardFile(t, dir, ModelBundleWeightsFile, entries)
+
+	baseline := storage.Stats()
+	model, _, _, err := BuildAndLoadDecoderOnlyModelFromDirectory(context.Background(), tinyLlamaPlan(t, nil), dir, ModelBuildOptions{})
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if err := model.Close(); err != nil {
+		t.Fatalf("model.Close: %v", err)
+	}
+	if after := storage.Stats(); after != baseline {
+		t.Fatalf("storage leak after successful load+close: after=%+v baseline=%+v", after, baseline)
+	}
+
+	// Jalur gagal: header shard dirusak sehingga load error tanpa publish.
+	path := filepath.Join(dir, ModelBundleWeightsFile)
+	if err := os.Truncate(path, 8); err != nil {
+		t.Fatal(err)
+	}
+	model, _, _, err = BuildAndLoadDecoderOnlyModelFromDirectory(context.Background(), tinyLlamaPlan(t, nil), dir, ModelBuildOptions{})
+	if err == nil {
+		_ = model.Close()
+		t.Fatal("corrupt shard must fail")
+	}
+	if model != nil {
+		_ = model.Close()
+		t.Fatal("failed load must not publish a model")
+	}
+	if after := storage.Stats(); after != baseline {
+		t.Fatalf("storage leak after failed load: after=%+v baseline=%+v", after, baseline)
 	}
 }
 

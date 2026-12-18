@@ -56,7 +56,11 @@ load (OpenResidency + parse; lazy: materialisasi ditunda)
   → shutdown (Close idempoten; residency Acquire setelah close ditolak)
 ```
 
-Yang **belum** terdefinisi sebagai satu kontrak: transisi `publish` untuk loader non-GGUF (Safetensors builder melakukan eager copy per tensor — tidak ada residency/mmap di jalur itu), dan pemicu eviction dari lifecycle KV (§3, R3).
+**Kontrak publish non-GGUF (HF Safetensors builder) — ditetapkan 2026-12-18:**
+- Jalur ini **eager**: tidak ada residency/mmap yang dimiliki model, jadi tidak ada lifecycle handle mmap; setiap shard dibuka-dibaca-ditutup saat membaca tensor.
+- `publish` hanya terjadi bila seluruh tahap sukses: model dikembalikan hanya setelah semua tensor dipetakan, dikonversi, dan dibind. Pada error/cancel: model nil, reservasi budget dilepas, dan `CheckpointIndexResolution` boleh tetap dikembalikan.
+- Setelah `Close` (atau setelah error), `storage.Stats()` kembali tepat ke baseline: `TestCheckpointLoadReleasesStorageHandles` (sukses dan gagal), melengkapi `TestCheckpointMemoryBudgetAdmission`, `...QueueCancellation`, `...CancellationDuringConversion`, dan `TestCheckpointRepeatedAndConcurrentLoads`.
+- Pemicu eviction dari lifecycle KV: **ditutup** oleh R3 (`ReleaseSession` → Trim idle), dengan tes yang membuktikan entry aktif tidak pernah dievict.
 
 ## 3. Gap analysis (butir 2, 4, 5)
 
