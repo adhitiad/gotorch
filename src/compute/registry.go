@@ -10,6 +10,7 @@ import (
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
+	"github.com/adhitiad/gotorch/src/observability"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
@@ -67,6 +68,16 @@ type registeredKernel struct {
 // Close waits for that work to drain before closing backends, so a
 // backend selected just before Close is never executed after it closes.
 type Registry struct {
+	// Tracer, bila diisi, merekam satu span StageKernel per panggilan
+	// Execute/ExecuteWithBackendPreference yang lolos validasi konteks.
+	// Span menjadi anak dari trace context pada ctx pemanggil (misalnya span
+	// prefill/decode generation), sehingga rantai tokenize -> prefill ->
+	// kernel -> decode utuh dalam satu trace. Nil berarti tanpa overhead
+	// telemetri dan perilaku dispatch persis seperti sebelumnya. Tracer
+	// tidak pernah mengubah hasil eksekusi: kegagalan recorder ditelan oleh
+	// observability.Tracer.
+	Tracer *observability.Tracer
+
 	mu           sync.RWMutex
 	entries      []registeredKernel
 	names        map[string]struct{}
@@ -364,6 +375,16 @@ func (r *Registry) Execute(ctx context.Context, spec KernelSpec, call Invocation
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if r.Tracer == nil {
+		return r.execute(ctx, spec, call)
+	}
+	ctx, span := r.Tracer.Start(ctx, observability.StageKernel)
+	err := r.execute(ctx, spec, call)
+	span.End(err)
+	return err
+}
+
+func (r *Registry) execute(ctx context.Context, spec KernelSpec, call Invocation) error {
 	backend, err := r.Select(spec, call)
 	if err != nil {
 		return err
@@ -387,6 +408,16 @@ func (r *Registry) ExecuteWithBackendPreference(ctx context.Context, preferred B
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if r.Tracer == nil {
+		return r.executeWithBackendPreference(ctx, preferred, spec, call)
+	}
+	ctx, span := r.Tracer.Start(ctx, observability.StageKernel)
+	err := r.executeWithBackendPreference(ctx, preferred, spec, call)
+	span.End(err)
+	return err
+}
+
+func (r *Registry) executeWithBackendPreference(ctx context.Context, preferred BackendKind, spec KernelSpec, call Invocation) error {
 	backend, _, err := r.selectOrdered(spec, call, true, preferred)
 	if err != nil {
 		return err

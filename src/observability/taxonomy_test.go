@@ -75,6 +75,7 @@ func TestAllStagesClosedSet(t *testing.T) {
 	want := []Stage{
 		StageModelResolve, StageModelLoad, StageTokenize, StagePrefill, StageDecode,
 		StageRetrieval, StageToolExecution, StageGatewayRoute, StageWorkerRPC, StageWorkflowNode,
+		StageKernel, StageTransfer, StageResponse,
 	}
 	got := AllStages()
 	if len(got) != len(want) {

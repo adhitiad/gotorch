@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/adhitiad/gotorch/src/observability"
 )
 
 // Inferencer adalah kontrak minimal runtime inferensi untuk layer server.
@@ -47,6 +49,11 @@ type Config struct {
 	// Logger mencatat satu event terstruktur per request. Nil berarti logging
 	// dinonaktifkan.
 	Logger *slog.Logger
+	// Tracer, bila diisi, merekam span StageResponse per request HTTP dan
+	// span StageTransfer untuk transfer payload masuk (baca body request).
+	// Span response menjadi induk span transfer dan span inferensi
+	// berikutnya yang memakai konteks request. Nil berarti tanpa telemetri.
+	Tracer *observability.Tracer
 }
 
 func (c Config) withDefaults() Config {
@@ -167,7 +174,14 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("X-Request-ID", reqID)
 		rec := &statusRecorder{ResponseWriter: w}
 		start := time.Now()
-		s.serve(rec, r, reqID)
+		if s.cfg.Tracer != nil {
+			ctx, span := s.cfg.Tracer.Start(r.Context(), observability.StageResponse)
+			r = r.WithContext(ctx)
+			s.serve(rec, r, reqID)
+			span.End(nil)
+		} else {
+			s.serve(rec, r, reqID)
+		}
 		s.logRequest(r, reqID, rec, start)
 	})
 }
@@ -326,7 +340,17 @@ func (s *Server) handleInfer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "model not ready", "request_id": reqID})
 		return
 	}
-	req, err := decodeInferRequest(w, r, s.cfg.MaxBodyBytes)
+	var req inferRequest
+	var err error
+	if s.cfg.Tracer != nil {
+		// Transfer payload masuk melintasi batas layanan: baca dan decode
+		// body request dari klien.
+		ctx, span := s.cfg.Tracer.Start(r.Context(), observability.StageTransfer)
+		req, err = decodeInferRequest(w, r.WithContext(ctx), s.cfg.MaxBodyBytes)
+		span.End(err)
+	} else {
+		req, err = decodeInferRequest(w, r, s.cfg.MaxBodyBytes)
+	}
 	if err != nil {
 		writeJSON(w, decodeErrorStatus(err), map[string]any{"error": "invalid request: " + err.Error(), "request_id": reqID})
 		return

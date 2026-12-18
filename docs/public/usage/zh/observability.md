@@ -25,7 +25,7 @@ go test ./src/observability -count=1
 `Event` 没有自由文本字段，因此无法携带 prompt、文档、tool 载荷、
 secret 或原始错误文本。stage 是封闭集合（`model.resolve`、
 `model.load`、`tokenize`、`prefill`、`decode`、`retrieval`、
-`tool.execute`、`gateway.route`、`worker.rpc`、`workflow.node`），
+`tool.execute`、`gateway.route`、`worker.rpc`、`workflow.node`、`kernel`、`transfer`、`response`），
 生命周期值包括 `start`、`finish`、`error`、`cancelled`、`paused`、
 `skipped`。
 

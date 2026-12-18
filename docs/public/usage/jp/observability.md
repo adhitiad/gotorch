@@ -30,7 +30,7 @@ go test ./src/observability -count=1
 ツール payload、secret、生のエラーテキストを保持できません。ステージは
 閉じた集合（`model.resolve`、`model.load`、`tokenize`、`prefill`、
 `decode`、`retrieval`、`tool.execute`、`gateway.route`、`worker.rpc`、
-`workflow.node`）で、ライフサイクル値は `start`、`finish`、`error`、
+`workflow.node`、`kernel`、`transfer`、`response`）で、ライフサイクル値は `start`、`finish`、`error`、
 `cancelled`、`paused`、`skipped` です。
 
 `Classify` はコア sentinel に対して `errors.Is` を使い、エラーを安定した

@@ -86,7 +86,7 @@ values are added as new constants, never renamed:
 
 `model.resolve`, `model.load`, `tokenize`, `prefill`, `decode`,
 `retrieval`, `tool.execute`, `gateway.route`, `worker.rpc`,
-`workflow.node`.
+`workflow.node`, `kernel`, `transfer`, `response`.
 
 Lifecycle values align with the existing workflow trace vocabulary: `start`,
 `finish`, `error`, `cancelled`, `paused`, `skipped`. An `error` event must
@@ -173,6 +173,12 @@ config or struct; nil means no span is started and behavior is unchanged):
 - tokenization at the inference generation entry points (`tokenize`);
 - prefill and decode per forward call in `generation.Generator`
   (chunked prefill chunks are individual prefill spans);
+- one kernel execution per dispatch (`kernel`) when `compute.Registry.Tracer`
+  is set — pre-validation context failures record no span;
+- HTTP response production (`response`) and inbound request-body transfer
+  (`transfer`) in the serving layer when `serving.Config.Tracer` is set;
+  `transfer` covers payload crossing the service boundary, not host/device
+  transfer, which does not exist on the CPU path;
 - retrieval (`retrieval`) in `rag.Retriever`, or in `rag.RAGChain` when
   its tracer is set, which also carries the span context into the model
   call — configure one of the two, not both;

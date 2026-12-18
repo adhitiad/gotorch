@@ -28,7 +28,7 @@ does not apply; a fully empty correlation is valid local operation.
 secrets, and raw error text cannot be carried in it. Stages are a closed
 set (`model.resolve`, `model.load`, `tokenize`, `prefill`, `decode`,
 `retrieval`, `tool.execute`, `gateway.route`, `worker.rpc`,
-`workflow.node`) with lifecycle values `start`, `finish`, `error`,
+`workflow.node`, `kernel`, `transfer`, `response`) with lifecycle values `start`, `finish`, `error`,
 `cancelled`, `paused`, `skipped`.
 
 `Classify` maps an error to a stable category with `errors.Is` over the

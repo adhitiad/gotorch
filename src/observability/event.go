@@ -23,13 +23,22 @@ const (
 	StageGatewayRoute  Stage = "gateway.route"
 	StageWorkerRPC     Stage = "worker.rpc"
 	StageWorkflowNode  Stage = "workflow.node"
+	// StageKernel, StageTransfer, dan StageResponse melengkapi jalur request
+	// serving (T9.7): satu panggilan eksekusi kernel backend, transfer
+	// payload melintasi batas layanan (baca body request di serving; transfer
+	// host-device tidak ada pada jalur CPU dan tidak diklaim), dan pembuatan
+	// respons HTTP di layer serving.
+	StageKernel   Stage = "kernel"
+	StageTransfer Stage = "transfer"
+	StageResponse Stage = "response"
 )
 
 // Valid melaporkan stage termasuk himpunan tertutup di atas.
 func (s Stage) Valid() bool {
 	switch s {
 	case StageModelResolve, StageModelLoad, StageTokenize, StagePrefill, StageDecode,
-		StageRetrieval, StageToolExecution, StageGatewayRoute, StageWorkerRPC, StageWorkflowNode:
+		StageRetrieval, StageToolExecution, StageGatewayRoute, StageWorkerRPC, StageWorkflowNode,
+		StageKernel, StageTransfer, StageResponse:
 		return true
 	default:
 		return false
@@ -43,6 +52,7 @@ func AllStages() []Stage {
 	return []Stage{
 		StageModelResolve, StageModelLoad, StageTokenize, StagePrefill, StageDecode,
 		StageRetrieval, StageToolExecution, StageGatewayRoute, StageWorkerRPC, StageWorkflowNode,
+		StageKernel, StageTransfer, StageResponse,
 	}
 }
 

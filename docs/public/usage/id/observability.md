@@ -30,7 +30,7 @@ kosong adalah operasi lokal yang valid.
 payload tool, secret, dan teks error mentah tidak dapat dibawanya. Tahap
 adalah himpunan tertutup (`model.resolve`, `model.load`, `tokenize`,
 `prefill`, `decode`, `retrieval`, `tool.execute`, `gateway.route`,
-`worker.rpc`, `workflow.node`) dengan nilai lifecycle `start`, `finish`,
+`worker.rpc`, `workflow.node`, `kernel`, `transfer`, `response`) dengan nilai lifecycle `start`, `finish`,
 `error`, `cancelled`, `paused`, `skipped`.
 
 `Classify` memetakan error ke kategori stabil dengan `errors.Is` atas
