@@ -100,6 +100,16 @@ Unsupported surface, stated explicitly:
 - **Layouts**: graph values declare contiguous layout (zero value means contiguous); other valid layouts are rejected at IR validation and there is no layout-conversion node, so callers materialize inputs before entering the graph.
 - **Devices and backends**: the documented compiled execution path (`CPUExecutor`, `Session`, `RunCPU`) is CPU-only. The SIMD backend additionally requires a `GOEXPERIMENT=simd` build and runtime CPU feature detection; the BLAS backend requires the `gotorch_blas` build tag and a configured library path. In builds without them, planning/dispatch falls back deterministically to the reference backend instead of failing. A GPU backend kind is selectable only in `gotorch_gpu` builds for non-CPU devices and is not part of the CPU execution path described here.
 
+### Dynamic shapes: compiler statik vs bucketed execution
+
+The compiler is **static-shape only**, and that is an enforced contract, not a preference:
+
+- `Graph.AddValue` rejects any dynamic or negative dimension with `ErrInvalidArgument` ("dynamic shape not supported"); `reshape` additionally rejects `-1`. There is no symbolic dimension type in the IR and no runtime that resolves one.
+- Lowering, the memory plan and the compile cache are specialized per concrete shape; a changed shape is a different specialization key, never a silently reused plan.
+- A graph that cannot be expressed statically must fail explicitly. There is no silent substitution of an arbitrary size.
+
+**Bucketed execution in `src/nncompile` is a separate mechanism, not a dynamic-shape compiler** (ADR-0022). The compiled decoder specializes for static bucket shapes: the KV input carries a padded `KVCapacity` (left-aligned valid keys, zero padding), the complete causal+padding mask is a graph input, and the *same static graph* is reused for every true `KVLength` that fits the bucket. `KVLength` itself stays the true unpadded length and never exceeds `MaxSeqLen`, while `KVCapacity` may reach `bucketBound(MaxSeqLen)`. Bucketed attention-mask inputs require the bucketed specialization with cached KV inputs (decode); they are rejected otherwise with an explicit error. In short: bucketing reuses one static graph across lengths inside a bucket — it does not make the compiler dynamic.
+
 ### Symbolic dimensions (design, not implemented)
 
 Static shape specialization is the only supported mode today. The designed opt-in extension is separate from the default path: named symbolic dimensions distinct from static `int64` dimensions, a constraint solver over equality, divisibility, and bounds, and plan/cache keys computed from the resolved specialization. Inference either resolves a symbolic dimension from constraints or fails explicitly; it never silently substitutes an arbitrary size. Until that design is implemented, negative dimensions remain rejected.
