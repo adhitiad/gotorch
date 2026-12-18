@@ -245,6 +245,14 @@ func BuildAndLoadQuantizedDecoderOnlyModel(ctx context.Context, dir string, opts
 	if err != nil {
 		return nil, nil, err
 	}
+	if opts.PackedQuantizedWeights {
+		// Opt-in: LM head (untied) memakai modul packed inference-only dari
+		// bobot GPTQ/AWQ/EXL2; dense head sudah di-bind lebih dulu lalu
+		// proyektornya diganti (peak memuat dense sekali, steady-state packed).
+		if err := bindPackedLMHead(model, quantConfig, tensors, tied); err != nil {
+			return nil, nil, err
+		}
+	}
 	return model, report, nil
 }
 

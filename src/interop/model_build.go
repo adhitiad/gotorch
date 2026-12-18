@@ -54,6 +54,11 @@ type ModelBuildOptions struct {
 	// CollectLoadMetrics mengaktifkan pengukuran fase muat pada
 	// ModelLoadReport.Metrics. Nonaktif secara default.
 	CollectLoadMetrics bool
+	// PackedQuantizedWeights, bila true, mengikat LM head (harus untied)
+	// sebagai modul packed inference-only dari bobot GPTQ/AWQ/EXL2 alih-alih
+	// proyektor dense. Default false: fallback dekuantisasi eksplisit tetap
+	// dipakai. Varian di luar subset tetap ditolak dequantizer/packer.
+	PackedQuantizedWeights bool
 }
 
 func (o ModelBuildOptions) normalizedLoadLimits() SafetensorsLoadLimits {

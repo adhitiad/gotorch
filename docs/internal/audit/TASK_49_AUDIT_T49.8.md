@@ -194,7 +194,10 @@ Sama seperti GPTQ/AWQ: trade-off memori/load, bukan percepatan per token.
 
 **Masih terbuka:** wiring `PackedLinearFromWeight` ke `BuildAndLoadQuantizedDecoderOnlyModel` (assembly memilih modul packed sebagai opt-in), dan benchmark model-level pada checkpoint GPTQ/AWQ/EXL2 terpin (checkpoint tidak tersedia di host ini).
 
-**Bukti binding (2026-12-18):** mekanismenya terverifikasi dengan komponen nyata di `src/interop/packed_lm_head_test.go` (`TestPackedLMHeadBindingParity`): bobot GPTQ packed → `nn.NewPackedLinearFromWeight` → `transformer.LMHead.ReplaceLinear` → forward sama dengan perhitungan dense dari bobot dequantized. `LMHead` sudah memakai interface `Projector`, jadi tidak ada perubahan transformer yang dibutuhkan.
+**Bukti binding (2026-12-18):**
+- Mekanisme: `src/interop/packed_lm_head_test.go` (`TestPackedLMHeadBindingParity`) — bobot GPTQ packed → `nn.NewPackedLinearFromWeight` → `transformer.LMHead.ReplaceLinear` → forward sama dengan dense dequantized. `LMHead` sudah memakai interface `Projector`, tanpa perubahan transformer.
+- Assembly: `ModelBuildOptions.PackedQuantizedWeights` (opt-in, default dense fallback) + `bindPackedLMHead` (`packed_quantized_bind.go`, memakai `gptqEffectiveConfig` bersama dengan jalur dense). Tes `packed_lm_head_assembly_test.go`: `TestBuildQuantizedPackedLMHeadParity` (checkpoint GPTQ sintetis dengan lm_head untied: logits packed ≈ dense dalam 1e-5) dan `TestBuildQuantizedPackedLMHeadRejectsTied` (head tied ditolak eksplisit).
+- **Terverifikasi end-to-end: GPTQ LM head.** AWQ/EXL2 memakai jalur yang sama (kernel packed dan `PackedLinear`-nya teruji di paket masing-masing) tetapi belum punya tes assembly; proyeksi selain LM head belum dibind.
 
 **Rencana binding assembly (slice berikut):**
 1. `transformer.DecoderOnlyModel` menyimpan proyeksi sebagai modul konkret dari StateDict dense; perlu abstraksi modul linear (interface `Forward`/dims) agar `nn.PackedLinearFromWeight` dapat menggantikannya per proyeksi.

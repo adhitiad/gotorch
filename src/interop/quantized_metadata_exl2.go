@@ -2,6 +2,7 @@ package interop
 
 import (
 	"fmt"
+	"github.com/adhitiad/gotorch/src/quantization"
 
 	"github.com/adhitiad/gotorch/src/dtype"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -130,9 +131,20 @@ func DecodeGPTQLinearWeightWithMetadata(tensors map[string]*tensor.Tensor, prefi
 	if err := ValidateGPTQLinearTensors(meta, tensors, prefix); err != nil {
 		return nil, err
 	}
-	normalized, err := validateQuantizedPrefix(prefix)
+	cfg, err := gptqEffectiveConfig(tensors, prefix, meta)
 	if err != nil {
 		return nil, err
+	}
+	return DequantizeGPTQLinearWeight(tensors, prefix, cfg)
+}
+
+// gptqEffectiveConfig menormalkan config GPTQ dari metadata dan kehadiran
+// g_idx: g_idx yang ada menyiratkan desc_act untuk dekode (aturan yang sama
+// untuk jalur dense dan packed).
+func gptqEffectiveConfig(tensors map[string]*tensor.Tensor, prefix string, meta GPTQLinearMetadata) (quantization.GPTQConfig, error) {
+	normalized, err := validateQuantizedPrefix(prefix)
+	if err != nil {
+		return quantization.GPTQConfig{}, err
 	}
 	cfg := meta.Config()
 	if !cfg.DescAct {
@@ -140,7 +152,7 @@ func DecodeGPTQLinearWeightWithMetadata(tensors map[string]*tensor.Tensor, prefi
 			cfg.DescAct = true
 		}
 	}
-	return DequantizeGPTQLinearWeight(tensors, prefix, cfg)
+	return cfg, nil
 }
 
 // gptqQzerosConstantMidpoint memeriksa semua kode qzeros sama dengan
