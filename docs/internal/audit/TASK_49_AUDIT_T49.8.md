@@ -145,7 +145,20 @@ Group-hoisting: untuk g_idx nil (grup monoton), skala dan zero point diambil sek
 | Packed GEMV + unpack per kata (batas grup ditangani) | ~1.619.000 | 0 | **~1,31× lagi — dipertahankan** |
 | Dense f32 GEMV (pembanding) | ~761.000 | 0 | masih lebih cepat |
 
-Parity 36 varian (`TestGPTQPackedMatVecMatchesDequantized`) tetap identik setelah kedua optimasi. Unpack per kata: untuk tiap grup, slot tak-sejajar kata diproses scalar, kata penuh di-unpack sekali untuk `packFactor` baris, sisa slot scalar — benar untuk `groupSize` yang bukan kelipatan `packFactor` (bahkan grup lebih kecil dari satu kata). Gap vs dense menyempit dari ~4,9× ke ~2,1× (kumulatif ~2,3× lebih cepat dari baseline awal).
+Parity 36 varian (`TestGPTQPackedMatVecMatchesDequantized`) tetap identik setelah kedua optimasi.
+
+### 5d. AWQ packed GEMV (2026-12-18)
+
+`AWQPackedWeight` (`awq_packed.go`) dibangun dari `newAWQDecodeContext` bersama dengan `DequantizeAWQWeight` (kontrak validasi sama; golden AWQ lama tetap lulus). `MatVec` inference-only mengakumulasi float64 urutan `inRow` menaik dan membulatkan bobot f32 per elemen seperti dequantizer; kata qweight/qzeros di-unpack sekali per blok.
+
+| Bukti | Hasil |
+|---|---|
+| Parity vs dequantized (`TestAWQPackedMatVecMatchesDequantized`) | Identik untuk bits 2/4/8 × group 4/-1 (6 varian), termasuk lane interleave 4-bit |
+| Penolakan (`TestAWQPackedRejectsOutsideSubset`) | packing gemv/gemv-fast/marlin dan bits 3 ditolak |
+| Benchmark in=out=1024 bits=4 group=128 | packed ~2,92 ms/op (1 alloc) vs dense f32 ~0,80 ms/op → ~3,6× lebih lambat |
+| Memori | packed ~1,09 MB vs dense ~4,19 MB → ~3,8× lebih kecil |
+
+Pre-unpack zero point dicoba lalu **direvert**: tidak ada manfaat material (~2,96 vs ~2,92 ms). Sama seperti GPTQ, AWQ packed adalah trade-off memori/load, bukan percepatan per token, dan tidak dipromosikan sebagai jalur default. Unpack per kata: untuk tiap grup, slot tak-sejajar kata diproses scalar, kata penuh di-unpack sekali untuk `packFactor` baris, sisa slot scalar — benar untuk `groupSize` yang bukan kelipatan `packFactor` (bahkan grup lebih kecil dari satu kata). Gap vs dense menyempit dari ~4,9× ke ~2,1× (kumulatif ~2,3× lebih cepat dari baseline awal).
 
 ## 6. Acceptance checklist (tetap terbuka)
 

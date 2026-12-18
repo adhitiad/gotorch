@@ -46,7 +46,41 @@ var awqInversePackOrder4 = [8]int{0, 4, 1, 5, 2, 6, 3, 7}
 // tensor input adalah borrowed (tidak pernah ditutup fungsi ini dan
 // tidak boleh disimpan melewati masa pakai pemiliknya). Bila error,
 // tidak ada tensor yang dikembalikan dan tidak ada state yang ter-commit.
-func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) (*tensor.Tensor, error) {
+// awqDecodeContext adalah hasil validasi bersama jalur dequantize dan packed.
+type awqDecodeContext struct {
+	bits        int
+	packFactor  int64
+	valueMask   uint32
+	inFeatures  int64
+	outFeatures int64
+	packedOut   int64
+	groupSize   int64
+	groups      int64
+	qValues     []int32
+	zeroValues  []int32
+	scaleValues []float32
+	// laneOffset memetakan lane terpaket -> offset kolom asli dalam blok.
+	laneOffset []int64
+}
+
+// unpackLane mengekstrak nilai lane dari kata terpaket.
+func (c *awqDecodeContext) unpackLane(word int32, lane int64) int32 {
+	return int32((uint32(word) >> (uint(c.bits) * uint(lane))) & c.valueMask)
+}
+
+// laneForOffset memetakan offset kolom asli -> lane terpaket (inverse dari
+// laneOffset).
+func awqLaneForOffset(bits int, offset int64) int64 {
+	if bits == 4 {
+		return int64(awqInversePackOrder4[offset])
+	}
+	return offset
+}
+
+// newAWQDecodeContext memvalidasi seluruh input AWQ dan menyiapkan data
+// decode. Semua penolakan varian terjadi di sini sehingga jalur dequantize
+// dan packed tidak pernah lebih longgar satu sama lain.
+func newAWQDecodeContext(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) (*awqDecodeContext, error) {
 	switch packing := strings.ToLower(strings.TrimSpace(cfg.Packing)); packing {
 	case "", "gemm":
 	default:
@@ -58,9 +92,11 @@ func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) 
 	if qweight == nil || qzeros == nil || scales == nil {
 		return nil, fmt.Errorf("%w: AWQ qweight, qzeros, and scales are required", errs.ErrInvalidArgument)
 	}
-	packFactor := int64(32 / cfg.Bits)
-	valueMask := uint32(1<<uint(cfg.Bits) - 1)
-
+	c := &awqDecodeContext{
+		bits:       cfg.Bits,
+		packFactor: int64(32 / cfg.Bits),
+		valueMask:  uint32(1<<uint(cfg.Bits) - 1),
+	}
 	qDims, err := gptqTensorDims("qweight", qweight)
 	if err != nil {
 		return nil, err
@@ -68,63 +104,63 @@ func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) 
 	if len(qDims) != 2 {
 		return nil, fmt.Errorf("%w: AWQ qweight rank %d, want 2", errs.ErrInvalidArgument, len(qDims))
 	}
-	inFeatures, packedOut := qDims[0], qDims[1]
-	outFeatures := packedOut * packFactor
-	if inFeatures <= 0 || packedOut <= 0 {
+	c.inFeatures, c.packedOut = qDims[0], qDims[1]
+	c.outFeatures = c.packedOut * c.packFactor
+	if c.inFeatures <= 0 || c.packedOut <= 0 {
 		return nil, fmt.Errorf("%w: AWQ qweight shape %v is invalid", errs.ErrInvalidArgument, qDims)
 	}
-	groupSize := int64(cfg.GroupSize)
+	c.groupSize = int64(cfg.GroupSize)
 	if cfg.GroupSize == -1 {
-		groupSize = inFeatures
+		c.groupSize = c.inFeatures
 	}
-	if groupSize <= 0 || inFeatures%groupSize != 0 {
-		return nil, fmt.Errorf("%w: AWQ group size %d does not divide input features %d", errs.ErrInvalidArgument, cfg.GroupSize, inFeatures)
+	if c.groupSize <= 0 || c.inFeatures%c.groupSize != 0 {
+		return nil, fmt.Errorf("%w: AWQ group size %d does not divide input features %d", errs.ErrInvalidArgument, cfg.GroupSize, c.inFeatures)
 	}
-	groups := inFeatures / groupSize
-
-	scaleValues, err := gptqScaleValues("AWQ", scales, groups, outFeatures)
-	if err != nil {
+	c.groups = c.inFeatures / c.groupSize
+	if c.scaleValues, err = gptqScaleValues("AWQ", scales, c.groups, c.outFeatures); err != nil {
 		return nil, err
 	}
-	qValues, err := tensor.Read[int32](qweight)
-	if err != nil {
+	if c.qValues, err = tensor.Read[int32](qweight); err != nil {
 		return nil, fmt.Errorf("AWQ qweight: %w", err)
 	}
 	zDims, err := gptqTensorDims("qzeros", qzeros)
 	if err != nil {
 		return nil, err
 	}
-	if len(zDims) != 2 || zDims[0] != groups || zDims[1] != packedOut {
-		return nil, fmt.Errorf("%w: AWQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, groups, packedOut)
+	if len(zDims) != 2 || zDims[0] != c.groups || zDims[1] != c.packedOut {
+		return nil, fmt.Errorf("%w: AWQ qzeros shape %v, want [%d %d]", errs.ErrInvalidArgument, zDims, c.groups, c.packedOut)
 	}
-	zeroValues, err := tensor.Read[int32](qzeros)
-	if err != nil {
+	if c.zeroValues, err = tensor.Read[int32](qzeros); err != nil {
 		return nil, fmt.Errorf("AWQ qzeros: %w", err)
 	}
-
-	unpack := func(word int32, outCol int64) int32 {
-		offset := outCol % packFactor
-		lane := offset
-		if cfg.Bits == 4 {
-			lane = int64(awqInversePackOrder4[offset])
-		}
-		return int32((uint32(word) >> (uint(cfg.Bits) * uint(lane))) & valueMask)
+	// laneOffset[lane] = offset kolom asli.
+	c.laneOffset = make([]int64, c.packFactor)
+	for offset := int64(0); offset < c.packFactor; offset++ {
+		c.laneOffset[awqLaneForOffset(c.bits, offset)] = offset
 	}
+	return c, nil
+}
 
-	outCount, err := checkedFloat32Count(outFeatures, inFeatures, "AWQ dequantize")
+func DequantizeAWQWeight(qweight, qzeros, scales *tensor.Tensor, cfg AWQConfig) (*tensor.Tensor, error) {
+	c, err := newAWQDecodeContext(qweight, qzeros, scales, cfg)
+	if err != nil {
+		return nil, err
+	}
+	outCount, err := checkedFloat32Count(c.outFeatures, c.inFeatures, "AWQ dequantize")
 	if err != nil {
 		return nil, err
 	}
 	out := make([]float32, outCount)
-	for inRow := int64(0); inRow < inFeatures; inRow++ {
-		group := inRow / groupSize
-		for outCol := int64(0); outCol < outFeatures; outCol++ {
-			block := outCol / packFactor
-			code := unpack(qValues[inRow*packedOut+block], outCol)
-			zero := unpack(zeroValues[group*packedOut+block], outCol)
-			scale := scaleValues[group*outFeatures+outCol]
-			out[outCol*inFeatures+inRow] = float32(code-zero) * scale
+	for inRow := int64(0); inRow < c.inFeatures; inRow++ {
+		group := inRow / c.groupSize
+		for outCol := int64(0); outCol < c.outFeatures; outCol++ {
+			block := outCol / c.packFactor
+			lane := awqLaneForOffset(c.bits, outCol%c.packFactor)
+			code := c.unpackLane(c.qValues[inRow*c.packedOut+block], lane)
+			zero := c.unpackLane(c.zeroValues[group*c.packedOut+block], lane)
+			scale := c.scaleValues[group*c.outFeatures+outCol]
+			out[outCol*c.inFeatures+inRow] = float32(code-zero) * scale
 		}
 	}
-	return tensor.From(out, outFeatures, inFeatures)
+	return tensor.From(out, c.outFeatures, c.inFeatures)
 }
