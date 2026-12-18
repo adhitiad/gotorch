@@ -268,7 +268,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 ### Final governance
 
 - [x] Public performance baselines and known limitations are updated from clean evidence only; historical records remain immutable. Evidence: `PERFORMANCE_BASELINES.md` gained a new T49.14 section from the two clean sessions (verified additive: 0 lines removed from existing sections) and `KNOWN_LIMITATIONS.md` gained an additive TASK_49 qualification section plus one corrected stale bullet (KV-driven eviction is now wired, R3); no historical baseline number was edited.
-- [ ] Security, API compatibility, ownership/lifetime, cancellation, portability and release-documentation reviews are complete.
+- [ ] Security, API compatibility, ownership/lifetime, cancellation, portability and release-documentation reviews are complete. Progress: self-review internal keenam dimensi selesai dan terdokumentasi di `docs/internal/audit/TASK_49_REVIEW_FINAL.md` (tanpa temuan material); sign-off owner belum tercatat, jadi item tetap terbuka.
 - [x] The task remains Planned/In Progress until every required gate above is evidenced. Planning this workstream does not mark any implementation item complete. Evidence: header status is In Progress; only items with recorded evidence are checked.
 
 ## 8. Expected deliverables
