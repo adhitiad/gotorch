@@ -196,7 +196,7 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.14 — Reproducible cross-framework qualification (P1)
 
-- [ ] Reuse TASK_12 collectors and existing PyTorch/Burn/Candle/TensorFlow harnesses; do not create an independent benchmark standard.
+- [x] Reuse TASK_12 collectors and existing PyTorch/Burn/Candle/TensorFlow harnesses; do not create an independent benchmark standard. Evidence: `TASK_49_AUDIT_T49.14.md` §1 inventories the existing TASK_12 collector/compare policy and the four external harnesses; `TASK_49_PROTOCOL_T49.14.md` reuses them and explicitly derives p50/p95 from already-stored raw samples instead of defining a new result format or harness.
 - [ ] Compare pinned framework/backend versions on the same host and workload semantics, dtype, shape, layout, thread count and comparable optimization mode wherever feasible. Progress: the protocol is now locked (`TASK_49_PROTOCOL_T49.14.md`) with explicit strata pairing (1T↔1T, 4T↔4T), CV denominators per harness, memory-metric separation (RSS vs heapAlloc never compared directly), and optimization modes as separate strata. The clean multi-session series itself is not yet run.
 - [ ] Record cases that are not comparable (different model, compiler mode, kernel, training recipe, backend or precision) instead of filling gaps with estimates.
 - [ ] Report per-workload median, CV/dispersion, p50/p95 where meaningful, throughput, latency, allocation and memory; include warm-up and multiple clean sessions for a claimed pass.
