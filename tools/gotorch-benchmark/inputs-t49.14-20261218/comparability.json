@@ -1,0 +1,49 @@
+{
+  "schema": "t49.14-comparability/1",
+  "series": "inputs-t49.14-20261218",
+  "collected_utc": "2026-12-18",
+  "source_matrix": "docs/internal/audit/TASK_49_AUDIT_T49.14.md §3",
+  "status_levels": ["comparable", "partially_comparable", "unsupported", "not_run"],
+  "rows": [
+    {
+      "workload": "W1 tensor suite (add, relu, sum, matmul-64/256, mlp)",
+      "gotorch": "comparable", "pytorch": "comparable", "candle": "not_run", "burn": "not_run", "tensorflow": "not_run",
+      "reason": "Go 1T (Pure Go; OpenBLAS unavailable) vs PyTorch eager 1T measured in this series; Candle/Burn/TF not re-run in this session, so their older T37.2 numbers are not combined with this series."
+    },
+    {
+      "workload": "W1 matmul-256 backend",
+      "gotorch": "partially_comparable", "pytorch": "comparable", "candle": "not_run", "burn": "not_run", "tensorflow": "not_run",
+      "reason": "Go runs Pure Go here (no OpenBLAS library on host); T48.5 Pass used OpenBLAS. Backend differs, so the two Go numbers are not interchangeable."
+    },
+    {
+      "workload": "W2 training step",
+      "gotorch": "partially_comparable", "pytorch": "comparable", "candle": "not_run", "burn": "not_run", "tensorflow": "comparable",
+      "reason": "Go MLP recipe differs from the spec-matched PyTorch/TF recipe; Candle/Burn training lane not built. No estimate is substituted."
+    },
+    {
+      "workload": "W3 decoder SmolLM2 inference + incremental",
+      "gotorch": "partially_comparable", "pytorch": "comparable", "candle": "not_run", "burn": "not_run", "tensorflow": "unsupported",
+      "reason": "Memory metric differs (Go heapAlloc vs PyTorch RSS) so memory is never compared directly; TensorFlow has no native decoder path."
+    },
+    {
+      "workload": "decoder-forward-seq64",
+      "gotorch": "not_run", "pytorch": "comparable", "candle": "not_run", "burn": "not_run", "tensorflow": "not_run",
+      "reason": "PyTorch median recorded (6.839.720 ns) but no matching Go transformer benchmark was run in this session; the gap is left empty, not estimated."
+    },
+    {
+      "workload": "W4 SFT decoder / W5 LoRA",
+      "gotorch": "comparable", "pytorch": "not_run", "candle": "not_run", "burn": "not_run", "tensorflow": "unsupported",
+      "reason": "Only Go internal measurements exist; external harnesses are not built for these workloads."
+    },
+    {
+      "workload": "W6 GGUF packed",
+      "gotorch": "comparable", "pytorch": "unsupported", "candle": "unsupported", "burn": "unsupported", "tensorflow": "unsupported",
+      "reason": "No equivalent packed GGML kernel in the external frameworks; excluded rather than approximated."
+    },
+    {
+      "workload": "W7 eager vs compiled/graph",
+      "gotorch": "comparable", "pytorch": "not_run", "candle": "not_run", "burn": "not_run", "tensorflow": "comparable",
+      "reason": "PyTorch compile failed on this host (MSVC cl absent) and is recorded as failed, not estimated; TF graph is a separate stratum; Candle/Burn compiled lanes are not built. Go compiled (nncompile) is functional but measured slower than eager."
+    }
+  ]
+}
