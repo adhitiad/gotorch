@@ -69,15 +69,26 @@ Yang **belum** terdefinisi sebagai satu kontrak: transisi `publish` untuk loader
 | R5 | Platform: `ResidentBytes` windows best-effort, other error | Linux `/proc/self/statm` terukur; windows via API proses (best-effort); selain itu `ErrUnsupportedBackend` | Matrix platform dicatat apa adanya; "measured" di windows tidak boleh disajikan setara Linux tanpa catatan |
 | R6 | Race/cancel pada jalur close konkuren | **SELESAI (2026-12-18):** `TestSessionCloseConcurrentNoLeak` menjalankan 4 sesi aktif bersamaan, memanggil Close di tengah ⇒ ditolak `ErrInvalidState`, lalu setelah semua sesi dilepas Close sukses dan `storage.Stats()` kembali persis ke baseline. Lulus deterministik 3×. | Tes race deterministik: N sesi forward + Close bersamaan ⇒ Close ditolak selama sesi aktif, sukses setelah nol, tidak ada handle bocor (`storage.Stats()` kembali ke baseline) |
 
-## 4. Benchmark yang dibutuhkan (butir 2) — belum satu seri
+## 4. Benchmark residency per jalur (butir 2) — 2026-12-18
 
-Ukuran wajib per jalur load (GGUF mmap vs file fallback vs lazy vs eager): **startup peak memory, resident memory, mapped bytes, steady-state footprint** — ditambah bytes copied untuk membuktikan/menolak klaim zero-copy per operasi (syarat acceptance terakhir). Harness yang ada (`BenchmarkGGUFLoadStartup`, `BenchmarkGGUFOpenParseCold`, `peak-heap-bytes` collector TASK_12) mengukur sebagian; seri R2 belum menyatukannya.
+**Laporan tunggal measured-vs-estimated (R2):** `storage.SnapshotResidency()` mengembalikan `ResidencyReportSnapshot` yang memisahkan kelompok TERUKUR (`ResidentBytes` + `ResidentAvailable`, best-effort per platform) dari ESTIMASI/accounting (`MappedBytes`, `OpenMappings`, `OutstandingHandles`, `Residencies`). Tes: `TestSnapshotResidencySeparatesMeasuredAndEstimated` (tidak pernah mengisi angka terukur dengan estimasi).
+
+**Seri `BenchmarkGGUFLoadResidency`** (fixture minimal, `-benchtime=20x -count=1`, Windows AMD64):
+
+| Jalur | ns/op | peak heap | B/op | allocs | mapped-bytes (est) | open-mappings | handles (est) | resident (measured) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| mmap/eager | ~1.841.720 | ~3,96 MB | 139.953 | 2.719 | 2.496 | 1 | 2 | tidak tersedia di host ini |
+| mmap/lazy | **~1.482.290** | **~3,16 MB** | **102.864** | 1.871 | 2.496 | 1 | 2 | tidak tersedia |
+| file/eager | ~2.164.295 | ~3,96 MB | 140.136 | 2.720 | 0 | 0 | 2 | tidak tersedia |
+| file/lazy | ~1.905.785 | ~3,18 MB | 103.048 | 1.872 | 0 | 0 | 2 | tidak tersedia |
+
+Temuan: lazy lebih cepat dan lebih hemat memori daripada eager di kedua jalur; mmap lebih cepat daripada file fallback; setelah Close, `storage.Stats()` kembali tepat ke baseline di setiap jalur (steady-state = tidak ada handle tertinggal). **Resident memory tidak tersedia sebagai angka terukur di host Windows ini** (`ResidentAvailable=false`), jadi tidak diisi dengan estimasi. **Bytes copied tidak diinstrumentasi**; `B/op` adalah proxy alokasi, bukan penghitung copy, dan tidak ada klaim zero-copy yang dibuat.
 
 ## 5. Acceptance checklist (tetap terbuka)
 
 - [ ] Lifecycle + accounting bounded, cross-platform tested, race-safe — fondasi dan tes lifecycle/budget ada (§1.4); tes race Close-konkuren (R6) kini ada dan lulus, tetapi bukti platform per jalur (R5) belum lengkap.
 - [ ] Tidak ada jalur mapped/off-heap disebut zero-copy tanpa pengukuran per operasi — **terjaga** sebagai aturan; bukti per operasi adalah pekerjaan R1/R4-benchmark.
-- [ ] Measured vs estimated residency terekspos terpisah — data tersedia terpisah (§R2); laporan tunggalnya belum ada.
+- [x] Measured vs estimated residency terekspos terpisah — `storage.SnapshotResidency()` + `ResidencyReportSnapshot` (§4), diuji dan dipakai benchmark residency.
 
 ---
-*T49.11 status: [x] Audit mmap/residency/lazy/materialization cache/lifecycle · [x] Peta lifecycle saat ini · [x] Gap analysis R1–R6 · [x] Tes race Close konkuren (R6) · [ ] Laporan measured-vs-estimated (R2) · [ ] Wire pemicu eviction KV (R3) · [ ] Seri benchmark residency · [ ] Acceptance terpenuhi*
+*T49.11 status: [x] Audit mmap/residency/lazy/materialization cache/lifecycle · [x] Peta lifecycle saat ini · [x] Gap analysis R1–R6 · [x] Tes race Close konkuren (R6) · [x] Laporan measured-vs-estimated (R2) · [x] Seri benchmark residency per jalur · [ ] Wire pemicu eviction KV (R3) · [ ] Acceptance terpenuhi*
