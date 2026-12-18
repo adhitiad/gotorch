@@ -2,14 +2,14 @@
 
 > **Status:** In Progress — matriks internal snapshot selesai (read-only, docs-only); belum ada perubahan kode dan belum ada klaim publik. T49.15 adalah P1 dan berjalan sebagai riset/dokumentasi paralel.
 > **Prioritas:** P1
-> **Tanggal snapshot:** 2026-12-17
+> **Tanggal snapshot:** 2026-12-18 (refresh pertama; snapshot awal 2026-12-17 dipertahankan sebagai riwayat)
 > **Aturan keras:** bukti ber-sumber + ter-pin; bukan perbandingan nama fitur; tanpa ranking agregat/paritas menyeluruh; data performa tetap di T49.14/TASK_12 dan hanya ditautkan.
 
 ## 1. Pin snapshot dan kelas bukti
 
 | Item | Pin / snapshot | Sumber |
 |---|---|---|
-| GoTorch | `main` @ `565e17b` (working tree hanya berisi audit doc T49 untracked, bukan kode), Go 1.27.4 windows/amd64, `GOAMD64=v1`, `CGO_ENABLED=0` | repo ini |
+| GoTorch | `main` @ `061f863` (refresh 2026-12-18; snapshot awal `565e17b`), Go 1.27.4 windows/amd64, `GOAMD64=v1`, `CGO_ENABLED=0` | repo ini |
 | Host pengukuran | Windows 10.0.28000, Ryzen 5 5600G (12 logical), RAM 15.3 GB — **CPU only** | T49.14 / T48.5 |
 | PyTorch | 2.15.0+cpu, Python 3.14.5 | `tools/pytorch-benchmark/requirements.txt`; docs `docs.pytorch.org/docs/2.15` |
 | Candle | 0.11.1 (`candle-core`) | `tools/candle-benchmark/Cargo.toml`; README repo `huggingface/candle` (main, Δ) |
@@ -49,7 +49,7 @@ Label menggambarkan kematangan bukti, bukan ranking kualitas. Tidak ada skor/per
 ### D2 — CPU kernels dan scheduling
 | Framework | Batas semantik & dukungan | Bukti | Kematangan |
 |---|---|---|---|
-| GoTorch | registry dispatch + Pure Go reference (semua op inti); SIMD opt-in `GOEXPERIMENT=simd` (add/sub/mul/relu/sum/matmul transposed-B ber-gate); OpenBLAS hanya `-tags=gotorch_blas`; worker paralel per-op/plan | `src` compute (`TASK_49_AUDIT_T49.0_MATRIX.md`, audit T49.1–T49.4); tes SIMD differential | supported with bounded scope (reference); SIMD experimental/beta; OpenBLAS adapter/external-runtime dependent |
+| GoTorch | registry dispatch + Pure Go reference (semua op inti); SIMD opt-in `GOEXPERIMENT=simd` (add/sub/mul/relu/sum/matmul transposed-B ber-gate; sejak refresh: strided elementwise/reduction, fused elemenwise, batched/strided/bias matmul, conv2d subset); OpenBLAS hanya `-tags=gotorch_blas`; worker paralel per-op/plan; mode iteration-level opt-in di `RequestScheduler` | `src` compute (`TASK_49_AUDIT_T49.0_MATRIX.md`, audit T49.1–T49.6, T49.10); tes SIMD differential | supported with bounded scope (reference); SIMD experimental/beta; OpenBLAS adapter/external-runtime dependent |
 | PyTorch 2.15 | ATen CPU kernels + vendor BLAS/oneDNN + threading OpenMP/TBB; threading API terdokumentasi | docs 2.15 (`torch.cpu`, CPU threading); `harness` T49.14 | production-supported (docs) |
 | Candle 0.11.1 | CPU backend opsional MKL (x86)/Accelerate (macOS); release opt-level 3; rayon threads | docsΔ README; `harness` W1 CPU 1T/12T | supported with bounded scope (docsΔ/harness) |
 | Burn 0.19.0 | backend `ndarray` (deprecated di 0.22) / CubeCL CPU / Flex; fitur `simd`, `rayon`, `autotune`, `x86-v4` | docsΔ 0.22; `harness` W1 CPU 0.19 | supported with bounded scope (pin 0.19: hanya W1 harness, sisanya not verified) |
@@ -69,7 +69,7 @@ Label menggambarkan kematangan bukti, bukan ranking kualitas. Tidak ada skor/per
 ### D4 — Compiler/graph execution
 | Framework | Batas semantik & dukungan | Bukti | Kematangan |
 |---|---|---|---|
-| GoTorch | IR bertipe + pipeline 6 pass (shape propagation, constant fold, CSE, DCE, layout, fusion), lowering/`ExecutionPlan`/cache/memory plan, `nncompile` decoder statik (fungsional, belum lebih cepat dari eager); ONNX closed-registry subset; dynamic shape ditolak | `src` compiler; audit T49.12/T49.13; KNOWN_LIMITATIONS:29; GRAPH_COMPATIBILITY.md | experimental/beta |
+| GoTorch | IR bertipe + pipeline 6 pass (shape propagation, constant fold, CSE, DCE, layout, fusion), lowering/`ExecutionPlan`/cache/memory plan dengan cache default berbatas dan diagnostics `SelectionReason`/`SpecializationKey`, `nncompile` decoder statik (fungsional, masih ~1,47x lebih lambat dari eager = C3 Partial); ONNX closed-registry subset; dynamic shape ditolak | `src` compiler; audit T49.12/T49.13; KNOWN_LIMITATIONS:29; GRAPH_COMPATIBILITY.md | experimental/beta |
 | PyTorch 2.15 | `torch.compile` (Dynamo/Inductor), `torch.export`, TorchScript; di host tercatat compile **gagal** untuk sebagian besar W1 (MSVC absen) | docs 2.15; `harness` T37.2 | production-supported (docs); kegagalan host dicatat per-workload |
 | Candle 0.11.1 | tidak ditemukan compiler graf/optimizer umum di README; eksekusi tensor eager | docsΔ README | not verified (tidak ada klaim compiler) |
 | Burn 0.19.0 | fitur `fusion`, `autotune`, `capture` (non-executing graph) | docsΔ 0.22 | supported with bounded scope (docsΔ; pin 0.19 not verified) |
@@ -89,7 +89,7 @@ Label menggambarkan kematangan bukti, bukan ranking kualitas. Tidak ada skor/per
 ### D6 — Attention/KV cache dan batching
 | Framework | Batas semantik & dukungan | Bukti | Kematangan |
 |---|---|---|---|
-| GoTorch | causal mask, GQA/MQA head config, incremental `KVState`+`generation.KVCache`, `KVBlockAllocator` terbatas `MaxBlocks` (block mirrored, lease), prefix cache key, chunked prefill, scheduler admission/fairness + concurrent streams; **tanpa kernel paged-attention**; **tanpa iteration-level continuous batching** | `src` transformer/generation/inference; audit T49.9/T49.10; MODEL_INTEROP.md | experimental/beta |
+| GoTorch | causal mask, GQA/MQA head config, incremental `KVState`+`generation.KVCache`, `KVBlockAllocator` terbatas `MaxBlocks` (block mirrored, lease), prefix cache key, chunked prefill, scheduler admission/fairness + concurrent streams; **tanpa kernel paged-attention**; mode iteration-level opt-in ada di `RequestScheduler` (`EnableIterationSteps`, slice 1–2 B1; wiring generation penuh belum) | `src` transformer/generation/inference; audit T49.9/T49.10; MODEL_INTEROP.md | experimental/beta |
 | PyTorch 2.15 | `scaled_dot_product_attention` (backend FlashAttention/mem-efficient), `nn.MultiheadAttention`; batching = dimensi tensor; continuous batching ada di ekosistem serving eksternal (bukan core) | docs 2.15 | production-supported (core ops; docs) |
 | Candle 0.11.1 | `candle-flash-attn` v2 (CUDA), KV cache di contoh LLM; continuous batching via ekosistem komunitas (`candle-vllm`, eksternal) | docsΔ README | supported with bounded scope (docsΔ) |
 | Burn 0.19.0 | operasi tensor/attention generik; tidak ada klaim paged-attention/serving batching di dokumen | docsΔ 0.22 | not verified untuk perbandingan attention/serving |
@@ -99,7 +99,7 @@ Label menggambarkan kematangan bukti, bukan ranking kualitas. Tidak ada skor/per
 ### D7 — Quantization
 | Framework | Batas semantik & dukungan | Bukti | Kematangan |
 |---|---|---|---|
-| GoTorch | native weight-only int8/int4/nf4/fp4 + fused dequant+matmul (Pure Go, tanpa SIMD int8); GGUF packed Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1 + Q6_K; GPTQ/AWQ/EXL2 = dequantize→dense F32 saja (subset terdeklarasi, tanpa kernel packed) | `src` quantization/interop; MODEL_INTEROP.md; audit T49.8 | experimental/beta (GGUF packed & native); GPTQ/AWQ/EXL2 fallback dequant eksplisit |
+| GoTorch | native weight-only int8/int4/nf4/fp4 + fused dequant+matmul (Pure Go, tanpa SIMD int8); GGUF packed Q4_0/Q4_1/Q5_0/Q5_1/Q8_0/Q8_1 + Q6_K; GPTQ/AWQ/EXL2 = dequantize→dense F32 (fallback eksplisit) **dan** kernel packed GEMV ada dengan parity vs dequantized (lebih lambat per panggilan dari dense, memori ~3,8–7,5x lebih kecil; belum di-wire ke assembly) | `src` quantization/interop; MODEL_INTEROP.md; audit T49.8 | experimental/beta (GGUF packed & native); GPTQ/AWQ/EXL2 packed GEMV + fallback dequant eksplisit |
 | PyTorch 2.15 | `torch.quantization` + ekosistem `torchao` (library terpisah) | docs 2.15 quantization | production-supported (docs; komponen terpisah) |
 | Candle 0.11.1 | dukungan tipe kuantisasi llama.cpp (GGUF) dengan contoh quantized LLaMA/Qwen | docsΔ README | supported with bounded scope (docsΔ) |
 | Burn 0.19.0 | PTQ weight+activation 8/4/2-bit, FP8/FP4 pada backend yang mendukung; QAT belum | docsΔ 0.22 | supported with bounded scope (docsΔ; pin 0.19 not verified) |
@@ -151,7 +151,7 @@ Label menggambarkan kematangan bukti, bukan ranking kualitas. Tidak ada skor/per
 | ID | Gap | Keputusan | Prioritas | User value | Technical impact | Dependency | Kompleksitas/risiko | Bukti untuk promosi |
 |---|---|---|---|---|---|---|---|---|
 | G1 | Performa kernel CPU + cakupan SIMD (D2) | **strengthen/optimize existing subset** | P0 / tinggi | Langsung menentukan wedge CPU-first Go-native | Per-op latency/throughput di semua workload | Gate T48.5 clean baseline + TASK_12 | Sedang–tinggi (kestabilan numerik, portabilitas) | Pass clean-tree per workload di T49.14 (`harness`); rujukan audit T49.1–T49.6 |
-| G2 | Kernel packed GPTQ/AWQ/EXL2 (D7) | **implement now** (subset terdeklarasi, bertahap GPTQ→AWQ→EXL2 GEMV) | Tinggi | Model kuantisasi populer dapat dieksekusi tanpa materialisasi F32 penuh | Hemat memori & waktu load/decode | Kontrak format TASK_41/TASK_43 | Sedang (packing layout, validasi) | Paritas packed-vs-dequant + speedup terukur pada shape terdeklarasi |
+| G2 | Kernel packed GPTQ/AWQ/EXL2 (D7) | **strengthen/optimize existing subset** (packed GEMV GPTQ/AWQ/EXL2 sudah ada dan parity-identik; sisa: binding assembly + benchmark checkpoint terpin) | Tinggi | Model kuantisasi populer dapat dieksekusi tanpa materialisasi F32 penuh | Hemat memori & waktu load/decode | Kontrak format TASK_41/TASK_43 | Sedang (packing layout, validasi) | Paritas packed-vs-dequant (sudah: 36 GPTQ, 6 AWQ, 3 EXL2) + benchmark model-level pada checkpoint terpin |
 | G3 | Efisiensi attention/KV, paged attention, batching/streaming (D6) | **strengthen/optimize existing subset**; paged-attention ditunda sampai bukti profil | P0 / tinggi | Prefill/decode lebih cepat dan hemat memori | Mengurangi O(n²) concat/copy per decode step; scheduler semantik | TASK_30/TASK_21; audit T49.9/T49.10 | Sedang–tinggi (kebocoran memori, konkurensi) | Profil bottleneck + TTFT/decode-step before/after; kernel paged hanya bila diukur |
 | G4 | Cakupan arsitektur model (D5) | **maintain bounded subset** (llama/mistral/qwen2 decoder-only) | Rendah | Menjaga fokus; menghindari janji luas | — | TASK_32/TASK_38/TASK_39 | Tinggi bila diperluas | Kualifikasi checkpoint ter-pin per arsitektur + L4+; tidak mengejar seluruh model zoo |
 | G5 | Manfaat compiler ujung-ke-ujung (D4) | **strengthen/optimize existing subset** | P1 / medium | Jalur compiled yang benar-benar lebih cepat | Atribusi per pass; compile/cache/plan size/steady-state | Kontrak compiler TASK_5/7/29/33 | Sedang–tinggi | Tabel manfaat per pass + seri pengukuran T49.12; compiled lebih cepat pada workload terdeklarasi |
