@@ -226,3 +226,67 @@ func TestEnableIterationStepsValidation(t *testing.T) {
 		t.Fatal("continuous batching + iteration steps should be rejected")
 	}
 }
+
+// TestIterationStepsCancellationIsolatesSiblings memastikan pembatalan satu
+// request di tengah mode iteration tidak mengganggu request lain yang aktif:
+// sibling tetap selesai dengan hasil benar, dan request baru sesudahnya tetap
+// dilayani (state loop iteration tidak rusak).
+func TestIterationStepsCancellationIsolatesSiblings(t *testing.T) {
+	s, err := NewRequestScheduler(SchedulerConfig{Workers: 1, QueueSize: 8}, func(_ context.Context, input any) (any, error) {
+		return input, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstStep := make(chan struct{}, 1)
+	if err := s.EnableIterationSteps(func(ctx context.Context, input any, step int) (bool, any, error) {
+		id := input.(int)
+		if id == 1 {
+			if step == 0 {
+				firstStep <- struct{}{}
+			}
+			if err := ctx.Err(); err != nil {
+				return false, nil, err
+			}
+			return false, nil, nil // berjalan sampai dibatalkan
+		}
+		if step == 2 {
+			return true, id * 10, nil
+		}
+		return false, nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	ch1, err := s.Submit(ctx1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch2, err := s.Submit(context.Background(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-firstStep
+	cancel1()
+
+	if res := waitResult(t, ch1); !errors.Is(res.Err, context.Canceled) {
+		t.Fatalf("request 1 err = %v, want context.Canceled", res.Err)
+	}
+	if res := waitResult(t, ch2); res.Err != nil || res.Data != 20 {
+		t.Fatalf("sibling request 2 = %+v, want sukses data 20 tanpa terpengaruh", res)
+	}
+	ch3, err := s.Submit(context.Background(), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := waitResult(t, ch3); res.Err != nil || res.Data != 30 {
+		t.Fatalf("request 3 sesudah pembatalan = %+v, want sukses data 30", res)
+	}
+	if err := s.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
