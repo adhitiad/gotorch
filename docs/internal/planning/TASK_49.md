@@ -145,8 +145,8 @@ Close the highest-impact CPU and Go-native runtime gaps using existing package o
 
 ### T49.9 — Attention and KV-cache efficiency (P0)
 
-- [ ] Profile attention prefill and incremental decode separately, including allocation, cache update, projection, normalization and attention kernels.
-- [ ] Reuse TASK_30/TASK_36 cache and packed-weight ownership; improve cache layout, append/update, memory budgeting and eviction only with lifecycle-safe evidence.
+- [ ] Profile attention prefill and incremental decode separately, including allocation, cache update, projection, normalization and attention kernels. Progress: pprof on the real paths (`TASK_49_AUDIT_T49.9.md` §2.0a) shows prefill Seq64 is matmul-bound (81,9% matmul, 4,3% transpose, 1,7% attention probabilities) while KV cache append (709,8 µs/op) is allocation/GC-bound (bgsweep 54,9% cum, lock/unlock 19–33%, tensor encode/decode only 4–6%). A full single decode step split (concat+attention+copy) remains open.
+- [ ] Reuse TASK_30/TASK_36 cache and packed-weight ownership; improve cache layout, append/update, memory budgeting and eviction only with lifecycle-safe evidence. Progress: the §2.0a profile now evidences that append/update is allocation/GC-bound, which is the lifecycle-safe justification needed before a preallocated layout change; the change itself (with parity gate) is not done yet.
 - [ ] Define and implement bounded attention/KV execution for the declared architecture/dtype/shape subset; qualify block/paged KV and paged-attention kernels separately rather than claiming them from a block allocator alone.
 - [ ] Cover causal masks, grouped-query attention, variable sequence lengths, cache growth, cancellation and concurrent sessions.
 - [ ] Preserve logits/token parity against the same pinned reference before measuring speed.

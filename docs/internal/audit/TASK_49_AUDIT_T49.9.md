@@ -42,7 +42,18 @@ Inilah bottleneck struktural decode inkremental yang harus dibuktikan dengan pro
 | `BenchmarkDecoderOnlyPrefill/Seq256` | ~706.332.300 | 851.936.856 | 21.348 |
 | `BenchmarkDecoderOnlyDecodeFullRecompute` (seq128) | ~338.349.400 | 497.891.288 | 21.481 |
 
-Angka ini menegaskan biaya tumbuh linear terhadap seq dan alokasi per langkah sangat besar; pemisahan per komponen (concat vs attention vs copy) tetap pekerjaan A1 berikutnya.
+Angka ini menegaskan biaya tumbuh linear terhadap seq dan alokasi per langkah sangat besar.
+
+### 2.0a Profil komponen pprof (2026-12-18)
+
+`go tool pprof -top` pada profil CPU asli:
+
+| Benchmark | Temuan utama |
+|---|---|
+| Prefill `BenchmarkDecoderOnlyPrefill/Seq64` (5x) | 81,9% `nn.matMulData.func1` (matmul), 4,3% `transpose2D`, 1,7% `attentionProbabilities`; kumulatif `Linear.Forward` 8,9% dan `nn.Attention` 2,2%. Prefill didominasi proyeksi/matmul, bukan attention. |
+| Decode `BenchmarkKVCacheAppendStep` (300 ms) | 709,8 µs/op; profil didominasi runtime/GC: `bgsweep` 54,9% kumulatif, lock/unlock ~19–33%, `preemptM` 6,2%, sedangkan `encodeElements`/`decodeElements` tensor hanya ~4–6%. Ini bukti langsung bahwa append/update cache membuang waktu pada allocation churn (mendukung hipotesis A2: Concat + owned copy), bukan pada aritmetika. |
+
+Kesimpulan A1 sejauh terukur: prefill = matmul-bound; decode cache-update = allocation/GC-bound. Langkah berikutnya (di luar sesi ini) adalah profil satu langkah decode penuh (concat+attention+copy) dan perubahan layout preallocated dengan parity gate sebelum/sesudah.
 
 ### 2.1 Block mode GGUF tidak mengubah biaya ini
 
