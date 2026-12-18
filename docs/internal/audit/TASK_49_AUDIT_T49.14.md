@@ -73,4 +73,4 @@ Semua sel di atas sudah berada pada status 4 tingkat (comparable / partially com
 - [ ] Reuse TASK_12 + harness yang ada, tanpa standar benchmark kedua — terpenuhi (§1).
 
 ---
-*T49.14 status: [x] Audit reuse kolektor/harness · [x] Audit field & strata · [x] Matriks komparabilitas · [x] Gap analysis Q1–Q9 · [ ] Protokol T49.14 terkunci (Tahap 1) · [ ] Seri bersih ≥2 sesi (Tahap 2) · [ ] Publikasi aditif (Tahap 3) · [ ] Acceptance terpenuhi*
+*T49.14 status: [x] Audit reuse kolektor/harness · [x] Audit field & strata · [x] Matriks komparabilitas · [x] Gap analysis Q1–Q9 · [x] Protokol T49.14 terkunci (Tahap 1: `TASK_49_PROTOCOL_T49.14.md`) · [ ] Seri bersih ≥2 sesi (Tahap 2) · [ ] Publikasi aditif (Tahap 3) · [ ] Acceptance terpenuhi*
