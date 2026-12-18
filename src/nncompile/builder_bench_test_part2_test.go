@@ -2,6 +2,7 @@ package nncompile
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/compiler"
@@ -29,6 +30,40 @@ func BenchmarkEagerEncoderBlock(b *testing.B) {
 		samplePeak()
 	}
 	reportPeak()
+}
+
+// BenchmarkCompiledEncoderBlockParallelVsSerial mengukur ongkos eksekusi
+// paralel (sinkronisasi atomik/lock) versus serial pada plan kecil yang sama.
+func BenchmarkCompiledEncoderBlockParallelVsSerial(b *testing.B) {
+	for _, parallel := range []bool{true, false} {
+		b.Run(fmt.Sprintf("parallel=%v", parallel), func(b *testing.B) {
+			block := benchEncoderBlock(b)
+			graph, x := benchEncoderGraph(b, block)
+			cfg := compiler.DefaultSessionConfig()
+			cfg.Parallel = parallel
+			cfg.MaxWorkers = 4
+			sess := compiler.NewSession(cfg)
+			if err := sess.Start(context.Background()); err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() { _ = sess.Close() })
+			compiled, err := sess.Compile(context.Background(), graph)
+			if err != nil {
+				b.Fatal(err)
+			}
+			xt := benchFloatTensor(b, patternValues(2*16*64), 2, 16, 64)
+			inputs := map[compiler.ValueID]any{x.ID: xt}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				outs, _, err := sess.Run(context.Background(), compiled, inputs)
+				if err != nil {
+					b.Fatal(err)
+				}
+				benchCloseOutputs(outs)
+			}
+		})
+	}
 }
 
 func BenchmarkCompiledEncoderBlockSteadyState(b *testing.B) {

@@ -109,7 +109,12 @@ Catatan jujur: jumlah node akhir **tidak monoton** antar konfigurasi (CSE dapat 
 - `BenchmarkCPUReferenceBatchedMatMul` batch=8 n=64: ~4,50 ms → ~1,32 ms (kumulatif **~53×** dari 69,6 ms).
 - Compiled encoder block (count=5): median ~3,68 ms vs eager ~2,50 ms.
 
-**Status C3:** masih terbuka tetapi membaik: compiled 7,12 ms → ~3,68 ms (**~1,94× lebih cepat**), masih ~1,47× lebih lambat dari eager. Tidak ada klaim compiler lebih cepat. Sisa biaya terlihat di kernel transposed-B (komputasi nyata), atomik sinkronisasi, dan GC.
+**Status C3:** masih terbuka tetapi membaik: compiled 7,12 ms → ~3,68 ms (**~1,94× lebih cepat**), masih ~1,47× lebih lambat dari eager. Tidak ada klaim compiler lebih cepat.
+
+**Investigasi sisa biaya (2026-12-18):**
+- Paralel vs serial (`BenchmarkCompiledEncoderBlockParallelVsSerial`, MaxWorkers=4): parallel median ~4,71 ms vs serial ~5,18 ms (berisik 4,10–5,33) → **tidak ada bukti paralel merugikan**; atomics tidak terbukti menjadi penyebab yang layak diubah.
+- GC: compiled mengalokasi **lebih sedikit** daripada eager (2,6 MB/op, 5.167 allocs vs 6,1 MB/op, 3.254 allocs) namun tetap lebih lambat → sisa gap bukan tekanan GC, melainkan overhead per-step eksekusi (setiap step plan punya biaya dispatch/validasi sendiri) dan kernel transposed-B.
+- Tidak ada perubahan default yang diambil dari data ini (aturan materialitas); C3 tetap Partial dan terdokumentasi.
 
 ## 3c. Atribusi fusion C1 (awal, tidak konklusif)
 
