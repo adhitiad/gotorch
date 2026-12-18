@@ -210,3 +210,14 @@ GoTorch follows [Semantic Versioning](docs/public/guides/API_STABILITY.md) for s
 <p align="center">
   <sub>Built with Go · Designed for portable AI computing</sub>
 </p>
+
+---
+
+## Contributors
+
+Contributors with their GitHub profile photos, read from the [`/repos/adhitiad/gotorch/contributors`](https://api.github.com/repos/adhitiad/gotorch/contributors) endpoint:
+
+| | Kontributor | Commit |
+|---|---|---:|
+| <img src="https://avatars.githubusercontent.com/u/68454354?v=4" width="40" alt="adhitiad"> | [adhitiad](https://github.com/adhitiad) | 693 |
+| <img src="https://avatars.githubusercontent.com/in/29110?v=4" width="40" alt="dependabot[bot]"> | [dependabot[bot]](https://github.com/dependabot[bot]) | 5 |
