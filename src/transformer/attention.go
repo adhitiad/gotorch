@@ -215,15 +215,13 @@ func sequenceShape(variable *autograd.Variable, modelDim int64) ([]int64, dtype.
 	if variable == nil {
 		return nil, dtype.Invalid, errs.ErrInvalidArgument
 	}
-	value, err := variable.Value()
+	// Metadata saja cukup: dimensi/dtype tidak memerlukan salinan nilai
+	// tensor (pinjaman read-only dari snapshot tape).
+	metadata, err := variable.Metadata()
 	if err != nil {
 		return nil, dtype.Invalid, err
 	}
-	defer value.Close()
-	dims, elementType, err := tensorDims(value)
-	if err != nil {
-		return nil, dtype.Invalid, err
-	}
+	dims, elementType := metadata.Shape().DimsRef(), metadata.DType()
 	if err := requireShape("attention input", dims, -1, -1, modelDim); err != nil {
 		return nil, dtype.Invalid, err
 	}

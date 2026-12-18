@@ -255,8 +255,8 @@ func (r *RMSNorm) Features() int64 {
 		return 0
 	}
 	metadata, err := value.Metadata()
-	if err != nil || len(metadata.Shape().Dims()) == 0 {
+	if err != nil || metadata.Shape().Rank() == 0 {
 		return 0
 	}
-	return metadata.Shape().Dims()[0]
+	return metadata.Shape().DimsRef()[0]
 }

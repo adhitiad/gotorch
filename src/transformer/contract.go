@@ -71,7 +71,8 @@ func tensorDims(value *tensor.Tensor) ([]int64, dtype.DType, error) {
 	if err != nil {
 		return nil, dtype.Invalid, err
 	}
-	return metadata.Shape().Dims(), metadata.DType(), nil
+	// Pinjaman read-only: pemanggil hanya memakai dims selama value hidup.
+	return metadata.Shape().DimsRef(), metadata.DType(), nil
 }
 
 func requireShape(label string, dims []int64, want ...int64) error {

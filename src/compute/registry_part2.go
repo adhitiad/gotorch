@@ -31,6 +31,7 @@ func (r *Registry) Close() error {
 	r.closed = true
 	entries := r.entries
 	r.entries = nil
+	r.snapshot = nil
 	r.names = nil
 	r.ensureInflightCondLocked()
 	for r.inflight > 0 {

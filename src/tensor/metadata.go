@@ -48,24 +48,36 @@ func NewMetadata(elementType dtype.DType, dimensions shape.Shape) (Metadata, err
 	if err != nil {
 		return Metadata{}, err
 	}
-	return NewStridedMetadata(elementType, dimensions, strides)
+	// strides baru dibuat di sini, jadi kepemilikannya langsung diteruskan
+	// tanpa salinan kedua.
+	return newStridedMetadata(elementType, dimensions, strides, true)
 }
 
 // NewStridedMetadata creates metadata with explicit non-negative element strides.
 func NewStridedMetadata(elementType dtype.DType, dimensions shape.Shape, strides []int64) (Metadata, error) {
+	return newStridedMetadata(elementType, dimensions, strides, false)
+}
+
+// newStridedMetadata memvalidasi dan membangun metadata. ownedStrides menandai
+// bahwa strides sudah milik callee (tidak dibagi pemanggil) sehingga tidak
+// perlu disalin.
+func newStridedMetadata(elementType dtype.DType, dimensions shape.Shape, strides []int64, ownedStrides bool) (Metadata, error) {
 	if !elementType.Valid() {
 		return Metadata{}, fmt.Errorf("%w: %d", errs.ErrUnsupportedDType, elementType)
 	}
 	if len(strides) != dimensions.Rank() {
 		return Metadata{}, fmt.Errorf("%w: %d strides for rank %d", errs.ErrInvalidLayout, len(strides), dimensions.Rank())
 	}
-	copied := append([]int64(nil), strides...)
-	for axis, stride := range copied {
+	stored := strides
+	if !ownedStrides {
+		stored = append([]int64(nil), strides...)
+	}
+	for axis, stride := range stored {
 		if stride < 0 {
 			return Metadata{}, fmt.Errorf("%w: negative stride at axis %d", errs.ErrInvalidLayout, axis)
 		}
 	}
-	m := Metadata{dtype: elementType, shape: dimensions, strides: copied}
+	m := Metadata{dtype: elementType, shape: dimensions, strides: stored}
 	if m.isContiguous() {
 		m.layout = LayoutContiguous
 	} else {
@@ -106,6 +118,13 @@ func (m Metadata) Shape() shape.Shape { return m.shape }
 // Strides returns a copy of the strides, measured in elements rather than bytes.
 func (m Metadata) Strides() []int64 { return append([]int64(nil), m.strides...) }
 
+// StridesRef returns a borrowed reference to the underlying element strides.
+//
+// The returned slice shares the Metadata's backing array and MUST NOT be
+// mutated. Its lifetime is bound by the Metadata. For an owned copy, use
+// Strides().
+func (m Metadata) StridesRef() []int64 { return m.strides }
+
 // Layout returns the metadata's traversal layout.
 func (m Metadata) Layout() Layout { return m.layout }
 
@@ -124,7 +143,7 @@ func (m Metadata) RequiredBytes() (int64, error) {
 		return 0, nil
 	}
 	last := int64(0)
-	dims := m.shape.Dims()
+	dims := m.shape.DimsRef()
 	for axis, dim := range dims {
 		if dim <= 1 {
 			continue
@@ -162,7 +181,7 @@ func (m Metadata) isContiguous() bool {
 	if numel == 0 {
 		return true
 	}
-	dims := m.shape.Dims()
+	dims := m.shape.DimsRef()
 	expected := int64(1)
 	for axis := len(dims) - 1; axis >= 0; axis-- {
 		if dims[axis] > 1 && m.strides[axis] != expected {
@@ -177,7 +196,7 @@ func (m Metadata) isContiguous() bool {
 }
 
 func contiguousStrides(dimensions shape.Shape) ([]int64, error) {
-	dims := dimensions.Dims()
+	dims := dimensions.DimsRef()
 	numel, err := dimensions.Numel()
 	if err != nil {
 		return nil, err

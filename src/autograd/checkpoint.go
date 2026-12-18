@@ -79,5 +79,5 @@ func (t *Tape) ApplyCheckpoint(name string, inputs []*Variable, output *tensor.T
 		graphBackward: operation.GraphBackward,
 		checkpointed:  true,
 	})
-	return &Variable{tape: t, id: id}, nil
+	return t.newVariableLocked(id), nil
 }

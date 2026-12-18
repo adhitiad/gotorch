@@ -36,6 +36,31 @@ func (s Shape) Rank() int { return len(s.dims) }
 // Dims returns a copy of the dimensions.
 func (s Shape) Dims() []int64 { return append([]int64(nil), s.dims...) }
 
+// DimsRef returns a borrowed reference to the underlying dimensions slice.
+//
+// The returned slice shares the Shape's backing array and MUST NOT be
+// mutated. Its lifetime is bound by the Shape: do not retain it after the
+// Shape is no longer alive, and do not store it in longer-lived state.
+// Shape itself is immutable (no exported mutator touches dims), so concurrent
+// readers may hold DimsRef() results safely as long as the Shape outlives
+// them. For an owned copy that outlives the Shape, use Dims().
+func (s Shape) DimsRef() []int64 { return s.dims }
+
+// DimsEqual reports whether the shape's dimensions equal the given slice
+// without allocating a copy of the dimensions. Use this instead of comparing
+// s.Dims() with another slice in hot paths to avoid per-call allocation.
+func (s Shape) DimsEqual(other []int64) bool {
+	if len(s.dims) != len(other) {
+		return false
+	}
+	for i := range s.dims {
+		if s.dims[i] != other[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // Dimension returns the dimension at axis.
 func (s Shape) Dimension(axis int) (int64, error) {
 	if axis < 0 || axis >= len(s.dims) {

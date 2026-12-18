@@ -7,31 +7,34 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func builtinOperations() []Operation {
-	return []Operation{
-		{Name: "add", Backward: addBackward, Forward: addForward, Recompute: addRecompute, GraphForward: graphForwardBinary((*Tape).Add), GraphBackward: graphAddRule},
-		{Name: "sub", Backward: subBackward, Forward: subForward, Recompute: subRecompute, GraphForward: graphForwardBinary((*Tape).Sub), GraphBackward: graphSubRule},
-		{Name: "mul", Backward: mulBackward, Forward: mulForward, Recompute: mulRecompute, GraphForward: graphForwardBinary((*Tape).Mul), GraphBackward: graphMulRule},
-		{Name: "div", Backward: divBackward, Forward: divForward, Recompute: divRecompute, GraphForward: graphForwardBinary((*Tape).Div), GraphBackward: graphDivRule},
-		{Name: "neg", Backward: negBackward, Forward: negForward, Recompute: negRecompute, GraphForward: graphForwardUnary((*Tape).Neg), GraphBackward: graphNegRule},
-		{Name: "exp", Backward: expBackward, Forward: expForward, Recompute: expRecompute, GraphForward: graphForwardUnary((*Tape).Exp), GraphBackward: graphExpRule},
-		{Name: "log", Backward: logBackward, Forward: logForward, Recompute: logRecompute, GraphForward: graphForwardUnary((*Tape).Log), GraphBackward: graphLogRule},
-		{Name: "sum", Backward: sumBackward, Forward: sumForward, Recompute: sumRecompute, GraphForward: graphForwardUnary((*Tape).Sum), GraphBackward: graphSumRule},
-		{Name: "mean", Backward: meanBackward, Forward: meanForward, Recompute: meanRecompute, GraphForward: graphForwardUnary((*Tape).Mean), GraphBackward: graphMeanRule},
-		{Name: "matmul", Backward: matmulBackward, Forward: matmulForward, Recompute: matmulRecompute, GraphForward: graphForwardBinary((*Tape).MatMul), GraphBackward: graphMatMulRule},
-		{Name: "solve", Backward: solveBackward, Forward: solveForward, Recompute: solveRecompute},
-		{Name: "relu", Backward: reluBackward, Forward: reluForward, Recompute: reluRecompute, GraphForward: graphForwardUnary((*Tape).ReLU), GraphBackward: graphReLURule},
-		{Name: "abs", Backward: absBackward, Forward: absForward, Recompute: absRecompute, GraphForward: graphForwardUnary((*Tape).Abs), GraphBackward: graphAbsRule},
-		{Name: "sqrt", Backward: sqrtBackward, Forward: sqrtForward, Recompute: sqrtRecompute, GraphForward: graphForwardUnary((*Tape).Sqrt), GraphBackward: graphSqrtRule},
-		{Name: "sigmoid", Backward: sigmoidBackward, Forward: sigmoidForward, Recompute: sigmoidRecompute, GraphForward: graphForwardUnary((*Tape).Sigmoid), GraphBackward: graphSigmoidRule},
-		{Name: "tanh", Backward: tanhBackward, Forward: tanhForward, Recompute: tanhRecompute, GraphForward: graphForwardUnary((*Tape).Tanh), GraphBackward: graphTanhRule},
-		{Name: "max", Backward: maxBackward, Forward: maxForward, Recompute: maxRecompute},
-		{Name: "min", Backward: minBackward, Forward: minForward, Recompute: minRecompute},
-		{Name: "gt", Backward: comparisonZeroBackward, Forward: comparisonZeroForward, Recompute: gtRecompute},
-		{Name: "lt", Backward: comparisonZeroBackward, Forward: comparisonZeroForward, Recompute: ltRecompute},
-		{Name: "eq", Backward: comparisonZeroBackward, Forward: comparisonZeroForward, Recompute: eqRecompute},
-	}
+// builtinOperationList adalah daftar operasi bawaan yang immutable. Operation
+// hanya berisi pointer fungsi sehingga aman dibagikan; slice tidak pernah
+// dimutasi oleh Tape mana pun (NewTape menyalin entri ke map miliknya).
+var builtinOperationList = []Operation{
+	{Name: "add", Backward: addBackward, Forward: addForward, Recompute: addRecompute, GraphForward: graphForwardBinary((*Tape).Add), GraphBackward: graphAddRule},
+	{Name: "sub", Backward: subBackward, Forward: subForward, Recompute: subRecompute, GraphForward: graphForwardBinary((*Tape).Sub), GraphBackward: graphSubRule},
+	{Name: "mul", Backward: mulBackward, Forward: mulForward, Recompute: mulRecompute, GraphForward: graphForwardBinary((*Tape).Mul), GraphBackward: graphMulRule},
+	{Name: "div", Backward: divBackward, Forward: divForward, Recompute: divRecompute, GraphForward: graphForwardBinary((*Tape).Div), GraphBackward: graphDivRule},
+	{Name: "neg", Backward: negBackward, Forward: negForward, Recompute: negRecompute, GraphForward: graphForwardUnary((*Tape).Neg), GraphBackward: graphNegRule},
+	{Name: "exp", Backward: expBackward, Forward: expForward, Recompute: expRecompute, GraphForward: graphForwardUnary((*Tape).Exp), GraphBackward: graphExpRule},
+	{Name: "log", Backward: logBackward, Forward: logForward, Recompute: logRecompute, GraphForward: graphForwardUnary((*Tape).Log), GraphBackward: graphLogRule},
+	{Name: "sum", Backward: sumBackward, Forward: sumForward, Recompute: sumRecompute, GraphForward: graphForwardUnary((*Tape).Sum), GraphBackward: graphSumRule},
+	{Name: "mean", Backward: meanBackward, Forward: meanForward, Recompute: meanRecompute, GraphForward: graphForwardUnary((*Tape).Mean), GraphBackward: graphMeanRule},
+	{Name: "matmul", Backward: matmulBackward, Forward: matmulForward, Recompute: matmulRecompute, GraphForward: graphForwardBinary((*Tape).MatMul), GraphBackward: graphMatMulRule},
+	{Name: "solve", Backward: solveBackward, Forward: solveForward, Recompute: solveRecompute},
+	{Name: "relu", Backward: reluBackward, Forward: reluForward, Recompute: reluRecompute, GraphForward: graphForwardUnary((*Tape).ReLU), GraphBackward: graphReLURule},
+	{Name: "abs", Backward: absBackward, Forward: absForward, Recompute: absRecompute, GraphForward: graphForwardUnary((*Tape).Abs), GraphBackward: graphAbsRule},
+	{Name: "sqrt", Backward: sqrtBackward, Forward: sqrtForward, Recompute: sqrtRecompute, GraphForward: graphForwardUnary((*Tape).Sqrt), GraphBackward: graphSqrtRule},
+	{Name: "sigmoid", Backward: sigmoidBackward, Forward: sigmoidForward, Recompute: sigmoidRecompute, GraphForward: graphForwardUnary((*Tape).Sigmoid), GraphBackward: graphSigmoidRule},
+	{Name: "tanh", Backward: tanhBackward, Forward: tanhForward, Recompute: tanhRecompute, GraphForward: graphForwardUnary((*Tape).Tanh), GraphBackward: graphTanhRule},
+	{Name: "max", Backward: maxBackward, Forward: maxForward, Recompute: maxRecompute},
+	{Name: "min", Backward: minBackward, Forward: minForward, Recompute: minRecompute},
+	{Name: "gt", Backward: comparisonZeroBackward, Forward: comparisonZeroForward, Recompute: gtRecompute},
+	{Name: "lt", Backward: comparisonZeroBackward, Forward: comparisonZeroForward, Recompute: ltRecompute},
+	{Name: "eq", Backward: comparisonZeroBackward, Forward: comparisonZeroForward, Recompute: eqRecompute},
 }
+
+func builtinOperations() []Operation { return builtinOperationList }
 
 // Add records element-wise addition with broadcast-compatible shapes and
 // equal float32/float64 dtypes.

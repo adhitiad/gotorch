@@ -227,7 +227,7 @@ func (e *CPUExecutor) executeTransposeRank2View(step *ExecutionStep, inputs map[
 	if err != nil {
 		return false, nil
 	}
-	dims := meta.Shape().Dims()
+	dims := meta.Shape().DimsRef()
 	if len(dims) != 2 {
 		return false, nil
 	}
@@ -364,7 +364,7 @@ func (e *CPUExecutor) validateProducedTensors(step *ExecutionStep, ins []*tensor
 		if err != nil {
 			return fmt.Errorf("input %d: %w", i, err)
 		}
-		if meta.DType() != info.DType || !kernelDimsEqual(meta.Shape().Dims(), info.Shape) {
+		if meta.DType() != info.DType || !meta.Shape().DimsEqual(info.Shape) {
 			return fmt.Errorf("%w: step %d input value %d tensor metadata does not match plan", errs.ErrInvalidArgument, step.ID, inID)
 		}
 	}
@@ -379,7 +379,7 @@ func (e *CPUExecutor) validateProducedTensors(step *ExecutionStep, ins []*tensor
 	if err != nil {
 		return fmt.Errorf("output: %w", err)
 	}
-	if meta.DType() != info.DType || !kernelDimsEqual(meta.Shape().Dims(), info.Shape) || meta.Layout() != info.Layout {
+	if meta.DType() != info.DType || !meta.Shape().DimsEqual(info.Shape) || meta.Layout() != info.Layout {
 		return fmt.Errorf("%w: step %d output tensor metadata does not match plan value %d", errs.ErrInvalidArgument, step.ID, step.Outputs[0])
 	}
 	return nil

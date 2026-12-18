@@ -78,8 +78,12 @@ type Registry struct {
 	// observability.Tracer.
 	Tracer *observability.Tracer
 
-	mu           sync.RWMutex
-	entries      []registeredKernel
+	mu      sync.RWMutex
+	entries []registeredKernel
+	// snapshot adalah salinan immutable entries yang diganti (copy-on-write)
+	// setiap registrasi. Pembaca mengambil slice header di bawah RLock lalu
+	// memanggil callback backend tanpa lock tanpa menyalin ulang per Execute.
+	snapshot     []registeredKernel
 	names        map[string]struct{}
 	nextSeq      int
 	closed       bool
@@ -210,6 +214,8 @@ func (r *Registry) registerLocked(identity KernelIdentity, backend Backend, auto
 	sort.SliceStable(r.entries, func(i, j int) bool {
 		return r.entries[i].identity.Precedence < r.entries[j].identity.Precedence
 	})
+	// Copy-on-write: pembaca lama tetap memakai snapshot lamanya.
+	r.snapshot = append([]registeredKernel(nil), r.entries...)
 	return nil
 }
 
@@ -297,8 +303,7 @@ func fallbackReason(candidates []DispatchCandidate) string {
 }
 
 func (r *Registry) Select(spec KernelSpec, call Invocation) (Backend, error) {
-	backend, _, err := r.selectWithDecision(spec, call)
-	return backend, err
+	return r.selectForExec(spec, call)
 }
 
 // Explain returns a structured, data-safe dispatch decision without executing.
@@ -312,15 +317,22 @@ func (r *Registry) Explain(spec KernelSpec, call Invocation) (DispatchDecision, 
 // ExecuteWithBackendPreference would make for this concrete invocation,
 // without executing. Preferred-kind backends are considered first.
 func (r *Registry) ExplainWithBackendPreference(preferred BackendKind, spec KernelSpec, call Invocation) (DispatchDecision, error) {
-	_, decision, err := r.selectOrdered(spec, call, true, preferred)
+	_, decision, err := r.selectOrdered(spec, call, true, preferred, true)
 	return decision, err
 }
 
 func (r *Registry) selectWithDecision(spec KernelSpec, call Invocation) (Backend, DispatchDecision, error) {
-	return r.selectOrdered(spec, call, false, BackendInvalid)
+	return r.selectOrdered(spec, call, false, BackendInvalid, true)
 }
 
-func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference bool, preferred BackendKind) (Backend, DispatchDecision, error) {
+// selectForExec memilih backend tanpa membangun DispatchDecision: jalur
+// Execute tidak memakai kandidat/alasan, jadi tidak ada append per backend.
+func (r *Registry) selectForExec(spec KernelSpec, call Invocation) (Backend, error) {
+	backend, _, err := r.selectOrdered(spec, call, false, BackendInvalid, false)
+	return backend, err
+}
+
+func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference bool, preferred BackendKind, collect bool) (Backend, DispatchDecision, error) {
 	decision := DispatchDecision{Operation: spec.Operation, DType: spec.DType, Layout: spec.Layout}
 	if r == nil {
 		return nil, decision, errs.ErrInvalidArgument
@@ -331,7 +343,7 @@ func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference
 	if err := call.Validate(); err != nil {
 		return nil, decision, err
 	}
-	// Snapshot entri di bawah lock, lalu panggil callback backend
+	// Snapshot immutable di bawah lock, lalu panggil callback backend
 	// (Name/Kind/Supports) TANPA memegang lock: backend yang memanggil
 	// balik registry dari Supports tidak lagi deadlock.
 	r.mu.RLock()
@@ -339,31 +351,30 @@ func (r *Registry) selectOrdered(spec KernelSpec, call Invocation, usePreference
 		r.mu.RUnlock()
 		return nil, decision, fmt.Errorf("%w: compute registry is closed", errs.ErrInvalidState)
 	}
-	entries := make([]registeredKernel, len(r.entries))
-	copy(entries, r.entries)
+	entries := r.snapshot
 	r.mu.RUnlock()
 	if usePreference {
 		entries = orderedByPreference(entries, preferred)
 	}
 	for _, entry := range entries {
 		backend := entry.backend
-		candidate := DispatchCandidate{Name: backend.Name(), Kind: backend.Kind()}
 		supported, reason := backendSupportsReason(backend, spec, call)
 		if supported {
-			candidate.Supported = true
-			candidate.Reason = reason
-			decision.Candidates = append(decision.Candidates, candidate)
-			decision.Selected = backend.Name()
-			decision.Kind = backend.Kind()
-			decision.Fallback = backend.Kind() == BackendReference && len(decision.Candidates) > 1
-			if decision.Fallback {
-				decision.FallbackReason = fallbackReason(decision.Candidates)
+			if collect {
+				candidate := DispatchCandidate{Name: backend.Name(), Kind: backend.Kind(), Supported: true, Reason: reason}
+				decision.Candidates = append(decision.Candidates, candidate)
+				decision.Selected = backend.Name()
+				decision.Kind = backend.Kind()
+				decision.Fallback = backend.Kind() == BackendReference && len(decision.Candidates) > 1
+				if decision.Fallback {
+					decision.FallbackReason = fallbackReason(decision.Candidates)
+				}
 			}
 			return backend, decision, nil
 		}
-		candidate.Supported = false
-		candidate.Reason = reason
-		decision.Candidates = append(decision.Candidates, candidate)
+		if collect {
+			decision.Candidates = append(decision.Candidates, DispatchCandidate{Name: backend.Name(), Kind: backend.Kind(), Reason: reason})
+		}
 	}
 	return nil, decision, fmt.Errorf("%w: no backend supports %q", errs.ErrUnsupportedBackend, spec.Operation)
 }
@@ -418,7 +429,7 @@ func (r *Registry) ExecuteWithBackendPreference(ctx context.Context, preferred B
 }
 
 func (r *Registry) executeWithBackendPreference(ctx context.Context, preferred BackendKind, spec KernelSpec, call Invocation) error {
-	backend, _, err := r.selectOrdered(spec, call, true, preferred)
+	backend, _, err := r.selectOrdered(spec, call, true, preferred, false)
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,7 @@ This document records the implemented semantics. It is a behavioural contract, n
 
 ## Common execution model
 
-- A `nn.Context` binds exactly one `autograd.Tape` to the parameter leaves used in one forward/backward cycle. `Context.Variable` caches one leaf per `*nn.Parameter`; `Context.Gradient` reads the gradient recorded on that tape and returns `errs.ErrNoGradient` when none exists.
+- A `nn.Context` binds exactly one `autograd.Tape` to the parameter leaves used in one forward/backward cycle. `Context.Variable` caches one leaf per `*nn.Parameter`; `Context.Gradient` reads the gradient recorded on that tape and returns `errs.ErrNoGradient` when none exists. `Context.SetAllocator` optionally installs a direct activation allocator (for example a bounded `memory.Pool` reused across inference steps); it is rejected while a `memory.Budget` owns the allocator, and any allocator must outlive every tensor allocated from it.
 - `nn.NewTape` registers every neural networks differential operation. `nn.RegisterOperations` is idempotent and tolerates `errs.ErrOperationAlreadyRegistered`; `autograd.CheckGradient` creates its own tape, so tests must register operations inside the scalar function.
 - Parameter and buffer tensors remain owned by their modules. `Close` is terminal; callers must not use a module after closing it. State snapshots are copies.
 - Supported differentiable element types are `dtype.Float32` and `dtype.Float64`. Integer tensors are control inputs (indices and operation configuration) and are non-differentiable.

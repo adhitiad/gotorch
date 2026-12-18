@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/data"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/interop"
@@ -48,17 +47,21 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 		return nil, nil, err
 	}
 
-	tape := autograd.NewTape()
-	defer tape.Close()
-	// Leaf borrowed: parameter inferensi tidak berubah selama forward,
-	// jadi salinan per langkah atas seluruh bobot (termasuk embedding)
-	// dihindari; tape tetap ditutup per panggilan agar node tidak
-	// menumpuk antar langkah.
-	nnCtx, err := nn.NewContextWithBorrowedLeaves(tape)
+	step, err := acquireInferenceStep()
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := nn.RegisterOperations(tape); err != nil {
+	defer releaseInferenceStep(step)
+	// Leaf borrowed: parameter inferensi tidak berubah selama forward,
+	// jadi salinan per langkah atas seluruh bobot (termasuk embedding)
+	// dihindari; step didaur ulang antar langkah agar registrasi operasi
+	// tidak terulang, node dilepas lewat Reset, dan buffer aktivasi
+	// dipakai ulang lewat memory.Pool milik step.
+	nnCtx, err := nn.NewContextWithBorrowedLeaves(step.tape)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := nnCtx.SetAllocator(step.pool); err != nil {
 		return nil, nil, err
 	}
 
@@ -66,7 +69,7 @@ func (m *ggufLoadedModel) Forward(ctx context.Context, inputIDs []int64, cache a
 	if err != nil {
 		return nil, nil, err
 	}
-	input, err := tape.NewVariable(tokens, false)
+	input, err := step.tape.NewVariable(tokens, false)
 	_ = tokens.Close()
 	if err != nil {
 		return nil, nil, err

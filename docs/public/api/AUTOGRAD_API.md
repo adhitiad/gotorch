@@ -76,11 +76,12 @@ Operasi built-in ini mendukung float32 dan float64 saja. Semantik domain float m
 ## Tensor and graph ownership
 
 - `Tape.NewVariable` deep-copies its input. Changing or closing the caller's original Tensor cannot change the value saved by the graph.
-- `Tape.Apply` deep-copies the operation output and stores parent node IDs. Parents must belong to the same Tape and must already exist; append order is topological, so graph cycles cannot be introduced through the public API.
-- `Variable.Value` and `Variable.Grad` return independent Tensor copies. The caller owns and must close those copies.
+- `Tape.Apply` deep-copies the operation output and stores parent node IDs. Parents must belong to the same Tape and must already exist; append order is topological, so graph cycles cannot be introduced through the public API. `Tape.SetBorrowedOutputs(true)` switches Apply to retaining the output handle instead (inference-only mode: the caller must not mutate the output afterwards); the Tape still owns an independent handle, so closing the caller's handle does not invalidate the node. The default deep-copy mode is unchanged.
+- `Variable.Value` and `Variable.Grad` return independent Tensor copies. The caller owns and must close those copies. `Variable.Metadata` returns the immutable descriptor (shape, strides, dtype, layout) without copying the value tensor; prefer it when only shape or dtype is needed.
 - `Variable.Detach()` returns a new leaf Variable on the same Tape with copied value and `requiresGrad=false`. It shares no graph history; backward through the detached Variable does not propagate to the original parents.
 - `Variable.RequiresGrad()` reports whether the node participates in reverse-mode AD. Non-differentiable dtypes cannot be marked `requiresGrad`.
 - Tape owns all graph values and committed gradient buffers. `Tape.Close` releases them and invalidates its Variables. Close is idempotent.
+- `Tape.Reset` releases every recorded node and gradient but keeps registered operations, so the Tape can record a fresh graph without re-registration. Variables recorded before Reset become stale: using them returns `errs.ErrInvalidState`, even after node IDs are reused. Reset rejects closed tapes and cannot run while Backward or JVP is executing.
 - A Tape cannot be closed, mutated, or zeroed while Backward or JVP is running. Graph execution is serialized per Tape; separate Tapes can execute independently.
 - Every non-checkpointed differentiable node retains its forward value until `Tape.Close`. Checkpointed nodes may release forward output and recompute it during backward. This favors predictable lifetime semantics; activation-memory optimization is opt-in through checkpointing.
 

@@ -106,7 +106,10 @@ func RegisterOperations(tape *autograd.Tape) error {
 type tensorData struct {
 	values []float64
 	dtype  dtype.DType
-	dims   []int64
+	// dims adalah pinjaman read-only: boleh menunjuk storage metadata tensor
+	// (immutable, tetap hidup via GC) dan tidak boleh dimutasi. Salinan
+	// dimiliki hanya bila dibangun dari literal atau lewat cloneDims/withDims.
+	dims []int64
 }
 
 // tensorResultsCtx sama seperti tensorResults tetapi alokasi tensor
@@ -184,7 +187,7 @@ func readTensorData(value *tensor.Tensor) (tensorData, error) {
 	if err != nil {
 		return tensorData{}, err
 	}
-	return tensorData{values: values, dtype: metadata.DType(), dims: cloneDims(metadata.Shape().Dims())}, nil
+	return tensorData{values: values, dtype: metadata.DType(), dims: metadata.Shape().DimsRef()}, nil
 }
 
 func (d tensorData) tensor() (*tensor.Tensor, error) {

@@ -35,6 +35,13 @@ type Tape struct {
 	operations map[string]Operation
 	busy       bool
 	closed     bool
+	// generation membedakan node antar-Reset: Variable lama yang menunjuk
+	// id yang sudah didaur ulang ditolak, bukan diam-diam membaca node baru.
+	generation uint64
+	// borrowedOutputs menyimpan retain output op alih-alih salinan dalam;
+	// hanya untuk jalur inferensi yang tidak akan memutasi output setelah
+	// Apply (lihat SetBorrowedOutputs).
+	borrowedOutputs bool
 	// allocator, bila terpasang, dipakai untuk snapshot output op dan
 	// staging gradien akhir agar aktivasi yang dipertahankan tape ikut
 	// terbudget. Salinan internal sementara backward lainnya tetap heap.
@@ -65,15 +72,22 @@ func (t *Tape) Allocator() storage.Allocator {
 // Variable is an immutable handle to one value in a Tape. It must not be copied
 // by value; use the pointer returned by Tape.NewVariable or Tape.Apply.
 type Variable struct {
-	tape *Tape
-	id   int
+	tape       *Tape
+	id         int
+	generation uint64
+}
+
+// newVariableLocked membuat handle untuk node id pada generasi tape saat ini.
+// Pemanggil harus memegang t.mu.
+func (t *Tape) newVariableLocked(id int) *Variable {
+	return &Variable{tape: t, id: id, generation: t.generation}
 }
 
 // NewTape creates an independent graph and registers the built-in add, mul and
 // sum operations. No global registry or mutable process-wide state is used.
 func NewTape() *Tape {
-	t := &Tape{operations: make(map[string]Operation)}
-	for _, operation := range builtinOperations() {
+	t := &Tape{operations: make(map[string]Operation, len(builtinOperationList))}
+	for _, operation := range builtinOperationList {
 		t.operations[operation.Name] = operation
 	}
 	return t
@@ -104,7 +118,7 @@ func (t *Tape) NewVariable(value *tensor.Tensor, requiresGrad bool) (*Variable, 
 	}
 	id := len(t.nodes)
 	t.nodes = append(t.nodes, &graphNode{value: snapshot, requiresGrad: requiresGrad})
-	return &Variable{tape: t, id: id}, nil
+	return t.newVariableLocked(id), nil
 }
 
 // NewVariableBorrowed mencatat leaf yang menahan (retain) handle storage
@@ -136,7 +150,7 @@ func (t *Tape) NewVariableBorrowed(value *tensor.Tensor, requiresGrad bool) (*Va
 	}
 	id := len(t.nodes)
 	t.nodes = append(t.nodes, &graphNode{value: snapshot, requiresGrad: requiresGrad})
-	return &Variable{tape: t, id: id}, nil
+	return t.newVariableLocked(id), nil
 }
 
 // RegisterOperation registers a custom differentiable operation on this Tape.
@@ -233,7 +247,7 @@ func (t *Tape) applyResolvedLocked(operation Operation, inputs []*Variable, outp
 		return nil, fmt.Errorf("%w: output dtype %s is not differentiable", errs.ErrUnsupportedDType, outputMetadata.DType())
 	}
 
-	snapshot, err := output.CopyWithAllocator(t.allocator)
+	snapshot, err := t.snapshotOutputLocked(output)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +263,16 @@ func (t *Tape) applyResolvedLocked(operation Operation, inputs []*Variable, outp
 		graphForward:  operation.GraphForward,
 		graphBackward: operation.GraphBackward,
 	})
-	return &Variable{tape: t, id: id}, nil
+	return t.newVariableLocked(id), nil
+}
+
+// snapshotOutputLocked mengambil kepemilikan nilai node dari output op:
+// salinan dalam secara default, atau retain handle pada mode borrowedOutputs.
+func (t *Tape) snapshotOutputLocked(output *tensor.Tensor) (*tensor.Tensor, error) {
+	if t.borrowedOutputs {
+		return output.Retain()
+	}
+	return output.CopyWithAllocator(t.allocator)
 }
 
 // Value returns an independent copy of the Variable's forward value.
@@ -263,6 +286,22 @@ func (v *Variable) Value() (*tensor.Tensor, error) {
 		return nil, err
 	}
 	return v.tape.nodes[v.id].value.Copy()
+}
+
+// Metadata returns the immutable descriptor of the Variable's forward value
+// without copying the value tensor. The descriptor is a read-only snapshot
+// (shape, strides, dtype, layout) that stays valid after the call returns;
+// prefer it over Value() when only shape or dtype is needed.
+func (v *Variable) Metadata() (tensor.Metadata, error) {
+	if v == nil || v.tape == nil {
+		return tensor.Metadata{}, errs.ErrInvalidArgument
+	}
+	v.tape.mu.Lock()
+	defer v.tape.mu.Unlock()
+	if err := v.tape.validateVariableLocked(v); err != nil {
+		return tensor.Metadata{}, err
+	}
+	return v.tape.nodes[v.id].value.Metadata()
 }
 
 // Grad returns an independent copy of the accumulated gradient. It returns
@@ -349,5 +388,5 @@ func (v *Variable) Detach() (*Variable, error) {
 	}
 	id := len(v.tape.nodes)
 	v.tape.nodes = append(v.tape.nodes, &graphNode{value: snapshot, requiresGrad: false})
-	return &Variable{tape: v.tape, id: id}, nil
+	return v.tape.newVariableLocked(id), nil
 }

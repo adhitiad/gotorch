@@ -37,6 +37,8 @@ The requested Go type must match the Tensor dtype exactly; no implicit numeric c
 
 `Metadata.ElementOffset(indices...)` returns the checked physical offset in elements, applying the metadata strides. `Metadata.LinearIndex(indices...)` returns the logical row-major linear index regardless of physical layout. `Tensor.ByteOffset(indices...)` returns an absolute byte offset inside the shared allocation without exposing its bytes.
 
+`Shape.Dims()` and `Metadata.Strides()` return owned copies. Hot paths that only read the dimensions can use `Shape.DimsRef()`/`Metadata.StridesRef()` or `Shape.DimsEqual(other)`: the returned slice borrows the immutable internal array, must never be mutated, and is valid for as long as the Shape/Metadata value is referenced.
+
 All index ranks and coordinates are checked. Invalid indices return an error compatible with `errs.ErrOutOfBounds`; arithmetic overflow returns `errs.ErrShapeOverflow`.
 
 ## Explicit cast/conversion

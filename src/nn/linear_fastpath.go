@@ -53,7 +53,7 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 	if err != nil {
 		return nil, false, nil
 	}
-	weightDims := weightMeta.Shape().Dims()
+	weightDims := weightMeta.Shape().DimsRef()
 	if len(weightDims) != 2 || weightDims[0] != l.Out || weightDims[1] != l.In {
 		return nil, false, nil
 	}
@@ -72,7 +72,7 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 		if err != nil {
 			return nil, false, nil
 		}
-		biasDims := biasMeta.Shape().Dims()
+		biasDims := biasMeta.Shape().DimsRef()
 		if len(biasDims) != 1 || biasDims[0] != l.Out ||
 			biasMeta.DType() != weightDType ||
 			biasMeta.Layout() != tensor.LayoutContiguous {
@@ -88,7 +88,7 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 	if err != nil {
 		return nil, false, nil
 	}
-	inputDims := inputMeta.Shape().Dims()
+	inputDims := inputMeta.Shape().DimsRef()
 	if len(inputDims) != 2 || inputDims[1] != l.In || inputDims[0] <= 0 ||
 		inputMeta.DType() != weightDType ||
 		inputMeta.Layout() != tensor.LayoutContiguous {
@@ -132,7 +132,12 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 	if err != nil {
 		return closeOutOnErr(err)
 	}
-	inputs := []compute.Argument{inArg, wArg}
+	inputCount := 2
+	if l.useBias {
+		inputCount = 3
+	}
+	inputs := make([]compute.Argument, 0, inputCount)
+	inputs = append(inputs, inArg, wArg)
 	if l.useBias {
 		// Bias sebagai input ketiga: epilog terfusi di kernel
 		// menambahkannya dalam float64 sebelum pembulatan akhir
@@ -145,9 +150,12 @@ func (l *Linear) linearFastPath(ctx *Context, input *autograd.Variable) (*autogr
 		inputs = append(inputs, biasArg)
 	}
 	spec := compute.KernelSpec{Operation: compute.OpMatMul, DType: weightDType, Layout: tensor.LayoutContiguous}
+	// Outputs tetap di stack selama Execute: invocation hanya
+	// dipinjam untuk durasi panggilan.
+	outputs := [1]compute.Argument{outArg}
 	if err := registry.Execute(context.Background(), spec, compute.Invocation{
 		Inputs:  inputs,
-		Outputs: []compute.Argument{outArg},
+		Outputs: outputs[:],
 	}); err != nil {
 		return closeOutOnErr(fmt.Errorf("linear %q jalur cepat T48.4: %w", l.Name(), err))
 	}

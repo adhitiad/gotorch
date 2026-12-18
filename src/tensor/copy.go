@@ -27,11 +27,12 @@ func (t *Tensor) CopyWithAllocator(allocator storage.Allocator) (*Tensor, error)
 	if err != nil {
 		return nil, err
 	}
+	dims := metadata.Shape().DimsRef()
 	var result *Tensor
 	if allocator != nil {
-		result, err = NewTensorWithAllocator(allocator, metadata.DType(), metadata.Shape().Dims()...)
+		result, err = NewTensorWithAllocator(allocator, metadata.DType(), dims...)
 	} else {
-		result, err = NewTensor(metadata.DType(), metadata.Shape().Dims()...)
+		result, err = NewTensor(metadata.DType(), dims...)
 	}
 	if err != nil {
 		return nil, err

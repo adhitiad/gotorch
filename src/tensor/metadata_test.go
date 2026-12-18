@@ -18,6 +18,9 @@ func TestContiguousMetadata(t *testing.T) {
 	if got, want := m.Strides(), []int64{12, 4, 1}; !equal(got, want) {
 		t.Fatalf("strides = %v, want %v", got, want)
 	}
+	if got, want := m.StridesRef(), []int64{12, 4, 1}; !equal(got, want) {
+		t.Fatalf("StridesRef = %v, want %v", got, want)
+	}
 	if m.Layout() != LayoutContiguous {
 		t.Fatalf("layout = %v", m.Layout())
 	}

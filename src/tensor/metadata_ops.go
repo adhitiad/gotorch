@@ -2,7 +2,6 @@ package tensor
 
 import (
 	"fmt"
-	"sort"
 
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/shape"
@@ -174,7 +173,7 @@ func (m Metadata) Transpose(axes ...int) (Metadata, error) {
 		copy(permutation, axes)
 	}
 	seen := make([]bool, rank)
-	dims, sourceDims := make([]int64, rank), m.shape.Dims()
+	dims, sourceDims := make([]int64, rank), m.shape.DimsRef()
 	strides := make([]int64, rank)
 	for outputAxis, inputAxis := range permutation {
 		if inputAxis < 0 || inputAxis >= rank || seen[inputAxis] {
@@ -264,15 +263,27 @@ type strideAxis struct {
 // hasOverlappingElements conservatively identifies layouts whose logical
 // elements may share storage. It proves common dense/gapped permutations safe;
 // uncertain layouts are treated as overlapping to keep bulk writes deterministic.
+// Itu jalur panas (dipanggil tiap penulisan logis): rank kecil memakai array
+// stack sehingga tidak ada alokasi per panggilan.
 func (m Metadata) hasOverlappingElements() bool {
-	dims := m.shape.Dims()
-	axes := make([]strideAxis, 0, len(dims))
+	dims := m.shape.DimsRef()
+	var stacked [8]strideAxis
+	axes := stacked[:0]
+	if len(dims) > len(stacked) {
+		axes = make([]strideAxis, 0, len(dims))
+	}
 	for axis, dim := range dims {
 		if dim > 1 {
 			axes = append(axes, strideAxis{stride: m.strides[axis], dim: dim})
 		}
 	}
-	sort.Slice(axes, func(i, j int) bool { return axes[i].stride < axes[j].stride })
+	// Insertion sort menaik berdasarkan stride; rank kecil sehingga lebih
+	// murah daripada sort.Slice (yang mengalokasikan closure/Swapper).
+	for i := 1; i < len(axes); i++ {
+		for j := i; j > 0 && axes[j].stride < axes[j-1].stride; j-- {
+			axes[j], axes[j-1] = axes[j-1], axes[j]
+		}
+	}
 	span := int64(1)
 	for _, axis := range axes {
 		if axis.stride < span {

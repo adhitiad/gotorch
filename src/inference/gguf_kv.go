@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/adhitiad/gotorch/src/autograd"
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/generation"
 	"github.com/adhitiad/gotorch/src/nn"
@@ -49,20 +48,23 @@ func (m *ggufLoadedModel) forwardWithKVState(ctx context.Context, inputIDs []int
 	if err := m.ensureBound(ctx); err != nil {
 		return nil, err
 	}
-	tape := autograd.NewTape()
-	defer tape.Close()
-	nnCtx, err := nn.NewContextWithBorrowedLeaves(tape)
+	step, err := acquireInferenceStep()
 	if err != nil {
 		return nil, err
 	}
-	if err := nn.RegisterOperations(tape); err != nil {
+	defer releaseInferenceStep(step)
+	nnCtx, err := nn.NewContextWithBorrowedLeaves(step.tape)
+	if err != nil {
+		return nil, err
+	}
+	if err := nnCtx.SetAllocator(step.pool); err != nil {
 		return nil, err
 	}
 	tokens, err := tensor.From(inputIDs, 1, int64(len(inputIDs)))
 	if err != nil {
 		return nil, err
 	}
-	input, err := tape.NewVariable(tokens, false)
+	input, err := step.tape.NewVariable(tokens, false)
 	_ = tokens.Close()
 	if err != nil {
 		return nil, err

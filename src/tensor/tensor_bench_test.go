@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
+	"github.com/adhitiad/gotorch/src/shape"
 )
 
 // benchPeakHeapBytes menyampling runtime.ReadMemStats().HeapInuse selama
@@ -189,4 +190,33 @@ func BenchmarkTensorCopy(b *testing.B) {
 		samplePeak()
 	}
 	reportPeak()
+}
+
+// BenchmarkShapeDimsAllocs membandingkan alokasi per panggilan antara
+// Shape.Dims() (selalu menyalin) dan Shape.DimsRef() (pinjaman tanpa salinan).
+// Shape dihasilkan sekali di luar timer; setiap iterasi memanggil aksesor yang
+// diuji dan mencoba menahan hasilnya agar kompiler tidak menghapus pemanggilan.
+func BenchmarkShapeDimsAllocs(b *testing.B) {
+	shape, err := shape.New(2, 3, 4, 5)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("Dims", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink []int64
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			sink = shape.Dims()
+			_ = sink
+		}
+	})
+	b.Run("DimsRef", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink []int64
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			sink = shape.DimsRef()
+			_ = sink
+		}
+	})
 }
