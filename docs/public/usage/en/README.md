@@ -1,6 +1,6 @@
 # GoTorch usage guide - English
 
-This guide covers 56 documented packages in `src/`, the root facade and 10 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
+This guide covers 57 documented packages in `src/`, the root facade and 11 executables in `cmd/`. Each topic has one page. Status values describe shipped APIs only.
 
 ## Root facade
 
@@ -18,6 +18,7 @@ This guide covers 56 documented packages in `src/`, the root facade and 10 execu
 | [`autograd`](autograd.md) | Implemented | github.com/adhitiad/gotorch/src/autograd |
 | [audio](audio.md) | Implemented | `github.com/adhitiad/gotorch/src/audio` |
 | [`authz`](authz.md) | Experimental | `github.com/adhitiad/gotorch/src/authz` |
+| [`cabi`](cabi.md) | Experimental | `github.com/adhitiad/gotorch/src/cabi` |
 | [`cli`](cli.md) | Implemented | `github.com/adhitiad/gotorch/src/cli` |
 | [`compiler`](compiler.md) | Implemented | `github.com/adhitiad/gotorch/src/compiler` |
 | [`compute`](compute.md) | Implemented | `github.com/adhitiad/gotorch/src/compute` |
@@ -83,6 +84,7 @@ This guide covers 56 documented packages in `src/`, the root facade and 10 execu
 | [`lora`](cmd-lora.md) | Implemented | `go run ./cmd/lora` |
 | [`sft`](cmd-sft.md) | Implemented | `go run ./cmd/sft` |
 | [`gotorch-mcp`](cmd-gotorch-mcp.md) | Implemented | `go run ./cmd/gotorch-mcp` |
+| [`gotorch-cabi`](cmd-gotorch-cabi.md) | Experimental | `go build -tags gotorch_cabi -buildmode=c-shared ./cmd/gotorch-cabi` |
 
 ## Other languages
 

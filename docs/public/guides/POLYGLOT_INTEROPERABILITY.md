@@ -99,6 +99,88 @@ preparation, training, export, and any future compute worker) are
 separately installed, separately versioned, and separately reported;
 their absence changes nothing in the default build.
 
+## Opt-in flat C ABI export (ADR-0024, surface v2 per ADR-0025)
+
+As a bounded exception to the process-boundaries-first rule, GoTorch ships an
+opt-in flat C ABI so host applications written in C, C++, Python (ctypes/cffi),
+C# (P/Invoke), Rust, and other FFI consumers can call GoTorch tensor
+operations and compiled graphs in-process without a service hop. ADR-0016
+process boundaries remain the default for full model/runtime workloads; the
+C ABI is for live numeric kernel calls and graph execution.
+
+Build (requires a cgo C toolchain; the GoTorch core itself stays zero-CGO and
+the default `go build ./...` never needs one):
+
+```
+go build -tags gotorch_cabi -buildmode=c-shared -o gotorch_cabi ./cmd/gotorch-cabi
+```
+
+The stable consumer contract is the checked-in header `src/cabi/gotorch.h`;
+all logic lives in the pure-Go `src/cabi` package behind a thin `//export`
+shim. Version 2 surface (packed ABI version `20000`, additive-only within
+major 2; v1 was never released and is superseded by v2 at first ship):
+
+- Tensor lifecycle: `gotorch_tensor_from_f32`/`_f64` (copy from caller
+  buffer with explicit dims), `gotorch_tensor_to_f32`/`_f64`,
+  `gotorch_tensor_free`, plus dtype-agnostic `gotorch_tensor_ndim`/`_shape`/
+  `_size` queries. Handles are opaque `uint64`; `0` means failure.
+- Elementwise ops in float32 and float64 variants (results are new handles):
+  `gotorch_add_f32`/`_f64`, `sub`, `mul`, `div` (IEEE-754 division
+  semantics), `relu`, `sigmoid`, `tanh`, and rank-2 `matmul`. Binary ops
+  follow the compute broadcast contract (right-aligned shapes, every
+  dimension equal or one of them 1; the output is the broadcast result).
+  All execute on the Pure Go reference backend.
+- Graphs: `gotorch_graph_new`, `gotorch_graph_add_value` (dtype code +
+  dims), `gotorch_graph_add_node` (closed `GT_OP_*` set: add/sub/mul/div/
+  matmul/relu/sigmoid/tanh/exp/log/sqrt/sum/mean plus the `GT_OP_OUTPUT`
+  marker), `gotorch_graph_execute` (binds caller tensor handles to graph
+  inputs — dtype/shape must match the declaration — and returns each
+  requested output as a new tensor handle), and `gotorch_graph_free`. The
+  first execute compiles the graph once (plan + executor cached per graph
+  handle); mutations invalidate the cache; executes on one graph handle are
+  serialized internally while distinct graphs may execute concurrently. v2
+  compiles at `MaxWorkers=1` without memory-plan slot reuse (documented
+  performance follow-ups).
+- Errors: every entry returns `GT_OK`/negative `GT_ERR_*` codes (including
+  `GT_ERR_DTYPE_MISMATCH`); `gotorch_last_error` copies the process-wide
+  last message into a caller-owned buffer. A Go panic never crosses the ABI
+  (it becomes `GT_ERR_PANIC`).
+
+Guarantees (ADR-0024 decisions 3–6, extended by ADR-0025): the caller owns
+every buffer and every handle it receives — free each non-zero handle
+exactly once (graph values are freed with their graph and reject direct
+free); double-free and use-after-free return `GT_ERR_INVALID_HANDLE` without
+crashing. All data is copied across the boundary (no aliasing, no shared
+memory); execute borrows input tensors for the duration of the synchronous
+call and closes intermediate produced tensors internally after extraction.
+The handle table and error store are mutex-guarded and safe for concurrent
+calls; calls are synchronous with no cancellation. C-supplied counts, ranks,
+dimensions, array counts, and names are untrusted and bounds-validated
+before any allocation (`GT_MAX_TENSOR_ELEMENTS` = 2^28, rank ≤ 32,
+`GT_MAX_GRAPH_NODES`/`GT_MAX_GRAPH_VALUES`, `GT_MAX_GRAPH_NAME_BYTES` =
+1024).
+
+Not in v2 (explicit boundaries): dtypes other than float32/float64 (no
+float16/bfloat16/integer), matmul broadcasting, graph constants or node
+attributes, `MaxWorkers>1` or slot-reuse graph execution, cancellation/
+timeouts, and GPU-backed kernels. IR interchange keeps using the ADR-0017
+serialized format.
+
+Recorded evidence: differential Go tests (`src/cabi` — f32/f64 elementwise
+and matmul against float64 scalar references, broadcast shape rules, graph
+construction/execution/cache/mutation/error paths, concurrency smoke), and an
+end-to-end C harness (`src/cabi/testdata/e2e/main.c`, 63 checks covering
+numerics against hand-computed references, f64, broadcasting, graphs, and
+every error path) run on Windows AMD64 (2026-12-19) with the DLL built by
+`go build -tags gotorch_cabi -buildmode=c-shared` under the `zig cc`
+toolchain and linked directly against the DLL. Linux pre-qualification
+evidence (WSL2 Ubuntu simulation, 2026-12-19): the c-shared build, harness
+compile/link, the same 63-check e2e, and a zero-CGO `go build ./...` guard
+all passed under gcc 15.2.0 and Go 1.27.4 linux/amd64. A dedicated CI job
+(`cabi-export`, Linux AMD64 + ARM64, gcc) in `.github/workflows/ci.yml`
+provides per-run qualification — official Linux qualification is established
+by its first green run and is not claimed until then.
+
 ## Boundaries of this contract
 
 The versioned artifact interchange profile that producers export is the

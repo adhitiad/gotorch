@@ -218,3 +218,47 @@ jobs:
           lscpu
       - name: Benchmark real OpenBLAS GEMM and thread policy
         run: go test -tags=gotorch_blas -run=TestNoTests -bench=BenchmarkCPUOpenBLASMatMul -benchtime=100ms -count=3 -benchmem ./src/compute
+
+  cabi-export:
+    # C ABI export opt-in (ADR-0024): build shared library c-shared dengan
+    # toolchain C standar, lalu compile + jalankan harness e2e C
+    # (src/cabi/testdata/e2e/main.c) terhadap library itu. Ini kualifikasi
+    # platform untuk target FFI; build inti zero-CGO dijaga step guard di
+    # bawah dan job test utama (tanpa tag, CGO_ENABLED=0 untuk cross-build).
+    name: C ABI export (Linux ${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify architecture and C toolchain
+        run: |
+          set -eu
+          test "$(go env GOARCH)" = "${{ matrix.goarch }}"
+          gcc --version | head -n 1
+      - name: Build C ABI shared library (c-shared)
+        env:
+          CGO_ENABLED: 1
+        run: |
+          set -eu
+          go build -tags gotorch_cabi -buildmode=c-shared -o gotorch_cabi.so ./cmd/gotorch-cabi
+          test -f gotorch_cabi.so
+          test -f gotorch_cabi.h
+      - name: Build and run C e2e harness
+        run: |
+          set -eu
+          gcc src/cabi/testdata/e2e/main.c -I src/cabi -o e2e ./gotorch_cabi.so
+          LD_LIBRARY_PATH="$PWD" ./e2e
+      - name: Guard zero-CGO default build
+        env:
+          CGO_ENABLED: 0
+        run: go build ./...
