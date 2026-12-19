@@ -3,11 +3,11 @@ package compiler
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/adhitiad/gotorch/src/errs"
 )
@@ -51,29 +51,41 @@ func (c *countingExec) Execute(_ context.Context, step *ExecutionStep, _ map[Val
 	return nil
 }
 
-// boundExec mencatat konkurensi maksimum yang teramati dan melakukan busy work
-// agar tumpang tindih worker dapat diamati secara deterministik.
-type boundExec struct {
-	cur, max atomic.Int32
-	iters    int
+// rendezvousExec mencatat konkurensi maksimum yang teramati agar tumpang
+// tindih worker dapat diamati secara deterministik TANPA jendela timing:
+// setiap panggilan Execute menunggu (dengan timeout longgar)
+// hingga setidaknya dua panggilan berjalan bersamaan. Pendekatan busy-work
+// sebelumnya (500k iterasi) flaky di runner CI berinstrumentasi yang padat
+// (GOEXPERIMENT=simd): jendelanya tidak pernah tumpang tindih sehingga
+// konkurensi maksimum terbaca 1 (bug-hunt 2026-12-20, CI run 50551674417).
+type rendezvousExec struct {
+	cur     atomic.Int32
+	max     atomic.Int32
+	overlap chan struct{}
+	once    sync.Once
 }
 
-func (b *boundExec) Execute(_ context.Context, step *ExecutionStep, _ map[ValueID]any, outputs map[ValueID]any) error {
-	n := b.cur.Add(1)
+func (r *rendezvousExec) Execute(ctx context.Context, step *ExecutionStep, _ map[ValueID]any, outputs map[ValueID]any) error {
+	n := r.cur.Add(1)
 	for {
-		old := b.max.Load()
-		if n <= old || b.max.CompareAndSwap(old, n) {
+		old := r.max.Load()
+		if n <= old || r.max.CompareAndSwap(old, n) {
 			break
 		}
 	}
-	acc := 0.0
-	for i := 0; i < b.iters; i++ {
-		acc += float64(i)*0.5 + 0.25
+	if n >= 2 {
+		r.once.Do(func() { close(r.overlap) })
 	}
-	if acc == math.Inf(-1) {
-		outputs[ValueID(-1)] = acc // cegah dead-code elimination
+	select {
+	case <-r.overlap:
+		// konkurensi teramati (atau sudah dicatat panggilan sebelumnya).
+	case <-ctx.Done():
+		// scheduler membatalkan (bukan jalur normal tes ini).
+	case <-time.After(2 * time.Second):
+		// worker kedua tidak tiba dalam timeout longgar — assertion max < 2
+		// di bawah melaporkannya.
 	}
-	b.cur.Add(-1)
+	r.cur.Add(-1)
 	for _, outID := range step.Outputs {
 		outputs[outID] = eventSentinel
 	}
@@ -183,7 +195,7 @@ func TestEventDrivenWorkerBound(t *testing.T) {
 		stepsList = append(stepsList, ExecutionStep{ID: NodeID(i), Op: OpAdd, Outputs: []ValueID{ValueID(100 + i)}})
 	}
 	plan := &ExecutionPlan{steps: stepsList, maxWorkers: 2}
-	exec := &boundExec{iters: 500_000}
+	exec := &rendezvousExec{overlap: make(chan struct{})}
 	engine := NewExecutionEngine(plan, exec)
 	if err := engine.RunParallelEventDriven(context.Background(), nil); err != nil {
 		t.Fatalf("run: %v", err)
