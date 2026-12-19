@@ -182,7 +182,7 @@ func (e *CPUExecutor) executeStep(ctx context.Context, step *ExecutionStep, inpu
 	case OpAdd, OpSub, OpMul, OpDiv, OpMatMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt,
 		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpReshape, OpConv2D, OpSoftmax, OpConcat, OpLayerNorm,
 		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
-		"fused_elementwise_chain", "fused_matmul_relu", "fused_layer_norm_matmul":
+		"fused_elementwise_chain", "fused_sigmoid_mul", "fused_matmul_relu", "fused_layer_norm_matmul":
 		// Fused ops dispatch langsung ke kernel reference tereksekusi
 		// (satu dispatch per step, tanpa tensor intermediate).
 		return e.executeComputeOp(ctx, step, inputs, outputs)

@@ -63,6 +63,13 @@ func (e *ExecutionEngine) run(ctx context.Context, results chan<- ExecutionResul
 		outputs := make(map[ValueID]any)
 		start := time.Now()
 		if err := e.executor.Execute(ctx, &step, inputs, outputs); err != nil {
+			// Executor ownership hardening: kontrak menyerahkan umur memori ke
+			// executor, namun engine menjamin pembersihan deterministik dengan
+			// menutup tensor parsial yang mungkin ditinggalkan step yang gagal.
+			// Tensor input pemanggil tidak pernah ditutup (keep logic sama
+			// dengan closeProducedTensors); Close idempoten sehingga aman bila
+			// sebuah tensor juga sudah ada di stepResults.
+			e.closeProducedTensors(outputs)
 			return fail(fmt.Errorf("%w: step %d (%s): %w", errs.ErrInvalidArgument, step.ID, step.Op, err))
 		}
 		if profile != nil {

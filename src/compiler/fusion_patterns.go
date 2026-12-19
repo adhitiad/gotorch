@@ -232,6 +232,7 @@ func builtInFusionPatterns() []FusionPattern {
 		{ID: "fused_mul_mul", First: OpMul, Second: OpMul, FusedOp: OpType(FusedMulMul), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpMul, OpMul}, Priority: FusionPriorityElementwise},
 		{ID: "fused_matmul_relu", First: OpMatMul, Second: OpRelu, FusedOp: OpType(FusedMatMulRelu), Kind: FusionKindLinear, ShapeRule: FusionShapeMatMulRank2, DecomposesTo: []OpType{OpMatMul, OpRelu}, Priority: FusionPriorityDeferred},
 		{ID: "fused_elementwise_chain", First: OpAdd, Second: OpMul, FusedOp: OpType(FusedElementwiseChain), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpAdd, OpMul}, Priority: FusionPriorityElementwise},
+		{ID: "fused_sigmoid_mul", First: OpSigmoid, Second: OpMul, FusedOp: OpType(FusedSigmoidMul), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpSigmoid, OpMul}, Priority: FusionPriorityElementwise},
 		{ID: "fused_layer_norm_matmul", First: OpLayerNorm, Second: OpMatMul, FusedOp: OpType(FusedLayerNormMatMul), Kind: FusionKindNormalization, ShapeRule: FusionShapeLayerNormMatMul, DecomposesTo: []OpType{OpLayerNorm, OpMatMul}, Priority: FusionPriorityDeferred},
 	}
 }

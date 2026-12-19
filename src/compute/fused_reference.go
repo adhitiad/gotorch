@@ -42,6 +42,9 @@ func fusedElementwiseValue(op string, vals [3]float64) (float64, error) {
 		return (vals[0] * vals[1]) * vals[2], nil
 	case OpFusedElementwiseChain:
 		return (vals[0] + vals[1]) * vals[2], nil
+	case OpFusedSigmoidMul:
+		// sigmoid gating / SiLU-SwiGLU: sigmoid(v0) * v1 (SiLU when v0==v1).
+		return sigmoidFloat64(vals[0]) * vals[1], nil
 	default:
 		return 0, errs.ErrUnsupportedOperation
 	}

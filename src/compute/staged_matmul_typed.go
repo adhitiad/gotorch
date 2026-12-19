@@ -68,6 +68,24 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 		}
 		outVals := outView
 		err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			if k == 0 {
+				// Tidak ada akumulasi: tulis epilog langsung tanpa
+				// mengalokasikan akumulator selebar n per blok.
+				for r := rowStart; r < rowEnd; r++ {
+					dstRow := outVals[r*n : r*n+n]
+					for col := int64(0); col < n; col++ {
+						value := 0.0
+						if hasBias {
+							value = float64(biasView32[col])
+						}
+						if applyRelu {
+							value = reluFloat64(value)
+						}
+						dstRow[col] = float32(value)
+					}
+				}
+				return nil
+			}
 			acc := make([]float64, matMulRowBlock*int(n))
 			for blockStart := rowStart; blockStart < rowEnd; blockStart += matMulRowBlock {
 				blockRows := rowEnd - blockStart
@@ -142,6 +160,24 @@ func (b *ReferenceCPUBackend) executeMatMulContiguousTyped(ctx context.Context, 
 		}
 		outVals := outView
 		err := b.parallelFor(ctx, m, func(rowStart, rowEnd int64) error {
+			if k == 0 {
+				// Tidak ada akumulasi: tulis epilog langsung tanpa
+				// mengalokasikan akumulator selebar n per blok.
+				for r := rowStart; r < rowEnd; r++ {
+					dstRow := outVals[r*n : r*n+n]
+					for col := int64(0); col < n; col++ {
+						value := 0.0
+						if hasBias {
+							value = biasView64[col]
+						}
+						if applyRelu {
+							value = reluFloat64(value)
+						}
+						dstRow[col] = value
+					}
+				}
+				return nil
+			}
 			acc := make([]float64, matMulRowBlock*int(n))
 			for blockStart := rowStart; blockStart < rowEnd; blockStart += matMulRowBlock {
 				blockRows := rowEnd - blockStart

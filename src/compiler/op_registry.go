@@ -239,6 +239,15 @@ func init() {
 		Infer:    inferElementwise,
 		Validate: validateElementwiseOp,
 	})
+	// Fused sigmoid gating (SiLU/Swish): sigmoid(a) * b is elementwise with
+	// the broadcast shape of a and b; sigmoid restricts dtypes to float.
+	register(OpSchema{
+		Op: OpType(FusedSigmoidMul), MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes: floatIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},
+		Infer:    inferElementwise,
+		Validate: validateElementwiseOp,
+	})
 	register(OpSchema{
 		Op: OpType(FusedMatMulRelu), MinInputs: 2, MaxInputs: 2, MinOutputs: 1, MaxOutputs: 1,
 		SupportedDTypes: realIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,

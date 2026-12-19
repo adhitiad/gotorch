@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/dtype"
@@ -181,10 +182,16 @@ func TestMatMulGenericHugeColumnsZeroInner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer outT.Close()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
 	err = Run(ctx, b, KernelSpec{Operation: OpMatMul, DType: dtype.Float32, Layout: tensor.LayoutContiguous},
 		Invocation{Inputs: []Argument{argOfBughunt(t, aT), argOfBughunt(t, bT)}, Outputs: []Argument{argOfBughunt(t, outT)}})
+	runtime.ReadMemStats(&after)
 	if err != nil {
 		t.Fatalf("matmul generic huge columns: %v", err)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 256<<20 {
+		t.Fatalf("matmul k=0 mengalokasikan %d byte; akumulator selebar n tidak boleh dibuat", allocated)
 	}
 	values, err := tensor.Read[float32](outT)
 	if err != nil {

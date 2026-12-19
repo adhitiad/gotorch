@@ -30,6 +30,9 @@ const (
 	FusedMatMulRelu FusedOpType = "fused_matmul_relu"
 	// FusedElementwiseChain fuses a chain of elementwise ops
 	FusedElementwiseChain FusedOpType = "fused_elementwise_chain"
+	// FusedSigmoidMul fuses Sigmoid followed by Mul: sigmoid(a) * b. This is
+	// the SiLU/Swish gating pattern (a==b) and general sigmoid gating.
+	FusedSigmoidMul FusedOpType = "fused_sigmoid_mul"
 	// FusedLayerNormMatMul fuses layer_norm followed by matmul:
 	// matmul(gamma*(x-mean)/sqrt(var+eps)+beta, w)
 	FusedLayerNormMatMul FusedOpType = "fused_layer_norm_matmul"

@@ -45,6 +45,7 @@ const (
 	OpFusedMulAdd           = "fused_mul_add"
 	OpFusedMulMul           = "fused_mul_mul"
 	OpFusedElementwiseChain = "fused_elementwise_chain"
+	OpFusedSigmoidMul       = "fused_sigmoid_mul"
 	OpFusedMatMulRelu       = "fused_matmul_relu"
 	OpLayerNorm             = "layer_norm"
 	OpFusedLayerNormMatMul  = "fused_layer_norm_matmul"
@@ -136,7 +137,7 @@ func (*ReferenceCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 		}
 		outShape, ok := reduceAxesShape(call.Inputs[0].Metadata.Shape().DimsRef(), spec.Axes, spec.KeepDims)
 		return ok && equalDims(outShape, out.Shape().DimsRef())
-	case OpFusedAddRelu, OpFusedAddSigmoid:
+	case OpFusedAddRelu, OpFusedAddSigmoid, OpFusedSigmoidMul:
 		if len(call.Inputs) != 2 {
 			return false
 		}
@@ -266,7 +267,7 @@ func (b *ReferenceCPUBackend) Execute(ctx context.Context, spec KernelSpec, call
 	switch spec.Operation {
 	case OpAdd, OpSub, OpMul, OpDiv, OpNeg, OpExp, OpLog, OpReLU, OpAbs, OpSqrt, OpSigmoid, OpTanh, OpGt, OpLt, OpEq, OpMax, OpMin:
 		return b.executeElementwise(ctx, spec, call, out, count)
-	case OpFusedAddRelu, OpFusedAddSigmoid, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain:
+	case OpFusedAddRelu, OpFusedAddSigmoid, OpFusedAddAdd, OpFusedMulAdd, OpFusedMulMul, OpFusedElementwiseChain, OpFusedSigmoidMul:
 		return b.executeFusedElementwise(ctx, spec, call, out, count)
 	case OpSum, OpMean:
 		return b.executeReduction(ctx, spec, call, out)
