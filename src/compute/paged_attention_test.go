@@ -18,7 +18,7 @@ func pagedFixtureValue(b, token, head, dim int64, salt float64) float64 {
 
 // pagedFixture membangun blok fisik (urutan fisik acak-deterministik) dari
 // data logis K/V [batch, sequence, kvHead, headDim], plus block table logis.
-func pagedFixture(t *testing.T, dt dtype.DType, batch, sequence, kvHeads, headDim, blockTokens int64, physical []int32) ([]PagedKVBlock, []int32) {
+func pagedFixture(t testing.TB, dt dtype.DType, batch, sequence, kvHeads, headDim, blockTokens int64, physical []int32) ([]PagedKVBlock, []int32) {
 	t.Helper()
 	logicalBlocks := (sequence + blockTokens - 1) / blockTokens
 	if int64(len(physical)) < logicalBlocks {
@@ -54,7 +54,7 @@ func pagedFixture(t *testing.T, dt dtype.DType, batch, sequence, kvHeads, headDi
 	return blocks, table
 }
 
-func mustPagedTensor(t *testing.T, dt dtype.DType, values []float64, dims ...int64) *tensor.Tensor {
+func mustPagedTensor(t testing.TB, dt dtype.DType, values []float64, dims ...int64) *tensor.Tensor {
 	t.Helper()
 	value, err := pagedValuesToTensor(dt, values, dims...)
 	if err != nil {

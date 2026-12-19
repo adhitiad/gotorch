@@ -141,6 +141,20 @@ Kernel paged-attention referensi kini ada dan dikualifikasikan terpisah dari sto
 - **Kualifikasi block/paged KV (terpisah, tidak diklaim dari kernel):** `TestBlockAttentionMatchesMaterializedReference` dan `TestBlockAttentionAfterAppend` menjalankan `generation.KVCache.BlockAttention` langsung atas blok ter-lease dari `KVBlockAllocator` (paritas vs referensi kontigu, lease/isi/panjang cache tidak berubah setelah panggilan), sedangkan `TestBlockKVStorageBoundIsSeparateFromKernel` membuktikan batas fisik `MaxBlocks` ditegakkan allocator secara transaksional **sebelum** kernel mana pun dipanggil. `KVCache.Get` tetap satu-satunya jalur materialisasi kontinu.
 - **Belum (integrasi):** kernel belum ter-wire ke `transformer.ForwardWithKV`/`LayerKVState` (jalur decode model masih mematerialisasi K/V kontinu) dan belum ada benchmark paged vs kontinu pada seq panjang. `ForwardWithKV` juga belum menerima `context.Context`. Karena itu A3b dinyatakan selesai pada level kernel+cache, bukan pada level runtime decoder.
 
+### 7.1 Benchmark paged vs kontigu (2026-12-18, Windows AMD64, Ryzen 5 5600G, `-benchtime=100ms -count=1`)
+
+Konfigurasi: float64, 8 query head / 2 KV head / headDim 64, blockTokens 16, causal, batch 1, blok fisik berurutan. `contiguous` adalah attention naive atas K/V yang sudah termaterialisasi penuh dengan matematika identik; selisih = biaya indirection blok.
+
+| Workload | Paged | Kontinu | Rasio | B/op paged | allocs/op paged |
+|---|---:|---:|---:|---:|---:|
+| decode seq=64 | 112,7 µs | 55,0 µs | 2,05× | 283.709 | 31 |
+| decode seq=256 | 537,0 µs | 223,1 µs | 2,41× | 1.073.701 | 99 |
+| decode seq=1024 | 2,75 ms | 861,5 µs | 3,20× | 4.233.032 | 343 |
+| prefill seq=64 | 3,22 ms | 1,81 ms | 1,78× | 1.573.962 | 31 |
+| prefill seq=256 | 38,8 ms | 27,9 ms | 1,39× | 6.296.096 | 99 |
+
+Kesimpulan jujur: kernel referensi paged saat ini **lebih lambat** dari jalur kontigu (2–3,2× pada decode) karena lookup blok per token, pembagian `t/BlockTokens`, dan decode blok ke `[]float64`. Ini baseline kebenaran, bukan klaim performa; optimasi berikutnya (cache blok dense, iterasi blok-luar/token-dalam) harus dibandingkan terhadap angka ini dengan gerbang parity yang sama.
+
 ---
 
 *T49.9 status: [x] Audit tiga lapisan KV · [x] Identifikasi biaya Concat+Copy O(n²) dari kode · [x] Gap analysis A1–A7 · [x] Subset terdeklarasi & urutan kerja · [ ] Profil komponen prefill/decode · [ ] Perubahan layout (bila profil membenarkan) · [x] Kernel paged-attention terbatas + kualifikasi terpisah (§7) · [ ] Integrasi kernel ke ForwardWithKV · [ ] Race/cancellation/growth tests · [ ] Acceptance terpenuhi*

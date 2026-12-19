@@ -154,6 +154,59 @@ func TestTapeBorrowedOutputsRejectsClosedTape(t *testing.T) {
 	}
 }
 
+// TestTapeBorrowedOutputsMutationVisibility mem-pin trade-off terdokumentasi:
+// mode default menyimpan salinan dalam (mutasi output pemanggil tidak terlihat),
+// sedangkan mode pinjaman berbagi storage (mutasi terlihat). Mode pinjaman
+// hanya benar bila pemanggil tidak memutasi output setelah Apply.
+func TestTapeBorrowedOutputsMutationVisibility(t *testing.T) {
+	for _, borrowed := range []bool{false, true} {
+		tape := NewTape()
+		if err := tape.SetBorrowedOutputs(borrowed); err != nil {
+			t.Fatal(err)
+		}
+		left, err := tape.NewVariable(resetTestTensor(t, 1), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		output, err := tensor.From([]float64{1, 2}, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node, err := tape.Apply("add", []*Variable{left, left}, output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Mutasi lewat handle pemanggil setelah Apply.
+		if err := tensor.Write(output, []float64{9, 9}); err != nil {
+			t.Fatal(err)
+		}
+		value, err := node.Value()
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, err := tensor.Read[float64](value)
+		_ = value.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []float64{1, 2}
+		if borrowed {
+			want = []float64{9, 9}
+		}
+		for i := range want {
+			if values[i] != want[i] {
+				t.Fatalf("borrowed=%v: values = %v, want %v", borrowed, values, want)
+			}
+		}
+		if err := output.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := tape.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func resetTestTensor(t *testing.T, values ...float64) *tensor.Tensor {
 	t.Helper()
 	value, err := tensor.From(values, int64(len(values)))
