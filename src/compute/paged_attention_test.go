@@ -246,6 +246,11 @@ func TestPagedAttentionRejectsInvalidRequests(t *testing.T) {
 		{"sequence-zero", cfg, func(r PagedAttentionRequest) PagedAttentionRequest { r.SequenceLength = 0; return r }, errs.ErrInvalidShape},
 		{"negative-query-start", cfg, func(r PagedAttentionRequest) PagedAttentionRequest { r.QueryStart = -1; return r }, errs.ErrInvalidArgument},
 		{"causal-query-beyond-sequence", cfg, func(r PagedAttentionRequest) PagedAttentionRequest { r.QueryStart = 8; return r }, errs.ErrInvalidShape},
+		// QueryStart = MaxInt64 membuat QueryStart+queryLen melingkar ke
+		// negatif pada bentuk cek lama, mem-bypass validasi causal dan
+		// menghasilkan ErrInvalidState membingungkan dari kernel alih-alih
+		// penolakan validasi yang bersih (bug-hunt 2026-12-20).
+		{"causal-query-start-overflow", cfg, func(r PagedAttentionRequest) PagedAttentionRequest { r.QueryStart = math.MaxInt64; return r }, errs.ErrInvalidShape},
 		{"nil-queries", cfg, func(r PagedAttentionRequest) PagedAttentionRequest { r.Queries = nil; return r }, errs.ErrInvalidArgument},
 		{"head-mismatch", func() PagedAttentionConfig { c := cfg; c.KVHead = 3; return c }(), func(r PagedAttentionRequest) PagedAttentionRequest { return r }, errs.ErrInvalidShape},
 		{"dtype-not-supported", func() PagedAttentionConfig { c := cfg; c.DType = dtype.Int32; return c }(), func(r PagedAttentionRequest) PagedAttentionRequest { return r }, errs.ErrUnsupportedDType},

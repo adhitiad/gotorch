@@ -74,6 +74,9 @@ func PagedAttention(ctx context.Context, cfg PagedAttentionConfig, req PagedAtte
 				}
 				limit := req.SequenceLength
 				if cfg.Causal {
+					// validatePagedAttention sudah menjamin QueryStart+queryLen <=
+					// SequenceLength tanpa melingkar, sehingga pos di bawah tidak
+					// pernah overflow.
 					if pos := req.QueryStart + q + 1; pos < limit {
 						limit = pos
 					}

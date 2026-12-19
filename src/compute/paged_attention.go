@@ -150,8 +150,12 @@ func validatePagedAttention(cfg PagedAttentionConfig, req PagedAttentionRequest)
 	if req.QueryStart < 0 {
 		return out, fmt.Errorf("%w: paged attention query start %d must not be negative", errs.ErrInvalidArgument, req.QueryStart)
 	}
-	if cfg.Causal && req.QueryStart+queryLen > req.SequenceLength {
-		return out, fmt.Errorf("%w: paged attention causal queries [%d,%d) exceed sequence length %d", errs.ErrInvalidShape, req.QueryStart, req.QueryStart+queryLen, req.SequenceLength)
+	// Overflow-safe: QueryStart ekstrem (mendekati MaxInt64) membuat
+	// QueryStart+queryLen melingkar ke negatif dan diam-diam melewati cek.
+	// Pengurangan baru dilakukan setelah QueryStart <= SequenceLength
+	// terbukti, sehingga tidak pernah negatif/melingkar.
+	if cfg.Causal && (req.QueryStart > req.SequenceLength || queryLen > req.SequenceLength-req.QueryStart) {
+		return out, fmt.Errorf("%w: paged attention causal query start %d plus query length %d exceeds sequence length %d", errs.ErrInvalidShape, req.QueryStart, queryLen, req.SequenceLength)
 	}
 	// Batas pekerjaan dan memori diperiksa dengan pembagian (bukan perkalian)
 	// agar sequence length ekstrem tidak membungkus int64.
