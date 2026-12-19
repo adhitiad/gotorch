@@ -214,6 +214,15 @@ func init() {
 		Infer:             inferConcat,
 		Validate:          validateConcatOp,
 	})
+	register(OpSchema{
+		Op: OpLayerNorm, MinInputs: 3, MaxInputs: 3, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes:   floatIRDTypes,
+		SameInputDType:    true,
+		SameOutputDTypeAs: 0,
+		Attrs:             map[string]string{AttrSideEffect: "bool", AttrEpsilon: "float64"},
+		Infer:             inferLayerNorm,
+		Validate:          validateLayerNormOp,
+	})
 	// Fused add+relu is elementwise: relu(a+b) has the same dtype/shape as a
 	// and b. Fused matmul+relu follows matmul shape rules instead.
 	register(OpSchema{
@@ -236,6 +245,13 @@ func init() {
 		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType"},
 		Infer:    inferMatMul,
 		Validate: validateMatMulOp,
+	})
+	register(OpSchema{
+		Op: OpType(FusedLayerNormMatMul), MinInputs: 4, MaxInputs: 4, MinOutputs: 1, MaxOutputs: 1,
+		SupportedDTypes: floatIRDTypes, SameInputDType: true, SameOutputDTypeAs: 0,
+		Attrs:    map[string]string{AttrSideEffect: "bool", "fused_ops": "[]OpType", AttrEpsilon: "float64"},
+		Infer:    inferFusedLayerNormMatMul,
+		Validate: validateFusedLayerNormMatMulOp,
 	})
 	// Fused ops with 3 inputs: op1(a, b) then op2(result, c).
 	// Fused node inputs are op1's inputs plus op2's extra input (e.g.

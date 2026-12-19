@@ -26,6 +26,7 @@ This file is an index only. Each decision has a standalone record in this direct
 | [ADR-0020](0020-extension-permission-license-policy.md) | Extension permission, dependency, and license policy | Additive descriptor permissions/dependencies/license with deny-by-default dangerous-permission policy and load-time license allow/deny checks | Accepted |
 | [ADR-0021](0021-universal-artifact-contract.md) | Universal model artifact contract | Content-first artifact identity, deterministic adapter registry, separate capability reporting, and canonical tensor manifests; SafeTensors is the first built-in adapter | Accepted |
 | [ADR-0022](0022-decoder-kv-capacity-bucketing.md) | Decoder compile amortization | Bucketed static shapes for incremental KV decode: power-of-two KV capacity specialization, complete attention mask as invocation input, exact-length canonical KV state; symbolic shapes deferred | Accepted |
+| [ADR-0023](0023-layer-norm-op-and-matmul-fusion.md) | Layer normalization IR and fusion | First-class `layer_norm` op with validated epsilon, and a rank-2 `layer_norm+matmul` pairwise fusion whose fused node carries epsilon; existing composed `nncompile` lowering unchanged | Accepted |
 
 ## ADR requirements
 

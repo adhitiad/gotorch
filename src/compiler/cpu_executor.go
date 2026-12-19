@@ -180,9 +180,9 @@ func (e *CPUExecutor) executeStep(ctx context.Context, step *ExecutionStep, inpu
 		}
 		return e.executeComputeOp(ctx, step, inputs, outputs)
 	case OpAdd, OpSub, OpMul, OpDiv, OpMatMul, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt,
-		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpReshape, OpConv2D, OpSoftmax, OpConcat,
+		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpReshape, OpConv2D, OpSoftmax, OpConcat, OpLayerNorm,
 		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
-		"fused_elementwise_chain", "fused_matmul_relu":
+		"fused_elementwise_chain", "fused_matmul_relu", "fused_layer_norm_matmul":
 		// Fused ops dispatch langsung ke kernel reference tereksekusi
 		// (satu dispatch per step, tanpa tensor intermediate).
 		return e.executeComputeOp(ctx, step, inputs, outputs)
@@ -294,60 +294,6 @@ func (e *CPUExecutor) executePassthrough(step *ExecutionStep, inputs map[ValueID
 		outputs[outID] = v
 	}
 	return nil
-}
-
-func (e *CPUExecutor) executeComputeOp(ctx context.Context, step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) error {
-	inTensors := make([]*tensor.Tensor, 0, len(step.Inputs))
-	for _, inID := range step.Inputs {
-		v, ok := inputs[inID]
-		if !ok {
-			return fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID)
-		}
-		t, ok := v.(*tensor.Tensor)
-		if !ok {
-			return fmt.Errorf("%w: step %d input %d is not *tensor.Tensor", errs.ErrInvalidArgument, step.ID, inID)
-		}
-		inTensors = append(inTensors, t)
-	}
-	outTensor, err := e.allocDispatchOutput(step)
-	if err != nil {
-		return err
-	}
-	if err := e.validateProducedTensors(step, inTensors, outTensor); err != nil {
-		_ = outTensor.Close()
-		return fmt.Errorf("step %d (%s): %w", step.ID, step.Op, err)
-	}
-	if e.workspaceBudget > 0 && step.Metadata.WorkspaceBytes > e.workspaceBudget {
-		_ = outTensor.Close()
-		return fmt.Errorf("%w: step %d (%s) workspace %d bytes exceeds budget %d bytes", errs.ErrInvalidArgument, step.ID, step.Op, step.Metadata.WorkspaceBytes, e.workspaceBudget)
-	}
-	if err := e.runCompute(ctx, stepKernelSpec(step), step.Backend, inTensors, outTensor); err != nil {
-		_ = outTensor.Close()
-		return fmt.Errorf("step %d (%s): %w", step.ID, step.Op, err)
-	}
-	for _, outID := range step.Outputs {
-		outputs[outID] = outTensor
-	}
-	return nil
-}
-
-func (e *CPUExecutor) allocOutput(step *ExecutionStep) (*tensor.Tensor, error) {
-	if len(step.Outputs) == 0 {
-		return nil, fmt.Errorf("%w: step %d has no outputs", errs.ErrInvalidArgument, step.ID)
-	}
-	return e.allocLike(step.Outputs[0])
-}
-
-func (e *CPUExecutor) allocLike(id ValueID) (*tensor.Tensor, error) {
-	info, ok := e.plan.values[id]
-	if !ok || info == nil {
-		return nil, fmt.Errorf("%w: output value %d not found in plan", errs.ErrInvalidArgument, id)
-	}
-	t, err := tensor.NewTensor(info.DType, info.Shape...)
-	if err != nil {
-		return nil, fmt.Errorf("alloc output value %d: %w", id, err)
-	}
-	return t, nil
 }
 
 // validateProducedTensors memeriksa metadata tensor terhadap plan sebelum

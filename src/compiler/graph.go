@@ -37,6 +37,7 @@ const (
 	AttrPadding  = "padding"   // []int padding conv [h, w]
 	AttrDilation = "dilation"  // []int dilation conv [h, w]
 	AttrGroups   = "groups"    // int jumlah grup conv
+	AttrEpsilon  = "epsilon"   // float64 epsilon numerik stabilisasi normalisasi (harus positif dan finite)
 )
 
 var nextGraphID atomic.Int64
@@ -93,6 +94,7 @@ const (
 	OpSoftmax     OpType = "softmax"     // softmax over attr axis (default last)
 	OpGather      OpType = "gather"      // embedding-style row lookup: out[i...] = table[indices[i...]]
 	OpConcat      OpType = "concat"      // join two tensors along attr axis (attr axis): dims equal except axis, summed there
+	OpLayerNorm   OpType = "layer_norm"  // normalize over the last axis (attr epsilon): gamma*(x-mean)/sqrt(var+eps)+beta
 )
 
 // Value is a typed, shaped tensor value flowing between graph nodes.

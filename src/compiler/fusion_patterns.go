@@ -22,12 +22,15 @@ const (
 	FusionShapeMatMulRank2 FusionShapeRule = "matmul_rank2"
 	// FusionShapePassthrough tidak menuntut batasan shape tambahan.
 	FusionShapePassthrough FusionShapeRule = "passthrough"
+	// FusionShapeLayerNormMatMul menuntut pola layer_norm+matmul rank-2:
+	// x [baris, fitur], gamma/beta [fitur], bobot [fitur, keluar].
+	FusionShapeLayerNormMatMul FusionShapeRule = "layer_norm_matmul_rank2"
 )
 
 // Valid melaporkan apakah rule shape dikenal.
 func (r FusionShapeRule) Valid() bool {
 	switch r {
-	case FusionShapeElementwise, FusionShapeMatMulRank2, FusionShapePassthrough:
+	case FusionShapeElementwise, FusionShapeMatMulRank2, FusionShapePassthrough, FusionShapeLayerNormMatMul:
 		return true
 	default:
 		return false
@@ -229,7 +232,20 @@ func builtInFusionPatterns() []FusionPattern {
 		{ID: "fused_mul_mul", First: OpMul, Second: OpMul, FusedOp: OpType(FusedMulMul), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpMul, OpMul}, Priority: FusionPriorityElementwise},
 		{ID: "fused_matmul_relu", First: OpMatMul, Second: OpRelu, FusedOp: OpType(FusedMatMulRelu), Kind: FusionKindLinear, ShapeRule: FusionShapeMatMulRank2, DecomposesTo: []OpType{OpMatMul, OpRelu}, Priority: FusionPriorityDeferred},
 		{ID: "fused_elementwise_chain", First: OpAdd, Second: OpMul, FusedOp: OpType(FusedElementwiseChain), Kind: FusionKindElementwise, ShapeRule: FusionShapeElementwise, DecomposesTo: []OpType{OpAdd, OpMul}, Priority: FusionPriorityElementwise},
+		{ID: "fused_layer_norm_matmul", First: OpLayerNorm, Second: OpMatMul, FusedOp: OpType(FusedLayerNormMatMul), Kind: FusionKindNormalization, ShapeRule: FusionShapeLayerNormMatMul, DecomposesTo: []OpType{OpLayerNorm, OpMatMul}, Priority: FusionPriorityDeferred},
 	}
+}
+
+// CanFuse reports whether op2 can be fused immediately after op1. Pasangan
+// legal didefinisikan oleh pattern registry bawaan (lihat
+// DefaultFusionPatterns); fusion tidak pernah melintasi boundary
+// (reduksi, transpose, sinkronisasi).
+func CanFuse(op1, op2 OpType) bool {
+	if IsFusionBoundary(op1) || IsFusionBoundary(op2) {
+		return false
+	}
+	_, ok := LookupFusionPattern(op1, op2)
+	return ok
 }
 
 var (

@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/adhitiad/gotorch/src/compute"
@@ -9,6 +10,60 @@ import (
 	"github.com/adhitiad/gotorch/src/storage"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+func (e *CPUExecutor) executeComputeOp(ctx context.Context, step *ExecutionStep, inputs map[ValueID]any, outputs map[ValueID]any) error {
+	inTensors := make([]*tensor.Tensor, 0, len(step.Inputs))
+	for _, inID := range step.Inputs {
+		v, ok := inputs[inID]
+		if !ok {
+			return fmt.Errorf("%w: step %d input %d not available", errs.ErrInvalidArgument, step.ID, inID)
+		}
+		t, ok := v.(*tensor.Tensor)
+		if !ok {
+			return fmt.Errorf("%w: step %d input %d is not *tensor.Tensor", errs.ErrInvalidArgument, step.ID, inID)
+		}
+		inTensors = append(inTensors, t)
+	}
+	outTensor, err := e.allocDispatchOutput(step)
+	if err != nil {
+		return err
+	}
+	if err := e.validateProducedTensors(step, inTensors, outTensor); err != nil {
+		_ = outTensor.Close()
+		return fmt.Errorf("step %d (%s): %w", step.ID, step.Op, err)
+	}
+	if e.workspaceBudget > 0 && step.Metadata.WorkspaceBytes > e.workspaceBudget {
+		_ = outTensor.Close()
+		return fmt.Errorf("%w: step %d (%s) workspace %d bytes exceeds budget %d bytes", errs.ErrInvalidArgument, step.ID, step.Op, step.Metadata.WorkspaceBytes, e.workspaceBudget)
+	}
+	if err := e.runCompute(ctx, stepKernelSpec(step), step.Backend, inTensors, outTensor); err != nil {
+		_ = outTensor.Close()
+		return fmt.Errorf("step %d (%s): %w", step.ID, step.Op, err)
+	}
+	for _, outID := range step.Outputs {
+		outputs[outID] = outTensor
+	}
+	return nil
+}
+
+func (e *CPUExecutor) allocOutput(step *ExecutionStep) (*tensor.Tensor, error) {
+	if len(step.Outputs) == 0 {
+		return nil, fmt.Errorf("%w: step %d has no outputs", errs.ErrInvalidArgument, step.ID)
+	}
+	return e.allocLike(step.Outputs[0])
+}
+
+func (e *CPUExecutor) allocLike(id ValueID) (*tensor.Tensor, error) {
+	info, ok := e.plan.values[id]
+	if !ok || info == nil {
+		return nil, fmt.Errorf("%w: output value %d not found in plan", errs.ErrInvalidArgument, id)
+	}
+	t, err := tensor.NewTensor(info.DType, info.Shape...)
+	if err != nil {
+		return nil, fmt.Errorf("alloc output value %d: %w", id, err)
+	}
+	return t, nil
+}
 
 // ExplainStep mengembalikan keputusan dispatch registry untuk invokasi
 // konkret satu step tanpa mengeksekusinya. Output tensor dialokasikan
@@ -74,7 +129,7 @@ func isComputeOp(op string) bool {
 		compute.OpSigmoid, compute.OpTanh, compute.OpSqrt,
 		compute.OpSum, compute.OpMean, compute.OpSumAxes, compute.OpMeanAxes,
 		compute.OpMatMul, compute.OpTranspose, compute.OpReshape, compute.OpConv2D, compute.OpSoftmax,
-		compute.OpConcat:
+		compute.OpConcat, compute.OpLayerNorm, compute.OpFusedLayerNormMatMul:
 		return true
 	default:
 		return false

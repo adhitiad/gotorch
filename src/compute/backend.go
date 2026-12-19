@@ -31,6 +31,8 @@ func (k BackendKind) Valid() bool { return k >= BackendReference && k <= maxBack
 // Axes/KeepDims dipakai oleh operasi reduksi axis-aware.
 // Stride/Padding/Dilation/Groups dipakai oleh conv2d; nilai nil/0 berarti
 // default per-op (stride [1,1], padding [0,0], dilation [1,1], groups 1).
+// Epsilon dipakai operasi normalisasi (layer_norm dan pola fused-nya); kernel
+// normalisasi menolak nilai non-positif atau non-finite.
 type KernelSpec struct {
 	Operation string
 	DType     dtype.DType
@@ -41,6 +43,7 @@ type KernelSpec struct {
 	Padding   []int
 	Dilation  []int
 	Groups    int
+	Epsilon   float64
 }
 
 // Validate checks a kernel specification before dispatch.

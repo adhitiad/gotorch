@@ -45,7 +45,7 @@ func buildT54PriorityGraph(t *testing.T) *Graph {
 func TestFusionPatternPriorities(t *testing.T) {
 	for _, pattern := range DefaultFusionPatterns() {
 		want := FusionPriorityElementwise
-		if pattern.ID == "fused_matmul_relu" {
+		if pattern.ID == "fused_matmul_relu" || pattern.ID == "fused_layer_norm_matmul" {
 			want = FusionPriorityDeferred
 		}
 		if pattern.Priority != want {

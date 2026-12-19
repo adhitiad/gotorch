@@ -11,41 +11,41 @@ import (
 	"github.com/adhitiad/gotorch/src/tensor"
 )
 
-func fusedTestArg(t *testing.T, dt dtype.DType, dims []int64, values []float64) Argument {
-	t.Helper()
+func fusedTestArg(tb testing.TB, dt dtype.DType, dims []int64, values []float64) Argument {
+	tb.Helper()
 	sh, err := shape.New(dims...)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	meta, err := tensor.NewMetadata(dt, sh)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	size, err := meta.RequiredBytes()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	backing, err := storage.NewHeapAllocator().Allocate(context.Background(), size)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() { _ = backing.Release() })
+	tb.Cleanup(func() { _ = backing.Release() })
 	arg := Argument{Metadata: meta, Storage: backing}
 	for i, value := range values {
 		if err := writeFloat(arg, int64(i), dt, value); err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 	}
 	return arg
 }
 
-func fusedTestOut(t *testing.T, dt dtype.DType, dims []int64) Argument {
-	t.Helper()
+func fusedTestOut(tb testing.TB, dt dtype.DType, dims []int64) Argument {
+	tb.Helper()
 	count := int64(1)
 	for _, d := range dims {
 		count *= d
 	}
-	return fusedTestArg(t, dt, dims, make([]float64, count))
+	return fusedTestArg(tb, dt, dims, make([]float64, count))
 }
 
 func runFusedReference(t *testing.T, op string, dt dtype.DType, inputs []Argument, out Argument) {

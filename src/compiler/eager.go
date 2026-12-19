@@ -161,9 +161,9 @@ func runEagerNode(ctx context.Context, g *Graph, n *Node, values map[ValueID]*te
 		values[n.Outputs[0].ID] = result
 		return nil
 	case OpAdd, OpSub, OpMul, OpDiv, OpRelu, OpSigmoid, OpTanh, OpExp, OpLog, OpSqrt, OpMatMul,
-		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax, OpConcat,
+		OpSum, OpMean, OpSumAxes, OpMeanAxes, OpTranspose, OpReshape, OpConv2D, OpSoftmax, OpConcat, OpLayerNorm,
 		"fused_add_relu", "fused_add_sigmoid", "fused_add_add", "fused_mul_add", "fused_mul_mul",
-		"fused_elementwise_chain", "fused_matmul_relu":
+		"fused_elementwise_chain", "fused_matmul_relu", "fused_layer_norm_matmul":
 		// Fused ops memakai kernel reference tereksekusi yang sama dengan
 		// jalur compiled (satu dispatch, tanpa dekomposisi eager).
 		return runEagerCompute(ctx, n, inTensors, values)

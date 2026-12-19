@@ -46,6 +46,8 @@ const (
 	OpFusedMulMul           = "fused_mul_mul"
 	OpFusedElementwiseChain = "fused_elementwise_chain"
 	OpFusedMatMulRelu       = "fused_matmul_relu"
+	OpLayerNorm             = "layer_norm"
+	OpFusedLayerNormMatMul  = "fused_layer_norm_matmul"
 	OpTranspose             = "transpose"
 	OpReshape               = "reshape"
 	OpConv2D                = "conv2d"
@@ -175,6 +177,38 @@ func (*ReferenceCPUBackend) Supports(spec KernelSpec, call Invocation) bool {
 			return false
 		}
 		return matMulShapeOK(aDims, bDims, out.Shape().DimsRef())
+	case OpLayerNorm:
+		if !validLayerNormEpsilon(spec.Epsilon) || len(call.Inputs) != 3 {
+			return false
+		}
+		xDims := call.Inputs[0].Metadata.Shape().DimsRef()
+		if len(xDims) == 0 || !sameShape(call.Inputs[0].Metadata, out) {
+			return false
+		}
+		features := xDims[len(xDims)-1]
+		for _, index := range []int{1, 2} {
+			dims := call.Inputs[index].Metadata.Shape().DimsRef()
+			if len(dims) != 1 || dims[0] != features {
+				return false
+			}
+		}
+		return true
+	case OpFusedLayerNormMatMul:
+		if !validLayerNormEpsilon(spec.Epsilon) || len(call.Inputs) != 4 {
+			return false
+		}
+		xDims := call.Inputs[0].Metadata.Shape().DimsRef()
+		wDims := call.Inputs[3].Metadata.Shape().DimsRef()
+		if len(xDims) != 2 || len(wDims) != 2 || wDims[0] != xDims[1] {
+			return false
+		}
+		for _, index := range []int{1, 2} {
+			dims := call.Inputs[index].Metadata.Shape().DimsRef()
+			if len(dims) != 1 || dims[0] != xDims[1] {
+				return false
+			}
+		}
+		return equalDims(out.Shape().DimsRef(), []int64{xDims[0], wDims[1]})
 	case OpTranspose:
 		if len(call.Inputs) != 1 {
 			return false
@@ -242,6 +276,10 @@ func (b *ReferenceCPUBackend) Execute(ctx context.Context, spec KernelSpec, call
 		return b.executeMatMul(ctx, spec, call, out)
 	case OpFusedMatMulRelu:
 		return b.executeFusedMatMulRelu(ctx, spec, call, out)
+	case OpLayerNorm:
+		return b.executeLayerNorm(ctx, spec, call, out)
+	case OpFusedLayerNormMatMul:
+		return b.executeFusedLayerNormMatMul(ctx, spec, call, out)
 	case OpTranspose:
 		return b.executeTranspose(ctx, spec, call, out)
 	case OpReshape:

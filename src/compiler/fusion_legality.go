@@ -273,6 +273,8 @@ func checkFusionLegality(g *Graph, n1, n2 *Node, reg *FusionPatternRegistry) Fus
 					shapePassed, shapeReason = false, "matmul fusion output must have rank at least 2"
 				}
 			}
+		case FusionShapeLayerNormMatMul:
+			shapePassed, shapeReason = checkLayerNormMatMulShape(n1, n2)
 		case FusionShapePassthrough:
 		}
 	}

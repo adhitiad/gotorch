@@ -30,6 +30,9 @@ const (
 	FusedMatMulRelu FusedOpType = "fused_matmul_relu"
 	// FusedElementwiseChain fuses a chain of elementwise ops
 	FusedElementwiseChain FusedOpType = "fused_elementwise_chain"
+	// FusedLayerNormMatMul fuses layer_norm followed by matmul:
+	// matmul(gamma*(x-mean)/sqrt(var+eps)+beta, w)
+	FusedLayerNormMatMul FusedOpType = "fused_layer_norm_matmul"
 )
 
 // FusedOp is a fused operation that combines two or more original ops.
@@ -49,6 +52,10 @@ const (
 	FusionKindActivation
 	// FusionKindLinear is a linear op (matmul) that can be followed by activation.
 	FusionKindLinear
+	// FusionKindNormalization is a normalization op (layer_norm): it reduces
+	// over the feature axis but is an explicit legal fusion producer for the
+	// registered layer_norm+matmul pattern.
+	FusionKindNormalization
 	// FusionKindReduction is a reduction op (sum, mean) that is a fusion boundary.
 	FusionKindReduction
 	// FusionKindTranspose is a layout-changing op that is a fusion boundary.
@@ -70,6 +77,8 @@ func FusionKindOf(op OpType) FusionKind {
 		return FusionKindActivation
 	case OpMatMul:
 		return FusionKindLinear
+	case OpLayerNorm:
+		return FusionKindNormalization
 	case OpType("sum"), OpType("mean"), OpType("sum_axes"), OpType("mean_axes"):
 		return FusionKindReduction
 	case OpType("transpose"), OpType("reshape"):
@@ -93,23 +102,11 @@ func IsFusionBoundary(op OpType) bool {
 		return true
 	}
 	switch op {
-	case OpAdd, OpMul, OpRelu, OpSigmoid, OpMatMul:
+	case OpAdd, OpMul, OpRelu, OpSigmoid, OpMatMul, OpLayerNorm:
 		return false
 	default:
 		return true
 	}
-}
-
-// CanFuse reports whether op2 can be fused immediately after op1. Pasangan
-// legal didefinisikan oleh pattern registry bawaan (lihat
-// DefaultFusionPatterns); fusion tidak pernah melintasi boundary
-// (reduksi, transpose, sinkronisasi).
-func CanFuse(op1, op2 OpType) bool {
-	if IsFusionBoundary(op1) || IsFusionBoundary(op2) {
-		return false
-	}
-	_, ok := LookupFusionPattern(op1, op2)
-	return ok
 }
 
 // CanFuseNode reports whether node2 can be fused immediately after node1.
@@ -217,9 +214,7 @@ func (g *Graph) fuseNodesInternal(n1, n2 *Node) (*Node, error) {
 		Op:      OpType(fusedOp),
 		Inputs:  fusedInputs,
 		Outputs: []*Value{fusedOut},
-		Attrs: map[string]any{
-			"fused_ops": []OpType{n1.Op, n2.Op},
-		},
+		Attrs:   fusedNodeAttrs(OpType(fusedOp), n1, n2),
 	}
 	fusedOut.From = fused
 

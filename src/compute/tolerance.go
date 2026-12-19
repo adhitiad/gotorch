@@ -47,8 +47,10 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 			return Tolerance{Abs: 8 * eps, Rel: 16 * eps}, true
 		case OpSum, OpMean, OpSumAxes, OpMeanAxes, OpSoftmax:
 			return Tolerance{Abs: 16 * eps, Rel: 16 * eps}, true
-		case OpMatMul, OpConv2D:
+		case OpMatMul, OpConv2D, OpFusedLayerNormMatMul:
 			return Tolerance{Abs: 32 * eps, Rel: 32 * eps}, true
+		case OpLayerNorm:
+			return Tolerance{Abs: 16 * eps, Rel: 16 * eps}, true
 		default:
 			return Tolerance{}, false
 		}
@@ -73,6 +75,18 @@ func DefaultTolerance(operation string, dt dtype.DType) (Tolerance, bool) {
 		}
 		return Tolerance{Abs: 2e-11, Rel: 2e-10}, true
 	case OpMatMul, OpConv2D, OpFusedMatMulRelu:
+		if dt == dtype.Float32 {
+			return Tolerance{Abs: 5e-5, Rel: 5e-5}, true
+		}
+		return Tolerance{Abs: 1e-10, Rel: 1e-9}, true
+	case OpLayerNorm:
+		// Normalisasi mereduksi sumbu fitur seperti softmax.
+		if dt == dtype.Float32 {
+			return Tolerance{Abs: 2e-5, Rel: 2e-5}, true
+		}
+		return Tolerance{Abs: 2e-11, Rel: 2e-10}, true
+	case OpFusedLayerNormMatMul:
+		// Normalisasi + matmul: akumulasi matmul mendominasi budget.
 		if dt == dtype.Float32 {
 			return Tolerance{Abs: 5e-5, Rel: 5e-5}, true
 		}

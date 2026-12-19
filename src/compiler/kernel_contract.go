@@ -87,7 +87,7 @@ func contiguousStridesForShape(shape []int64) []int64 {
 	return strides
 }
 
-func kernelWorkspaceBytes(op OpType, outShape []int64) int64 {
+func kernelWorkspaceBytes(op OpType, inputs []*Value, outShape []int64) int64 {
 	switch op {
 	case OpMatMul, OpType(FusedMatMulRelu):
 		// Kernel reference terstage memakai blok hingga 32 baris;
@@ -101,6 +101,22 @@ func kernelWorkspaceBytes(op OpType, outShape []int64) int64 {
 			return math.MaxInt64
 		}
 		return cols * 8 * 32
+	case OpLayerNorm, OpType(FusedLayerNormMatMul):
+		// Kernel normalisasi menyimpan satu baris fitur float64 per worker
+		// (plus akumulator kolom untuk pola fused). Estimasi ini batas atas
+		// satu worker; budget workspace tetap diperiksa sebelum dispatch.
+		features := int64(0)
+		if len(inputs) > 0 && inputs[0] != nil && len(inputs[0].Shape) > 0 {
+			features = inputs[0].Shape[len(inputs[0].Shape)-1]
+		}
+		cols := int64(0)
+		if len(outShape) > 0 {
+			cols = outShape[len(outShape)-1]
+		}
+		if features < 0 || cols < 0 || features > math.MaxInt64/16 || cols > math.MaxInt64/16 {
+			return math.MaxInt64
+		}
+		return (features + cols) * 8
 	default:
 		return 0
 	}
@@ -156,7 +172,7 @@ func buildKernelMetadata(n *Node, spec compute.KernelSpec, backend compute.Backe
 		Strides:        contiguousStridesForShape(shape),
 		Alignment:      alignment,
 		Device:         device,
-		WorkspaceBytes: kernelWorkspaceBytes(n.Op, shape),
+		WorkspaceBytes: kernelWorkspaceBytes(n.Op, n.Inputs, shape),
 		Deterministic:  deterministic,
 		Backend:        backend,
 		Capability:     backendCapabilityLabel(backend),
@@ -238,6 +254,22 @@ func nodeAttrInt(n *Node, name string) (int, bool, error) {
 	}
 }
 
+// nodeAttrFloat64 reads a float64 node attribute.
+func nodeAttrFloat64(n *Node, name string) (float64, bool, error) {
+	if n == nil {
+		return 0, false, nil
+	}
+	raw, present := n.Attrs[name]
+	if !present {
+		return 0, false, nil
+	}
+	value, ok := raw.(float64)
+	if !ok {
+		return 0, true, fmt.Errorf("attr %q must be float64", name)
+	}
+	return value, true, nil
+}
+
 // nodeAttrBool reads a bool node attribute.
 func nodeAttrBool(n *Node, name string) (bool, bool, error) {
 	if n == nil {
@@ -282,6 +314,10 @@ func kernelSpecFromNode(n *Node, dt dtype.DType, layout tensor.Layout) compute.K
 	case OpSoftmax, OpConcat:
 		if axis, present, err := nodeAttrInt(n, AttrAxis); err == nil && present {
 			spec.Axes = []int{axis}
+		}
+	case OpLayerNorm, OpType(FusedLayerNormMatMul):
+		if epsilon, present, err := nodeAttrFloat64(n, AttrEpsilon); err == nil && present {
+			spec.Epsilon = epsilon
 		}
 	case OpConv2D:
 		if values, present, err := nodeAttrIntSlice(n, AttrStride); err == nil && present {

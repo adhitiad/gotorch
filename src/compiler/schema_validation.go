@@ -95,7 +95,7 @@ func schemaAllowsDType(allowed []dtype.DType, dt dtype.DType) bool {
 func isCompilerAttr(name string) bool {
 	switch name {
 	case AttrSideEffect, AttrAxes, AttrKeepDims, AttrPerm, AttrShape, AttrAxis,
-		AttrStride, AttrPadding, AttrDilation, AttrGroups, "fused_ops", constantValueKey:
+		AttrStride, AttrPadding, AttrDilation, AttrGroups, AttrEpsilon, "fused_ops", constantValueKey:
 		return true
 	default:
 		return false
