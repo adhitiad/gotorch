@@ -358,3 +358,19 @@ This file records completed work that does **not** map to a task ID in [`docs/in
 - Files: README.md, README.id.md, docs/internal/process/off-task.md.
 - Verification: kedua URL situs (domain kustom dan netlify) dijangkau dan mengembalikan halaman GoTorch Docs yang sama; `git diff --check` bersih; `powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/validate-docs.ps1` hanya melaporkan 78 trailing whitespace pada `tools/**/.venv` yang git-ignored dan sudah ada sebelumnya, tanpa temuan pada README.md atau README.id.md. Perubahan hanya dokumentasi; go test/vet/race tidak dijalankan.
 - Status: completed
+
+### OFF-20261219-001 — Orientasi masalah dan titik masuk kontributor di README/CONTRIBUTING
+- Date: 2026-12-19
+- Reason off-task: pekerjaan promosi/komunikasi proyek; tidak ada task ID P0–P28 atau item `TASK_**.md` yang mencakupnya.
+- Scope: menambahkan hook berorientasi masalah dan USP zero-CGo CPU inference untuk subset GGUF/ONNX terdokumentasi di README Inggris dan Indonesia; Quickstart kini memakai perintah yang sudah dijalankan dan diverifikasi (`cmd/inference`, `cmd/examples inference`, `cmd/gotorch env`, `convert --gguf`); menambahkan bagian "Good first contributions" di CONTRIBUTING. Tidak ada klaim benchmark kompetitif baru dan tidak ada tabel benchmark yang diisi tanpa pengukuran.
+- Files: `README.md`, `README.id.md`, `CONTRIBUTING.md`, `docs/internal/process/off-task.md`.
+- Verification: `go run ./cmd/inference`, `go run ./cmd/examples inference`, `go run ./cmd/examples help`, dan `go run ./cmd/gotorch env` exit 0; `git diff --check -- README.md README.id.md CONTRIBUTING.md` tanpa error whitespace (hanya peringatan normalisasi CRLF→LF); `powershell -NoProfile -ExecutionPolicy Bypass -File .github/scripts/validate-docs.ps1` gagal karena 78 masalah yang semuanya berasal dari `.venv` Python di `tools/*` yang tidak dikecualikan validator, bukan dari berkas yang diubah. Tidak ada commit, tag, atau push.
+- Status: completed
+
+### OFF-20261219-002 — Pelapor benchmark berpasangan di atas artefak T49.14
+- Date: 2026-12-19
+- Reason off-task: tooling pelaporan yang melayani T49.14 tetapi tidak mengubah status task tersebut; `TASK_49.md` sedang memiliki perubahan sesi lain yang tidak saya sentuh, dan tidak ada task ID terpisah untuk skrip pembantu ini.
+- Scope: menambahkan `pair-results.ps1` yang membaca artefak mentah Go dan JSON harness eksternal, memakai hanya `go_equivalent` yang dideklarasikan (rename wajib lewat `-AliasJson` eksplisit), menolak pairing bila `gomaxprocs_go` berbeda dari `threads_external`, menghitung ulang median/p50/p95/CV dari sampel, dan mencetak `not_run`/`incomparable` alih-alih mengisi sel kosong. Dokumentasi pemakaian ditambahkan ke README tools. Tidak ada benchmark baru dijalankan dan tidak ada standar hasil kedua yang dibuat.
+- Files: `tools/gotorch-benchmark/pair-results.ps1`, `tools/gotorch-benchmark/README.md`, `docs/internal/process/off-task.md`.
+- Verification: run dasar pada artefak `inputs-t49.14-20261218` mereproduksi baris audit yang punya sampel: add 115.101 vs 12.052 ns (9,55×), relu 225.546 vs 8.049 (28,02×), sum 758.916 vs 94.437 (8,04×), matmul-64 159.984 vs 8.310 (19,25×); `matmul-n256` dan `decoder-forward-seq64` tercatat `not_run` karena sampel Go tidak ada di artefak tertahan. Dengan alias eksplisit mlp: 15.716 vs 25.555 ns (0,61×, `pass`), p95 Go 17.204, CV 3,93%. Dengan environment thread 1 vs 4: seluruh baris `incomparable` dan exit 2 di bawah `-Strict`. Tidak ada commit, tag, atau push.
+- Status: completed

@@ -16,6 +16,18 @@ Thank you for helping improve GoTorch. Contributions include code, tests, benchm
 3. Pick an open issue, confirm ownership with maintainers and review the relevant [usage guide](docs/public/usage/en/README.md) before editing.
 4. Run the [progressive tutorials](docs/public/guides/PROGRESSIVE_TUTORIALS.md) to see the current inference, training and distributed APIs in use.
 
+## Good first contributions
+
+Starter issues are labelled `good first issue` on GitHub. If none are open, these entry points do not require a new public contract:
+
+- Fix or extend one usage page under `docs/public/usage/en/`; keep fenced code blocks in sync across the language directories (`en`, `id`, `jp`, `zh`).
+- Add a table-driven test for an edge case in an existing `src/<package>` test file (invalid shape, overflow, double close, cancellation).
+- Add a benchmark case for an existing kernel, with hardware, Go version, CPU features and thread settings recorded.
+- Improve an example under `cmd/examples/` or `cmd/inference/`.
+- Verify a supported platform (Windows AMD64, Linux AMD64, Linux ARM64) and report exact commands and results.
+
+Comment on the issue before you start so work is not duplicated. For a new operator, kernel or public API, read the [architecture](docs/public/guides/ARCHITECTURE.md) and [core contracts](docs/public/guides/CORE_CONTRACTS.md) first: every optimized kernel needs a Pure Go reference and differential tests, and every tensor-returning API must declare its ownership class.
+
 ## Documentation and API checks
 
 Documentation is part of the implementation, not an afterthought. Before opening a pull request that touches Markdown, YAML or PowerShell, run:

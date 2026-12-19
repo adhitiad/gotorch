@@ -34,7 +34,9 @@
 
 ---
 
-GoTorch menghadirkan tensor, otomatisasi diferensiasi, jaringan saraf, pelatihan, inferensi, kompilasi, kuantisasi, interoperabilitas model, dan kontrak komputasi terdistributed ke dalam Go — semua tanpa memerlukan Python, CGo, CUDA, DirectML, atau vendor accelerator SDK di inti.
+**Ingin menjalankan model AI dari Go tanpa toolchain CGo, Python, atau CUDA?** GoTorch adalah framework deep learning Go-native yang CPU-first: tensor, diferensiasi otomatis, jaringan saraf, pelatihan, inferensi, kompilasi, kuantisasi, interoperabilitas model, dan kontrak komputasi terdistributed dalam satu modul Go.
+
+**Pembeda utamanya: inferensi CPU zero-CGo untuk subset GGUF/ONNX yang terdokumentasi.** Build default diverifikasi dengan `CGO_ENABLED=0`; CGo hanya diperlukan untuk `go test -race` dan jalur OpenBLAS opsional. GGUF Qwen2.5-0.5B-Instruct Q4_0 yang ter-pin (Anda menyediakan berkasnya; tidak didistribusikan ulang) dimuat, ditokenisasi, di-prefill, didekode, dan ditutup sepenuhnya di Pure Go, dengan paritas token greedy terhadap referensi Ollama/llama.cpp ter-pin pada prompt dan toleransi yang terdokumentasi. Subsetnya sengaja dibatasi: baca [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) dan [performance baselines](docs/public/guides/PERFORMANCE_BASELINES.md) sebelum memperlakukan GoTorch sebagai runtime umum.
 
 **Situs dokumentasi:** [gotorch.adhitiad.my.id](https://gotorch.adhitiad.my.id/) — baca API reference, panduan, halaman penggunaan multibahasa, dan keputusan arsitektur secara daring.
 
@@ -110,23 +112,34 @@ Lihat [checklist stabilisasi rilis kanonis TASK_25](docs/internal/planning/TASK_
 
 ## Memulai (Quick start)
 
-Pasang rilis modul saat ini (mengikuti kebijakan kompatibilitas pre-1.0 untuk v0.x):
+Membutuhkan Go 1.27. Tidak perlu toolchain GCC, Python, atau CUDA untuk build default.
+
+Jalankan contoh model end-to-end paling kecil (MLP; tanpa berkas model, tokenizer, atau checkpoint):
 
 ```bash
-go get github.com/adhitiad/gotorch@v0.2.7
+go run ./cmd/inference
 ```
 
-Jalankan contoh inferensi:
+Jalankan contoh inference session (worker pool terbatas, submit, statistik):
 
 ```bash
 go run ./cmd/examples inference
 ```
 
-Lihat contoh yang tersedia:
+Pakai GoTorch sebagai modul (kebijakan kompatibilitas pre-1.0 v0.x berlaku):
 
 ```bash
-go run ./cmd/examples help
+go get github.com/adhitiad/gotorch@v0.2.7
 ```
+
+Periksa mesin Anda, dan periksa metadata GGUF bila sudah punya berkasnya:
+
+```bash
+go run ./cmd/gotorch env
+go run ./cmd/gotorch --format=json convert --gguf ./model.gguf
+```
+
+Inferensi model nyata membutuhkan checkpoint yang didukung; checkpoint kualifikasi ter-pin tidak didistribusikan ulang. Lihat semua contoh dengan `go run ./cmd/examples help`.
 
 ## Toolchain
 

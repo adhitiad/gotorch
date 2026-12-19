@@ -34,7 +34,9 @@
 
 ---
 
-GoTorch brings tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts to Go — all without requiring Python, CGo, CUDA, DirectML, or a vendor accelerator SDK in the core.
+**Want to run AI models from Go without a CGo, Python, or CUDA toolchain?** GoTorch is a CPU-first, Go-native deep-learning framework: tensors, automatic differentiation, neural networks, training, inference, compilation, quantization, model interoperability, and distributed-computing contracts in one Go module.
+
+**The differentiator: zero-CGo CPU inference for a documented GGUF/ONNX subset.** The default build is verified with `CGO_ENABLED=0`; CGo is only needed for `go test -race` and the optional OpenBLAS path. A pinned Qwen2.5-0.5B-Instruct Q4_0 GGUF (supplied by you; not redistributed) loads, tokenizes, prefills, decodes and closes in Pure Go, with greedy-token parity against a pinned Ollama/llama.cpp reference on documented prompts and tolerances. The subset is deliberately bounded: read [known limitations](docs/public/guides/KNOWN_LIMITATIONS.md) and [performance baselines](docs/public/guides/PERFORMANCE_BASELINES.md) before treating GoTorch as a general-purpose runtime.
 
 **Documentation website:** [gotorch.adhitiad.my.id](https://gotorch.adhitiad.my.id/) — browse the API reference, guides, multilingual usage pages, and architecture decisions online.
 
@@ -110,23 +112,34 @@ See the canonical [TASK_25 release-stabilization checklist](docs/internal/planni
 
 ## Quick start
 
-Install the current module release (the v0.x pre-1.0 compatibility policy applies):
+Requires Go 1.27. No GCC, Python or CUDA toolchain is needed for the default build.
+
+Run the smallest end-to-end model example (an MLP; no model file, tokenizer or checkpoint needed):
 
 ```bash
-go get github.com/adhitiad/gotorch@v0.2.7
+go run ./cmd/inference
 ```
 
-Run the inference example:
+Run the inference-session example (bounded worker pool, submit, stats):
 
 ```bash
 go run ./cmd/examples inference
 ```
 
-See available examples:
+Use GoTorch as a module (the v0.x pre-1.0 compatibility policy applies):
 
 ```bash
-go run ./cmd/examples help
+go get github.com/adhitiad/gotorch@v0.2.7
 ```
+
+Inspect your machine, and inspect a GGUF's metadata if you already have one:
+
+```bash
+go run ./cmd/gotorch env
+go run ./cmd/gotorch --format=json convert --gguf ./model.gguf
+```
+
+Real-model inference needs a supported checkpoint; the pinned qualification checkpoint is not redistributed. See all examples with `go run ./cmd/examples help`.
 
 ## Toolchain
 
