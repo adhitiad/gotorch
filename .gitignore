@@ -55,6 +55,8 @@ Thumbs.db
 !/src/training/testdata/**
 !/src/interop/testdata/
 !/src/interop/testdata/**
+!/src/cabi/testdata/
+!/src/cabi/testdata/**
 
 # Checkpoint converter transients (TASK_40 tools/*-checkpoint-converter):
 # atomic-write ".partial" outputs and Orbax save staging directories are
