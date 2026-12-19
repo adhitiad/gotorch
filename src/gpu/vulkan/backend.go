@@ -1,11 +1,9 @@
-// Package vulkan mendeklarasikan kontrak backend GPU Vulkan compute yang opt-in.
-// Package ini tidak memuat Vulkan loader/SDK, tidak membuat VkInstance/VkDevice,
-// dan tidak mengeksekusi kernel fisik.
 package vulkan
 
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/adhitiad/gotorch/src/accelerator"
 	"github.com/adhitiad/gotorch/src/errs"
@@ -74,6 +72,16 @@ func Discover(ctx context.Context, config Config) (accelerator.DiscoveryResult, 
 	return registry.Discover(ctx, accelerator.CurrentDiscoveryOptions(BuildTag))
 }
 
-// Available melaporkan apakah runtime Vulkan terdeteksi.
-// Implementasi kontrak saat ini tidak melakukan probing vendor; selalu false.
-func Available() bool { return false }
+var availableOnce sync.Once
+var availableResult bool
+
+// Available melaporkan apakah runtime Vulkan fisik terdeteksi di host ini.
+// Pada build tag/stub non-Windows hasilnya selalu false. Pada Windows dengan
+// build tag gotorch_vulkan, ia melakukan probing ringan (memuat loader dan
+// memeriksa keberadaan perangkat dengan queue compute). Hasil cache setelah
+// pemanggilan pertama. Deteksi bukan bukti eksekusi kernel; bukti eksekusi
+// hanya dari tes hardware-gated di paket ini.
+func Available() bool {
+	availableOnce.Do(func() { availableResult = probeAvailable() })
+	return availableResult
+}

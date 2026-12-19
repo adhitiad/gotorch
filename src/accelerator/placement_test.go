@@ -31,10 +31,19 @@ func deviceBuffer(bytes int64) accelerator.BufferDescriptor {
 	}
 }
 
+func pinnedHostBuffer(bytes int64) accelerator.BufferDescriptor {
+	return accelerator.BufferDescriptor{
+		Placement: accelerator.Placement{Device: hostCPUDevice(), Kind: accelerator.PlacementPinned},
+		Ownership: accelerator.OwnershipAdapter,
+		Bytes:     bytes,
+	}
+}
+
 func TestPlacementValidation(t *testing.T) {
 	valid := []accelerator.Placement{
 		{Device: hostCPUDevice(), Kind: accelerator.PlacementHost},
 		{Device: gpuDevice(), Kind: accelerator.PlacementDevice},
+		{Device: hostCPUDevice(), Kind: accelerator.PlacementPinned},
 	}
 	for _, placement := range valid {
 		if err := placement.Validate(); err != nil {
@@ -44,11 +53,20 @@ func TestPlacementValidation(t *testing.T) {
 			t.Errorf("Placement(%+v).String() is empty", placement)
 		}
 	}
+	if accelerator.PlacementPinned.String() != "pinned" {
+		t.Fatalf("PlacementPinned.String() = %q, want pinned", accelerator.PlacementPinned.String())
+	}
+	if accelerator.PlacementHostMemory != accelerator.PlacementHost ||
+		accelerator.PlacementPinnedMemory != accelerator.PlacementPinned ||
+		accelerator.PlacementGPUDevice != accelerator.PlacementDevice {
+		t.Fatal("explicit memory-class aliases must match canonical placements")
+	}
 
 	invalid := []accelerator.Placement{
 		{Device: hostCPUDevice(), Kind: accelerator.PlacementInvalid},
 		{Device: accelerator.Device{Kind: accelerator.DeviceKindGPU}, Kind: accelerator.PlacementDevice},
 		{Device: gpuDevice(), Kind: accelerator.PlacementHost},
+		{Device: gpuDevice(), Kind: accelerator.PlacementPinned},
 		{Device: hostCPUDevice(), Kind: accelerator.PlacementDevice},
 	}
 	for _, placement := range invalid {
@@ -69,10 +87,15 @@ func TestOwnershipValidation(t *testing.T) {
 }
 
 func TestBufferDescriptorValidation(t *testing.T) {
-	for _, buffer := range []accelerator.BufferDescriptor{hostBuffer(128), deviceBuffer(128), hostBuffer(0)} {
+	for _, buffer := range []accelerator.BufferDescriptor{hostBuffer(128), deviceBuffer(128), pinnedHostBuffer(128), hostBuffer(0)} {
 		if err := buffer.Validate(); err != nil {
 			t.Errorf("Validate(%+v) = %v, want nil", buffer, err)
 		}
+	}
+	callerPinned := pinnedHostBuffer(64)
+	callerPinned.Ownership = accelerator.OwnershipCaller
+	if err := callerPinned.Validate(); err != nil {
+		t.Errorf("caller-owned pinned buffer rejected: %v", err)
 	}
 
 	invalid := []accelerator.BufferDescriptor{

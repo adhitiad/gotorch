@@ -32,7 +32,14 @@ func TestDiscoverEnabledWithoutBuildTag(t *testing.T) {
 }
 
 func TestAvailable(t *testing.T) {
-	if Available() {
-		t.Fatal("contract stub should not report physical runtime available")
+	if !buildTagEnabled {
+		// Stub: tidak boleh mengklaim runtime fisik.
+		if Available() {
+			t.Fatal("stub backend should not report physical runtime available")
+		}
+		return
 	}
+	// Backend fisik: Available() mencerminkan deteksi hardware host dan tidak
+	// di-assert false di sini; bukti eksekusi ada di tes hardware-gated.
+	_ = Available()
 }

@@ -13,12 +13,27 @@ type PlacementKind uint8
 
 const (
 	PlacementInvalid PlacementKind = iota
+	// PlacementHost menandai byte host pageable yang dimiliki pemanggil.
 	PlacementHost
+	// PlacementDevice menandai memori perangkat lokal yang dimiliki adapter.
 	PlacementDevice
+	// PlacementPinned menandai memori host page-locked (DMA-ready) yang
+	// alamat fisiknya tetap stabil selama masa hidup buffer.
+	PlacementPinned
+)
+
+// Alias eksplisit untuk penamaan tiga kelas memori hibrida. Nilainya identik
+// dengan konstanta kanonik di atas sehingga kode lama tetap kompatibel.
+const (
+	PlacementHostMemory   = PlacementHost
+	PlacementPinnedMemory = PlacementPinned
+	PlacementGPUDevice    = PlacementDevice
 )
 
 // Valid reports whether the placement kind is declared.
-func (k PlacementKind) Valid() bool { return k == PlacementHost || k == PlacementDevice }
+func (k PlacementKind) Valid() bool {
+	return k == PlacementHost || k == PlacementDevice || k == PlacementPinned
+}
 
 func (k PlacementKind) String() string {
 	switch k {
@@ -26,19 +41,22 @@ func (k PlacementKind) String() string {
 		return "host"
 	case PlacementDevice:
 		return "device"
+	case PlacementPinned:
+		return "pinned"
 	default:
 		return "invalid"
 	}
 }
 
-// Placement binds one explicit device to a storage location. Host placement
-// must name the CPU device; device placement must name a non-CPU device.
+// Placement binds one explicit device to a storage location. Host dan pinned
+// placement harus menamai perangkat CPU karena byte fisiknya berada di host;
+// device placement harus menamai perangkat non-CPU.
 type Placement struct {
 	Device Device
 	Kind   PlacementKind
 }
 
-// Validate checks the device and the host/device consistency rule.
+// Validate checks the device and placement consistency rules.
 func (p Placement) Validate() error {
 	if !p.Kind.Valid() {
 		return fmt.Errorf("%w: placement kind %d", errs.ErrInvalidArgument, p.Kind)
@@ -46,8 +64,8 @@ func (p Placement) Validate() error {
 	if err := p.Device.Validate(); err != nil {
 		return fmt.Errorf("placement device: %w", err)
 	}
-	if p.Kind == PlacementHost && p.Device.Kind != DeviceKindCPU {
-		return fmt.Errorf("%w: host placement requires a CPU device", errs.ErrInvalidArgument)
+	if (p.Kind == PlacementHost || p.Kind == PlacementPinned) && p.Device.Kind != DeviceKindCPU {
+		return fmt.Errorf("%w: %s placement requires a CPU device", errs.ErrInvalidArgument, p.Kind)
 	}
 	if p.Kind == PlacementDevice && p.Device.Kind == DeviceKindCPU {
 		return fmt.Errorf("%w: device placement cannot name CPU", errs.ErrInvalidArgument)
@@ -81,7 +99,9 @@ func (o Ownership) String() string {
 }
 
 // BufferDescriptor describes tensor bytes without exposing or retaining them.
-// Host bytes are caller-owned; adapter-owned bytes are device-local.
+// Host bytes are caller-owned; adapter-owned bytes are device-local. Pinned
+// bytes may be caller-owned (caller-registered pinning) or adapter-owned
+// (arena-allocated), and must still be dropped through their owning handle.
 type BufferDescriptor struct {
 	Placement Placement
 	Ownership Ownership

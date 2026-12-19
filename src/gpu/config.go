@@ -2,6 +2,13 @@
 // the src/accelerator contracts. It does not probe hardware, load a vendor SDK,
 // or execute kernels. Device storage is a bounded, adapter-owned reference byte
 // buffer in this package, not real GPU memory.
+//
+// Physical GPU compute execution is a separate, experimental opt-in subpackage:
+// src/gpu/vulkan (build tag gotorch_vulkan, Windows AMD64) implements a zero-CGO
+// Vulkan compute runtime over src/gpu/shader SPIR-V. Its physical kernel
+// execution is not yet verified (the development host's Vulkan driver crashes on
+// command-buffer allocation); see docs/internal/planning/TASK_3.md P6. This
+// package remains the host-memory reference path and makes no physical claim.
 package gpu
 
 import (

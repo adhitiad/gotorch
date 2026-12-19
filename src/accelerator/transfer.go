@@ -88,19 +88,26 @@ func (r TransferRequest) Validate() error {
 		return fmt.Errorf("%w: Pure Go fallback is only defined for host-to-device",
 			errs.ErrInvalidArgument)
 	}
+	if r.Fallback == FallbackPureGo && r.Source.Placement.Kind != PlacementHost {
+		return fmt.Errorf("%w: Pure Go fallback requires a caller-owned host source",
+			errs.ErrInvalidArgument)
+	}
 	if r.Source.Bytes != r.Destination.Bytes {
 		return fmt.Errorf("%w: source bytes %d, destination bytes %d",
 			errs.ErrInvalidArgument, r.Source.Bytes, r.Destination.Bytes)
 	}
+	hostKind := func(k PlacementKind) bool {
+		return k == PlacementHost || k == PlacementPinned
+	}
 	switch r.Kind {
 	case HostToDevice:
-		if r.Source.Placement.Kind != PlacementHost || r.Destination.Placement.Kind != PlacementDevice {
-			return fmt.Errorf("%w: %s requires host source and device destination",
+		if !hostKind(r.Source.Placement.Kind) || r.Destination.Placement.Kind != PlacementDevice {
+			return fmt.Errorf("%w: %s requires host/pinned source and device destination",
 				errs.ErrInvalidArgument, r.Kind)
 		}
 	case DeviceToHost:
-		if r.Source.Placement.Kind != PlacementDevice || r.Destination.Placement.Kind != PlacementHost {
-			return fmt.Errorf("%w: %s requires device source and host destination",
+		if r.Source.Placement.Kind != PlacementDevice || !hostKind(r.Destination.Placement.Kind) {
+			return fmt.Errorf("%w: %s requires device source and host/pinned destination",
 				errs.ErrInvalidArgument, r.Kind)
 		}
 	case DeviceToDevice:

@@ -68,9 +68,19 @@ func TestTransferRequestValidation(t *testing.T) {
 		hostToDeviceRequest(64, accelerator.FallbackNone),
 		hostToDeviceRequest(64, accelerator.FallbackPureGo),
 		{
+			Kind:        accelerator.HostToDevice,
+			Source:      pinnedHostBuffer(64),
+			Destination: deviceBuffer(64),
+		},
+		{
 			Kind:        accelerator.DeviceToHost,
 			Source:      deviceBuffer(64),
 			Destination: hostBuffer(64),
+		},
+		{
+			Kind:        accelerator.DeviceToHost,
+			Source:      deviceBuffer(64),
+			Destination: pinnedHostBuffer(64),
 		},
 		{
 			Kind:        accelerator.DeviceToDevice,
@@ -110,6 +120,12 @@ func TestTransferRequestValidation(t *testing.T) {
 			Kind:        accelerator.DeviceToHost,
 			Source:      deviceBuffer(64),
 			Destination: hostBuffer(64),
+			Fallback:    accelerator.FallbackPureGo,
+		},
+		{
+			Kind:        accelerator.HostToDevice,
+			Source:      pinnedHostBuffer(64),
+			Destination: deviceBuffer(64),
 			Fallback:    accelerator.FallbackPureGo,
 		},
 		hostToDeviceRequest(64, accelerator.Fallback(9)),
