@@ -3,6 +3,7 @@ package compiler
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/adhitiad/gotorch/src/compute"
@@ -10,6 +11,39 @@ import (
 	"github.com/adhitiad/gotorch/src/errs"
 	"github.com/adhitiad/gotorch/src/tensor"
 )
+
+// TestKernelWorkspaceBytesNormBound memaku deklarasikan workspace op norm ke
+// batas atas nyata kernel referensi (bug-hunt 2026-12-20: formula lama
+// (features+cols)*8 under-declare buffer ternormalisasi per worker pada pola
+// fused dan gamma/beta per invokasi, melemahkan gate WithMaxWorkspaceBytes).
+func TestKernelWorkspaceBytesNormBound(t *testing.T) {
+	x := &Value{Shape: []int64{4, 8}} // rank 2, features 8
+	param := &Value{Shape: []int64{8}}
+	w := &Value{Shape: []int64{8, 6}}
+	fused := OpType(FusedLayerNormMatMul)
+
+	// layer_norm: gamma/beta (2*8) + baris (8) + koordinat (rank 2) = 26.
+	if got, want := kernelWorkspaceBytes(OpLayerNorm, []*Value{x, param, param}, []int64{4, 8}), int64((2*8+8+2)*8); got != want {
+		t.Fatalf("layer_norm workspace = %d, want %d", got, want)
+	}
+	// fused_layer_norm_matmul: gamma/beta (2*8) + baris+ternormalisasi
+	// (2*8) + akumulator kolom (6) = 38.
+	if got, want := kernelWorkspaceBytes(fused, []*Value{x, param, param, w}, []int64{4, 6}), int64((2*8+2*8+6)*8); got != want {
+		t.Fatalf("fused workspace = %d, want %d", got, want)
+	}
+	// Bentuk ekstrem harus jenuh ke MaxInt64 tanpa overflow.
+	huge := &Value{Shape: []int64{math.MaxInt64}}
+	if got := kernelWorkspaceBytes(OpLayerNorm, []*Value{huge}, nil); got != math.MaxInt64 {
+		t.Fatalf("layer_norm ekstrem workspace = %d, want MaxInt64", got)
+	}
+	if got := kernelWorkspaceBytes(fused, []*Value{huge, param, param, w}, []int64{1, math.MaxInt64}); got != math.MaxInt64 {
+		t.Fatalf("fused ekstrem workspace = %d, want MaxInt64", got)
+	}
+	// Bentuk input tak diketahui: tetap batas atas kecil tanpa panic.
+	if got, want := kernelWorkspaceBytes(fused, nil, []int64{4, 6}), int64(6*8); got != want {
+		t.Fatalf("fused tanpa input workspace = %d, want %d", got, want)
+	}
+}
 
 func TestExecutionPlanCarriesKernelMetadata(t *testing.T) {
 	g := buildT53AddReluGraph(t)

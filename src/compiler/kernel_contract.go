@@ -102,21 +102,32 @@ func kernelWorkspaceBytes(op OpType, inputs []*Value, outShape []int64) int64 {
 		}
 		return cols * 8 * 32
 	case OpLayerNorm, OpType(FusedLayerNormMatMul):
-		// Kernel normalisasi menyimpan satu baris fitur float64 per worker
-		// (plus akumulator kolom untuk pola fused). Estimasi ini batas atas
-		// satu worker; budget workspace tetap diperiksa sebelum dispatch.
+		// Batas atas alokasi yang dideklarasikan ke budget workspace
+		// (satu worker, mengikuti framing matmul): gamma/beta per invokasi
+		// (2 baris fitur float64) plus buffer per worker — layer_norm: satu
+		// baris fitur + koordinat rank; fused: baris fitur + baris
+		// ternormalisasi + akumulator kolom. Jalur staging bobot contiguous
+		// fused (readStageFloats) tidak ikut dihitung: ukurannya dibatasi
+		// tensor bobot itu sendiri yang sudah menjadi input invokasi.
 		features := int64(0)
+		rank := int64(0)
 		if len(inputs) > 0 && inputs[0] != nil && len(inputs[0].Shape) > 0 {
 			features = inputs[0].Shape[len(inputs[0].Shape)-1]
+			rank = int64(len(inputs[0].Shape))
 		}
 		cols := int64(0)
 		if len(outShape) > 0 {
 			cols = outShape[len(outShape)-1]
 		}
-		if features < 0 || cols < 0 || features > math.MaxInt64/16 || cols > math.MaxInt64/16 {
+		if features < 0 || cols < 0 || rank < 0 ||
+			features > math.MaxInt64/64 || cols > math.MaxInt64/64 || rank > math.MaxInt64/64 {
 			return math.MaxInt64
 		}
-		return (features + cols) * 8
+		perWorker := features + rank
+		if op == OpType(FusedLayerNormMatMul) {
+			perWorker = 2*features + cols
+		}
+		return (perWorker + 2*features) * 8
 	default:
 		return 0
 	}
