@@ -161,5 +161,7 @@ run on Windows AMD64 (DLL built with `go build -tags gotorch_cabi
 the Linux AMD64 WSL2 simulation (c-shared build, harness compile/link, same
 63-check e2e, and the zero-CGO `go build ./...` guard under gcc 15.2.0 and
 Go 1.27.4 linux/amd64). The `cabi-export` CI job provides per-run Linux
-qualification (AMD64 + ARM64) from its first green run onward; ARM64 is not
-simulated locally.
+qualification (AMD64 + ARM64): its first green run (workflow run
+50551674417, 2026-12-19, commit 68ec993) completed both legs with every
+step green, qualifying Linux AMD64 and ARM64. ARM64 was not simulated
+locally; the CI leg is its qualification evidence.

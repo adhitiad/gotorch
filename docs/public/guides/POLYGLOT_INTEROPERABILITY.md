@@ -178,8 +178,9 @@ evidence (WSL2 Ubuntu simulation, 2026-12-19): the c-shared build, harness
 compile/link, the same 63-check e2e, and a zero-CGO `go build ./...` guard
 all passed under gcc 15.2.0 and Go 1.27.4 linux/amd64. A dedicated CI job
 (`cabi-export`, Linux AMD64 + ARM64, gcc) in `.github/workflows/ci.yml`
-provides per-run qualification — official Linux qualification is established
-by its first green run and is not claimed until then.
+provides per-run qualification; its first green run (workflow run
+50551674417, 2026-12-19, commit 68ec993) completed both legs with every
+step green — official Linux AMD64/ARM64 qualification is thereby claimed.
 
 ## Boundaries of this contract
 

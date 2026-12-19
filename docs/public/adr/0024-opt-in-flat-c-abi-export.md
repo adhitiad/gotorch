@@ -127,10 +127,11 @@ opt-in exception for numeric kernel calls.
 - Synchronous, non-cancellable v1 calls can run long for large tensors;
   cancellation/timeout is tracked as future work.
 - Claiming Linux support requires CI evidence with gcc/clang. The
-  `cabi-export` job (Linux AMD64 + ARM64) provides per-run evidence; until
-  its first green run only Windows AMD64 is qualified, with the WSL2 Ubuntu
-  simulation recorded as pre-qualification evidence (stated honestly in the
-  guide).
+  `cabi-export` job (Linux AMD64 + ARM64) provides per-run evidence. Its
+  first green run (workflow run 50551674417, 2026-12-19, commit 68ec993:
+  both legs completed every step — c-shared build, e2e harness, zero-CGO
+  guard) qualified Linux AMD64 and ARM64; the WSL2 Ubuntu simulation
+  (gcc 15.2.0) had pre-qualified the same paths.
 
 ## Security impact
 
@@ -157,8 +158,9 @@ float64 reference, lifecycle, error paths, concurrency smoke), the C e2e
 harness run (`src/cabi/testdata/e2e/main.c` against the built shared
 library), and the guide section in `docs/public/guides/POLYGLOT_INTEROPERABILITY.md`. Toolchain
 and platform for each recorded run are stated next to the evidence. Linux
-qualification is established by the first green run of the `cabi-export` CI
-job (`.github/workflows/ci.yml`); a WSL2 Ubuntu simulation (gcc 15.2.0,
-Go 1.27.4 linux/amd64, 2026-12-19) already reproduced the c-shared build,
-harness link, 34-check e2e, and the zero-CGO default-build guard locally.
-Until the job has run green, Linux support is not claimed.
+qualification was established by the first green run of the `cabi-export`
+CI job (`.github/workflows/ci.yml`): workflow run 50551674417 (2026-12-19,
+commit 68ec993) completed both legs (Linux AMD64 on ubuntu-latest, Linux
+ARM64 on ubuntu-24.04-arm) with every step green — c-shared build, e2e
+harness, and zero-CGO guard. A WSL2 Ubuntu simulation (gcc 15.2.0,
+Go 1.27.4 linux/amd64, 2026-12-19) had pre-qualified the same paths.
